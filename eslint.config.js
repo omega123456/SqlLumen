@@ -4,11 +4,20 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
+import { noCountOnlyAssertionsRulesPlugin } from './scripts/eslint-no-count-only-assertions.mjs'
 import { localRulesPlugin as namedConditionsPlugin } from './scripts/eslint-named-conditions.mjs'
 import { tailwindRulesPlugin } from './scripts/eslint-tailwind-classes.mjs'
+import { testFunctionLengthRulesPlugin } from './scripts/eslint-test-function-length.mjs'
 
 const PRODUCTION_SOURCE_FILES = ['src/**/*.{ts,tsx}']
 const TEST_SOURCE_FILES = ['src/tests/**']
+export const TEST_CODE_FILES = ['src/tests/**/*.{ts,tsx}', 'e2e/**/*.ts']
+const EXPECTED_DATA_FILES = [
+  'src/tests/**/*.expected.ts',
+  'src/tests/**/*.fixtures.ts',
+  'src/tests/helpers/*-fixtures.ts',
+  'src/tests/playwright-fixtures/**',
+]
 const CONSOLE_SINK_FILES = ['src/lib/app-log-commands.ts']
 const MODULE_CSS_IMPORT_PATTERN = '**/*.module.css'
 const MODULE_CSS_MESSAGE =
@@ -16,17 +25,53 @@ const MODULE_CSS_MESSAGE =
 const MONACO_SQL_LANGUAGES_ROOT_MESSAGE =
   'The package root re-exports every dt-sql-parser dialect onto the main thread (+7 MB); import values from monaco-sql-languages/esm/<module>.js, or EntityContextType from dt-sql-parser'
 const localRulesPlugin = {
-  rules: { ...namedConditionsPlugin.rules, ...tailwindRulesPlugin.rules },
+  rules: {
+    ...namedConditionsPlugin.rules,
+    ...tailwindRulesPlugin.rules,
+    ...noCountOnlyAssertionsRulesPlugin.rules,
+    ...testFunctionLengthRulesPlugin.rules,
+  },
 }
 
 const MINIMUM_IDENTIFIER_LENGTH = 2
 const NUMBERS_ALLOWED_INLINE = [0, 1, -1]
+const NUMBERS_ALLOWED_INLINE_IN_TESTS = [0, 1]
 const MAXIMUM_COMPLEXITY = 10
 const MAXIMUM_PARAMETERS = 3
 const MAXIMUM_BLOCK_DEPTH = 2
 const MAXIMUM_FUNCTION_LINES = 60
 const MAXIMUM_FILE_LINES = 400
 const ELSE_MESSAGE = 'Use guard clauses, a lookup table, or a named function instead of else'
+
+const ID_LENGTH_SETTING = [
+  'error',
+  { min: MINIMUM_IDENTIFIER_LENGTH, properties: 'never', exceptions: ['_'] },
+]
+const ELSE_SETTING = ['error', { selector: 'IfStatement[alternate]', message: ELSE_MESSAGE }]
+const FUNCTION_LENGTH_SETTING = [
+  'error',
+  { max: MAXIMUM_FUNCTION_LINES, skipBlankLines: true, skipComments: true },
+]
+const FILE_LENGTH_SETTING = [
+  'error',
+  { max: MAXIMUM_FILE_LINES, skipBlankLines: true, skipComments: true },
+]
+
+function magicNumbersSetting(allowedNumbers) {
+  return [
+    'error',
+    {
+      ignore: allowedNumbers,
+      ignoreArrayIndexes: true,
+      ignoreDefaultValues: true,
+      ignoreClassFieldInitialValues: true,
+      ignoreEnums: true,
+      ignoreNumericLiteralTypes: true,
+      ignoreReadonlyClassProperties: true,
+      ignoreTypeIndexes: true,
+    },
+  ]
+}
 
 const CONFORMANCE_RULE_SCOPES = [
   {
@@ -35,30 +80,13 @@ const CONFORMANCE_RULE_SCOPES = [
   },
   {
     files: PRODUCTION_SOURCE_FILES,
-    rules: {
-      'id-length': [
-        'error',
-        { min: MINIMUM_IDENTIFIER_LENGTH, properties: 'never', exceptions: ['_'] },
-      ],
-    },
+    rules: { 'id-length': ID_LENGTH_SETTING },
   },
   {
     files: PRODUCTION_SOURCE_FILES,
     rules: {
       'no-magic-numbers': 'off',
-      '@typescript-eslint/no-magic-numbers': [
-        'error',
-        {
-          ignore: NUMBERS_ALLOWED_INLINE,
-          ignoreArrayIndexes: true,
-          ignoreDefaultValues: true,
-          ignoreClassFieldInitialValues: true,
-          ignoreEnums: true,
-          ignoreNumericLiteralTypes: true,
-          ignoreReadonlyClassProperties: true,
-          ignoreTypeIndexes: true,
-        },
-      ],
+      '@typescript-eslint/no-magic-numbers': magicNumbersSetting(NUMBERS_ALLOWED_INLINE),
     },
   },
   {
@@ -67,12 +95,7 @@ const CONFORMANCE_RULE_SCOPES = [
   },
   {
     files: PRODUCTION_SOURCE_FILES,
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        { selector: 'IfStatement[alternate]', message: ELSE_MESSAGE },
-      ],
-    },
+    rules: { 'no-restricted-syntax': ELSE_SETTING },
   },
   {
     files: PRODUCTION_SOURCE_FILES,
@@ -108,18 +131,78 @@ const CONFORMANCE_RULE_SCOPES = [
   },
   {
     files: PRODUCTION_SOURCE_FILES,
-    rules: {
-      'max-lines-per-function': [
-        'error',
-        { max: MAXIMUM_FUNCTION_LINES, skipBlankLines: true, skipComments: true },
-      ],
-    },
+    rules: { 'max-lines-per-function': FUNCTION_LENGTH_SETTING },
   },
   {
     files: PRODUCTION_SOURCE_FILES,
+    rules: { 'max-lines': FILE_LENGTH_SETTING },
+  },
+]
+
+export const TEST_CONFORMANCE_RULE_SCOPES = [
+  {
+    files: [],
+    rules: { 'no-console': 'error' },
+  },
+  {
+    files: [],
+    rules: { 'id-length': ID_LENGTH_SETTING },
+  },
+  {
+    files: [],
+    ignores: EXPECTED_DATA_FILES,
     rules: {
-      'max-lines': ['error', { max: MAXIMUM_FILE_LINES, skipBlankLines: true, skipComments: true }],
+      'no-magic-numbers': 'off',
+      '@typescript-eslint/no-magic-numbers': magicNumbersSetting(NUMBERS_ALLOWED_INLINE_IN_TESTS),
     },
+  },
+  {
+    files: [],
+    rules: { 'object-shorthand': ['error', 'consistent'] },
+  },
+  {
+    files: [],
+    rules: { 'no-restricted-syntax': ELSE_SETTING },
+  },
+  {
+    files: [],
+    rules: { 'no-nested-ternary': 'error' },
+  },
+  {
+    files: [],
+    rules: { complexity: ['error', MAXIMUM_COMPLEXITY] },
+  },
+  {
+    files: [],
+    rules: { 'local/named-conditions': 'error' },
+  },
+  {
+    files: [],
+    rules: { 'max-params': ['error', MAXIMUM_PARAMETERS] },
+  },
+  {
+    files: [],
+    rules: { '@typescript-eslint/no-unnecessary-type-assertion': 'error' },
+  },
+  {
+    files: [],
+    rules: { '@typescript-eslint/no-non-null-assertion': 'error' },
+  },
+  {
+    files: [],
+    rules: { 'max-depth': ['error', MAXIMUM_BLOCK_DEPTH] },
+  },
+  {
+    files: [],
+    rules: { 'local/test-function-length': FUNCTION_LENGTH_SETTING },
+  },
+  {
+    files: [],
+    rules: { 'max-lines': FILE_LENGTH_SETTING },
+  },
+  {
+    files: [],
+    rules: { 'local/no-count-only-assertions': 'error' },
   },
 ]
 
@@ -133,6 +216,7 @@ function productionRuleBlock(ruleScope) {
 
 const scopedConformanceBlocks =
   CONFORMANCE_RULE_SCOPES.filter(hasScopedFiles).map(productionRuleBlock)
+const scopedTestConformanceBlocks = TEST_CONFORMANCE_RULE_SCOPES.filter(hasScopedFiles)
 
 export default defineConfig(
   { ignores: ['dist', 'src-tauri'] },
@@ -190,7 +274,20 @@ export default defineConfig(
       local: localRulesPlugin,
     },
   },
+  {
+    files: TEST_CODE_FILES,
+    languageOptions: {
+      parserOptions: {
+        project: ['./tsconfig.json', './e2e/tsconfig.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    plugins: {
+      local: localRulesPlugin,
+    },
+  },
   ...scopedConformanceBlocks,
+  ...scopedTestConformanceBlocks,
   {
     files: CONSOLE_SINK_FILES,
     rules: { 'no-console': 'off' },

@@ -5,6 +5,7 @@ import { findIfElseLines } from './rust-else-scanner.mjs'
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RUST_PATHS_CHECKED_FOR_ELSE = ['src-tauri/src']
+const RUST_TEST_PATHS_CHECKED_FOR_ELSE = []
 const RUST_EXTENSION = '.rs'
 const SLASH = '/'
 const FAILURE_EXIT_CODE = 1
@@ -37,7 +38,8 @@ function violationsInFile(filePath) {
 }
 
 function main() {
-  const violations = RUST_PATHS_CHECKED_FOR_ELSE.flatMap(rustFilesInScope).flatMap(violationsInFile)
+  const scopedPaths = [...RUST_PATHS_CHECKED_FOR_ELSE, ...RUST_TEST_PATHS_CHECKED_FOR_ELSE]
+  const violations = scopedPaths.flatMap(rustFilesInScope).flatMap(violationsInFile)
   if (violations.length === 0) {
     return
   }

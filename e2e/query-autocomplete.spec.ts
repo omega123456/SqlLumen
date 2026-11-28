@@ -7,7 +7,6 @@ import {
   typeQuery,
 } from './query-editor-helpers'
 
-const EDITOR_CLICK_POSITION = { x: 160, y: 40 } as const
 const EXPECTED_SUGGESTION_ROW_DISPLAY = 'block'
 
 function trackSqlParserConsoleErrors(page: Page) {
