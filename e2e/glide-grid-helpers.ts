@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { GLIDE_SCROLLER_SELECTOR } from '../src/components/shared/glide/glide-dom'
 
 export interface GlideGridGeometry {
   headerHeight: number
@@ -10,6 +11,22 @@ export interface GlideGridGeometry {
   boundingBox: { x: number; y: number; width: number; height: number }
 }
 
+export interface GridScrollOffsets {
+  scrollLeft: number
+  scrollTop: number
+}
+
+export function getGridScroller(grid: Locator): Locator {
+  return grid.locator(GLIDE_SCROLLER_SELECTOR)
+}
+
+export async function readGridScrollOffsets(grid: Locator): Promise<GridScrollOffsets> {
+  return getGridScroller(grid).evaluate((scroller) => ({
+    scrollLeft: scroller.scrollLeft,
+    scrollTop: scroller.scrollTop,
+  }))
+}
+
 export async function getGlideGrid(page: Page, testId: string): Promise<Locator> {
   return page.getByTestId(testId)
 }
@@ -19,11 +36,11 @@ export async function getGlideGridGeometry(page: Page, testId: string): Promise<
   const box = await grid.boundingBox()
   if (!box) throw new Error(`Glide grid ${testId} has no bounding box`)
 
-  return grid.evaluate((el) => {
+  const scrollOffsets = await readGridScrollOffsets(grid)
+  const layout = await grid.evaluate((el) => {
     const cs = getComputedStyle(document.documentElement)
     const headerHeight = parseFloat(cs.getPropertyValue('--spacing-grid-header')) || 32
     const rowHeight = parseFloat(cs.getPropertyValue('--spacing-grid-row')) || 32
-    const scroller = el.querySelector<HTMLElement>('.dvn-scroller') ?? (el as HTMLElement)
     const parsedWidths: unknown = JSON.parse((el as HTMLElement).dataset.glideColumnWidth ?? '[]')
     const columnWidths = Array.isArray(parsedWidths)
       ? parsedWidths.filter((width): width is number => typeof width === 'number' && width > 0)
@@ -34,11 +51,10 @@ export async function getGlideGridGeometry(page: Page, testId: string): Promise<
       rowHeight,
       rowMarkerWidth: parseFloat((el as HTMLElement).dataset.rowMarkerWidth ?? '0') || 0,
       columnWidths,
-      scrollLeft: scroller.scrollLeft,
-      scrollTop: scroller.scrollTop,
       boundingBox: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
     }
   })
+  return { ...layout, ...scrollOffsets }
 }
 
 export async function scrollGlideColumnIntoView(

@@ -20,7 +20,7 @@
     "lint:fix": "eslint src e2e --fix && node scripts/check-rust-else.mjs",
     "lint:test-conformance": "eslint -c eslint-test-conformance.config.mjs src/tests e2e",
     "format": "prettier --write src",
-    "typecheck": "tsc --noEmit && cargo check --manifest-path src-tauri/Cargo.toml",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json && cargo check --manifest-path src-tauri/Cargo.toml",
     "clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings",
     "mcp:tauri": "mcp-server-tauri",
     "release:tauri-version": "node scripts/bump-tauri-version.mjs"

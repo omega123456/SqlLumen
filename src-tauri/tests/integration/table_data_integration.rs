@@ -1119,6 +1119,7 @@ mod fetch_cancellation_integration {
 #[cfg(coverage)]
 mod command_wrapper_coverage {
     use super::*;
+    use crate::common::history_polling::wait_for_logged_history;
     use serde::de::DeserializeOwned;
     use serde_json::json;
     use sqllumen_lib::commands::table_data as table_data_commands;
@@ -1457,10 +1458,6 @@ mod command_wrapper_coverage {
         .expect("export should succeed");
     }
 
-    async fn wait_for_history_logging() {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-
     #[tokio::test]
     async fn fetch_table_page_stores_the_page_as_a_table_page_slot() {
         let state = common::test_app_state();
@@ -1527,7 +1524,7 @@ mod command_wrapper_coverage {
         )
         .expect("fetch should succeed");
 
-        wait_for_history_logging().await;
+        assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         // Verify history was logged
         let conn = db.lock().expect("db lock");
@@ -1586,7 +1583,7 @@ mod command_wrapper_coverage {
         )
         .expect("fetch should succeed");
 
-        wait_for_history_logging().await;
+        assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         let conn = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
@@ -1648,7 +1645,7 @@ mod command_wrapper_coverage {
         )
         .expect("fetch should still succeed via coverage stub");
 
-        wait_for_history_logging().await;
+        assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         let conn = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
@@ -1705,8 +1702,6 @@ mod command_wrapper_coverage {
         )
         .expect_err("should fail for missing connection");
 
-        wait_for_history_logging().await;
-
         // fetch_table_data returns early before logging when connection is not found
         // (the pool lookup fails before the impl call), so we expect NO history entry
         // since the error path logs with the session_id fallback
@@ -1757,7 +1752,7 @@ mod command_wrapper_coverage {
         )
         .expect("export should succeed");
 
-        wait_for_history_logging().await;
+        assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         let conn = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
@@ -1817,7 +1812,7 @@ mod command_wrapper_coverage {
         )
         .expect("export should succeed");
 
-        wait_for_history_logging().await;
+        assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         let conn = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
@@ -1871,7 +1866,7 @@ mod command_wrapper_coverage {
         )
         .expect("update should succeed");
 
-        wait_for_history_logging().await;
+        assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         let conn = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
@@ -1930,7 +1925,7 @@ mod command_wrapper_coverage {
         )
         .expect("insert should succeed");
 
-        wait_for_history_logging().await;
+        assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         let conn = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
@@ -1985,7 +1980,7 @@ mod command_wrapper_coverage {
         )
         .expect("delete should succeed");
 
-        wait_for_history_logging().await;
+        assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         let conn = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(

@@ -47,22 +47,19 @@ function setupConnectedState(overrides: Partial<SavedConnection> = {}) {
 
 function setConnectionState(update: Partial<ReturnType<typeof useConnectionStore.getState>>) {
   act(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    useConnectionStore.setState(update as any)
+    useConnectionStore.setState(update)
   })
 }
 
 function setSchemaState(update: Partial<ReturnType<typeof useSchemaStore.getState>>) {
   act(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    useSchemaStore.setState(update as any)
+    useSchemaStore.setState(update)
   })
 }
 
 function setWorkspaceState(update: Partial<ReturnType<typeof useWorkspaceStore.getState>>) {
   act(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    useWorkspaceStore.setState(update as any)
+    useWorkspaceStore.setState(update)
   })
 }
 

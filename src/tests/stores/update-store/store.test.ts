@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ipc } from '../ipc-mock'
-import { useSettingsStore } from '../../stores/settings-store'
-import { useUpdateStore } from '../../stores/update-store'
+import { ipc } from '../../ipc-mock'
+import { useSettingsStore } from '../../../stores/settings-store'
+import { useUpdateStore } from '../../../stores/update-store'
 
 type MockProgressEvent =
   | { event: 'Started'; data?: { contentLength?: number } }
@@ -119,8 +119,7 @@ function restoreWindowProperty<K extends keyof TauriTestWindow>(
 }
 
 function setMockPlatform(platform: 'macos' | 'windows' | 'linux'): void {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ;(window as any).__TAURI_OS_PLUGIN_INTERNALS__ = { platform }
+  Object.assign(window, { __TAURI_OS_PLUGIN_INTERNALS__: { platform } })
 }
 
 describe('useUpdateStore', () => {

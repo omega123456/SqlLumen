@@ -10,6 +10,11 @@ import {
 import * as useElementSizeModule from '../../../../hooks/use-element-size'
 import { GlideDataGrid } from '../../../../components/shared/glide/GlideDataGrid'
 import type { GridHandle } from '../../../../components/shared/glide/glide-grid-types'
+import {
+  installGlideTestViewport,
+  mountGlidePortal,
+  removeGlidePortal,
+} from '../../../helpers/glide-grid-harness'
 
 // DataEditor from @glideapps/glide-data-grid is a sealed ESM export that cannot be replaced
 // via Object.defineProperty or assignment. Tests here use real DataEditor with canvas polyfill
@@ -21,6 +26,58 @@ import type { GridHandle } from '../../../../components/shared/glide/glide-grid-
 // itself is mockable (local module, mutable namespace).
 
 let mockSize = { width: 400, height: 300 }
+
+const FIRST_CELL = { idx: 0, rowIdx: 0 }
+
+const EDITABLE_TEXT_CELL: GridCell = {
+  kind: GridCellKind.Text,
+  data: '1',
+  displayData: '1',
+  allowOverlay: true,
+  readonly: false,
+}
+
+const RealMutationObserver = globalThis.MutationObserver
+
+function OverlayEditorProbe() {
+  return <div data-testid="overlay-editor-probe" />
+}
+
+function overlayEditorRequestingWidth(requestedWidth: number) {
+  return function SizedOverlayEditor() {
+    return (
+      <div
+        data-sqllumen-glide-editor-root="true"
+        data-sqllumen-editor-width={String(requestedWidth)}
+      />
+    )
+  }
+}
+
+async function openOverlayRequestingWidth(requestedWidth: number): Promise<HTMLElement> {
+  installGlideTestViewport()
+  vi.stubGlobal('MutationObserver', RealMutationObserver)
+  const portal = mountGlidePortal()
+  const SizedOverlayEditor = overlayEditorRequestingWidth(requestedWidth)
+  const gridHandle = createRef<GridHandle>()
+  render(
+    <GlideDataGrid
+      ref={gridHandle}
+      columns={[{ title: 'Id', width: 80 }]}
+      rows={[{ id: 1 }]}
+      getCellContent={() => EDITABLE_TEXT_CELL}
+      provideEditor={() => ({ editor: SizedOverlayEditor })}
+    />
+  )
+  act(() => {
+    gridHandle.current?.selectCell(FIRST_CELL, { enableEditor: true, shouldFocusCell: false })
+  })
+  return waitFor(() => {
+    const overlay = portal.querySelector<HTMLElement>('[data-sqllumen-editor-overlay="true"]')
+    if (!overlay) throw new Error('Glide editor overlay is not open yet')
+    return overlay
+  })
+}
 
 const mockMutationObserverObserve = vi.fn()
 const mockMutationObserverDisconnect = vi.fn()
@@ -50,6 +107,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  removeGlidePortal()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -181,33 +239,34 @@ describe('GlideDataGrid', () => {
     vi.useRealTimers()
   })
 
-  it('selectCell with shouldFocusCell and enableEditor options exercises all branches', () => {
-    vi.useFakeTimers()
-    const ref = createRef<GridHandle>()
+  it('focuses the selected cell and opens its editor only when the handle asks for them', async () => {
+    installGlideTestViewport()
+    mountGlidePortal()
+    const gridHandle = createRef<GridHandle>()
     render(
       <GlideDataGrid
-        ref={ref}
+        ref={gridHandle}
         columns={[{ title: 'Id', width: 80 }]}
         rows={[{ id: 1 }]}
-        getCellContent={vi.fn()}
+        getCellContent={() => EDITABLE_TEXT_CELL}
+        provideEditor={() => ({ editor: OverlayEditorProbe })}
       />
     )
 
-    // shouldFocusCell: true triggers editorRef.current?.focus() (line 216)
     act(() => {
-      ref.current?.selectCell({ idx: 0, rowIdx: 0 }, { enableEditor: false, shouldFocusCell: true })
-      vi.runAllTimers()
+      gridHandle.current?.selectCell(FIRST_CELL, { enableEditor: false, shouldFocusCell: true })
     })
 
-    // enableEditor: true triggers openSelectedCellEditor() (line 217)
+    await waitFor(() => {
+      expect(screen.getByRole('gridcell', { selected: true })).toHaveFocus()
+    })
+    expect(screen.queryByTestId('overlay-editor-probe')).not.toBeInTheDocument()
+
     act(() => {
-      ref.current?.selectCell({ idx: 0, rowIdx: 0 }, { enableEditor: true, shouldFocusCell: false })
-      vi.runAllTimers()
+      gridHandle.current?.selectCell(FIRST_CELL, { enableEditor: true, shouldFocusCell: false })
     })
 
-    // No assertion needed — the test verifies these branches run without errors
-    expect(ref.current).not.toBeNull()
-    vi.useRealTimers()
+    expect(await screen.findByTestId('overlay-editor-probe')).toBeInTheDocument()
   })
 
   it('accepts provideEditor and customRenderers props without errors', () => {
@@ -237,38 +296,14 @@ describe('GlideDataGrid', () => {
   })
 
   it('constrains Glide overlay width from the requested editor width', async () => {
-    vi.useFakeTimers()
-    const portal = document.createElement('div')
-    portal.id = 'portal'
-    const overlay = document.createElement('div')
-    overlay.className = 'gdg-d19meir1'
-    const editorRoot = document.createElement('div')
-    editorRoot.setAttribute('data-sqllumen-glide-editor-root', 'true')
-    editorRoot.setAttribute('data-sqllumen-editor-width', '58')
-    overlay.appendChild(editorRoot)
-    portal.appendChild(overlay)
-    document.body.appendChild(portal)
+    const overlay = await openOverlayRequestingWidth(58)
 
-    render(
-      <GlideDataGrid
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
-        getCellContent={vi.fn()}
-      />
-    )
-
-    await act(async () => {
-      vi.runAllTimers()
-      await Promise.resolve()
+    await waitFor(() => {
+      expect(overlay.style.width).toBe('58px')
     })
-
-    expect(overlay.style.width).toBe('58px')
     expect(overlay.style.maxWidth).toBe('58px')
     expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe('58px')
     expect(overlay.style.overflow).toBe('hidden')
-
-    portal.remove()
-    vi.useRealTimers()
   })
 
   it('accepts onCellActivated and onCellDoubleClicked props without errors', () => {
@@ -291,71 +326,23 @@ describe('GlideDataGrid', () => {
   })
 
   it('uses the exact requested overlay width for wider editors', async () => {
-    vi.useFakeTimers()
-    const portal = document.createElement('div')
-    portal.id = 'portal'
-    const overlay = document.createElement('div')
-    overlay.className = 'gdg-d19meir1'
-    const editorRoot = document.createElement('div')
-    editorRoot.setAttribute('data-sqllumen-glide-editor-root', 'true')
-    editorRoot.setAttribute('data-sqllumen-editor-width', '200')
-    overlay.appendChild(editorRoot)
-    portal.appendChild(overlay)
-    document.body.appendChild(portal)
+    const overlay = await openOverlayRequestingWidth(200)
 
-    render(
-      <GlideDataGrid
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
-        getCellContent={vi.fn()}
-      />
-    )
-
-    await act(async () => {
-      vi.runAllTimers()
-      await Promise.resolve()
+    await waitFor(() => {
+      expect(overlay.style.width).toBe('200px')
     })
-
-    expect(overlay.style.width).toBe('200px')
     expect(overlay.style.maxWidth).toBe('200px')
     expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe('200px')
-
-    portal.remove()
-    vi.useRealTimers()
   })
 
   it('supports zero-extra-width editors by honoring their exact requested width', async () => {
-    vi.useFakeTimers()
-    const portal = document.createElement('div')
-    portal.id = 'portal'
-    const overlay = document.createElement('div')
-    overlay.className = 'gdg-d19meir1'
-    const editorRoot = document.createElement('div')
-    editorRoot.setAttribute('data-sqllumen-glide-editor-root', 'true')
-    editorRoot.setAttribute('data-sqllumen-editor-width', '180')
-    overlay.appendChild(editorRoot)
-    portal.appendChild(overlay)
-    document.body.appendChild(portal)
+    const overlay = await openOverlayRequestingWidth(180)
 
-    render(
-      <GlideDataGrid
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
-        getCellContent={vi.fn()}
-      />
-    )
-
-    await act(async () => {
-      vi.runAllTimers()
-      await Promise.resolve()
+    await waitFor(() => {
+      expect(overlay.style.width).toBe('180px')
     })
-
-    expect(overlay.style.width).toBe('180px')
     expect(overlay.style.maxWidth).toBe('180px')
     expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe('180px')
-
-    portal.remove()
-    vi.useRealTimers()
   })
 
   it('passes getCellContent through to be callable', () => {

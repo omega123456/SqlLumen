@@ -1,15 +1,18 @@
 //! Shared helpers for integration tests under `tests/`.
-#![allow(dead_code)]
-// Each integration test binary only uses a subset of helpers; unused items are expected.
+// Coverage builds skip the mock-server suites, so the helpers only they use are unused there.
+#![cfg_attr(coverage, allow(dead_code))]
 
 pub mod blob_step_helpers;
 pub mod column_definition_patch;
 pub mod editor_session_fixtures;
 pub mod fake_credentials;
 pub mod first_packet_reader;
+pub mod history_polling;
 pub mod log_capture;
 pub mod mock_mysql_server;
 pub mod mock_session;
+pub mod polling;
+pub mod result_cache_expiry;
 pub mod schema_index_chunks;
 pub mod silent_listener;
 pub mod table_page_steps;

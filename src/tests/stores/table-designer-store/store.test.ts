@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { ipc } from '../ipc-mock'
-import { useTableDesignerStore } from '../../stores/table-designer-store'
-import type { TableDesignerSchema } from '../../types/schema'
+import { ipc } from '../../ipc-mock'
+import { useTableDesignerStore } from '../../../stores/table-designer-store'
+import type { TableDesignerSchema } from '../../../types/schema'
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T

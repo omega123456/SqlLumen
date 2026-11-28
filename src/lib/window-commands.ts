@@ -30,10 +30,15 @@ export async function syncNativeTheme(preference: WindowThemePreference): Promis
   }
 }
 
+export function markWindowBackdrop(backdrop: WindowBackdrop): void {
+  const root = document.documentElement
+  root.classList.toggle('mica', backdrop === 'mica')
+  root.dataset.backdrop = backdrop
+}
+
 export async function applyWindowBackdrop(): Promise<void> {
   try {
-    const backdrop = await getWindowBackdrop()
-    document.documentElement.classList.toggle('mica', backdrop === 'mica')
+    markWindowBackdrop(await getWindowBackdrop())
   } catch (error) {
     logFrontend('warn', `get_window_backdrop failed: ${String(error)}`)
   }

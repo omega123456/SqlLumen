@@ -18,25 +18,23 @@ import {
   onModelConnectionChange,
 } from '../../../components/query-editor/completion-service'
 import { EntityContextType } from 'dt-sql-parser'
+import type { CompletionService, ICompletionItem } from 'monaco-sql-languages'
 import type { NodeType } from '../../../types/schema'
 
 // ---------------------------------------------------------------------------
 // Helpers for working with completion items
 // ---------------------------------------------------------------------------
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyItem = any
+type CompletionServiceArguments = Parameters<CompletionService>
+type CompletionResult = Awaited<ReturnType<CompletionService>>
 
-function getLabel(item: AnyItem): string {
+function getLabel(item: ICompletionItem): string {
   if (typeof item.label === 'string') return item.label
-  if (item.label && typeof item.label === 'object' && 'label' in item.label) {
-    return item.label.label
-  }
-  return String(item.label)
+  return item.label.label
 }
 
-function unwrapResult(items: AnyItem): AnyItem[] {
-  return Array.isArray(items) ? items : items.suggestions
+function unwrapResult(result: CompletionResult): ICompletionItem[] {
+  return Array.isArray(result) ? result : result.suggestions
 }
 
 // ---------------------------------------------------------------------------
@@ -148,19 +146,19 @@ function buildEntityWithAlias(
 async function callService(
   text: string,
   position: { lineNumber: number; column: number },
-  suggestions: AnyItem | null,
-  entities: AnyItem | null = null,
+  suggestions: unknown,
+  entities: unknown = null,
   triggerChar?: string,
-  snippets?: AnyItem,
+  snippets?: CompletionServiceArguments[5],
   uri = 'inmemory://model/1'
-): Promise<AnyItem[]> {
+): Promise<ICompletionItem[]> {
   const model = createMockModel(text, uri)
   const result = await completionService(
-    model as AnyItem,
-    position as AnyItem,
-    ctx(triggerChar) as AnyItem,
-    suggestions,
-    entities,
+    model as unknown as CompletionServiceArguments[0],
+    position as CompletionServiceArguments[1],
+    ctx(triggerChar) as CompletionServiceArguments[2],
+    suggestions as CompletionServiceArguments[3],
+    entities as CompletionServiceArguments[4],
     snippets
   )
   return unwrapResult(result)
@@ -397,7 +395,7 @@ describe('Model-URI registry', () => {
     expect(labels).toContain('SELECT')
     expect(labels).toContain('SET')
     // No schema items since no connectionId
-    const tableItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Class)
+    const tableItems = items.filter((i) => i.kind === languages.CompletionItemKind.Class)
     expect(tableItems).toHaveLength(0)
   })
 
@@ -409,7 +407,7 @@ describe('Model-URI registry', () => {
     mockGetCache().mockReturnValue(READY_CACHE)
     const items = await callService('SE', pos(1, 3), buildSuggestions({ keywords: ['SELECT'] }))
     // No schema items since no connectionId after reset
-    const moduleItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Module)
+    const moduleItems = items.filter((i) => i.kind === languages.CompletionItemKind.Module)
     expect(moduleItems).toHaveLength(0)
   })
 })
@@ -422,7 +420,7 @@ describe('completionService — no connectionId', () => {
       buildSuggestions({ keywords: ['SELECT', 'SET'] })
     )
     expect(items).toHaveLength(2)
-    expect(items.every((i: AnyItem) => i.kind === languages.CompletionItemKind.Keyword)).toBe(true)
+    expect(items.every((i) => i.kind === languages.CompletionItemKind.Keyword)).toBe(true)
     expect(items.map(getLabel)).toEqual(['SELECT', 'SET'])
   })
 })
@@ -466,7 +464,7 @@ describe('completionService — parse-failure fallback', () => {
     expect(labels).toContain('SELECT')
     expect(labels).toContain('FROM')
     // No schema items
-    const classItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Class)
+    const classItems = items.filter((i) => i.kind === languages.CompletionItemKind.Class)
     expect(classItems).toHaveLength(0)
   })
 
@@ -535,7 +533,7 @@ describe('completionService — keyword suggestions', () => {
       pos(1, 3),
       buildSuggestions({ keywords: ['SELECT', 'SET', 'SHOW'] })
     )
-    const kwItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Keyword)
+    const kwItems = items.filter((i) => i.kind === languages.CompletionItemKind.Keyword)
     const labels = kwItems.map(getLabel)
     expect(labels).toContain('SELECT')
     expect(labels).toContain('SET')
@@ -556,7 +554,7 @@ describe('completionService — database suggestions', () => {
         keywords: [],
       })
     )
-    const dbItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Module)
+    const dbItems = items.filter((i) => i.kind === languages.CompletionItemKind.Module)
     expect(dbItems.map(getLabel)).toContain('app_db')
     expect(dbItems.map(getLabel)).toContain('analytics_db')
   })
@@ -597,13 +595,11 @@ describe('completionService — table suggestions', () => {
     )
 
     const dbItems = items.filter(
-      (item: AnyItem) =>
+      (item) =>
         item.kind === languages.CompletionItemKind.Module &&
         ['app_db', 'analytics_db'].includes(getLabel(item))
     )
-    const keywordItems = items.filter(
-      (item: AnyItem) => item.kind === languages.CompletionItemKind.Keyword
-    )
+    const keywordItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
 
     expect(dbItems.length).toBeGreaterThan(0)
     expect(keywordItems.length).toBeGreaterThan(0)
@@ -637,7 +633,7 @@ describe('completionService — table suggestions', () => {
       })
     )
 
-    const tableItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Class)
+    const tableItems = items.filter((i) => i.kind === languages.CompletionItemKind.Class)
     const labels = tableItems.map(getLabel)
     expect(labels).toContain('users')
     expect(labels).toContain('products')
@@ -670,14 +666,12 @@ describe('completionService — table suggestions', () => {
     expect(labels).toContain('events')
 
     const firstSchema = items.find(
-      (item: AnyItem) =>
+      (item) =>
         [languages.CompletionItemKind.Module, languages.CompletionItemKind.Class].includes(
           item.kind
         ) && ['analytics_db', 'app_db', 'events'].includes(getLabel(item))
     )
-    const firstKeyword = items.find(
-      (item: AnyItem) => item.kind === languages.CompletionItemKind.Keyword
-    )
+    const firstKeyword = items.find((item) => item.kind === languages.CompletionItemKind.Keyword)
 
     expect(firstSchema?.sortText).toMatch(/^0_/)
     expect(firstKeyword?.sortText).toMatch(/^2_/)
@@ -756,7 +750,7 @@ describe('completionService — column suggestions scoped', () => {
       }),
       entities
     )
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
     // Should include columns from 'users' table only
     expect(labels).toContain('id')
@@ -782,7 +776,7 @@ describe('completionService — column suggestions scoped', () => {
       }),
       entities
     )
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
     // Should include columns from analytics_db.events
     expect(labels).toContain('event_id')
@@ -808,7 +802,7 @@ describe('completionService — column suggestions broad fallback', () => {
       }),
       []
     )
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
     // Should include columns from all tables
     expect(labels).toContain('id')
@@ -832,7 +826,7 @@ describe('completionService — column suggestions broad fallback', () => {
     )
 
     const labels = items.map(getLabel)
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
 
     expect(labels).toContain('FROM')
     expect(colItems).toHaveLength(0)
@@ -853,7 +847,7 @@ describe('completionService — column suggestions broad fallback', () => {
     )
 
     const labels = items.map(getLabel)
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
 
     expect(labels).toContain('FROM')
     expect(colItems).toHaveLength(0)
@@ -874,7 +868,7 @@ describe('completionService — column suggestions broad fallback', () => {
     )
 
     const labels = items.map(getLabel)
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
 
     expect(labels).toContain('FROM')
     expect(colItems).toHaveLength(0)
@@ -904,7 +898,7 @@ describe('completionService — column suggestions broad fallback', () => {
       null
     )
 
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
 
     expect(labels).toContain('id')
@@ -1046,7 +1040,7 @@ describe('completionService — column suggestions broad fallback', () => {
       null
     )
 
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
 
     expect(labels).toContain('event_id')
@@ -1079,7 +1073,7 @@ describe('completionService — column suggestions broad fallback', () => {
       null
     )
 
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
 
     expect(labels).toContain('id')
@@ -1103,7 +1097,7 @@ describe('completionService — function suggestions', () => {
         keywords: [],
       })
     )
-    const fnItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Function)
+    const fnItems = items.filter((i) => i.kind === languages.CompletionItemKind.Function)
     expect(fnItems.map(getLabel)).toContain('get_user_count')
     // PROCEDURE should NOT be included in FUNCTION context
     expect(fnItems.map(getLabel)).not.toContain('sp_cleanup')
@@ -1123,7 +1117,7 @@ describe('completionService — function suggestions', () => {
     )
 
     const fnLabels = items
-      .filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Function)
+      .filter((i) => i.kind === languages.CompletionItemKind.Function)
       .map(getLabel)
 
     expect(fnLabels).toContain('get_user_count')
@@ -1146,7 +1140,7 @@ describe('completionService — function suggestions', () => {
     )
 
     const fnLabels = items
-      .filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Function)
+      .filter((i) => i.kind === languages.CompletionItemKind.Function)
       .map(getLabel)
 
     expect(fnLabels).not.toContain('BETWEEN')
@@ -1170,13 +1164,12 @@ describe('completionService — procedure suggestions', () => {
     )
     // Procedures use Module kind per the implementation
     const procItems = items.filter(
-      (i: AnyItem) => i.kind === languages.CompletionItemKind.Module && getLabel(i) === 'sp_cleanup'
+      (i) => i.kind === languages.CompletionItemKind.Module && getLabel(i) === 'sp_cleanup'
     )
     expect(procItems).toHaveLength(1)
     // FUNCTION should NOT be included
     const fnItems = items.filter(
-      (i: AnyItem) =>
-        i.kind === languages.CompletionItemKind.Function && getLabel(i) === 'get_user_count'
+      (i) => i.kind === languages.CompletionItemKind.Function && getLabel(i) === 'get_user_count'
     )
     expect(fnItems).toHaveLength(0)
   })
@@ -1634,8 +1627,8 @@ describe('completionService — parse fallback statement-aware routine filtering
     const schemaLabels = ['app_db', 'analytics_db', 'sp_cleanup']
     const keywordLabels = ['SELECT']
 
-    const schemaItems = items.filter((item: AnyItem) => schemaLabels.includes(getLabel(item)))
-    const keywordItems = items.filter((item: AnyItem) => keywordLabels.includes(getLabel(item)))
+    const schemaItems = items.filter((item) => schemaLabels.includes(getLabel(item)))
+    const keywordItems = items.filter((item) => keywordLabels.includes(getLabel(item)))
 
     expect(schemaItems.map(getLabel)).toEqual(expect.arrayContaining(schemaLabels))
     expect(keywordItems.map(getLabel)).toEqual(expect.arrayContaining(keywordLabels))
@@ -1746,9 +1739,7 @@ describe('completionService — snippet handling', () => {
       undefined,
       snippets
     )
-    const snippetItems = items.filter(
-      (i: AnyItem) => i.kind === languages.CompletionItemKind.Snippet
-    )
+    const snippetItems = items.filter((i) => i.kind === languages.CompletionItemKind.Snippet)
     expect(snippetItems).toHaveLength(1)
     expect(getLabel(snippetItems[0])).toBe('SELECT statement')
     expect(snippetItems[0].insertText).toBe('SELECT ${1:columns} FROM ${2:table}')
@@ -1777,9 +1768,7 @@ describe('completionService — snippet handling', () => {
       undefined,
       snippets
     )
-    const snippetItems = items.filter(
-      (i: AnyItem) => i.kind === languages.CompletionItemKind.Snippet
-    )
+    const snippetItems = items.filter((i) => i.kind === languages.CompletionItemKind.Snippet)
     expect(snippetItems).toHaveLength(1)
     expect(snippetItems[0].insertText).toBe(
       'INSERT INTO ${1:table}\n(${2:columns})\nVALUES (${3:values})'
@@ -2177,14 +2166,14 @@ describe('completionService — context-aware ranking', () => {
     )
 
     // Column items should have '0_' prefix
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     expect(colItems.length).toBeGreaterThan(0)
     for (const col of colItems) {
       expect(col.sortText).toMatch(/^0_/)
     }
 
     // Keyword items should have '2_' prefix
-    const kwItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Keyword)
+    const kwItems = items.filter((i) => i.kind === languages.CompletionItemKind.Keyword)
     expect(kwItems.length).toBeGreaterThan(0)
     for (const kw of kwItems) {
       expect(kw.sortText).toMatch(/^2_/)
@@ -2212,14 +2201,14 @@ describe('completionService — context-aware ranking', () => {
     )
 
     // Table items should have '0_' prefix in table-reference context
-    const tableItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Class)
+    const tableItems = items.filter((i) => i.kind === languages.CompletionItemKind.Class)
     expect(tableItems.length).toBeGreaterThan(0)
     for (const table of tableItems) {
       expect(table.sortText).toMatch(/^0_/)
     }
 
     // Keyword items should rank below schema in table-reference context
-    const kwItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Keyword)
+    const kwItems = items.filter((i) => i.kind === languages.CompletionItemKind.Keyword)
     expect(kwItems.length).toBeGreaterThan(0)
     for (const kw of kwItems) {
       expect(kw.sortText).toMatch(/^2_/)
@@ -2242,8 +2231,8 @@ describe('completionService — context-aware ranking', () => {
     const schemaLabels = ['app_db', 'analytics_db', 'sp_cleanup']
     const keywordLabels = ['ARCHIVE', 'CONNECT', 'COUNT']
 
-    const schemaItems = items.filter((item: AnyItem) => schemaLabels.includes(getLabel(item)))
-    const kwItems = items.filter((item: AnyItem) => keywordLabels.includes(getLabel(item)))
+    const schemaItems = items.filter((item) => schemaLabels.includes(getLabel(item)))
+    const kwItems = items.filter((item) => keywordLabels.includes(getLabel(item)))
 
     expect(schemaItems.map(getLabel)).toEqual(expect.arrayContaining(schemaLabels))
     expect(kwItems.map(getLabel)).toEqual(expect.arrayContaining(keywordLabels))
@@ -2303,19 +2292,19 @@ describe('completionService — context-aware ranking', () => {
     )
 
     // Column items → '0_'
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     for (const col of colItems) {
       expect(col.sortText).toMatch(/^0_/)
     }
 
     // Function items → '1_' (neutral schema)
-    const fnItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Function)
+    const fnItems = items.filter((i) => i.kind === languages.CompletionItemKind.Function)
     for (const fn of fnItems) {
       expect(fn.sortText).toMatch(/^1_/)
     }
 
     // Keyword items → '2_'
-    const kwItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Keyword)
+    const kwItems = items.filter((i) => i.kind === languages.CompletionItemKind.Keyword)
     for (const kw of kwItems) {
       expect(kw.sortText).toMatch(/^2_/)
     }
@@ -2357,15 +2346,8 @@ describe('completionService — parse-failure fallback while cache is unavailabl
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue({ ...EMPTY_CACHE, status: 'loading' })
 
-    let pendingResolved = false
-    mockGetPendingLoad().mockReturnValueOnce(
-      new Promise<void>((resolve) => {
-        setTimeout(() => {
-          pendingResolved = true
-          resolve()
-        }, 25)
-      })
-    )
+    const neverSettlingLoad = new Promise<void>(() => undefined)
+    mockGetPendingLoad().mockReturnValueOnce(neverSettlingLoad)
 
     const items = await callService(
       'SELECT ',
@@ -2375,7 +2357,6 @@ describe('completionService — parse-failure fallback while cache is unavailabl
     const labels = items.map(getLabel)
 
     expect(mockGetPendingLoad()).not.toHaveBeenCalled()
-    expect(pendingResolved).toBe(false)
     expect(labels).toContain('SELECT')
     expect(labels).toContain('UPDATE')
     expect(labels).not.toContain('Loading schema...')
@@ -2434,7 +2415,7 @@ describe('completionService — empty keywords fallback', () => {
     // All should be keyword or function items
     expect(
       items.every(
-        (i: AnyItem) =>
+        (i) =>
           i.kind === languages.CompletionItemKind.Keyword ||
           i.kind === languages.CompletionItemKind.Function
       )
@@ -2499,7 +2480,7 @@ describe('completionService — dot notation (db.table.)', () => {
     )
     // Dot notation returns empty (no match), so normal column flow takes over.
     // With no scoped tables (entities is null), broad fallback returns all columns.
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     expect(colItems.length).toBeGreaterThan(0)
   })
 
@@ -2575,13 +2556,11 @@ describe('completionService — dot notation (db.table.)', () => {
 
     const items = await callService('SELECT * FROM ', pos(1, 15), null)
     const dbItems = items.filter(
-      (item: AnyItem) =>
+      (item) =>
         item.kind === languages.CompletionItemKind.Module &&
         ['app_db', 'analytics_db'].includes(getLabel(item))
     )
-    const keywordItems = items.filter(
-      (item: AnyItem) => item.kind === languages.CompletionItemKind.Keyword
-    )
+    const keywordItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
 
     expect(dbItems.length).toBeGreaterThan(0)
     expect(keywordItems.length).toBeGreaterThan(0)
@@ -2634,19 +2613,13 @@ describe('completionService — dot notation (db.table.)', () => {
     expect(labels).toContain('events')
     expect(labels).not.toContain('users')
 
-    const databaseItems = items.filter(
-      (item: AnyItem) => item.kind === languages.CompletionItemKind.Module
-    )
-    const tableItems = items.filter(
-      (item: AnyItem) => item.kind === languages.CompletionItemKind.Class
-    )
-    const keywordItems = items.filter(
-      (item: AnyItem) => item.kind === languages.CompletionItemKind.Keyword
-    )
+    const databaseItems = items.filter((item) => item.kind === languages.CompletionItemKind.Module)
+    const tableItems = items.filter((item) => item.kind === languages.CompletionItemKind.Class)
+    const keywordItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
 
-    expect(databaseItems.every((item: AnyItem) => item.sortText.startsWith('0_'))).toBe(true)
-    expect(tableItems.every((item: AnyItem) => item.sortText.startsWith('0_'))).toBe(true)
-    expect(keywordItems.every((item: AnyItem) => item.sortText.startsWith('2_'))).toBe(true)
+    expect(databaseItems.every((item) => item.sortText.startsWith('0_'))).toBe(true)
+    expect(tableItems.every((item) => item.sortText.startsWith('0_'))).toBe(true)
+    expect(keywordItems.every((item) => item.sortText.startsWith('2_'))).toBe(true)
   })
 
   it('FROM ignores defaultDatabase during parse fallback when no tree node is selected', async () => {
@@ -2893,7 +2866,7 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
       }),
       entities
     )
-    const colItems = items.filter((i: AnyItem) => i.kind === languages.CompletionItemKind.Field)
+    const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
     // activeDatabase is db_beta, so db_beta.users columns should come first
     expect(labels).toContain('beta_id')
@@ -2990,10 +2963,10 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
 })
 
 describe('backtick quoting (editor.autocompleteBackticks)', () => {
-  function assertQuotedItem(item: AnyItem, rawName: string): void {
+  function assertQuotedItem(item: ICompletionItem | undefined, rawName: string): void {
     expect(item).toBeDefined()
-    expect(item.insertText).toBe('`' + rawName + '`')
-    expect((item as AnyItem).filterText).toBe(rawName)
+    expect(item?.insertText).toBe('`' + rawName + '`')
+    expect(item?.filterText).toBe(rawName)
   }
 
   beforeEach(() => {
@@ -3006,7 +2979,7 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
       connectionStates: {
         'conn-1': { selectedNodeId: 'database:app_db:' },
       },
-    } as AnyItem)
+    })
     mockParseNodeId().mockImplementation((nodeId: string) => {
       const [type, database, name] = nodeId.split(':')
       return { type: type as NodeType, database: database ?? '', name: name ?? '' }
@@ -3094,7 +3067,7 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
     const kwItem = items.find((i) => getLabel(i) === 'SELECT')
     expect(kwItem).toBeDefined()
     expect(kwItem!.insertText).toBe('SELECT')
-    expect((kwItem as AnyItem).filterText).toBeUndefined()
+    expect(kwItem?.filterText).toBeUndefined()
   })
 
   it('escapes internal backticks in identifier names', async () => {
@@ -3125,7 +3098,7 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
     const tblItem = items.find((i) => getLabel(i) === 'weird`table')
     expect(tblItem).toBeDefined()
     expect(tblItem!.insertText).toBe('`weird``table`')
-    expect((tblItem as AnyItem).filterText).toBe('weird`table')
+    expect(tblItem?.filterText).toBe('weird`table')
   })
 
   it('does NOT wrap items when quoteIdentifiers is false (default)', async () => {
@@ -3143,6 +3116,6 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
     const tableItem = items.find((i) => getLabel(i) === 'users')
     expect(tableItem).toBeDefined()
     expect(tableItem!.insertText).toBeUndefined()
-    expect((tableItem as AnyItem).filterText).toBeUndefined()
+    expect(tableItem?.filterText).toBeUndefined()
   })
 })

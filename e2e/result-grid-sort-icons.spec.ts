@@ -6,6 +6,7 @@ import {
   waitForApp,
   waitForResultGrid,
 } from './helpers'
+import { monacoEditor } from './query-editor-helpers'
 
 function activePanel(page: Page) {
   return page.locator('[data-testid="workspace-panel"][data-active="true"]')
@@ -18,7 +19,7 @@ async function openQueryEditorWithResults(page: Page) {
     timeout: APP_READY_MS,
   })
 
-  const editorSurface = activePanel(page).locator('.monaco-editor').first()
+  const editorSurface = monacoEditor(activePanel(page))
   await expect(editorSurface).toBeVisible({ timeout: APP_READY_MS })
   await editorSurface.click({ position: { x: 160, y: 40 } })
   await page.keyboard.type('SELECT * FROM users;')

@@ -12,6 +12,7 @@ import {
   waitForTableDataGrid,
   waitForApp,
 } from './helpers'
+import { monacoEditor } from './query-editor-helpers'
 
 function activePanel(page: Page) {
   return page.locator('[data-testid="workspace-panel"][data-active="true"]')
@@ -707,7 +708,7 @@ for (const route of JSON_FORM_ROUTES) {
 
     await activePanel(page).getByTestId('view-mode-form').click()
     await expect(formView).toBeVisible({ timeout: APP_READY_MS })
-    await expect(formView.locator('.monaco-editor').first()).toBeVisible({
+    await expect(monacoEditor(formView)).toBeVisible({
       timeout: APP_READY_MS,
     })
     expect(pageErrors).toEqual([])

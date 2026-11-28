@@ -11,6 +11,7 @@ import {
   overrideSavedConnections,
   waitForApp,
 } from './helpers'
+import { getGridScroller, readGridScrollOffsets } from './glide-grid-helpers'
 import {
   PLAYWRIGHT_MOCK_CONNECTION,
   STAGING_MOCK_CONNECTION,
@@ -172,23 +173,17 @@ async function activateWorkspaceTab(page: Page, tabId: string): Promise<void> {
 }
 
 async function scrollGrid(grid: Locator, deltaY: number): Promise<number> {
-  await grid.evaluate((element, scrollBy) => {
-    const scroller = element.querySelector<HTMLElement>('.dvn-scroller') ?? (element as HTMLElement)
+  await getGridScroller(grid).evaluate((scroller, scrollBy) => {
     scroller.scrollTop = scrollBy
     scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
   }, deltaY)
 
-  return grid.evaluate((element) => {
-    const scroller = element.querySelector<HTMLElement>('.dvn-scroller') ?? (element as HTMLElement)
-    return scroller.scrollTop
-  })
+  return getGridScrollTop(grid)
 }
 
 async function getGridScrollTop(grid: Locator): Promise<number> {
-  return grid.evaluate((element) => {
-    const scroller = element.querySelector<HTMLElement>('.dvn-scroller') ?? (element as HTMLElement)
-    return scroller.scrollTop
-  })
+  const scrollOffsets = await readGridScrollOffsets(grid)
+  return scrollOffsets.scrollTop
 }
 
 test.describe('Workspace tab persistence', () => {

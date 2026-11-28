@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { ipc } from '../ipc-mock'
-import { useAiStore } from '../../stores/ai-store'
-import type { TabAiState } from '../../stores/ai-store'
-import { useQueryStore } from '../../stores/query-store'
-import type { TabStatus } from '../../stores/query-store'
-import { useAiFeedbackStore } from '../../stores/ai-feedback-store'
-import { useSchemaIndexStore } from '../../stores/schema-index-store'
-import { useSettingsStore } from '../../stores/settings-store'
-import { useToastStore, _resetToastTimeoutsForTests } from '../../stores/toast-store'
+import { ipc } from '../../ipc-mock'
+import { useAiStore } from '../../../stores/ai-store'
+import type { TabAiState } from '../../../stores/ai-store'
+import { useQueryStore } from '../../../stores/query-store'
+import type { TabStatus } from '../../../stores/query-store'
+import { useAiFeedbackStore } from '../../../stores/ai-feedback-store'
+import { useSchemaIndexStore } from '../../../stores/schema-index-store'
+import { useSettingsStore } from '../../../stores/settings-store'
+import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 
 const defaultSettings: Record<string, string> = {
   'ai.endpoint': 'http://localhost:11434/v1',

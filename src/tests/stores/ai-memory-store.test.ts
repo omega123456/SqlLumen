@@ -192,8 +192,9 @@ describe('initAiMemoryStore', () => {
       settings: { 'ai.embeddingModel': 'model-b' },
     } as never)
 
-    await new Promise((r) => setTimeout(r, 50))
-    expect(ipc.calls('reembed_all_memories')).toHaveLength(1)
+    await vi.waitFor(() => {
+      expect(ipc.calls('reembed_all_memories')).toHaveLength(1)
+    })
   })
 
   it('model change does not trigger when new model is null', async () => {
@@ -209,7 +210,6 @@ describe('initAiMemoryStore', () => {
 
     useSettingsStore.setState({ settings: {} } as never)
 
-    await new Promise((r) => setTimeout(r, 50))
     expect(ipc.calls('reembed_all_memories')).toHaveLength(0)
   })
 
@@ -229,14 +229,15 @@ describe('initAiMemoryStore', () => {
       settings: { 'ai.embeddingModel': 'model-d' },
     } as never)
 
-    await new Promise((r) => setTimeout(r, 50))
-    const logCalls = ipc.payloads('log_frontend')
-    const hasReembedError = logCalls.some(
-      (call) =>
-        (call as Record<string, unknown>)?.level === 'error' &&
-        String((call as Record<string, unknown>)?.message ?? '').includes('Re-embed failed')
-    )
-    expect(hasReembedError).toBe(true)
+    await vi.waitFor(() => {
+      const logCalls = ipc.payloads('log_frontend')
+      const hasReembedError = logCalls.some(
+        (call) =>
+          (call as Record<string, unknown>)?.level === 'error' &&
+          String((call as Record<string, unknown>)?.message ?? '').includes('Re-embed failed')
+      )
+      expect(hasReembedError).toBe(true)
+    })
   })
 })
 

@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { ipc } from '../ipc-mock'
+import { ipc } from '../../ipc-mock'
 import {
   useQueryStore,
   isEditableSelectSql,
   activeQuerySurfaceRef,
   querySurfaceRef,
   type SingleResultState,
-} from '../../stores/query-store'
-import { useToastStore } from '../../stores/toast-store'
-import { retryViewChange, retryWindow } from '../../stores/data-view/view-actions'
+} from '../../../stores/query-store'
+import { useToastStore } from '../../../stores/toast-store'
+import { retryViewChange, retryWindow } from '../../../stores/data-view/view-actions'
 import type {
   QueryTableEditInfo,
   TableDataColumnMeta,
@@ -16,7 +16,7 @@ import type {
   FilterCondition,
   ResultWindow,
   SetResultViewResult,
-} from '../../types/schema'
+} from '../../../types/schema'
 import {
   flat,
   firstWindowFor,
@@ -25,13 +25,13 @@ import {
   windowedItem,
   windowedResponse,
   withRows,
-} from '../helpers/query-test-utils'
+} from '../../helpers/query-test-utils'
 import { act } from '@testing-library/react'
 import {
   getResultSurface,
   requestVisibleRange,
   seedResultWindow,
-} from '../../lib/result-window-cache'
+} from '../../../lib/result-window-cache'
 import {
   QUERY_STORE_EDIT_COMMANDS,
   executeAndAnalyze,
@@ -45,7 +45,7 @@ import {
   overrideNamedCommands,
   registerQueryEditStoreSetup,
   resultWith,
-} from '../helpers/query-store-fixtures'
+} from '../../helpers/query-store-fixtures'
 
 registerQueryEditStoreSetup()
 
@@ -925,7 +925,7 @@ describe('useQueryStore — executeQuery background analysis', () => {
   })
 
   it('discards stale analysis when queryId has changed', async () => {
-    let analysisResolve: ((tables: unknown[]) => void) | null = null
+    const analysisResolvers: Array<(tables: unknown[]) => void> = []
     overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
       if (cmd === 'execute_query') {
         return {
@@ -942,7 +942,7 @@ describe('useQueryStore — executeQuery background analysis', () => {
       if (cmd === 'analyze_query_for_edit') {
         // Return a promise that we control
         return new Promise((resolve) => {
-          analysisResolve = resolve
+          analysisResolvers.push(resolve)
         })
       }
       if (cmd === 'evict_results') return null
@@ -951,15 +951,13 @@ describe('useQueryStore — executeQuery background analysis', () => {
 
     // Execute first query — analysis starts
     await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM users')
-    const firstResolve = analysisResolve!
-    // Clear analysisResolve so second executeQuery produces a new one
-    analysisResolve = null // eslint-disable-line no-useless-assignment
+    const [resolveFirstAnalysis] = analysisResolvers
 
     // Execute second query — new analysis starts, queryId changes
     await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM orders')
 
     // Now resolve the FIRST analysis — it should be discarded because queryId changed
-    firstResolve(mockAnalyzeResult)
+    resolveFirstAnalysis(mockAnalyzeResult)
     await flushMicrotasks()
 
     // The metadata should either be empty (from second query whose analysis hasn't resolved)

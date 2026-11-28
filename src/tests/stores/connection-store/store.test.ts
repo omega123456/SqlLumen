@@ -1,22 +1,22 @@
-import { resultWith } from '../helpers/query-store-fixtures'
+import { resultWith } from '../../helpers/query-store-fixtures'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   isConnectionOfProfile,
   useConnectionStore,
   _resetListenersSetup,
-} from '../../stores/connection-store'
-import { useWorkspaceStore } from '../../stores/workspace-store'
-import { resetWorkspaceStore, seedVisibleConnection } from '../helpers/workspace-test-utils'
-import { useQueryStore, querySurfaceRef } from '../../stores/query-store'
-import { useTableDataStore } from '../../stores/table-data-store'
-import { useObjectEditorStore } from '../../stores/object-editor-store'
-import { ipc, expectToast } from '../ipc-mock'
-import type { ActiveConnection, SavedConnection, ConnectionGroup } from '../../types/connection'
-import { useToastStore, _resetToastTimeoutsForTests } from '../../stores/toast-store'
-import { makeTabState } from '../helpers/query-test-utils'
-import { makeTableDataTabState } from '../helpers/table-data-test-utils'
-import { makeTableColumnMeta } from '../helpers/column-meta-fixtures'
-import { tableEditTargetOf } from '../../stores/table-data-store/table-data-edit-target'
+} from '../../../stores/connection-store'
+import { useWorkspaceStore } from '../../../stores/workspace-store'
+import { resetWorkspaceStore, seedVisibleConnection } from '../../helpers/workspace-test-utils'
+import { useQueryStore, querySurfaceRef } from '../../../stores/query-store'
+import { useTableDataStore } from '../../../stores/table-data-store'
+import { useObjectEditorStore } from '../../../stores/object-editor-store'
+import { ipc, expectToast } from '../../ipc-mock'
+import type { ActiveConnection, SavedConnection, ConnectionGroup } from '../../../types/connection'
+import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
+import { makeTabState } from '../../helpers/query-test-utils'
+import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
+import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { tableEditTargetOf } from '../../../stores/table-data-store/table-data-edit-target'
 
 /**
  * Tests for connection-store: close-connection guard with dirty non-active query results.
@@ -484,7 +484,7 @@ describe('useConnectionStore — Process List integration', () => {
     // Open processlist tab and set some state
     useWorkspaceStore.getState().openProcessListTab('session-1')
 
-    const { useProcessListStore } = await import('../../stores/processlist-store')
+    const { useProcessListStore } = await import('../../../stores/processlist-store')
     useProcessListStore.setState({
       rowsByConnection: {
         'session-1': [

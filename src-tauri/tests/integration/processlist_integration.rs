@@ -12,6 +12,8 @@ use sqllumen_lib::commands::processlist::{get_processlist_impl, kill_queries_imp
 use sqllumen_lib::db::ssl_mode::SslMode;
 
 #[cfg(not(coverage))]
+use crate::common::history_polling::wait_for_logged_history;
+#[cfg(not(coverage))]
 use crate::common::mock_mysql_server::{MockCell, MockColumnDef, MockMySqlServer, MockQueryStep};
 #[cfg(not(coverage))]
 use opensrv_mysql::{ColumnFlags, ColumnType, ErrorKind};
@@ -477,7 +479,10 @@ async fn test_kill_queries_uses_rds_stored_procedure() {
             .contains("Used mysql.rds_kill")
     );
 
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(
+        wait_for_logged_history(&state.db).await,
+        "history entry logged"
+    );
     let page = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {

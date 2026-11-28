@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use crate::common::result_cache_expiry::wait_for_ttl_expiry;
+
 /// Helper: build a minimal `StoredResult` for testing.
 fn stub_result(query_id: &str) -> StoredResult {
     StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
@@ -119,10 +121,10 @@ fn ttl_expired_entry_creates_spill_file() {
         vec![stub_result("q1")],
     );
 
-    // Wait for TTL to expire
-    thread::sleep(Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the one-second TTL evicts the entry"
+    );
 
     // Spill file should exist
     let spill_path = cache.spill_file_path("conn1", "tab1");
@@ -146,10 +148,10 @@ fn cache_miss_rewarms_from_spill_file() {
         vec![stub_result("q1")],
     );
 
-    // Wait for TTL to expire
-    thread::sleep(Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the one-second TTL evicts the entry"
+    );
 
     // Entry should be evicted from moka but spill file exists
     assert_eq!(cache.entry_count(), 0);
@@ -185,10 +187,10 @@ fn rewarmed_data_preserves_number_types() {
         vec![stub_result_with_numbers("q-nums")],
     );
 
-    // Wait for TTL to expire
-    thread::sleep(Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the one-second TTL evicts the entry"
+    );
 
     // Re-warm
     let entry = cache
@@ -222,10 +224,10 @@ fn known_key_no_spill_file_returns_expired() {
         vec![stub_result("q1")],
     );
 
-    // Wait for TTL to expire
-    thread::sleep(Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the one-second TTL evicts the entry"
+    );
 
     // Delete the spill file manually
     let spill_path = cache.spill_file_path("conn1", "tab1");
@@ -263,10 +265,10 @@ fn remove_with_spill_cleanup_deletes_spill_file() {
         vec![stub_result("q1")],
     );
 
-    // Wait for TTL to expire (creates spill file)
-    thread::sleep(Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the one-second TTL evicts the entry"
+    );
 
     let spill_path = cache.spill_file_path("conn1", "tab1");
     assert!(spill_path.exists());
@@ -408,10 +410,10 @@ fn stale_spill_deleted_on_overwrite() {
         vec![stub_result("q1")],
     );
 
-    // Wait for TTL to expire (creates spill file)
-    thread::sleep(Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the one-second TTL evicts the entry"
+    );
 
     let spill_path = cache.spill_file_path("conn1", "tab1");
     assert!(
@@ -620,9 +622,10 @@ fn drop_cleans_up_current_session_spill_directory() {
             sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
             vec![stub_result("q1")],
         );
-        thread::sleep(Duration::from_millis(1500));
-        cache.run_pending_tasks();
-        cache.flush_spill_jobs();
+        assert!(
+            wait_for_ttl_expiry(&cache),
+            "the one-second TTL evicts the entry"
+        );
         assert!(
             session_dir.exists(),
             "session spill directory should exist before drop"
@@ -649,10 +652,10 @@ fn spilled_file_serializes_bare_value_without_generation_metadata() {
         original.clone(),
     );
 
-    // Trigger eviction via TTL expiry, then synchronize on the spill worker.
-    thread::sleep(Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the one-second TTL evicts the entry"
+    );
 
     let spill_path = cache.spill_file_path("conn1", "tab1");
     assert!(

@@ -5,6 +5,7 @@ import {
   getGlideGridGeometry,
   clickGlideFkEllipsis,
   dblClickGlideCell,
+  readGridScrollOffsets,
   type GlideGridGeometry,
 } from './glide-grid-helpers'
 
@@ -42,40 +43,22 @@ interface GridPointHandle {
   toContainTextTarget: Locator
 }
 
-const APP_BOOT_ATTEMPTS = 3
-const GOTO_RETRY_ATTEMPTS = 2
-const GOTO_RETRY_DELAY_MS = 500
+const APP_BOOT_RETRY_INTERVAL_MS = 500
+
+async function bootApp(page: Page): Promise<void> {
+  await page.goto('/', { waitUntil: 'load', timeout: APP_READY_MS })
+  await expect(page.getByTestId('app-layout')).toBeVisible({ timeout: APP_READY_MS })
+  await expect(page.getByTestId('status-bar')).toContainText('Ready', {
+    timeout: APP_READY_MS,
+  })
+  await page.evaluate(() => document.fonts.ready)
+}
 
 export async function waitForApp(page: Page) {
-  for (let appAttempt = 0; appAttempt < APP_BOOT_ATTEMPTS; appAttempt++) {
-    try {
-      for (let gotoAttempt = 0; gotoAttempt < GOTO_RETRY_ATTEMPTS; gotoAttempt++) {
-        try {
-          await page.goto('/', { waitUntil: 'load', timeout: APP_READY_MS })
-          break
-        } catch (error) {
-          if (gotoAttempt === GOTO_RETRY_ATTEMPTS - 1) {
-            throw error
-          }
-
-          await page.waitForTimeout(GOTO_RETRY_DELAY_MS)
-        }
-      }
-
-      await expect(page.getByTestId('app-layout')).toBeVisible({ timeout: APP_READY_MS })
-      await expect(page.getByTestId('status-bar')).toContainText('Ready', {
-        timeout: APP_READY_MS,
-      })
-      await page.evaluate(() => document.fonts.ready)
-      return
-    } catch (error) {
-      if (appAttempt === APP_BOOT_ATTEMPTS - 1) {
-        throw error
-      }
-
-      await page.waitForTimeout(GOTO_RETRY_DELAY_MS)
-    }
-  }
+  await expect(() => bootApp(page)).toPass({
+    intervals: [APP_BOOT_RETRY_INTERVAL_MS],
+    timeout: APP_READY_MS,
+  })
 }
 
 /**
@@ -237,7 +220,8 @@ export async function getGridHeaderCellByColumnName(
 }
 
 async function getGlideGridGeometryFromLocator(grid: Locator): Promise<GlideGridGeometry> {
-  return grid.evaluate((element) => {
+  const scrollOffsets = await readGridScrollOffsets(grid)
+  const layout = await grid.evaluate((element) => {
     const host = element as HTMLElement
     const computedStyle = getComputedStyle(document.documentElement)
     const parsedColumnWidths = JSON.parse(host.dataset.glideColumnWidth ?? '[]') as unknown
@@ -248,7 +232,6 @@ async function getGlideGridGeometryFromLocator(grid: Locator): Promise<GlideGrid
         )
       : []
     const rowMarkerWidth = Number.parseFloat(host.dataset.rowMarkerWidth ?? '0') || 0
-    const scroller = host.querySelector<HTMLElement>('.dvn-scroller') ?? host
     const box = host.getBoundingClientRect()
 
     return {
@@ -260,8 +243,6 @@ async function getGlideGridGeometryFromLocator(grid: Locator): Promise<GlideGrid
       rowHeight:
         Number.parseFloat(computedStyle.getPropertyValue('--spacing-grid-row').trim()) || 32,
       columnWidths,
-      scrollLeft: scroller.scrollLeft,
-      scrollTop: scroller.scrollTop,
       boundingBox: {
         x: box.x,
         y: box.y,
@@ -270,6 +251,7 @@ async function getGlideGridGeometryFromLocator(grid: Locator): Promise<GlideGrid
       },
     }
   })
+  return { ...layout, ...scrollOffsets }
 }
 
 function getColumnStartOffset(geometry: GlideGridGeometry, columnIndex: number): number {

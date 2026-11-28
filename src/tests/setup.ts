@@ -172,6 +172,17 @@ vi.mock('dt-sql-parser', () => ({
     COLUMN_CREATE: 'columnCreate',
     QUERY_RESULT: 'queryResult',
   },
+  StmtContextType: {
+    COMMON_STMT: 'commonStmt',
+    CREATE_CATALOG_STMT: 'createCatalogStmt',
+    CREATE_DATABASE_STMT: 'createDatabaseStmt',
+    CREATE_TABLE_STMT: 'createTableStmt',
+    CREATE_VIEW_STMT: 'createViewStmt',
+    SELECT_STMT: 'selectStmt',
+    INSERT_STMT: 'insertStmt',
+    CREATE_FUNCTION_STMT: 'createFunctionStmt',
+    ALTER_TABLE_STMT: 'alterTableStmt',
+  },
 }))
 
 // ---------------------------------------------------------------------------

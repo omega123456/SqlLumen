@@ -89,9 +89,9 @@ describe('JsonFormField', () => {
     const field = screen.getByTestId('json-form-field')
     expect(screen.getByTestId('json-form-field-panel')).toHaveAttribute('data-variant', 'ring')
     expect(field.textContent).toContain('{\n  "name": "Ada",\n  "age": 42\n}')
-    expect(field.querySelector('.key')?.textContent).toBe('"name"')
-    expect(field.querySelector('.string')?.textContent).toBe('"Ada"')
-    expect(field.querySelector('.number')?.textContent).toBe('42')
+    expect(field.querySelector('[data-token="key"]')?.textContent).toBe('"name"')
+    expect(field.querySelector('[data-token="string"]')?.textContent).toBe('"Ada"')
+    expect(field.querySelector('[data-token="number"]')?.textContent).toBe('42')
   })
 
   it('renders NULL text in read mode when the field is null', () => {

@@ -5,6 +5,10 @@ use sqllumen_lib::commands::copy_to_host::list_copyable_objects_impl;
 use sqllumen_lib::commands::requests::DatabaseRequest;
 
 use crate::common;
+#[cfg(not(coverage))]
+use crate::common::log_capture::LogCaptureGuard;
+#[cfg(not(coverage))]
+use crate::common::mock_mysql_server::MockQueryKind;
 use crate::common::mock_mysql_server::{MockCell, MockMySqlServer, MockQueryStep};
 use crate::common::mock_session::{integer_column, mock_pool, register_mock_pool, text_column};
 
@@ -77,11 +81,30 @@ async fn listing_collects_tables_routines_triggers_and_events() {
     .await;
     let state = common::test_app_state();
     register_mock_pool(&state, CONNECTION_ID, mock_pool(server.port));
+    let logs = LogCaptureGuard::start();
 
     let objects = list_copyable_objects_impl(&state, &database_request("app"))
         .await
         .expect("listing succeeds");
 
+    let enumeration_queries: Vec<String> = server
+        .recorded_queries()
+        .into_iter()
+        .filter(|query| query.kind == MockQueryKind::Prepared)
+        .map(|query| query.sql)
+        .collect();
+    assert_eq!(
+        enumeration_queries,
+        vec![TABLES_QUERY, ROUTINES_QUERY, TRIGGERS_QUERY, EVENTS_QUERY],
+        "base tables only, and every query excludes the system schemas"
+    );
+    let captured_logs = logs.contents();
+    for query in [TABLES_QUERY, ROUTINES_QUERY, TRIGGERS_QUERY, EVENTS_QUERY] {
+        assert!(
+            captured_logs.contains(query),
+            "{query} goes through the logged_query helpers"
+        );
+    }
     assert_eq!(objects.tables.len(), 1);
     assert_eq!(objects.tables[0].name, "orders");
     assert_eq!(objects.procedures, vec!["archive".to_string()]);

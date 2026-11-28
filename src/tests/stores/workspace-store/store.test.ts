@@ -1,24 +1,28 @@
-import { resultWith } from '../helpers/query-store-fixtures'
-import { getActiveResult } from '../../stores/query-store'
+import { resultWith } from '../../helpers/query-store-fixtures'
+import { getActiveResult } from '../../../stores/query-store'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useWorkspaceStore } from '../../stores/workspace-store'
-import { resetWorkspaceStore, seedVisibleConnection } from '../helpers/workspace-test-utils'
-import { rowsOf, withRows } from '../helpers/query-test-utils'
-import { useTableDataStore } from '../../stores/table-data-store'
-import { useTableDesignerStore } from '../../stores/table-designer-store'
-import { useObjectEditorStore } from '../../stores/object-editor-store'
-import { useQueryStore, type TabQueryState, activeQuerySurfaceRef } from '../../stores/query-store'
-import { useAiStore } from '../../stores/ai-store'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../stores/settings-store'
-import { makeAiTabState } from '../helpers/ai-test-utils'
-import { makeTableDataTabState } from '../helpers/table-data-test-utils'
-import { ipc } from '../ipc-mock'
+import { useWorkspaceStore } from '../../../stores/workspace-store'
+import { resetWorkspaceStore, seedVisibleConnection } from '../../helpers/workspace-test-utils'
+import { rowsOf, withRows } from '../../helpers/query-test-utils'
+import { useTableDataStore } from '../../../stores/table-data-store'
+import { useTableDesignerStore } from '../../../stores/table-designer-store'
+import { useObjectEditorStore } from '../../../stores/object-editor-store'
+import {
+  useQueryStore,
+  type TabQueryState,
+  activeQuerySurfaceRef,
+} from '../../../stores/query-store'
+import { useAiStore } from '../../../stores/ai-store'
+import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
+import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
+import { ipc } from '../../ipc-mock'
 import type {
   TableDataTab,
   SchemaInfoTab,
   TableDesignerTab,
   ObjectEditorTab,
-} from '../../types/schema'
+} from '../../../types/schema'
 
 beforeEach(() => {
   resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })

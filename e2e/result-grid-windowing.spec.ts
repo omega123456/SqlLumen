@@ -14,6 +14,8 @@ import {
   waitForApp,
   waitForResultGrid,
 } from './helpers'
+import { monacoEditor } from './query-editor-helpers'
+import { getGridScroller } from './glide-grid-helpers'
 
 function activePanel(page: Page) {
   return page.locator('[data-testid="workspace-panel"][data-active="true"]')
@@ -24,7 +26,7 @@ async function runQuery(page: Page, sql: string) {
   await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
     timeout: APP_READY_MS,
   })
-  const editorSurface = activePanel(page).locator('.monaco-editor').first()
+  const editorSurface = monacoEditor(activePanel(page))
   await expect(editorSurface).toBeVisible({ timeout: APP_READY_MS })
   await editorSurface.click({ position: { x: 160, y: 40 } })
   await page.keyboard.type(sql)
@@ -56,9 +58,7 @@ test.describe('windowed query results', () => {
     // The first window came with the result: no page fetch yet.
     expect(await windowRequestOffsets(page)).toEqual([])
 
-    await grid.evaluate((element) => {
-      const scroller =
-        element.querySelector<HTMLElement>('.dvn-scroller') ?? (element as HTMLElement)
+    await getGridScroller(grid).evaluate((scroller) => {
       scroller.scrollTop = scroller.scrollHeight / 2
       scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
     })

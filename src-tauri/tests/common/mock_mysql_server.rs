@@ -433,10 +433,6 @@ const VERSION_STATEMENT_ID: u32 = 1;
 const FIRST_QUERY_STATEMENT_ID: u32 = 2;
 
 impl MockMySqlBackend {
-    fn new(response: MockQueryResponse) -> Self {
-        Self::with_steps(vec![response.into()])
-    }
-
     fn with_steps(steps: Vec<MockQueryStep>) -> Self {
         Self::with_steps_and_unsupported_prepared_prefixes(steps, vec![])
     }

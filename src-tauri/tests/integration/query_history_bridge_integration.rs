@@ -335,16 +335,11 @@ async fn invalidate_metadata_cache_for_executed_sql_evicts_all_rename_targets() 
 #[cfg(coverage)]
 mod coverage_bridge_tests {
     use super::{common, register_lazy_pool};
+    use crate::common::history_polling::wait_for_logged_history;
     use sqllumen_lib::commands::history::list_history_impl;
     use sqllumen_lib::commands::query_history_bridge::{
         execute_call_query_bridge, execute_multi_query_bridge, execute_query_bridge,
     };
-    /// Helper: wait for fire-and-forget history logging spawned tasks to complete.
-    async fn wait_for_history_logging() {
-        // The bridge uses tauri::async_runtime::spawn for fire-and-forget logging.
-        // A small yield is sufficient since the spawned task only does a db.lock() + insert.
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
 
     // ── execute_query_bridge: success path ────────────────────────────────
 
@@ -368,8 +363,10 @@ mod coverage_bridge_tests {
 
         assert!(!result.query_id.is_empty());
 
-        // Wait for fire-and-forget history logging
-        wait_for_history_logging().await;
+        assert!(
+            wait_for_logged_history(&state.db).await,
+            "history entry logged"
+        );
 
         // Verify history entry was logged
         let page = list_history_impl(
@@ -410,9 +407,6 @@ mod coverage_bridge_tests {
         .expect_err("should fail for missing connection");
 
         assert!(err.contains("not found"));
-
-        // Wait for any fire-and-forget history logging (there should be none).
-        wait_for_history_logging().await;
 
         // The registry does not resolve a saved connection id for "missing-sess", so the
         // bridge skips history logging entirely (with a warning) rather than writing the
@@ -459,8 +453,10 @@ mod coverage_bridge_tests {
 
         assert!(!result.results.is_empty());
 
-        // Wait for fire-and-forget history logging
-        wait_for_history_logging().await;
+        assert!(
+            wait_for_logged_history(&state.db).await,
+            "history entry logged"
+        );
 
         // Verify batch history entries were logged
         let page = list_history_impl(
@@ -624,8 +620,6 @@ mod coverage_bridge_tests {
 
         assert!(err.contains("not found"));
 
-        wait_for_history_logging().await;
-
         // No saved connection id resolves for "missing", so history logging is skipped.
         let page = list_history_impl(
             &state,
@@ -662,7 +656,10 @@ mod coverage_bridge_tests {
 
         assert!(!result.results.is_empty());
 
-        wait_for_history_logging().await;
+        assert!(
+            wait_for_logged_history(&state.db).await,
+            "history entry logged"
+        );
 
         // Verify history entry was logged
         let page = list_history_impl(
@@ -701,8 +698,6 @@ mod coverage_bridge_tests {
         .expect_err("should fail for missing connection");
 
         assert!(err.contains("not found"));
-
-        wait_for_history_logging().await;
 
         // No saved connection id resolves for "missing", so history logging is skipped.
         let page = list_history_impl(
@@ -743,7 +738,10 @@ mod coverage_bridge_tests {
         .await
         .expect("bridge should succeed");
 
-        wait_for_history_logging().await;
+        assert!(
+            wait_for_logged_history(&state.db).await,
+            "history entry logged"
+        );
 
         // History is logged under profile_id "profile-xyz" (bridge resolves session→profile)
         let page = list_history_impl(
@@ -796,8 +794,6 @@ mod coverage_bridge_tests {
         )
         .await
         .expect_err("should fail for missing connection");
-
-        wait_for_history_logging().await;
 
         // No history row written under the session id (or anything else).
         let page = list_history_impl(

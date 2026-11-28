@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import { useProcessListStore } from '../../stores/processlist-store'
 import { filterProcessListRows } from '../../lib/processlist-filter'
 import { CanvasBaseGridView } from '../shared/glide/CanvasBaseGridView'
+import { findGlideScroller } from '../shared/glide/glide-dom'
 import { InfoCellPopover } from './InfoCellPopover'
 import type { ProcessRow } from '../../lib/processlist-commands'
 import type { GridColumnDescriptor } from '../../types/shared-data-view'
@@ -233,7 +234,7 @@ function computeInfoAnchorRect(
   const infoColumnIndex = columnWidths.length - 1
   if (infoColumnIndex < 0) return null
 
-  const scroller = host.querySelector<HTMLElement>('.dvn-scroller') ?? host
+  const scroller = findGlideScroller(host) ?? host
   const rowMarkerWidth = parseFloat(host.dataset.rowMarkerWidth ?? '0') || 0
   const hostRect = host.getBoundingClientRect()
   const { headerHeight, rowHeight } = gridRowMetrics()

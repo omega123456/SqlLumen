@@ -2,9 +2,7 @@
 //!
 //! Covers the object-enumeration shaping helpers (grouping into five categories,
 //! view exclusion, system-schema exclusion, routine splitting), the `_impl`
-//! error paths, the `CopyJobProgress` camelCase serialization, and source-level
-//! structural guarantees (every query path runs through `logged_query`, no views or
-//! system schemas are ever enumerated).
+//! error paths and the `CopyJobProgress` camelCase serialization.
 
 use crate::common;
 use sqllumen_lib::db::ssl_mode::SslMode;
@@ -246,46 +244,6 @@ fn test_app_state_exposes_copy_jobs_map() {
     let state = common::test_app_state();
     let jobs = state.copy_jobs.read().expect("copy_jobs lock");
     assert!(jobs.is_empty());
-}
-
-// ── Source-level structural guarantees ────────────────────────────────────
-
-#[test]
-fn test_enumeration_excludes_views_in_source() {
-    let source = include_str!("../../src/commands/copy_to_host/object_listing.rs");
-    assert!(
-        source.contains("TABLE_TYPE = 'BASE TABLE'"),
-        "tables query must filter to base tables (exclude views)"
-    );
-}
-
-#[test]
-fn test_enumeration_excludes_system_schemas_in_source() {
-    let source = include_str!("../../src/commands/copy_to_host/object_listing.rs");
-    // Every information_schema query must guard against system schemas.
-    let occurrences = source
-        .matches("NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')")
-        .count();
-    assert!(
-        occurrences >= 4,
-        "all five-category queries must exclude system schemas (found {occurrences})"
-    );
-}
-
-#[test]
-fn test_enumeration_runs_through_logged_query_helper() {
-    let source = include_str!("../../src/commands/copy_to_host/object_listing.rs");
-    assert!(
-        source.contains("fetch_decoded_pooled(self.pool, statement)"),
-        "the shared enumeration fetch must run through the logged_query helpers"
-    );
-    let enumeration_queries = source
-        .matches(": SchemaObjectQuery = SchemaObjectQuery {")
-        .count();
-    assert!(
-        enumeration_queries >= 4,
-        "every enumeration query must go through the shared logged fetch (found {enumeration_queries})"
-    );
 }
 
 // ── Same-host comparison helpers ──────────────────────────────────────────

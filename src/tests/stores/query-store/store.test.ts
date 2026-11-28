@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { ipc, expectToast, overrideIpcCommands, overrideNamedIpcCommands } from '../ipc-mock'
+import { ipc, expectToast, overrideIpcCommands, overrideNamedIpcCommands } from '../../ipc-mock'
 import {
   useQueryStore,
   DEFAULT_RESULT_STATE,
   RESULT_EXPORT_POLL_MS,
   activeQuerySurfaceRef,
   type ResultPatch,
-} from '../../stores/query-store'
-import { useToastStore, _resetToastTimeoutsForTests } from '../../stores/toast-store'
-import { useTableDataStore } from '../../stores/table-data-store'
-import { useWorkspaceStore } from '../../stores/workspace-store'
-import { resetWorkspaceStore } from '../helpers/workspace-test-utils'
+} from '../../../stores/query-store'
+import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
+import { useTableDataStore } from '../../../stores/table-data-store'
+import { useWorkspaceStore } from '../../../stores/workspace-store'
+import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import {
   baseIndicesOf,
   flat,
@@ -19,11 +19,15 @@ import {
   withRows,
   rowsOf,
   hasNoLoadedRows,
-} from '../helpers/query-test-utils'
-import { makeTableDataTabState } from '../helpers/table-data-test-utils'
+} from '../../helpers/query-test-utils'
+import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
 import { act, waitFor } from '@testing-library/react'
-import { useSettingsStore } from '../../stores/settings-store'
-import type { FilterCondition, QueryTableEditInfo, TableDataColumnMeta } from '../../types/schema'
+import { useSettingsStore } from '../../../stores/settings-store'
+import type {
+  FilterCondition,
+  QueryTableEditInfo,
+  TableDataColumnMeta,
+} from '../../../types/schema'
 import {
   BOOLEAN_ALIAS_COLUMNS,
   QUERY_STORE_COMMANDS,
@@ -32,7 +36,7 @@ import {
   patchResult,
   registerQueryStoreSetup,
   resultWith,
-} from '../helpers/query-store-fixtures'
+} from '../../helpers/query-store-fixtures'
 
 registerQueryStoreSetup()
 
@@ -782,6 +786,81 @@ describe('useQueryStore — sortResults', () => {
     await sortPromise
     expect(useQueryStore.getState().tabs['tab-1']).toBeUndefined()
   })
+
+  function setupSortableTab(overrides: ResultPatch = {}) {
+    useQueryStore.setState({
+      tabs: {
+        'tab-1': {
+          content: 'CALL proc()',
+          selectedText: '',
+          filePath: null,
+          tabStatus: 'success',
+          prevTabStatus: 'idle',
+          cursorPosition: null,
+          connectionId: 'conn-1',
+          results: [
+            resultWith(
+              overrides,
+              resultWith({
+                view: {
+                  slot: {
+                    queryId: 'q1',
+                    columns: [{ name: 'id', dataType: 'INT' }],
+                    totalRows: 3,
+                  },
+                  spec: { sort: { column: 'id', direction: 'asc' as const } },
+                },
+                resultStatus: 'success',
+                ...withRows([[3], [1], [2]]),
+                lastExecutedSql: 'SELECT id FROM t',
+              })
+            ),
+          ],
+          activeResultIndex: 0,
+          executionStartedAt: null,
+          isCancelling: false,
+          wasCancelled: false,
+          runExport: null,
+          activeBottomPanelItem: { type: 'result' },
+        },
+      },
+    })
+  }
+
+  it('clears the sort of a non-re-executable (CALL) result in Rust without a re-run', async () => {
+    setupSortableTab({ reExecutable: false })
+    ipc.override('set_result_view', () => ({
+      viewVersion: 2,
+      viewRowCount: 3,
+      totalRows: 3,
+      firstWindow: { offset: 0, rows: [[3], [1], [2]], baseIndices: [0, 1, 2] },
+    }))
+
+    await useQueryStore
+      .getState()
+      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: null })
+
+    const tab = useQueryStore.getState().tabs['tab-1']!
+    expect(tab.results[0].view.spec.sort).toBeNull()
+    expect(rowsOf('tab-1', 0)).toEqual([[3], [1], [2]])
+    expect(ipc.payloads('reexecute_single_result')).toHaveLength(0)
+    expect(ipc.payloads('execute_call_query')).toHaveLength(0)
+  })
+
+  it('handles a sort IPC error by keeping the previous view and showing the band', async () => {
+    setupSortableTab({ reExecutable: true })
+    ipc.override('set_result_view', () => {
+      throw new Error('Sort failed')
+    })
+
+    await useQueryStore
+      .getState()
+      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: 'desc' })
+
+    const result = useQueryStore.getState().tabs['tab-1']!.results[0]
+    expect(result.view.spec.sort?.direction).toBe('asc')
+    expect(result.view.spec.error).toBe('Sort failed')
+  })
 })
 
 describe('useQueryStore — changeRowLimit', () => {
@@ -1025,6 +1104,45 @@ describe('useQueryStore — changeRowLimit', () => {
     const state = flat('tab-ps-error-state')
     expect(state.resultStatus).toBe('error')
     expect(state.errorMessage).toBe('re-exec failed')
+  })
+
+  it('shows warning toast for non-reExecutable results', async () => {
+    useQueryStore.setState({
+      tabs: {
+        'tab-1': {
+          content: 'CALL proc()',
+          selectedText: '',
+          filePath: null,
+          tabStatus: 'success',
+          prevTabStatus: 'idle',
+          cursorPosition: null,
+          connectionId: 'conn-1',
+          results: [
+            resultWith({
+              resultStatus: 'success',
+              ...withRows([[1]]),
+              reExecutable: false,
+              lastExecutedSql: 'CALL proc()',
+              view: {
+                slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 },
+              },
+            }),
+          ],
+          activeResultIndex: 0,
+          executionStartedAt: null,
+          isCancelling: false,
+          wasCancelled: false,
+          runExport: null,
+          activeBottomPanelItem: { type: 'result' },
+        },
+      },
+    })
+
+    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 50)
+
+    // Page size should NOT have changed (non-reExecutable)
+    const tab = useQueryStore.getState().tabs['tab-1']!
+    expect(tab.results[0].rowLimit).toBe(DEFAULT_RESULT_STATE.rowLimit)
   })
 })
 
@@ -2293,7 +2411,7 @@ describe('multi-result actions', () => {
 
   describe('useQueryStore — isCallSql', () => {
     it('detects CALL statements', async () => {
-      const { isCallSql } = await import('../../stores/query-store')
+      const { isCallSql } = await import('../../../stores/query-store')
       expect(isCallSql('CALL my_proc()')).toBe(true)
       expect(isCallSql('  CALL my_proc()')).toBe(true)
       expect(isCallSql('-- comment\nCALL my_proc()')).toBe(true)
@@ -2304,7 +2422,7 @@ describe('multi-result actions', () => {
 
   describe('useQueryStore — hasAnyUnsavedEdits', () => {
     it('returns false when no results have edits', async () => {
-      const { hasAnyUnsavedEdits } = await import('../../stores/query-store')
+      const { hasAnyUnsavedEdits } = await import('../../../stores/query-store')
       useQueryStore.setState({
         tabs: {
           'tab-1': {
@@ -2334,7 +2452,7 @@ describe('multi-result actions', () => {
     })
 
     it('returns true when any result has modified columns', async () => {
-      const { hasAnyUnsavedEdits } = await import('../../stores/query-store')
+      const { hasAnyUnsavedEdits } = await import('../../../stores/query-store')
       useQueryStore.setState({
         tabs: {
           'tab-1': {
@@ -2377,7 +2495,7 @@ describe('multi-result actions', () => {
     })
 
     it('returns false for undefined tab', async () => {
-      const { hasAnyUnsavedEdits } = await import('../../stores/query-store')
+      const { hasAnyUnsavedEdits } = await import('../../../stores/query-store')
       expect(hasAnyUnsavedEdits(undefined)).toBe(false)
     })
   })
@@ -2556,51 +2674,6 @@ describe('multi-result actions', () => {
   // fetchPage tests removed — fetchPage action was removed in Phase 1
 
   // ---------------------------------------------------------------------------
-  // Additional coverage: changeRowLimit with non-reExecutable
-  // ---------------------------------------------------------------------------
-
-  describe('useQueryStore — changeRowLimit', () => {
-    it('shows warning toast for non-reExecutable results', async () => {
-      useQueryStore.setState({
-        tabs: {
-          'tab-1': {
-            content: 'CALL proc()',
-            selectedText: '',
-            filePath: null,
-            tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
-            results: [
-              resultWith({
-                resultStatus: 'success',
-                ...withRows([[1]]),
-                reExecutable: false,
-                lastExecutedSql: 'CALL proc()',
-                view: {
-                  slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 },
-                },
-              }),
-            ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
-        },
-      })
-
-      await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 50)
-
-      // Page size should NOT have changed (non-reExecutable)
-      const tab = useQueryStore.getState().tabs['tab-1']!
-      expect(tab.results[0].rowLimit).toBe(DEFAULT_RESULT_STATE.rowLimit)
-    })
-  })
-
-  // ---------------------------------------------------------------------------
   // Additional coverage: cleanupTab and cleanupConnection
   // ---------------------------------------------------------------------------
 
@@ -2617,87 +2690,6 @@ describe('multi-result actions', () => {
       const tab = useQueryStore.getState().tabs['tab-1']!
       expect(tab.results).toHaveLength(1)
       expect(tab.results[0].view.mode).toBe('form')
-    })
-  })
-
-  // ---------------------------------------------------------------------------
-  // Additional coverage: sortResults edge cases
-  // ---------------------------------------------------------------------------
-
-  describe('useQueryStore — sortResults', () => {
-    function setupSortableTab(overrides: ResultPatch = {}) {
-      useQueryStore.setState({
-        tabs: {
-          'tab-1': {
-            content: 'CALL proc()',
-            selectedText: '',
-            filePath: null,
-            tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
-            results: [
-              resultWith(
-                overrides,
-                resultWith({
-                  view: {
-                    slot: {
-                      queryId: 'q1',
-                      columns: [{ name: 'id', dataType: 'INT' }],
-                      totalRows: 3,
-                    },
-                    spec: { sort: { column: 'id', direction: 'asc' as const } },
-                  },
-                  resultStatus: 'success',
-                  ...withRows([[3], [1], [2]]),
-                  lastExecutedSql: 'SELECT id FROM t',
-                })
-              ),
-            ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
-        },
-      })
-    }
-
-    it('clears the sort of a non-re-executable (CALL) result in Rust without a re-run', async () => {
-      setupSortableTab({ reExecutable: false })
-      ipc.override('set_result_view', () => ({
-        viewVersion: 2,
-        viewRowCount: 3,
-        totalRows: 3,
-        firstWindow: { offset: 0, rows: [[3], [1], [2]], baseIndices: [0, 1, 2] },
-      }))
-
-      await useQueryStore
-        .getState()
-        .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: null })
-
-      const tab = useQueryStore.getState().tabs['tab-1']!
-      expect(tab.results[0].view.spec.sort).toBeNull()
-      expect(rowsOf('tab-1', 0)).toEqual([[3], [1], [2]])
-      expect(ipc.payloads('reexecute_single_result')).toHaveLength(0)
-      expect(ipc.payloads('execute_call_query')).toHaveLength(0)
-    })
-
-    it('handles a sort IPC error by keeping the previous view and showing the band', async () => {
-      setupSortableTab({ reExecutable: true })
-      ipc.override('set_result_view', () => {
-        throw new Error('Sort failed')
-      })
-
-      await useQueryStore
-        .getState()
-        .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: 'desc' })
-
-      const result = useQueryStore.getState().tabs['tab-1']!.results[0]
-      expect(result.view.spec.sort?.direction).toBe('asc')
-      expect(result.view.spec.error).toBe('Sort failed')
     })
   })
 

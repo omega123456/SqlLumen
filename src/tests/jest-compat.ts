@@ -6,7 +6,5 @@
  */
 import { vi } from 'vitest'
 
-// Vitest globals:true injects these into the test scope, but side-effect imports
-// like jest-canvas-mock that reference `jest` at module evaluation time need it on globalThis.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-;(globalThis as any).jest = vi
+// jest-canvas-mock references `jest` at module evaluation time, so it must exist on globalThis.
+Object.assign(globalThis, { jest: vi })

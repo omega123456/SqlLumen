@@ -4,67 +4,37 @@ type JsonTokenKind = 'key' | 'string' | 'number' | 'boolean' | 'null' | 'punctua
 
 type JsonTokenClassNameMap = Partial<Record<JsonTokenKind, string>>
 
+interface JsonToken {
+  text: string
+  reactKey: string
+  kind: JsonTokenKind
+}
+
 const JSON_BOOLEAN_TOKENS: ReadonlySet<string> = new Set(['true', 'false'])
+const JSON_PUNCTUATION_PATTERN = /^[{}[\]:,]$/
+const JSON_NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
+
+function valueTokenKind(token: string): JsonTokenKind {
+  if (JSON_BOOLEAN_TOKENS.has(token)) return 'boolean'
+  if (token === 'null') return 'null'
+  if (JSON_PUNCTUATION_PATTERN.test(token)) return 'punctuation'
+  if (JSON_NUMBER_PATTERN.test(token)) return 'number'
+  return 'string'
+}
 
 export class JsonSyntaxHighlighter {
   private static readonly TOKEN_REGEX =
     /("(?:[^"\\]|\\.)*")(?=\s*:)|("(?:[^"\\]|\\.)*")|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b|[{}[\]:,]/g
 
-  private static joinClasses(...parts: Array<string | undefined>): string {
-    return parts.filter(Boolean).join(' ')
-  }
-
-  private static renderToken(
-    token: string,
-    key: string,
-    classNames: JsonTokenClassNameMap = {}
-  ): ReactNode {
-    if (JSON_BOOLEAN_TOKENS.has(token)) {
-      return (
-        <span
-          key={key}
-          className={JsonSyntaxHighlighter.joinClasses(classNames.boolean, 'boolean')}
-        >
-          {token}
-        </span>
-      )
-    }
-
-    if (token === 'null') {
-      return (
-        <span key={key} className={JsonSyntaxHighlighter.joinClasses(classNames.null, 'null')}>
-          {token}
-        </span>
-      )
-    }
-
-    if (/^[{}[\]:,]$/.test(token)) {
-      return (
-        <span
-          key={key}
-          className={JsonSyntaxHighlighter.joinClasses(classNames.punctuation, 'punctuation')}
-        >
-          {token}
-        </span>
-      )
-    }
-
-    if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token)) {
-      return (
-        <span key={key} className={JsonSyntaxHighlighter.joinClasses(classNames.number, 'number')}>
-          {token}
-        </span>
-      )
-    }
-
+  private static renderToken(token: JsonToken, classNames: JsonTokenClassNameMap): ReactNode {
     return (
-      <span key={key} className={JsonSyntaxHighlighter.joinClasses(classNames.string, 'string')}>
-        {token}
+      <span key={token.reactKey} className={classNames[token.kind]} data-token={token.kind}>
+        {token.text}
       </span>
     )
   }
 
-  static highlightJson(json: string, classNames?: JsonTokenClassNameMap): ReactNode[] {
+  static highlightJson(json: string, classNames: JsonTokenClassNameMap = {}): ReactNode[] {
     const nodes: ReactNode[] = []
     let lastIndex = 0
     let matchIndex = 0
@@ -78,14 +48,16 @@ export class JsonSyntaxHighlighter {
         nodes.push(json.slice(lastIndex, index))
       }
 
-      const tokenKey = `token-${matchIndex}`
-      const tokenNode = keyToken ? (
-        <span key={tokenKey} className={JsonSyntaxHighlighter.joinClasses(classNames?.key, 'key')}>
-          {keyToken}
-        </span>
-      ) : (
-        JsonSyntaxHighlighter.renderToken(token, tokenKey, classNames ?? {})
-      )
+      const reactKey = `token-${matchIndex}`
+      const tokenNode = keyToken
+        ? JsonSyntaxHighlighter.renderToken(
+            { text: keyToken, reactKey: reactKey, kind: 'key' },
+            classNames
+          )
+        : JsonSyntaxHighlighter.renderToken(
+            { text: token, reactKey: reactKey, kind: valueTokenKind(token) },
+            classNames
+          )
       nodes.push(tokenNode)
 
       lastIndex = index + token.length

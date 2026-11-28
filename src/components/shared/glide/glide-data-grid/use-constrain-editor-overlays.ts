@@ -38,6 +38,7 @@ function constrainGlideEditorOverlay(element: HTMLElement): void {
   if (!editorRoot) return
 
   element.classList.add(EDITOR_OVERLAY_CLASS)
+  element.dataset.sqllumenEditorOverlay = 'true'
 
   const targetWidth = getTargetEditorWidth(editorRoot)
 

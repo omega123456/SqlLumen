@@ -3,6 +3,7 @@ import { APP_READY_MS, connectToSample, waitForApp } from './helpers'
 import {
   activePanel,
   focusMonacoEditor,
+  monacoEditor,
   openQueryEditorTab,
   typeQuery,
 } from './query-editor-helpers'
@@ -314,7 +315,7 @@ test.describe('Monaco SQL autocomplete', () => {
     await expect(activePanel(page).getByTestId('query-editor-tab')).toBeAttached({
       timeout: APP_READY_MS,
     })
-    await expect(activePanel(page).locator('.monaco-editor').first()).toBeVisible({
+    await expect(monacoEditor(activePanel(page))).toBeVisible({
       timeout: APP_READY_MS,
     })
 
@@ -338,7 +339,7 @@ test.describe('Monaco SQL autocomplete', () => {
     await expect(activePanel(page).getByTestId('query-editor-tab')).toBeAttached({
       timeout: APP_READY_MS,
     })
-    await expect(activePanel(page).locator('.monaco-editor').first()).toBeVisible({
+    await expect(monacoEditor(activePanel(page))).toBeVisible({
       timeout: APP_READY_MS,
     })
 
@@ -361,7 +362,7 @@ test.describe('Monaco SQL autocomplete', () => {
     await expect(activePanel(page).getByTestId('query-editor-tab')).toBeAttached({
       timeout: APP_READY_MS,
     })
-    await expect(activePanel(page).locator('.monaco-editor').first()).toBeVisible({
+    await expect(monacoEditor(activePanel(page))).toBeVisible({
       timeout: APP_READY_MS,
     })
 

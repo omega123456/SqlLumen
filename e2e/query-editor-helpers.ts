@@ -1,5 +1,21 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { APP_READY_MS, connectToSample } from './helpers'
+
+const MONACO_EDITOR_SELECTOR = '.monaco-editor'
+const MONACO_INPUT_SELECTOR = '.native-edit-context, textarea.inputarea'
+const MONACO_TEXT_LINES_SELECTOR = '.view-lines'
+
+export function monacoEditor(scope: Locator): Locator {
+  return scope.locator(MONACO_EDITOR_SELECTOR).first()
+}
+
+export function monacoInput(scope: Locator): Locator {
+  return monacoEditor(scope).locator(MONACO_INPUT_SELECTOR).first()
+}
+
+export function monacoTextLines(scope: Locator): Locator {
+  return monacoEditor(scope).locator(MONACO_TEXT_LINES_SELECTOR)
+}
 
 export function activePanel(page: Page) {
   return page.locator('[data-testid="workspace-panel"][data-active="true"]')
@@ -11,18 +27,15 @@ export async function openQueryEditorTab(page: Page) {
   await expect(activePanel(page).getByTestId('query-editor-tab')).toBeAttached({
     timeout: APP_READY_MS,
   })
-  await expect(activePanel(page).locator('.monaco-editor').first()).toBeVisible({
+  await expect(monacoEditor(activePanel(page))).toBeVisible({
     timeout: APP_READY_MS,
   })
 }
 
 export async function focusMonacoEditor(page: Page, timeout = APP_READY_MS) {
-  const editorSurface = activePanel(page).locator('.monaco-editor').first()
+  const editorSurface = monacoEditor(activePanel(page))
   await expect(editorSurface).toBeVisible({ timeout })
-  await editorSurface.evaluate((editor) => {
-    const textarea = editor.querySelector<HTMLTextAreaElement>('textarea.inputarea')
-    textarea?.focus()
-  })
+  await monacoInput(activePanel(page)).evaluate((input) => input.focus())
   return editorSurface
 }
 

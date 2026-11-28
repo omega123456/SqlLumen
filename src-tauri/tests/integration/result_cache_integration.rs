@@ -6,7 +6,8 @@ use sqllumen_lib::mysql::result_cache::{
     MemorySnapshot, ResultCache, SlotWrite, SysinfoMemorySnapshot,
 };
 use std::thread;
-use std::time::Duration;
+
+use crate::common::result_cache_expiry::wait_for_ttl_expiry;
 
 /// Helper: build a minimal `StoredResult` for testing.
 fn stub_result(query_id: &str) -> StoredResult {
@@ -87,10 +88,10 @@ fn short_ttl_evicts_entry() {
     );
     assert!(cache.get("conn1", "tab1").is_available());
 
-    // Wait for TTL to expire and run maintenance.
-    thread::sleep(Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the one-second TTL evicts the entry"
+    );
 
     // After TTL expiry, result should be spilled to disk and re-warmable,
     // so get() returns ReWarmed (still available).

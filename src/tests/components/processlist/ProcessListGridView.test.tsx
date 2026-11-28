@@ -5,6 +5,7 @@ import { ProcessListGridView } from '../../../components/processlist/ProcessList
 import { useProcessListStore } from '../../../stores/processlist-store'
 import type { ProcessRow } from '../../../lib/processlist-commands'
 import * as CanvasBaseGridViewModule from '../../../components/shared/glide/CanvasBaseGridView'
+import { findGlideScroller, GLIDE_SCROLLER_CLASS } from '../../../components/shared/glide/glide-dom'
 import * as InfoCellPopoverModule from '../../../components/processlist/InfoCellPopover'
 
 // CanvasBaseGridView is a forwardRef object — vi.spyOn can't intercept it.
@@ -205,7 +206,7 @@ describe('column layout in the Playwright build', () => {
               toJSON: () => ({}),
             }) as DOMRect
 
-          const scroller = host.querySelector('.dvn-scroller') as HTMLDivElement | null
+          const scroller = findGlideScroller(host)
           if (!scroller) return
 
           Object.defineProperty(scroller, 'scrollLeft', {
@@ -226,7 +227,7 @@ describe('column layout in the Playwright build', () => {
             data-row-count={(props.rows as unknown[])?.length ?? 0}
             ref={hostRef}
           >
-            <div className="dvn-scroller" />
+            <div className={GLIDE_SCROLLER_CLASS} />
           </div>
         )
       }),

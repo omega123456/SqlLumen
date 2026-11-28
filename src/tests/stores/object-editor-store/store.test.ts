@@ -1,8 +1,8 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { ipc, expectToast } from '../ipc-mock'
-import { useObjectEditorStore } from '../../stores/object-editor-store'
-import { useSchemaStore } from '../../stores/schema-store'
-import { useToastStore, _resetToastTimeoutsForTests } from '../../stores/toast-store'
+import { ipc, expectToast } from '../../ipc-mock'
+import { useObjectEditorStore } from '../../../stores/object-editor-store'
+import { useSchemaStore } from '../../../stores/schema-store'
+import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 
 function resetStores() {
   useObjectEditorStore.setState({ tabs: {} })

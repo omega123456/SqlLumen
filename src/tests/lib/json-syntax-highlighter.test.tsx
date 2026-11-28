@@ -11,12 +11,23 @@ describe('JsonSyntaxHighlighter', () => {
   it('highlights keys, strings, numbers, booleans, nulls, and punctuation', () => {
     const container = renderHighlighted('{"name":"Ada","age":42,"active":true,"meta":null}')
 
-    expect(container.querySelector('.key')?.textContent).toBe('"name"')
-    expect(container.querySelector('.string')?.textContent).toBe('"Ada"')
-    expect(container.querySelector('.number')?.textContent).toBe('42')
-    expect(container.querySelector('.boolean')?.textContent).toBe('true')
-    expect(container.querySelector('.null')?.textContent).toBe('null')
-    expect(container.querySelectorAll('.punctuation').length).toBeGreaterThan(0)
+    expect(container.querySelector('[data-token="key"]')?.textContent).toBe('"name"')
+    expect(container.querySelector('[data-token="string"]')?.textContent).toBe('"Ada"')
+    expect(container.querySelector('[data-token="number"]')?.textContent).toBe('42')
+    expect(container.querySelector('[data-token="boolean"]')?.textContent).toBe('true')
+    expect(container.querySelector('[data-token="null"]')?.textContent).toBe('null')
+    const punctuation = Array.from(container.querySelectorAll('[data-token="punctuation"]'))
+    expect(punctuation.map((token) => token.textContent)).toEqual([
+      '{',
+      ':',
+      ',',
+      ':',
+      ',',
+      ':',
+      ',',
+      ':',
+      '}',
+    ])
   })
 
   it('preserves unmatched whitespace and newlines', () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { useSchemaStore, makeNodeId, SCHEMA_CATEGORIES } from '../../stores/schema-store'
-import { ipc } from '../ipc-mock'
+import { useSchemaStore, makeNodeId, SCHEMA_CATEGORIES } from '../../../stores/schema-store'
+import { ipc } from '../../ipc-mock'
 
 beforeEach(() => {
   useSchemaStore.setState({

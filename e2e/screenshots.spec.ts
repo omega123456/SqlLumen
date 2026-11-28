@@ -31,19 +31,12 @@ test.beforeEach(async ({ page }) => {
     const RealDate = Date
     const fixedTime = RealDate.parse(fixedDateIso)
 
-    class MockDate extends RealDate {
-      constructor(...args: ConstructorParameters<DateConstructor>) {
-        super(...(args.length === 0 ? [fixedTime] : args))
-      }
-
-      static now() {
-        return fixedTime
-      }
-    }
-
-    MockDate.UTC = RealDate.UTC
-    MockDate.parse = RealDate.parse
-    ;(window as typeof window & { Date: typeof Date }).Date = MockDate as typeof Date
+    window.Date = new Proxy(RealDate, {
+      construct: (target, args) =>
+        Reflect.construct(target, args.length === 0 ? [fixedTime] : args),
+      get: (target, property, receiver) =>
+        property === 'now' ? () => fixedTime : Reflect.get(target, property, receiver),
+    })
   }, FIXED_SCREENSHOT_DATE_ISO)
 })
 

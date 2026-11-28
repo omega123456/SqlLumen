@@ -6,6 +6,8 @@ use sqllumen_lib::commands::sql_dump::DumpObjectType;
 use sqllumen_lib::commands::sql_dump::list_exportable_objects_impl;
 
 use crate::common;
+#[cfg(not(coverage))]
+use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{MockCell, MockMySqlServer, MockQueryStep};
 use crate::common::mock_session::{integer_column, mock_pool, register_mock_pool, text_column};
 
@@ -41,16 +43,32 @@ fn exportable_objects_step() -> MockQueryStep {
 }
 
 #[cfg(not(coverage))]
+fn is_database_listing_query(query: &str) -> bool {
+    query.contains("SCHEMA") || query.starts_with("SHOW")
+}
+
+#[cfg(not(coverage))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn listing_groups_tables_and_views_by_database() {
     let server = MockMySqlServer::start_script(vec![exportable_objects_step()]).await;
     let state = common::test_app_state();
     register_mock_pool(&state, "conn-dump", mock_pool(server.port));
+    let logs = LogCaptureGuard::start();
 
     let databases = list_exportable_objects_impl(&state, "conn-dump")
         .await
         .expect("listing should succeed");
 
+    let issued_queries = server.text_queries();
+    let listing_queries: Vec<&String> = issued_queries
+        .iter()
+        .filter(|query| is_database_listing_query(query))
+        .collect();
+    assert_eq!(listing_queries, vec![EXPORTABLE_OBJECTS_QUERY]);
+    assert!(
+        logs.contents().contains(EXPORTABLE_OBJECTS_QUERY),
+        "the listing query goes through the logged_query helpers"
+    );
     assert_eq!(databases.len(), 2);
     assert_eq!(databases[0].name, "app");
     assert_eq!(databases[0].tables.len(), 2);

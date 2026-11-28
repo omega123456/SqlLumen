@@ -183,11 +183,6 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
 
     restoreTabAfterDiff('tab-1')
 
-    // After the diff is accepted, the attachedContext.sql should be updated
-    // to the finalSql so that followup AI messages reference the current SQL.
-    // BUG: This assertion will FAIL because neither applyDiff nor
-    // restoreTabAfterDiff updates attachedContext.sql — it retains the
-    // original snapshot from the "Ask AI" click.
     expect(useAiStore.getState().tabs['tab-1']?.attachedContext?.sql).toBe(finalSql)
   })
 })

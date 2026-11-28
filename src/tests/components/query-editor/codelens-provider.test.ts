@@ -24,7 +24,6 @@ import type { CancellationToken, editor } from 'monaco-editor'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 
 // Use vi.spyOn to install per-test mock on completion-service.getModelContext without vi.mock().
-// IPC commands are handled via ipc.override() instead of mockIPC().
 
 /** Build a minimal mock text model that supports getPositionAt for codelens tests. */
 function makeMockModel(content: string): editor.ITextModel {

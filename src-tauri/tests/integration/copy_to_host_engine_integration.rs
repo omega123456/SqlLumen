@@ -734,94 +734,53 @@ fn test_begin_object_non_table_has_no_row_counters() {
     assert!(p.rows_done.is_none());
 }
 
-#[test]
-fn test_table_copy_source_counts_rows_for_live_progress_totals() {
-    let table_copy_source = include_str!("../../src/export/copy_to_host/engine/table_copy.rs");
-    let copy_run_source = include_str!("../../src/export/copy_to_host/engine/copy_run.rs");
-    assert!(
-        table_copy_source.contains("SELECT COUNT(*) AS row_count"),
-        "table copy should count exact source rows for rowsTotal progress"
-    );
-    assert!(
-        copy_run_source.contains("begin_object(progress, object, rows_total);"),
-        "table copy should pass the counted rows_total into progress when object work begins"
-    );
-}
-
-#[test]
-fn test_copy_engine_reuses_live_target_pool_without_use_statement() {
-    let source = include_str!("../../src/export/copy_to_host/engine/target_setup.rs");
-    assert!(
-        source.contains("state.registry.get_pool_by_profile(target_profile_id)"),
-        "target resolution must reuse a live pool for the selected saved profile when available"
-    );
-    assert!(
-        source.contains("ResolvedTargetPool { pool, owned: false }"),
-        "reused live pools must not be disposed by the copy job"
-    );
-    assert!(
-        !source.contains("format!(\"USE {safe_target_db}\")"),
-        "copy jobs must not issue USE against a possibly reused live UI pool"
-    );
-}
-
-#[test]
-fn test_copy_engine_keeps_internal_pool_fallback() {
-    let source = include_str!("../../src/export/copy_to_host/engine/target_setup.rs");
-    assert!(
-        source.contains("open_pool_for_profile(state, target_profile_id).await?"),
-        "target resolution must still open an internal pool when no live profile session exists"
-    );
-    assert!(
-        source.contains("ResolvedTargetPool { pool, owned: true }"),
-        "internally opened target pools must remain owned/disposed by the copy job"
-    );
-}
-
-#[test]
-fn test_copy_engine_fully_qualifies_target_table_statements() {
-    let source = include_str!("../../src/export/copy_to_host/engine/table_copy.rs");
-    assert!(
-        source
-            .contains("qualified_drop_if_exists_statement(object_type, target_database, &escaped)")
-    );
-    assert!(source.contains("TRUNCATE TABLE {safe_target_db}.{safe_target_table}"));
-    assert!(source.contains("{safe_target_db}.{safe_target_table}"));
-    assert!(source.contains("qualify_table_ddl_schema(ddl, target_database, name)"));
-}
-
-#[test]
-fn test_copy_engine_holds_utc_checkouts_and_disconnects_owned_target_pools() {
-    let copy_run_source = include_str!("../../src/export/copy_to_host/engine/copy_run.rs");
-    assert_eq!(
-        copy_run_source.matches(".checkout_for_transfer()").count(),
-        2
-    );
-    let engine_source = include_str!("../../src/export/copy_to_host/engine.rs");
-    assert!(engine_source.contains(".disconnect_in_background(\"copy-to-host target pool\")"));
-}
-
 #[cfg(not(coverage))]
 mod copy_run_sessions {
     use crate::common::mock_mysql_server::{
-        MockCell, MockColumnDef, MockMySqlServer, MockQueryStep,
+        MockCell, MockColumnDef, MockMySqlServer, MockQueryStep, MockScript, MockStreamRows,
+        MockStreamStep,
     };
     use crate::common::mock_session::{
-        integer_column, mock_connection_params, mock_pool, register_mock_connection, text_column,
+        MOCK_HOST, integer_column, mock_connection_params, mock_pool, register_mock_connection,
+        text_column,
     };
+    use crate::common::polling::{BACKGROUND_WORK_DEADLINE, wait_until};
     use opensrv_mysql::{ColumnFlags, ColumnType};
+    use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
     use sqllumen_lib::export::copy_to_host::{
-        CopyJob, CopyOptions, CopySelection, CopyToHostParams, InsertMode, new_running_progress,
-        run_copy,
+        CopyJob, CopyJobMap, CopyOptions, CopySelection, CopyToHostParams, InsertMode,
+        new_running_progress, resolve_target_pool, run_copy,
     };
-    use sqllumen_lib::state::CopyJobStatus;
-    use std::collections::HashMap;
+    use sqllumen_lib::mysql::logged_query::{LoggedStatement, fetch_first};
+    use sqllumen_lib::state::{AppState, CopyJobStatus};
+    use std::collections::{HashMap, HashSet};
     use std::sync::{Arc, RwLock};
+    use std::time::Duration;
 
     const CONNECTION_ID: &str = "copy-conn";
     const JOB_ID: &str = "copy-job";
     const TRANSFER_TIME_ZONE_SQL: &str = "SET time_zone='+00:00'";
     const SOURCE_DATA_SQL: &str = "SELECT * FROM `shop`.`flags`";
+    const TARGET_PROFILE_ID: &str = "copy-target";
+    const COUNTED_FLAG_ROWS: u64 = 1;
+    const QUALIFIED_TARGET_STATEMENTS: [&str; 3] = [
+        "DROP TABLE IF EXISTS `shop_copy`.`flags`",
+        "CREATE TABLE `shop_copy`.`flags` (`flag` tinyint(1))",
+        "TRUNCATE TABLE `shop_copy`.`flags`",
+    ];
+    const PAUSE_AFTER_STREAMED_ROW: Duration = Duration::from_millis(100);
+
+    fn flag_column() -> MockColumnDef {
+        MockColumnDef {
+            name: "flag",
+            coltype: ColumnType::MYSQL_TYPE_TINY,
+            colflags: ColumnFlags::empty(),
+        }
+    }
+
+    fn flag_row(_index: usize) -> Vec<MockCell> {
+        vec![MockCell::I8(7)]
+    }
 
     fn copy_steps() -> Vec<MockQueryStep> {
         vec![
@@ -843,15 +802,7 @@ mod copy_run_sessions {
                     MockCell::Bytes(b"CREATE TABLE `flags` (`flag` tinyint(1))"),
                 ]],
             ),
-            MockQueryStep::with_rows(
-                SOURCE_DATA_SQL,
-                vec![MockColumnDef {
-                    name: "flag",
-                    coltype: ColumnType::MYSQL_TYPE_TINY,
-                    colflags: ColumnFlags::empty(),
-                }],
-                vec![vec![MockCell::I8(7)]],
-            ),
+            MockQueryStep::with_rows(SOURCE_DATA_SQL, vec![flag_column()], vec![flag_row(0)]),
         ]
     }
 
@@ -880,6 +831,65 @@ mod copy_run_sessions {
         }
     }
 
+    fn state_with_copy_connection(server: &MockMySqlServer) -> AppState {
+        let state = crate::common::test_app_state();
+        let params = mock_connection_params(CONNECTION_ID, server.port);
+        register_mock_connection(&state, mock_pool(server.port), params);
+        state
+    }
+
+    fn running_copy_jobs() -> CopyJobMap {
+        Arc::new(RwLock::new(HashMap::from([(
+            JOB_ID.to_string(),
+            new_running_progress(JOB_ID.to_string(), 1),
+        )])))
+    }
+
+    fn copy_job(jobs: &CopyJobMap) -> CopyJob {
+        CopyJob {
+            jobs: Arc::clone(jobs),
+            job_id: JOB_ID.to_string(),
+        }
+    }
+
+    fn replacing_copy_params() -> CopyToHostParams {
+        let mut params = copy_params();
+        params.options.drop_if_exists = true;
+        params.options.truncate_before_insert = true;
+        params
+    }
+
+    fn paused_flag_rows() -> MockStreamStep {
+        MockStreamStep {
+            throttle: Some((1, PAUSE_AFTER_STREAMED_ROW)),
+            ..MockStreamStep::new(
+                SOURCE_DATA_SQL,
+                vec![flag_column()],
+                MockStreamRows {
+                    count: 1,
+                    make_row: flag_row,
+                },
+            )
+        }
+    }
+
+    async fn rows_total_while_copying(jobs: &CopyJobMap) -> Option<u64> {
+        let read_rows_total = || jobs.read().expect("jobs lock")[JOB_ID].rows_total;
+        wait_until(BACKGROUND_WORK_DEADLINE, || read_rows_total().is_some()).await;
+        read_rows_total()
+    }
+
+    fn saved_target_profile(state: &AppState, server: &MockMySqlServer) -> String {
+        let input = SaveConnectionInput {
+            host: MOCK_HOST.to_string(),
+            port: i64::from(server.port),
+            default_database: None,
+            connect_timeout_secs: Some(1),
+            ..crate::common::sample_save_input()
+        };
+        save_connection_impl(state, input).expect("save the target profile")
+    }
+
     fn statements_on(server: &MockMySqlServer, connection_id: u32) -> Vec<String> {
         server
             .queries_on_connection(connection_id)
@@ -898,19 +908,10 @@ mod copy_run_sessions {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn source_and_target_checkouts_both_run_in_utc() {
         let server = MockMySqlServer::start_script(copy_steps()).await;
-        let state = crate::common::test_app_state();
-        let params = mock_connection_params(CONNECTION_ID, server.port);
-        register_mock_connection(&state, mock_pool(server.port), params);
-        let jobs = Arc::new(RwLock::new(HashMap::from([(
-            JOB_ID.to_string(),
-            new_running_progress(JOB_ID.to_string(), 1),
-        )])));
-        let job = CopyJob {
-            jobs: Arc::clone(&jobs),
-            job_id: JOB_ID.to_string(),
-        };
+        let state = state_with_copy_connection(&server);
+        let jobs = running_copy_jobs();
 
-        run_copy(&state, copy_params(), job).await;
+        run_copy(&state, copy_params(), copy_job(&jobs)).await;
 
         let progress = jobs.read().expect("jobs lock")[JOB_ID].clone();
         assert_eq!(progress.status, CopyJobStatus::Completed, "{progress:?}");
@@ -926,5 +927,100 @@ mod copy_run_sessions {
         assert!(insert.sql.ends_with("(7)"), "{insert:?}");
         assert_ne!(insert.connection_id, source_connection);
         assert_utc_precedes(&statements_on(&server, insert.connection_id), &insert.sql);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn target_statements_name_the_target_database_and_never_switch_with_use() {
+        let server = MockMySqlServer::start_script(copy_steps()).await;
+        let state = state_with_copy_connection(&server);
+        let jobs = running_copy_jobs();
+
+        run_copy(&state, replacing_copy_params(), copy_job(&jobs)).await;
+
+        let progress = jobs.read().expect("jobs lock")[JOB_ID].clone();
+        assert_eq!(progress.status, CopyJobStatus::Completed, "{progress:?}");
+        let statements: Vec<String> = server
+            .recorded_queries()
+            .into_iter()
+            .map(|query| query.sql)
+            .collect();
+        let switched_database = statements
+            .iter()
+            .any(|statement| statement.starts_with("USE "));
+        assert!(!switched_database, "{statements:?}");
+        let issued: HashSet<&str> = statements.iter().map(String::as_str).collect();
+        let names_every_target_object = QUALIFIED_TARGET_STATEMENTS
+            .iter()
+            .all(|expected| issued.contains(expected));
+        assert!(names_every_target_object, "{statements:?}");
+        let wrote_qualified_rows = statements
+            .iter()
+            .any(|statement| statement.starts_with("INSERT INTO `shop_copy`.`flags`"));
+        assert!(wrote_qualified_rows, "{statements:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_table_copy_reports_the_counted_source_rows_while_it_streams_them() {
+        let server = MockMySqlServer::start_with(MockScript {
+            steps: copy_steps(),
+            stream_steps: vec![paused_flag_rows()],
+            ..MockScript::default()
+        })
+        .await;
+        let state = state_with_copy_connection(&server);
+        let jobs = running_copy_jobs();
+
+        let ((), rows_total) = tokio::join!(
+            run_copy(&state, copy_params(), copy_job(&jobs)),
+            rows_total_while_copying(&jobs)
+        );
+
+        assert_eq!(rows_total, Some(COUNTED_FLAG_ROWS));
+        let progress = jobs.read().expect("jobs lock")[JOB_ID].clone();
+        assert_eq!(progress.status, CopyJobStatus::Completed, "{progress:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_target_with_a_live_session_reuses_its_pool_and_dispose_keeps_it_open() {
+        let target = MockMySqlServer::start_script(vec![]).await;
+        let state = crate::common::test_app_state();
+        let params = mock_connection_params(TARGET_PROFILE_ID, target.port);
+        register_mock_connection(&state, mock_pool(target.port), params);
+
+        let resolved = resolve_target_pool(&state, TARGET_PROFILE_ID)
+            .await
+            .expect("the target resolves");
+
+        assert!(!resolved.owned);
+        let reused_pool = resolved.pool.clone();
+        resolved.dispose();
+        let mut connection = reused_pool
+            .checkout()
+            .await
+            .expect("the live pool still hands out connections");
+        fetch_first(&mut connection, LoggedStatement::text("SELECT 1"))
+            .await
+            .expect("the live session still runs statements");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_target_without_a_live_session_gets_an_owned_pool_that_dispose_disconnects() {
+        let target = MockMySqlServer::start_script(vec![]).await;
+        let state = crate::common::test_app_state();
+        let profile_id = saved_target_profile(&state, &target);
+
+        let resolved = resolve_target_pool(&state, &profile_id)
+            .await
+            .expect("the target resolves");
+
+        assert!(resolved.owned);
+        assert!(
+            target.live_connection_count() > 0,
+            "the copy opened its own target pool"
+        );
+        resolved.dispose();
+        let has_no_live_connections = || target.live_connection_count() == 0;
+        let disconnected = wait_until(BACKGROUND_WORK_DEADLINE, has_no_live_connections).await;
+        assert!(disconnected, "dispose closes the owned target pool");
     }
 }

@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 
 import App from '../App'
 import { ipc } from './ipc-mock'
+import { clearWindowBackdrop } from './helpers/window-backdrop'
 import { useConnectionStore } from '../stores/connection-store'
 import { useSessionRestoreStore } from '../stores/session-restore-store'
 import { useShortcutStore } from '../stores/shortcut-store'
@@ -45,6 +46,10 @@ beforeEach(() => {
   })
 })
 
+afterEach(() => {
+  clearWindowBackdrop()
+})
+
 describe('App', () => {
   it('renders the application layout', () => {
     render(<App />)
@@ -74,17 +79,16 @@ describe('App', () => {
     ipc.override('get_window_backdrop', () => 'mica')
     render(<App />)
     await vi.waitFor(() => {
-      expect(document.documentElement).toHaveClass('mica')
+      expect(document.documentElement).toHaveAttribute('data-backdrop', 'mica')
     })
-    document.documentElement.classList.remove('mica')
   })
 
   it('keeps <html> solid when the backdrop is solid', async () => {
     render(<App />)
     await vi.waitFor(() => {
-      expect(ipc.calls('get_window_backdrop')).toHaveLength(1)
+      expect(document.documentElement).toHaveAttribute('data-backdrop', 'solid')
     })
-    expect(document.documentElement).not.toHaveClass('mica')
+    expect(ipc.calls('get_window_backdrop')).toHaveLength(1)
   })
 
   it('registers and cleans up the schema invalidation listener', async () => {

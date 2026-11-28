@@ -1,14 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ipc } from '../ipc-mock'
+import { clearWindowBackdrop } from '../helpers/window-backdrop'
 import {
   applyWindowBackdrop,
   getWindowBackdrop,
+  markWindowBackdrop,
   setWindowTheme,
   syncNativeTheme,
 } from '../../lib/window-commands'
 
 afterEach(() => {
-  document.documentElement.classList.remove('mica')
+  clearWindowBackdrop()
 })
 
 function logMessages(): string[] {
@@ -45,16 +47,16 @@ describe('syncNativeTheme', () => {
 })
 
 describe('applyWindowBackdrop', () => {
-  it('adds the mica class when the window got Mica', async () => {
+  it('marks <html> with the mica backdrop when the window got Mica', async () => {
     ipc.override('get_window_backdrop', () => 'mica')
     await applyWindowBackdrop()
-    expect(document.documentElement).toHaveClass('mica')
+    expect(document.documentElement).toHaveAttribute('data-backdrop', 'mica')
   })
 
-  it('removes the mica class for the solid backdrop', async () => {
-    document.documentElement.classList.add('mica')
+  it('switches <html> back to the solid backdrop', async () => {
+    markWindowBackdrop('mica')
     await applyWindowBackdrop()
-    expect(document.documentElement).not.toHaveClass('mica')
+    expect(document.documentElement).toHaveAttribute('data-backdrop', 'solid')
   })
 
   it('logs and keeps the solid look when the backdrop cannot be read', async () => {
@@ -62,7 +64,7 @@ describe('applyWindowBackdrop', () => {
       throw new Error('no window')
     })
     await expect(applyWindowBackdrop()).resolves.toBeUndefined()
-    expect(document.documentElement).not.toHaveClass('mica')
+    expect(document.documentElement).not.toHaveAttribute('data-backdrop')
     expect(logMessages().some((m) => m.includes('get_window_backdrop failed'))).toBe(true)
   })
 })

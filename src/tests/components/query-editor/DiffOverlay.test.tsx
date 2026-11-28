@@ -7,6 +7,8 @@ import {
   type LineChange,
 } from '../../../components/query-editor/diff-overlay-utils'
 import type * as monaco from 'monaco-editor'
+import type { DiffEditorProps, DiffOnMount } from '@monaco-editor/react'
+import { useCallback } from 'react'
 
 const DEFAULT_RANGE = {
   startLineNumber: 1,
@@ -21,6 +23,30 @@ const DEFAULT_PROPS = {
   originalRange: DEFAULT_RANGE,
   onAccept: vi.fn(),
   onReject: vi.fn(),
+}
+
+async function reportLineChangesFromDiffEditor(
+  lineChanges: monaco.editor.ILineChange[]
+): Promise<() => void> {
+  const reactEditorModule = await import('@monaco-editor/react')
+  const OriginalDiffEditor = reactEditorModule.DiffEditor
+
+  function DiffEditorReportingLineChanges(props: DiffEditorProps) {
+    const { onMount } = props
+    const reportLineChangesOnMount = useCallback<DiffOnMount>(
+      (diffEditor, monacoInstance) => {
+        diffEditor.getLineChanges = () => lineChanges
+        onMount?.(diffEditor, monacoInstance)
+      },
+      [onMount]
+    )
+    return <OriginalDiffEditor {...props} onMount={reportLineChangesOnMount} />
+  }
+
+  Object.assign(reactEditorModule, { DiffEditor: DiffEditorReportingLineChanges })
+  return () => {
+    Object.assign(reactEditorModule, { DiffEditor: OriginalDiffEditor })
+  }
 }
 
 beforeEach(() => {
@@ -136,12 +162,9 @@ describe('DiffOverlay', () => {
       <DiffOverlay {...DEFAULT_PROPS} originalSql="SELECT 1" proposedSql="SELECT 2" />
     )
 
-    // Wait for onMount to fire (setTimeout(0) in mock)
     await waitFor(() => {
-      expect(screen.getByTestId('mock-diff-editor')).toBeInTheDocument()
+      expect(createModelMock).toHaveBeenCalledWith('SELECT 2', 'sql')
     })
-    // Allow the mount callback to execute
-    await new Promise((r) => setTimeout(r, 10))
 
     // Clear any setValue calls from mount-time effects
     originalSetValue.mockClear()
@@ -188,35 +211,15 @@ describe('DiffOverlay', () => {
           }) as unknown as ReturnType<typeof monacoMod.editor.createModel>
       )
 
-      // Patch the DiffEditor mock to return line changes via getLineChanges.
-      // The global mock (setup.ts) returns null from getLineChanges, so we
-      // intercept the onMount callback to patch it before DiffOverlay sees it.
-      const reactEditorMod = await import('@monaco-editor/react')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const mod = reactEditorMod as any
-      const OrigDiffEditor = mod.DiffEditor
-      const React = await import('react')
-
-      const lineChanges = [
+      const restoreDiffEditor = await reportLineChangesFromDiffEditor([
         {
           originalStartLineNumber: 1,
           originalEndLineNumber: 1,
           modifiedStartLineNumber: 1,
           modifiedEndLineNumber: 1,
+          charChanges: undefined,
         },
-      ]
-
-      mod.DiffEditor = function PatchedDiffEditor(props: Record<string, unknown>) {
-        const origOnMount = props.onMount as ((editor: unknown) => void) | undefined
-        const patchedOnMount = React.useCallback(
-          (editor: Record<string, unknown>) => {
-            editor.getLineChanges = vi.fn(() => lineChanges)
-            origOnMount?.(editor)
-          },
-          [origOnMount]
-        )
-        return React.createElement(OrigDiffEditor, { ...props, onMount: patchedOnMount })
-      }
+      ])
 
       const user = userEvent.setup()
       render(<DiffOverlay {...DEFAULT_PROPS} />)
@@ -236,7 +239,7 @@ describe('DiffOverlay', () => {
       expect(DEFAULT_PROPS.onAccept).toHaveBeenCalledWith('MERGED SQL')
       expect(DEFAULT_PROPS.onReject).not.toHaveBeenCalled()
 
-      mod.DiffEditor = OrigDiffEditor
+      restoreDiffEditor()
       createModelMock.mockRestore()
     }
   )
@@ -258,32 +261,15 @@ describe('DiffOverlay', () => {
         }) as unknown as ReturnType<typeof monacoMod.editor.createModel>
     )
 
-    const lineChanges = [
+    const restoreDiffEditor = await reportLineChangesFromDiffEditor([
       {
         originalStartLineNumber: 1,
         originalEndLineNumber: 1,
         modifiedStartLineNumber: 3,
         modifiedEndLineNumber: 3,
+        charChanges: undefined,
       },
-    ]
-
-    const reactEditorMod = await import('@monaco-editor/react')
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const mod = reactEditorMod as any
-    const OrigDiffEditor = mod.DiffEditor
-    const React = await import('react')
-
-    mod.DiffEditor = function PatchedDiffEditor(props: Record<string, unknown>) {
-      const origOnMount = props.onMount as ((editor: unknown) => void) | undefined
-      const patchedOnMount = React.useCallback(
-        (editor: Record<string, unknown>) => {
-          editor.getLineChanges = vi.fn(() => lineChanges)
-          origOnMount?.(editor)
-        },
-        [origOnMount]
-      )
-      return React.createElement(OrigDiffEditor, { ...props, onMount: patchedOnMount })
-    }
+    ])
 
     render(<DiffOverlay {...DEFAULT_PROPS} />)
 
@@ -292,7 +278,7 @@ describe('DiffOverlay', () => {
     })
     expect(screen.getByTestId('hunk-accept-inline-0')).toHaveTextContent('Accept')
 
-    mod.DiffEditor = OrigDiffEditor
+    restoreDiffEditor()
     createModelMock.mockRestore()
   })
 })

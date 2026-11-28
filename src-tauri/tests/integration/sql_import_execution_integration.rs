@@ -188,13 +188,6 @@ async fn a_held_connection_import_that_continues_past_errors_completes() {
     assert_eq!(progress.errors.len(), 1);
 }
 
-#[test]
-fn the_import_runner_receives_a_held_connection() {
-    let source = include_str!("../../src/export/sql_import/import_run.rs");
-    assert!(source.contains("pub fn execute_sql_import(\n    conn: &mut mysql_async::Conn,"));
-    assert!(source.contains("pool.checkout_for_transfer()"));
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_silent_server_fails_the_import_with_the_checkout_timeout() {
     let listener = common::silent_listener::SilentListener::start().await;

@@ -306,6 +306,14 @@ mod against_the_mock_server {
         assert_eq!(progress.status, DumpJobStatus::Completed, "{progress:?}");
         assert_eq!(progress.tables_done, 3);
         assert!(progress.bytes_written > 0);
+        let issued_queries = server.text_queries();
+        let looked_up_table_types = issued_queries
+            .iter()
+            .any(|query| query.contains("TABLE_TYPE"));
+        assert!(
+            !looked_up_table_types,
+            "object types come from the selection: {issued_queries:?}"
+        );
         let dump = std::fs::read_to_string(&target).expect("dump file");
         assert!(dump.contains("8.0.36-mock"));
         assert!(dump.contains("USE `app`;"));

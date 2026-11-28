@@ -1,9 +1,21 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { type ComponentProps, useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { type ComponentProps, createRef, useState } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { GridCellKind } from '@glideapps/glide-data-grid'
 import { applyResolvedTheme } from '../../../lib/theme-tokens'
 import { useThemeStore } from '../../../stores/theme-store'
 import JsonCellEditor from '../../../components/shared/JsonCellEditor'
+import { GlideDataGrid } from '../../../components/shared/glide/GlideDataGrid'
+import {
+  getGlideEditor,
+  type GlideEditableTextCell,
+} from '../../../components/shared/glide/glide-editors'
+import type { GridColumn, GridHandle } from '../../../components/shared/glide/glide-grid-types'
+import {
+  installGlideTestViewport,
+  mountGlidePortal,
+  removeGlidePortal,
+} from '../../helpers/glide-grid-harness'
 
 const mockDefineTheme = vi.fn()
 const mockSetTheme = vi.fn()
@@ -11,6 +23,25 @@ const mockFocus = vi.fn()
 const mockDisposeBlur = vi.fn()
 const mockObserve = vi.fn()
 const mockDisconnect = vi.fn()
+
+const FIRST_CELL = { idx: 0, rowIdx: 0 }
+
+const JSON_GRID_COLUMN: GridColumn<unknown> = { key: 'payload', name: 'payload' }
+
+const JSON_GRID_ROW = { payload: '{"alpha":1}' }
+
+const JSON_GRID_CELL: GlideEditableTextCell = {
+  kind: GridCellKind.Text,
+  data: '{"alpha":1}',
+  displayData: '{"alpha":1}',
+  allowOverlay: true,
+  readonly: false,
+  glideEditorData: {
+    row: JSON_GRID_ROW,
+    columnKey: 'payload',
+    isNullable: true,
+  },
+}
 
 let blurHandler: (() => void) | null = null
 let mutationObserverCallback: MutationCallback | null = null
@@ -105,6 +136,12 @@ describe('JsonCellEditor', () => {
     vi.stubGlobal('MutationObserver', MockMutationObserver)
     useThemeStore.setState({ theme: 'light', resolvedTheme: 'light', _previewSnapshot: null })
     applyResolvedTheme('light')
+  })
+
+  afterEach(() => {
+    removeGlidePortal()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('pretty-prints the initial value and registers Monaco themes on mount', async () => {
@@ -290,33 +327,41 @@ describe('JsonCellEditor', () => {
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
-  it('keeps capture-phase outside-click dismissal from closing before the NULL click', async () => {
-    const props = renderEditor()
-    const nullButton = screen.getByRole('button', { name: 'NULL' })
-    const outsideDismiss = vi.fn()
-    const handleCaptureMouseDown = (event: MouseEvent) => {
-      const target = event.target
-      if (target instanceof Element && target.closest('.click-outside-ignore')) {
-        return
-      }
-      outsideDismiss()
-      props.onClose(true, false)
-    }
-
-    document.addEventListener('mousedown', handleCaptureMouseDown, true)
-    try {
-      fireEvent.mouseDown(nullButton)
-      fireEvent.click(nullButton)
-    } finally {
-      document.removeEventListener('mousedown', handleCaptureMouseDown, true)
-    }
-
-    expect(outsideDismiss).not.toHaveBeenCalled()
-    await waitFor(() => {
-      expect(props.onRowChange).toHaveBeenCalledWith({ payload: null })
+  it('keeps the Glide overlay open through a NULL toggle and commits on a real outside click', async () => {
+    installGlideTestViewport()
+    mountGlidePortal()
+    const onCellEdited = vi.fn()
+    const gridHandle = createRef<GridHandle>()
+    render(
+      <GlideDataGrid
+        ref={gridHandle}
+        columns={[{ title: 'payload', width: 120 }]}
+        rows={[JSON_GRID_ROW]}
+        getCellContent={() => JSON_GRID_CELL}
+        onCellEdited={onCellEdited}
+        provideEditor={() => getGlideEditor(JSON_GRID_COLUMN, 'json') ?? undefined}
+      />
+    )
+    act(() => {
+      gridHandle.current?.selectCell(FIRST_CELL, { enableEditor: true, shouldFocusCell: false })
     })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', null)
-    expect(props.onClose).not.toHaveBeenCalled()
+    const nullButton = await screen.findByRole('button', { name: 'NULL' })
+
+    fireEvent.mouseDown(nullButton)
+    fireEvent.click(nullButton)
+
+    expect(screen.getByTestId('json-cell-editor-surface')).toHaveAttribute('data-null', 'true')
+    expect(onCellEdited).not.toHaveBeenCalled()
+
+    fireEvent.mouseDown(document.body)
+
+    expect(screen.queryByTestId('glide-json-editor')).not.toBeInTheDocument()
+    expect(onCellEdited).toHaveBeenCalledWith([FIRST_CELL.idx, FIRST_CELL.rowIdx], {
+      ...JSON_GRID_CELL,
+      data: '',
+      displayData: 'NULL',
+      copyData: 'NULL',
+    })
   })
 
   it('ignores a Monaco blur raised during document-capture mousedown on the NULL toggle', async () => {

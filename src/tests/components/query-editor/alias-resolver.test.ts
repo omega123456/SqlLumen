@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { EntityContextType } from 'dt-sql-parser'
+import { EntityContextType, StmtContextType } from 'dt-sql-parser'
+import type { CommonEntityContext } from 'monaco-sql-languages'
 import {
   buildAliasMap,
   buildAliasMapFromText,
@@ -9,36 +10,45 @@ import {
 // Helper to build mock entities for testing
 // ---------------------------------------------------------------------------
 
+const STATEMENT_END_INDEX = 100
+
 function makeEntity(
   text: string,
   aliasText: string | null,
-  isContainCaret = false,
-  entityContextType: string = EntityContextType.TABLE
-) {
+  isContainCaret = false
+): CommonEntityContext {
   return {
-    entityContextType,
-    text,
+    entityContextType: EntityContextType.TABLE,
+    text: text,
     position: {
       startIndex: 0,
       endIndex: text.length,
       line: 1,
       startColumn: 1,
       endColumn: text.length + 1,
+      startTokenIndex: 0,
+      endTokenIndex: 0,
     },
     belongStmt: {
-      stmtContextType: 'selectStmt',
+      stmtContextType: StmtContextType.SELECT_STMT,
       position: {
         startIndex: 0,
-        endIndex: 100,
+        endIndex: STATEMENT_END_INDEX,
         startLine: 1,
         endLine: 1,
         startColumn: 1,
-        endColumn: 100,
+        endColumn: STATEMENT_END_INDEX,
+        startTokenIndex: 0,
+        endTokenIndex: 0,
       },
       rootStmt: null,
       parentStmt: null,
-      isContainCaret,
+      isContainCaret: isContainCaret,
+      scopeDepth: 0,
+      text: '',
     },
+    isAccessible: null,
+    relatedEntities: null,
     _comment: null,
     _alias: aliasText
       ? {
@@ -59,15 +69,13 @@ function makeEntity(
 
 describe('buildAliasMap', () => {
   it('skips unqualified alias when activeDatabase is null', () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const entities = [makeEntity('table', 't', true)] as any[]
+    const entities = [makeEntity('table', 't', true)]
     const map = buildAliasMap(entities, null)
     expect(map.size).toBe(0)
   })
 
   it('skips entities with empty text', () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const entities = [makeEntity('', 't', true)] as any[]
+    const entities = [makeEntity('', 't', true)]
     const map = buildAliasMap(entities, 'ecommerce_db')
     expect(map.size).toBe(0)
   })

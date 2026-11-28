@@ -943,157 +943,6 @@ mod coverage_multi_query {
             "SELECT * FROM t should have auto-limit"
         );
     }
-
-    /// Structural test documenting the expected behavior of a 3-statement batch
-    /// with a CALL in position 2 that returns 2 result sets.
-    ///
-    /// Without a live MySQL server, we cannot actually execute a CALL statement
-    /// that returns multiple result sets. Instead, we verify the structural
-    /// contract by testing the `is_call_statement` classifier and
-    /// `buildSingleResultFromItem`-level expectations.
-    ///
-    /// Expected behavior:
-    ///   Input: ["SELECT 1", "CALL proc_with_2_selects()", "SELECT 2"]
-    ///   Output: 4 MultiQueryResultItem entries:
-    ///     [0] SELECT 1           → re_executable=true,  source_sql="SELECT 1"
-    ///     [1] CALL result set 1  → re_executable=false, source_sql="CALL proc_with_2_selects()"
-    ///     [2] CALL result set 2  → re_executable=false, source_sql="CALL proc_with_2_selects()"
-    ///     [3] SELECT 2           → re_executable=true,  source_sql="SELECT 2"
-    #[test]
-    fn call_in_batch_structural_contract() {
-        use sqllumen_lib::mysql::multi_result::is_call_statement;
-        use sqllumen_lib::mysql::query_executor::MultiQueryResultItem;
-
-        let stmts = [
-            "SELECT 1".to_string(),
-            "CALL proc_with_2_selects()".to_string(),
-            "SELECT 2".to_string(),
-        ];
-
-        // Verify statement classification
-        assert!(!is_call_statement(&stmts[0]), "SELECT should not be CALL");
-        assert!(
-            is_call_statement(&stmts[1]),
-            "CALL should be classified as CALL"
-        );
-        assert!(!is_call_statement(&stmts[2]), "SELECT should not be CALL");
-
-        // Simulate the expected output structure for a CALL returning 2 result sets
-        let expected_items: Vec<MultiQueryResultItem> = vec![
-            // Entry 0: SELECT 1
-            coverage_item("q-0".to_string(), "SELECT 1".to_string(), true),
-            // Entry 1: CALL result set 1
-            coverage_item(
-                "q-1".to_string(),
-                "CALL proc_with_2_selects()".to_string(),
-                false,
-            ),
-            // Entry 2: CALL result set 2
-            coverage_item(
-                "q-2".to_string(),
-                "CALL proc_with_2_selects()".to_string(),
-                false,
-            ),
-            // Entry 3: SELECT 2
-            coverage_item("q-3".to_string(), "SELECT 2".to_string(), true),
-        ];
-
-        // Verify structural properties
-        assert_eq!(
-            expected_items.len(),
-            4,
-            "3-stmt batch with CALL(2 results) → 4 entries"
-        );
-
-        // Entry 0: SELECT
-        assert_eq!(expected_items[0].source_sql, "SELECT 1");
-        assert!(expected_items[0].re_executable);
-
-        // Entries 1-2: CALL result sets share the same source_sql
-        assert_eq!(expected_items[1].source_sql, "CALL proc_with_2_selects()");
-        assert_eq!(expected_items[2].source_sql, "CALL proc_with_2_selects()");
-        assert_eq!(
-            expected_items[1].source_sql, expected_items[2].source_sql,
-            "Both CALL result sets must share the same source_sql"
-        );
-        assert!(!expected_items[1].re_executable);
-        assert!(!expected_items[2].re_executable);
-
-        // Entry 3: SELECT
-        assert_eq!(expected_items[3].source_sql, "SELECT 2");
-        assert!(expected_items[3].re_executable);
-    }
-
-    /// Verify batch entry ordering and source_sql correctness when building
-    /// results from a mixed [SELECT, CALL, SELECT] batch. This simulates the
-    /// result-building logic: non-CALL statements produce 1 entry each,
-    /// CALL statements produce N entries (one per result set), all sharing
-    /// the same source_sql and having re_executable=false.
-    #[test]
-    fn batch_entry_ordering_and_source_sql_assignment() {
-        use sqllumen_lib::mysql::multi_result::is_call_statement;
-        use sqllumen_lib::mysql::query_executor::MultiQueryResultItem;
-
-        let stmts = vec![
-            "SELECT 1 AS a",
-            "CALL proc_with_2_selects()",
-            "SELECT 2 AS b",
-        ];
-
-        // Simulate result building: each non-CALL produces 1 entry;
-        // CALL produces 2 entries (simulating 2 result sets from the proc)
-        let mut result_items: Vec<MultiQueryResultItem> = Vec::new();
-
-        for sql in &stmts {
-            if is_call_statement(sql) {
-                // CALL produces multiple result sets — simulate 2
-                for _ in 0..2 {
-                    result_items.push(coverage_item(
-                        uuid::Uuid::new_v4().to_string(),
-                        sql.to_string(),
-                        false,
-                    ));
-                }
-            } else {
-                result_items.push(coverage_item(
-                    uuid::Uuid::new_v4().to_string(),
-                    sql.to_string(),
-                    true,
-                ));
-            }
-        }
-
-        // Verify ordering: [SELECT1, CALL-result1, CALL-result2, SELECT2]
-        assert_eq!(result_items.len(), 4);
-
-        // Entry 0: first SELECT
-        assert_eq!(result_items[0].source_sql, "SELECT 1 AS a");
-        assert!(result_items[0].re_executable);
-
-        // Entry 1: first CALL result
-        assert_eq!(result_items[1].source_sql, "CALL proc_with_2_selects()");
-        assert!(!result_items[1].re_executable);
-
-        // Entry 2: second CALL result
-        assert_eq!(result_items[2].source_sql, "CALL proc_with_2_selects()");
-        assert!(!result_items[2].re_executable);
-
-        // Both CALL entries share the same source_sql
-        assert_eq!(result_items[1].source_sql, result_items[2].source_sql);
-
-        // Entry 3: second SELECT
-        assert_eq!(result_items[3].source_sql, "SELECT 2 AS b");
-        assert!(result_items[3].re_executable);
-
-        // All entries have unique query IDs
-        let ids: std::collections::HashSet<&str> =
-            result_items.iter().map(|i| i.query_id.as_str()).collect();
-        assert_eq!(
-            ids.len(),
-            4,
-            "All result entries must have unique query IDs"
-        );
-    }
 }
 
 // ── execute_call_query_impl coverage tests ───────────────────────────────────
@@ -1936,18 +1785,87 @@ mod serialization_parity {
     }
 }
 
-/// Build a result item the way the executors do (empty first window).
-#[cfg(coverage)]
-fn coverage_item(
-    query_id: String,
-    source_sql: String,
-    re_executable: bool,
-) -> sqllumen_lib::mysql::query_executor::MultiQueryResultItem {
-    let mut stored = StoredResult::empty(query_id);
-    stored.source_sql = source_sql;
-    sqllumen_lib::mysql::query_executor::MultiQueryResultItem::from_stored(
-        &stored,
-        None,
-        re_executable,
-    )
+#[cfg(not(coverage))]
+mod mock_server_batches {
+    use super::test_app_state;
+    use crate::common::editor_session_fixtures::{EDITOR_ROW_LIMIT, EDITOR_TAB};
+    use crate::common::mock_mysql_server::{
+        MockCell, MockMultiResultStep, MockMySqlServer, MockQueryStep,
+    };
+    use crate::common::mock_session::{
+        integer_column, mock_connection_params, mock_pool, register_mock_connection,
+    };
+    use sqllumen_lib::mysql::query_executor::{
+        ExecuteMultiQueryRequest, MultiQueryResultItem, execute_multi_query_impl,
+    };
+    use std::collections::HashSet;
+
+    const BATCH_CONNECTION_ID: &str = "mq-call-batch";
+    const FIRST_SELECT: &str = "SELECT 1 AS a LIMIT 1";
+    const PROCEDURE_CALL: &str = "CALL proc_touch_then_list()";
+    const LAST_SELECT: &str = "SELECT 2 AS b LIMIT 1";
+
+    fn single_value_step(query: &'static str, column: &'static str, value: i64) -> MockQueryStep {
+        MockQueryStep::with_rows(
+            query,
+            vec![integer_column(column)],
+            vec![vec![MockCell::I64(value)]],
+        )
+    }
+
+    fn procedure_with_one_row_set() -> MockMultiResultStep {
+        MockMultiResultStep {
+            query: PROCEDURE_CALL,
+            leading_ok_affected: vec![1],
+            columns: vec![integer_column("n")],
+            rows: vec![vec![MockCell::I64(7)]],
+        }
+    }
+
+    async fn run_select_call_select_batch() -> Vec<MultiQueryResultItem> {
+        let server = MockMySqlServer::start_script_with_multi_results(
+            vec![
+                single_value_step(FIRST_SELECT, "a", 1),
+                single_value_step(LAST_SELECT, "b", 2),
+            ],
+            vec![procedure_with_one_row_set()],
+        )
+        .await;
+        let state = test_app_state();
+        let params = mock_connection_params(BATCH_CONNECTION_ID, server.port);
+        register_mock_connection(&state, mock_pool(server.port), params);
+
+        let response = execute_multi_query_impl(
+            &state,
+            &ExecuteMultiQueryRequest {
+                connection_id: BATCH_CONNECTION_ID.to_string(),
+                tab_id: EDITOR_TAB.to_string(),
+                statements: [FIRST_SELECT, PROCEDURE_CALL, LAST_SELECT]
+                    .map(str::to_string)
+                    .to_vec(),
+                row_limit: Some(EDITOR_ROW_LIMIT),
+                run_export: None,
+            },
+        )
+        .await
+        .expect("the batch runs against the mock server");
+        response.results
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_call_inside_a_batch_keeps_statement_order_and_is_not_re_executable() {
+        let results = run_select_call_select_batch().await;
+
+        let source_sql: Vec<&str> = results
+            .iter()
+            .map(|item| item.source_sql.as_str())
+            .collect();
+        assert_eq!(source_sql, vec![FIRST_SELECT, PROCEDURE_CALL, LAST_SELECT]);
+        let re_executable: Vec<bool> = results.iter().map(|item| item.re_executable).collect();
+        assert_eq!(re_executable, vec![true, false, true]);
+        let errors: Vec<Option<&String>> = results.iter().map(|item| item.error.as_ref()).collect();
+        assert_eq!(errors, vec![None, None, None]);
+        let query_ids: HashSet<&str> = results.iter().map(|item| item.query_id.as_str()).collect();
+        assert_eq!(query_ids.len(), results.len());
+    }
 }
