@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { dispatchAuxClick } from '../../helpers/dispatch-aux-click'
 import userEvent from '@testing-library/user-event'
 import { UnderlineTabBar, UnderlineTab } from '../../../components/common/UnderlineTabs'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { defineScrollMetric, domRect } from '../../helpers/dom-test-utils'
 import { SCROLL_TAB_LAYOUT_FIXTURES } from './UnderlineTabs.fixtures'
 
@@ -298,9 +299,12 @@ describe('UnderlineTabs', () => {
         </UnderlineTabBar>
       )
       const first = screen.getByRole('button', { name: 'Tab 1' })
-      const content = wrapTabs ? first.parentElement!.parentElement! : first.parentElement!
-      const viewport = content.parentElement!
-      const area = viewport.parentElement!
+      const firstParent = requireDefined(first.parentElement, 'tab parent')
+      const content = wrapTabs
+        ? requireDefined(firstParent.parentElement, 'wrapped tab content')
+        : firstParent
+      const viewport = requireDefined(content.parentElement, 'tab viewport')
+      const area = requireDefined(viewport.parentElement, 'tab area')
       vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(rect(0, VIEWPORT_WIDTH))
       defineScrollMetric(viewport, 'clientWidth', VIEWPORT_WIDTH)
       defineScrollMetric(
@@ -352,8 +356,9 @@ describe('UnderlineTabs', () => {
         </UnderlineTabBar>
       )
       const selected = screen.getByRole('button', { name: 'Result 2' })
-      const content = selected.parentElement!
-      const area = content.parentElement!.parentElement!
+      const content = requireDefined(selected.parentElement, 'selected tab content')
+      const viewport = requireDefined(content.parentElement, 'selected tab viewport')
+      const area = requireDefined(viewport.parentElement, 'selected tab area')
       const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
 
       resize(area, selectedTabOverflow.areaWidth)

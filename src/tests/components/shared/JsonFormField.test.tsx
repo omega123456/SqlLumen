@@ -11,12 +11,17 @@ const mockSetTheme = vi.fn()
 const mockEditorComponent = vi.fn()
 const mockMountCount = vi.fn()
 
+interface MockMonacoProps {
+  value?: string
+  defaultValue?: string
+  onChange?: (...args: never[]) => unknown
+  onMount?: (...args: never[]) => unknown
+}
+
 function createMonacoEditorMock() {
-  return (props: Record<string, unknown>) => {
+  return (props: MockMonacoProps) => {
     mockEditorComponent(props)
-    const [value, setValue] = useState(
-      (props.value as string | undefined) ?? (props.defaultValue as string | undefined) ?? ''
-    )
+    const [value, setValue] = useState(props.value ?? props.defaultValue ?? '')
     const valueRef = useRef(value)
 
     useEffect(() => {
@@ -25,7 +30,7 @@ function createMonacoEditorMock() {
 
     useEffect(() => {
       if ('value' in props) {
-        setValue((props.value as string | undefined) ?? '')
+        setValue(props.value ?? '')
       }
     }, [props])
 
@@ -39,29 +44,30 @@ function createMonacoEditorMock() {
         value={value}
         onChange={(event) => {
           setValue(event.target.value)
-          const onChange = props.onChange as ((value: string | undefined) => void) | undefined
-          onChange?.(event.target.value)
+          if (props.onChange) {
+            Reflect.apply(props.onChange, undefined, [event.target.value])
+          }
         }}
         ref={() => {
-          const onMount = props.onMount as
-            ((editor: unknown, monaco: Record<string, unknown>) => void) | undefined
-          onMount?.(
-            {
-              getValue: () => valueRef.current,
-              setValue: (nextValue: string) => {
-                valueRef.current = nextValue
-                setValue(nextValue)
+          if (props.onMount) {
+            Reflect.apply(props.onMount, undefined, [
+              {
+                getValue: () => valueRef.current,
+                setValue: (nextValue: string) => {
+                  valueRef.current = nextValue
+                  setValue(nextValue)
+                },
+                addCommand: vi.fn(),
               },
-              addCommand: vi.fn(),
-            },
-            {
-              editor: {
-                defineTheme: mockDefineTheme,
-                setTheme: mockSetTheme,
+              {
+                editor: {
+                  defineTheme: mockDefineTheme,
+                  setTheme: mockSetTheme,
+                },
+                KeyCode: { F1: 59 },
               },
-              KeyCode: { F1: 59 },
-            }
-          )
+            ])
+          }
         }}
       />
     )

@@ -235,16 +235,20 @@ impl ToMysqlValue for MockTimeValue {
 }
 
 fn write_lenenc_str<W: Write>(writer: &mut W, bytes: &[u8]) -> io::Result<()> {
-    write_lenenc_int(writer, bytes.len() as u64)?;
+    write_lenenc_int(writer, u64::try_from(bytes.len()).expect("len fits u64"))?;
     writer.write_all(bytes)
 }
 
 fn write_lenenc_int<W: Write>(writer: &mut W, value: u64) -> io::Result<()> {
     match value {
-        0..=250 => writer.write_all(&[value as u8]),
+        0..=250 => writer.write_all(&[u8::try_from(value).expect("small lenenc fits u8")]),
         251..=65_535 => {
             writer.write_all(&[0xFC])?;
-            writer.write_all(&(value as u16).to_le_bytes())
+            writer.write_all(
+                &u16::try_from(value)
+                    .expect("u16 lenenc fits u16")
+                    .to_le_bytes(),
+            )
         }
         65_536..=16_777_215 => {
             writer.write_all(&[0xFD])?;

@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SchemaInfoTab } from '../../../components/schema-info/SchemaInfoTab'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { requireTabOfType, resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { ipc } from '../../ipc-mock'
 import type { SchemaInfoTab as SchemaInfoTabType, SchemaInfoResponse } from '../../../types/schema'
 import { schemaInfoTab, schemaInfoTabInput } from '../../helpers/workspace-tab-fixtures'
@@ -180,9 +180,10 @@ describe('SchemaInfoTab', () => {
     ipc.override('get_schema_info', () => schemaInfo)
 
     useWorkspaceStore.getState().openTab(schemaInfoTabInput({ databaseName: 'mydb' }))
-    const tab = useWorkspaceStore.getState().tabsByConnection[
-      TEST_CONNECTION_ID
-    ][0] as SchemaInfoTabType
+    const tab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'schema-info'
+    )
 
     const { rerender } = render(<SchemaInfoTab tab={tab} />)
 
@@ -193,9 +194,10 @@ describe('SchemaInfoTab', () => {
 
     await user.click(screen.getByRole('button', { name: 'DDL' }))
 
-    const updatedTab = useWorkspaceStore.getState().tabsByConnection[
-      TEST_CONNECTION_ID
-    ][0] as SchemaInfoTabType
+    const updatedTab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'schema-info'
+    )
     rerender(<SchemaInfoTab tab={updatedTab} />)
 
     expect(screen.getByTestId('stats-columns-card')).toBeInTheDocument()
@@ -235,7 +237,7 @@ describe('SchemaInfoTab', () => {
     useWorkspaceStore.getState().openTab(schemaInfoTabInput({ databaseName: 'mydb' }))
 
     const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
-    const tab = tabs[0] as SchemaInfoTabType
+    const tab = requireTabOfType(tabs[0], 'schema-info')
 
     render(<SchemaInfoTab tab={tab} />)
 

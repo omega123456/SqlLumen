@@ -3,7 +3,7 @@
 
 use sqllumen_lib::mysql::query_executor::StoredResult;
 use sqllumen_lib::mysql::result_cache::{MemorySnapshot, ResultCache, ResultCacheGet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -58,7 +58,7 @@ impl MemorySnapshot for FakeMemorySnapshot {
 
 struct StepMemorySnapshot {
     readings: Vec<u64>,
-    index: AtomicU64,
+    index: AtomicUsize,
     total: u64,
 }
 
@@ -66,7 +66,7 @@ impl StepMemorySnapshot {
     fn new(readings: Vec<u64>, total: u64) -> Self {
         Self {
             readings,
-            index: AtomicU64::new(0),
+            index: AtomicUsize::new(0),
             total,
         }
     }
@@ -78,7 +78,7 @@ impl MemorySnapshot for StepMemorySnapshot {
     }
 
     fn available_bytes(&self) -> u64 {
-        let current = self.index.load(Ordering::Relaxed).saturating_sub(1) as usize;
+        let current = self.index.load(Ordering::Relaxed).saturating_sub(1);
         let capped = current.min(self.readings.len().saturating_sub(1));
         self.readings[capped]
     }

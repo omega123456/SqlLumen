@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { hasTauriApis, hasWindow, isPlaywrightBuild } from '../../lib/tauri-env'
+import { tauriTestWindow } from '../helpers/tauri-window-test-utils'
 
 describe('hasWindow', () => {
   it('is true in the browser environment', () => {
@@ -10,7 +11,7 @@ describe('hasWindow', () => {
 
 describe('tauri-env', () => {
   it('returns false when Tauri internals are missing', () => {
-    delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+    delete tauriTestWindow().__TAURI_INTERNALS__
 
     expect(hasTauriApis()).toBe(false)
   })

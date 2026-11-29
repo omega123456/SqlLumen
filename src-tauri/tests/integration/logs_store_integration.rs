@@ -139,8 +139,9 @@ fn list_logs_pages_newest_first_with_threshold_and_universe_cap() {
         },
     )
     .expect("list last page");
+    let error_step = usize::try_from(ERROR_EVERY_NTH).expect("step fits usize");
     let expected_last_page: Vec<_> = (RECENT_ROW_COUNT..UNIVERSE_CAP)
-        .step_by(ERROR_EVERY_NTH as usize)
+        .step_by(error_step)
         .map(|index| (ERROR_LEVEL.name, format!("message-{index}")))
         .collect();
     assert_eq!(levels_and_messages(&last_page.entries), expected_last_page);

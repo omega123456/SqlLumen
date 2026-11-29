@@ -8,6 +8,7 @@ import * as slashCommandsModule from '../../../lib/slash-commands'
 import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-activity-events'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { useConnectionStore } from '../../../stores/connection-store'
+import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
 import { ipc } from '../../ipc-mock'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
@@ -558,12 +559,11 @@ describe('AiChatInput', () => {
       act(() => {
         useConnectionStore.setState({
           activeConnections: {
-            [TEST_CONNECTION_ID]: {
-              // Only `profile.groupId` is consulted by AiChatInput.
-              profile: { id: 'profile-1', groupId: groupId },
-            },
+            [TEST_CONNECTION_ID]: makeActiveConnection({
+              profile: makeSavedConnection({ id: 'profile-1', groupId: groupId }),
+            }),
           },
-        } as unknown as Partial<ReturnType<typeof useConnectionStore.getState>>)
+        })
       })
     }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { ipc, expectToast, overrideIpcCommands } from '../../ipc-mock'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { useQueryStore, activeQuerySurfaceRef } from '../../../stores/query-store'
 import { makeEditTable, makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 import { flat } from '../../helpers/query-test-utils'
@@ -28,15 +29,19 @@ const INSERTED_ROW_ID = 3
 
 registerQueryEditStoreSetup()
 
+function requireEditState(tabId = TEST_TAB_ID) {
+  return requireDefined(flat(tabId).view.edit.state, `edit state for ${tabId}`)
+}
+
 describe('startEditingRow', () => {
   it('creates edit state for the specified row', async () => {
     await beginEditingFirstRow()
 
     const tab = flat(TEST_TAB_ID)
-    expect(tab.view.edit.state).not.toBeNull()
-    expect(tab.view.edit.state!.rowKey).toEqual({ id: 1 })
-    expect(tab.view.edit.state!.originalValues.name).toBe('Alice')
-    expect(tab.view.edit.state!.modifiedColumns.size).toBe(0)
+    const editState = requireEditState()
+    expect(editState.rowKey).toEqual({ id: 1 })
+    expect(editState.originalValues.name).toBe('Alice')
+    expect(editState.modifiedColumns.size).toBe(0)
     expect(tab.view.edit.rowIndex).toBe(0)
   })
 
@@ -53,17 +58,17 @@ describe('updateCellValue', () => {
   it('updates currentValues and modifiedColumns', async () => {
     await beginEditingFirstRow({ columnIndex: 1, value: 'Charlie' })
 
-    const tab = flat(TEST_TAB_ID)
-    expect(tab.view.edit.state!.currentValues.name).toBe('Charlie')
-    expect(tab.view.edit.state!.modifiedColumns.has('name')).toBe(true)
+    const editState = requireEditState()
+    expect(editState.currentValues.name).toBe('Charlie')
+    expect(editState.modifiedColumns.has('name')).toBe(true)
   })
 
   it('removes from modifiedColumns when value reverts to original', async () => {
     await beginEditingFirstRow({ columnIndex: 1, value: 'Charlie' })
-    expect(flat(TEST_TAB_ID).view.edit.state!.modifiedColumns.has('name')).toBe(true)
+    expect(requireEditState().modifiedColumns.has('name')).toBe(true)
 
     useQueryStore.getState().updateCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Alice')
-    expect(flat(TEST_TAB_ID).view.edit.state!.modifiedColumns.has('name')).toBe(false)
+    expect(requireEditState().modifiedColumns.has('name')).toBe(false)
   })
 })
 
@@ -73,8 +78,9 @@ describe('syncCellValue', () => {
     useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Dave')
 
     const tab = flat(TEST_TAB_ID)
-    expect(tab.view.edit.state!.currentValues.name).toBe('Dave')
-    expect(tab.view.edit.state!.modifiedColumns.has('name')).toBe(true)
+    const editState = requireEditState()
+    expect(editState.currentValues.name).toBe('Dave')
+    expect(editState.modifiedColumns.has('name')).toBe(true)
     expect(tab.rows[0][1]).toBe('Alice')
     expect(tab.view.edit.baseIndex).toBe(0)
   })
@@ -83,10 +89,10 @@ describe('syncCellValue', () => {
     await beginEditingFirstRow()
 
     useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Changed')
-    expect(flat(TEST_TAB_ID).view.edit.state!.modifiedColumns.has('name')).toBe(true)
+    expect(requireEditState().modifiedColumns.has('name')).toBe(true)
 
     useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Alice')
-    expect(flat(TEST_TAB_ID).view.edit.state!.modifiedColumns.has('name')).toBe(false)
+    expect(requireEditState().modifiedColumns.has('name')).toBe(false)
   })
 })
 

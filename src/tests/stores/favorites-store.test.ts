@@ -22,8 +22,8 @@ function makeFavoriteEntry(connectionId: string) {
 beforeEach(() => {
   useFavoritesStore.setState(useFavoritesStore.getInitialState(), true)
   vi.clearAllMocks()
-  ipc.override('list_favorites', (args) => [
-    makeFavoriteEntry(String((args as Record<string, unknown>).connectionId ?? '')),
+  ipc.overrideArgs<{ connectionId?: unknown }>('list_favorites', (args) => [
+    makeFavoriteEntry(String(args?.connectionId ?? '')),
   ])
   ipc.override('create_favorite', () => 1)
   ipc.override('update_favorite', () => true)

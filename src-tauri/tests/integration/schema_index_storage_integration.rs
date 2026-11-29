@@ -787,7 +787,7 @@ fn test_old_l2_table_survives_when_same_model_id_used() {
     // With None != Some(1), this triggers the rebuild branch.
     assert_ne!(
         meta.vec_schema_version,
-        Some(storage::VEC_SCHEMA_VERSION as i64),
+        Some(i64::from(storage::VEC_SCHEMA_VERSION)),
         "Legacy meta should NOT match current VEC_SCHEMA_VERSION — this triggers rebuild"
     );
 
@@ -798,7 +798,7 @@ fn test_old_l2_table_survives_when_same_model_id_used() {
         .expect("should exist");
     assert_eq!(
         updated.vec_schema_version,
-        Some(storage::VEC_SCHEMA_VERSION as i64),
+        Some(i64::from(storage::VEC_SCHEMA_VERSION)),
         "After upsert, vec_schema_version should be set to current VEC_SCHEMA_VERSION"
     );
 }

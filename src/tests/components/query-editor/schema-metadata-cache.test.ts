@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { SchemaMetadataFull } from '../../../types/schema'
 
 import * as QueryCommandsModule from '../../../lib/query-commands'
+import { createDeferred } from '../../helpers/assertion-utils'
 import { spiedFn } from '../../helpers/monaco-fakes'
 import { ipc } from '../../ipc-mock'
 
@@ -56,12 +57,8 @@ beforeEach(() => {
 
 describe('schema-metadata-cache', () => {
   it('concurrent callers await the same in-flight fetch', async () => {
-    let resolvePromise: (() => void) | null = null
-    mockFetchSchema().mockReturnValue(
-      new Promise((resolve) => {
-        resolvePromise = () => resolve(mockMetadata({ databases: ['shared_db'] }))
-      })
-    )
+    const deferred = createDeferred<SchemaMetadataFull>()
+    mockFetchSchema().mockReturnValue(deferred.promise)
 
     const p1 = loadCache('conn-concurrent')
     const p2 = loadCache('conn-concurrent')
@@ -69,7 +66,7 @@ describe('schema-metadata-cache', () => {
 
     expect(mockFetchSchema()).toHaveBeenCalledExactlyOnceWith('conn-concurrent')
 
-    resolvePromise!()
+    deferred.resolve(mockMetadata({ databases: ['shared_db'] }))
     await Promise.all([p1, p2, p3])
 
     expect(getCache('conn-concurrent').status).toBe('ready')
@@ -206,18 +203,8 @@ describe('schema-metadata-cache', () => {
   })
 
   it('invalidateCache during in-flight load discards stale data', async () => {
-    let resolveStale: (() => void) | null = null
-    mockFetchSchema().mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveStale = () =>
-          resolve(
-            mockMetadata({
-              databases: ['stale_db'],
-              routines: { stale_db: [{ name: 'old_routine', routineType: 'FUNCTION' }] },
-            })
-          )
-      })
-    )
+    const deferredStale = createDeferred<SchemaMetadataFull>()
+    mockFetchSchema().mockReturnValueOnce(deferredStale.promise)
 
     const stalePromise = loadCache('conn-race')
     expect(getCache('conn-race').status).toBe('loading')
@@ -225,7 +212,12 @@ describe('schema-metadata-cache', () => {
     invalidateCache('conn-race')
     expect(getCache('conn-race').status).toBe('empty')
 
-    resolveStale!()
+    deferredStale.resolve(
+      mockMetadata({
+        databases: ['stale_db'],
+        routines: { stale_db: [{ name: 'old_routine', routineType: 'FUNCTION' }] },
+      })
+    )
     await stalePromise
 
     expect(getCache('conn-race').status).toBe('empty')
@@ -233,12 +225,8 @@ describe('schema-metadata-cache', () => {
   })
 
   it('invalidateCache during in-flight load discards stale error', async () => {
-    let rejectStale: ((err: Error) => void) | null = null
-    mockFetchSchema().mockReturnValueOnce(
-      new Promise((_resolve, reject) => {
-        rejectStale = reject
-      })
-    )
+    const deferredStale = createDeferred<SchemaMetadataFull>()
+    mockFetchSchema().mockReturnValueOnce(deferredStale.promise)
 
     const stalePromise = loadCache('conn-err-race')
     expect(getCache('conn-err-race').status).toBe('loading')
@@ -246,26 +234,22 @@ describe('schema-metadata-cache', () => {
     invalidateCache('conn-err-race')
     expect(getCache('conn-err-race').status).toBe('empty')
 
-    rejectStale!(new Error('Stale error'))
+    deferredStale.reject(new Error('Stale error'))
     await stalePromise
 
     expect(getCache('conn-err-race').status).toBe('empty')
   })
 
   it('fresh load succeeds after invalidation discards stale in-flight', async () => {
-    let resolveStale: (() => void) | null = null
-    mockFetchSchema().mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveStale = () => resolve(mockMetadata({ databases: ['stale_db'] }))
-      })
-    )
+    const deferredStale = createDeferred<SchemaMetadataFull>()
+    mockFetchSchema().mockReturnValueOnce(deferredStale.promise)
 
     const stalePromise = loadCache('conn-fresh')
     expect(getCache('conn-fresh').status).toBe('loading')
 
     invalidateCache('conn-fresh')
 
-    resolveStale!()
+    deferredStale.resolve(mockMetadata({ databases: ['stale_db'] }))
     await stalePromise
     expect(getCache('conn-fresh').status).toBe('empty')
 
@@ -407,28 +391,8 @@ describe('schema-metadata-cache', () => {
       expect(getCache('conn-bg').databases).toEqual(['stale_db'])
 
       // Set up a delayed fetch for fresh data
-      let resolveRefresh: (() => void) | null = null
-      mockFetchSchema().mockReturnValue(
-        new Promise((resolve) => {
-          resolveRefresh = () =>
-            resolve(
-              mockMetadata({
-                databases: ['fresh_db'],
-                tables: {
-                  fresh_db: [
-                    {
-                      name: 'new_table',
-                      engine: 'InnoDB',
-                      charset: 'utf8mb4',
-                      rowCount: 50,
-                      dataSize: 500,
-                    },
-                  ],
-                },
-              })
-            )
-        })
-      )
+      const deferredRefresh = createDeferred<SchemaMetadataFull>()
+      mockFetchSchema().mockReturnValue(deferredRefresh.promise)
 
       const refreshPromise = refreshCacheInBackground('conn-bg')
 
@@ -439,7 +403,22 @@ describe('schema-metadata-cache', () => {
       // Autocomplete should NOT block — getPendingLoad returns null
       expect(getPendingLoad('conn-bg')).toBeNull()
 
-      resolveRefresh!()
+      deferredRefresh.resolve(
+        mockMetadata({
+          databases: ['fresh_db'],
+          tables: {
+            fresh_db: [
+              {
+                name: 'new_table',
+                engine: 'InnoDB',
+                charset: 'utf8mb4',
+                rowCount: 50,
+                dataSize: 500,
+              },
+            ],
+          },
+        })
+      )
       await refreshPromise
 
       // After refresh, fresh data replaces stale
@@ -472,12 +451,8 @@ describe('schema-metadata-cache', () => {
         'conn-bg-inv'
       )
 
-      let resolveRefresh: (() => void) | null = null
-      mockFetchSchema().mockReturnValue(
-        new Promise((resolve) => {
-          resolveRefresh = () => resolve(mockMetadata({ databases: ['should_discard'] }))
-        })
-      )
+      const deferredRefresh = createDeferred<SchemaMetadataFull>()
+      mockFetchSchema().mockReturnValue(deferredRefresh.promise)
 
       const refreshPromise = refreshCacheInBackground('conn-bg-inv')
 
@@ -485,7 +460,7 @@ describe('schema-metadata-cache', () => {
       invalidateCache('conn-bg-inv')
       expect(getCache('conn-bg-inv').status).toBe('empty')
 
-      resolveRefresh!()
+      deferredRefresh.resolve(mockMetadata({ databases: ['should_discard'] }))
       await refreshPromise
 
       // The stale refresh result should be discarded — cache stays empty
@@ -495,15 +470,20 @@ describe('schema-metadata-cache', () => {
 
   describe('schema metadata snapshot lifecycle', () => {
     it('sanitizes views and triggers in the additive schema contract', () => {
+      const appViews = [{ name: 'active_users' }, { name: '' }]
+      Reflect.set(appViews, appViews.length, null)
+      const appTriggers = [{ name: 'before_insert_users' }, { name: '   ' }]
+      Reflect.set(appTriggers, appTriggers.length, undefined)
+
       const sanitized = sanitizeSchemaMetadata(
         mockMetadata({
           databases: ['app_db', '', '  '],
           views: {
-            app_db: [{ name: 'active_users' }, { name: '' }, null as never],
+            app_db: appViews,
             '': [{ name: 'ignored_view' }],
           },
           triggers: {
-            app_db: [{ name: 'before_insert_users' }, { name: '   ' }, undefined as never],
+            app_db: appTriggers,
             '': [{ name: 'ignored_trigger' }],
           },
         })

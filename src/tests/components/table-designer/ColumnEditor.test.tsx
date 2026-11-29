@@ -17,86 +17,54 @@ function columnNames(getTab: () => TableDesignerTabState | undefined) {
   return getTab()?.currentSchema.columns.map((column) => column.name)
 }
 
+function makeDefaultSchema(): NonNullable<TableDesignerTabState['originalSchema']> {
+  return {
+    tableName: 'users',
+    columns: [
+      {
+        name: 'id',
+        type: 'INT',
+        length: '11',
+        nullable: false,
+        isPrimaryKey: true,
+        isAutoIncrement: true,
+        defaultValue: { tag: 'NO_DEFAULT' },
+        comment: '',
+        originalName: 'id',
+      },
+      {
+        name: 'email',
+        type: 'VARCHAR',
+        length: '255',
+        nullable: true,
+        isPrimaryKey: false,
+        isAutoIncrement: false,
+        defaultValue: { tag: 'NULL_DEFAULT' },
+        comment: '',
+        originalName: 'email',
+      },
+    ],
+    indexes: [],
+    foreignKeys: [],
+    properties: {
+      engine: 'InnoDB',
+      charset: 'utf8mb4',
+      collation: 'utf8mb4_unicode_ci',
+      autoIncrement: null,
+      rowFormat: 'DEFAULT',
+      comment: '',
+    },
+  }
+}
+
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
   return {
     connectionId: TEST_CONNECTION_ID,
     databaseName: 'app_db',
     objectName: 'users',
     mode: 'alter',
-    originalSchema: {
-      tableName: 'users',
-      columns: [
-        {
-          name: 'id',
-          type: 'INT',
-          length: '11',
-          nullable: false,
-          isPrimaryKey: true,
-          isAutoIncrement: true,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'id',
-        },
-        {
-          name: 'email',
-          type: 'VARCHAR',
-          length: '255',
-          nullable: true,
-          isPrimaryKey: false,
-          isAutoIncrement: false,
-          defaultValue: { tag: 'NULL_DEFAULT' },
-          comment: '',
-          originalName: 'email',
-        },
-      ],
-      indexes: [],
-      foreignKeys: [],
-      properties: {
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_unicode_ci',
-        autoIncrement: null,
-        rowFormat: 'DEFAULT',
-        comment: '',
-      },
-    },
-    currentSchema: {
-      tableName: 'users',
-      columns: [
-        {
-          name: 'id',
-          type: 'INT',
-          length: '11',
-          nullable: false,
-          isPrimaryKey: true,
-          isAutoIncrement: true,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'id',
-        },
-        {
-          name: 'email',
-          type: 'VARCHAR',
-          length: '255',
-          nullable: true,
-          isPrimaryKey: false,
-          isAutoIncrement: false,
-          defaultValue: { tag: 'NULL_DEFAULT' },
-          comment: '',
-          originalName: 'email',
-        },
-      ],
-      indexes: [],
-      foreignKeys: [],
-      properties: {
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_unicode_ci',
-        autoIncrement: null,
-        rowFormat: 'DEFAULT',
-        comment: '',
-      },
-    },
+    originalSchema: makeDefaultSchema(),
+    currentSchema: makeDefaultSchema(),
     isDirty: false,
     isLoading: false,
     loadError: null,
@@ -329,14 +297,14 @@ describe('ColumnEditor', () => {
         ],
       },
       originalSchema: {
-        ...makeTabState().originalSchema!,
+        ...makeDefaultSchema(),
         columns: [
           {
-            ...makeTabState().originalSchema!.columns[0],
+            ...makeDefaultSchema().columns[0],
             type: 'INT',
             typeModifier: 'UNSIGNED ZEROFILL',
           },
-          makeTabState().originalSchema!.columns[1],
+          makeDefaultSchema().columns[1],
         ],
       },
     })
@@ -364,14 +332,14 @@ describe('ColumnEditor', () => {
         ],
       },
       originalSchema: {
-        ...makeTabState().originalSchema!,
+        ...makeDefaultSchema(),
         columns: [
           {
-            ...makeTabState().originalSchema!.columns[0],
+            ...makeDefaultSchema().columns[0],
             type: 'INT',
             typeModifier: 'UNSIGNED ZEROFILL',
           },
-          makeTabState().originalSchema!.columns[1],
+          makeDefaultSchema().columns[1],
         ],
       },
     })
@@ -403,15 +371,15 @@ describe('ColumnEditor', () => {
         ],
       },
       originalSchema: {
-        ...makeTabState().originalSchema!,
+        ...makeDefaultSchema(),
         columns: [
           {
-            ...makeTabState().originalSchema!.columns[0],
+            ...makeDefaultSchema().columns[0],
             type: 'CHAR',
             length: '36',
             typeModifier: 'BINARY',
           },
-          makeTabState().originalSchema!.columns[1],
+          makeDefaultSchema().columns[1],
         ],
       },
     })
@@ -728,11 +696,11 @@ describe('ColumnEditor', () => {
         ],
       },
       originalSchema: {
-        ...makeTabState().originalSchema!,
+        ...makeDefaultSchema(),
         columns: [
-          makeTabState().originalSchema!.columns[0],
+          makeDefaultSchema().columns[0],
           {
-            ...makeTabState().originalSchema!.columns[1],
+            ...makeDefaultSchema().columns[1],
             comment: 'existing comment',
           },
         ],

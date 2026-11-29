@@ -505,8 +505,7 @@ async function expectGridRegionToBeExpanded(
   await expect
     .poll(
       async () =>
-        grid.evaluate((node, minHeight) => {
-          const element = node as HTMLElement
+        grid.evaluate((element: HTMLElement, minHeight) => {
           const rect = element.getBoundingClientRect()
           const canvas = element.querySelector('canvas')
           const canvasRect = canvas?.getBoundingClientRect()
@@ -541,8 +540,7 @@ async function expectOnlyActiveBottomPanelContentVisible(
     .poll(
       async () => {
         const tablePanelStates = await tablePanels.evaluateAll((nodes) =>
-          nodes.map((node) => {
-            const element = node as HTMLElement
+          nodes.map((element) => {
             const rect = element.getBoundingClientRect()
 
             return {

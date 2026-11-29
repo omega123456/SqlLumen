@@ -49,7 +49,7 @@ describe('listHistory', () => {
     ipc.override('list_history', () => ({ entries: [], total: 0, page: 1, pageSize: 50 }))
 
     await listHistory({ connectionId: TEST_CONNECTION_ID, page: 1, pageSize: 50, search: null })
-    const args = ipc.payloadOf<Record<string, unknown>>('list_history')!
+    const args = ipc.requirePayload<Record<string, unknown>>('list_history')
     expect('search' in args).toBe(false)
   })
 })

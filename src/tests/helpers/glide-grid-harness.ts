@@ -44,3 +44,24 @@ export function mountGlidePortal(): HTMLElement {
 export function removeGlidePortal(): void {
   document.getElementById(GLIDE_PORTAL_ID)?.remove()
 }
+
+export function createMockCanvasContext(): CanvasRenderingContext2D {
+  return {
+    fillStyle: '',
+    strokeStyle: '',
+    font: '',
+    textAlign: 'left',
+    fillText: vi.fn(),
+    fillRect: vi.fn(),
+    beginPath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
+    arc: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+  } as unknown as CanvasRenderingContext2D
+}

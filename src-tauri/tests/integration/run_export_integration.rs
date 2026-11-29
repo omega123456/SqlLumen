@@ -588,7 +588,10 @@ mod against_mock_server {
 
         let item = &result.results[0];
         assert!(item.truncated);
-        assert_eq!(item.total_rows, CEILING as i64);
+        assert_eq!(
+            item.total_rows,
+            i64::try_from(CEILING).expect("ceiling fits i64")
+        );
         assert_eq!(item.exported_row_count, Some(STREAMED_ROWS));
         assert_eq!(item.applied_row_limit, None);
         assert_eq!(mock.server.kill_count(), 0);
@@ -630,7 +633,10 @@ mod against_mock_server {
         let result = run(&mock, &statements).await;
 
         assert_eq!(result.results[0].exported_row_count, Some(CALL_ROWS));
-        assert_eq!(result.results[0].total_rows, CEILING as i64);
+        assert_eq!(
+            result.results[0].total_rows,
+            i64::try_from(CEILING).expect("ceiling fits i64")
+        );
         assert_eq!(mock.server.kill_count(), 0);
         let summary = result.run_export.expect("run summary");
         let folder = run_folder(&summary.run_file_path);

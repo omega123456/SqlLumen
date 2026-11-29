@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { WorkspaceArea } from '../../../components/layout/WorkspaceArea'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { requireActiveTabId, resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { useQueryStore } from '../../../stores/query-store'
 import { useTableDataStore } from '../../../stores/table-data-store'
 import type { ActiveConnection } from '../../../types/connection'
@@ -107,7 +107,7 @@ describe('WorkspaceArea', () => {
     })
 
     openTableDataTab({ databaseName: 'mydb' })
-    const tableTabId = useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]!
+    const tableTabId = requireActiveTabId(TEST_CONNECTION_ID)
     const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     render(<WorkspaceArea />)
@@ -129,7 +129,7 @@ describe('WorkspaceArea', () => {
     })
 
     openTableDataTab({ databaseName: 'mydb' })
-    const tableTabId = useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]!
+    const tableTabId = requireActiveTabId(TEST_CONNECTION_ID)
     const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
     useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, queryTabId)
 
@@ -188,10 +188,14 @@ describe('WorkspaceArea', () => {
   it('emits deactivation before activation when active tab changes', async () => {
     const events: string[] = []
     const onDeactivated = (event: Event) => {
-      events.push(`deactivated:${(event as CustomEvent<{ tabId: string }>).detail.tabId}`)
+      if (event instanceof CustomEvent) {
+        events.push(`deactivated:${event.detail.tabId}`)
+      }
     }
     const onActivated = (event: Event) => {
-      events.push(`activated:${(event as CustomEvent<{ tabId: string }>).detail.tabId}`)
+      if (event instanceof CustomEvent) {
+        events.push(`activated:${event.detail.tabId}`)
+      }
     }
     document.addEventListener('workspace-tab-deactivated', onDeactivated)
     document.addEventListener('workspace-tab-activated', onActivated)
@@ -387,12 +391,14 @@ describe('WorkspaceArea', () => {
     it('emits deactivation before activation with correct connection context on switch', async () => {
       const events: string[] = []
       const onDeactivated = (event: Event) => {
-        const detail = (event as CustomEvent<{ tabId: string; connectionId: string }>).detail
-        events.push(`deactivated:${detail.connectionId}:${detail.tabId}`)
+        if (event instanceof CustomEvent) {
+          events.push(`deactivated:${event.detail.connectionId}:${event.detail.tabId}`)
+        }
       }
       const onActivated = (event: Event) => {
-        const detail = (event as CustomEvent<{ tabId: string; connectionId: string }>).detail
-        events.push(`activated:${detail.connectionId}:${detail.tabId}`)
+        if (event instanceof CustomEvent) {
+          events.push(`activated:${event.detail.connectionId}:${event.detail.tabId}`)
+        }
       }
       document.addEventListener('workspace-tab-deactivated', onDeactivated)
       document.addEventListener('workspace-tab-activated', onActivated)

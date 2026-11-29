@@ -117,8 +117,9 @@ fn list_logs_impl_applies_threshold_and_paging() {
         },
     )
     .expect("list page 4");
+    let error_step = usize::try_from(EVEN_ERROR_STEP).expect("step fits usize");
     let expected_last_page: Vec<_> = (120..SEEDED_LOG_COUNT)
-        .step_by(EVEN_ERROR_STEP as usize)
+        .step_by(error_step)
         .map(|index| (ERROR_LEVEL.name, format!("message-{index:03}")))
         .collect();
     assert_eq!(levels_and_messages(&last_page.entries), expected_last_page);

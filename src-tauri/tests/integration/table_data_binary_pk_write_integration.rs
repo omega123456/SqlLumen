@@ -12,7 +12,9 @@
 
 #[cfg(not(coverage))]
 mod binary_pk_write_integration {
-    use crate::common::blob_step_helpers::{connect_mock_pool, len_step, val_step};
+    use crate::common::blob_step_helpers::{
+        byte_length_cell, byte_length_u64, connect_mock_pool, len_step, val_step,
+    };
     use crate::common::mock_mysql_server::{MockCell, MockMySqlServer, MockQueryStep};
     use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
     use serde_json::json;
@@ -182,7 +184,7 @@ mod binary_pk_write_integration {
 
         let raw: &'static [u8] = b"\x89PNG\r\n\x1a\nbinary-pk-blob";
         let server = MockMySqlServer::start_script(vec![
-            len_step(LEN_SQL, MockCell::I64(raw.len() as i64)),
+            len_step(LEN_SQL, byte_length_cell(raw.len())),
             val_step(VAL_SQL, MockCell::Bytes(raw)),
         ])
         .await;
@@ -204,7 +206,7 @@ mod binary_pk_write_integration {
         pool.disconnect().await.expect("mock pool disconnects");
 
         assert_eq!(resp.base64, Some(B64.encode(raw)));
-        assert_eq!(resp.byte_length, raw.len() as u64);
+        assert_eq!(resp.byte_length, byte_length_u64(raw.len()));
         assert!(!resp.too_large);
     }
 
@@ -216,7 +218,7 @@ mod binary_pk_write_integration {
 
         let raw: &'static [u8] = b"composite-key-blob-bytes";
         let server = MockMySqlServer::start_script(vec![
-            len_step(LEN_SQL, MockCell::I64(raw.len() as i64)),
+            len_step(LEN_SQL, byte_length_cell(raw.len())),
             val_step(VAL_SQL, MockCell::Bytes(raw)),
         ])
         .await;
@@ -241,7 +243,7 @@ mod binary_pk_write_integration {
         pool.disconnect().await.expect("mock pool disconnects");
 
         assert_eq!(resp.base64, Some(B64.encode(raw)));
-        assert_eq!(resp.byte_length, raw.len() as u64);
+        assert_eq!(resp.byte_length, byte_length_u64(raw.len()));
         assert!(!resp.too_large);
     }
 

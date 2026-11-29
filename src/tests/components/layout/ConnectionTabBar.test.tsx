@@ -14,7 +14,7 @@ import {
   makeSavedConnection,
   resetConnectionStore,
 } from '../../helpers/connection-test-utils'
-import { domRect } from '../../helpers/dom-test-utils'
+import { domRect, queryElement } from '../../helpers/dom-test-utils'
 import type { ActiveConnection } from '../../../types/connection'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
@@ -543,7 +543,7 @@ describe('ConnectionTabBar', () => {
     render(<ConnectionTabBar />)
 
     const tab2 = screen.getByTestId('connection-session-tab-sess-2')
-    const tab2Label = tab2.querySelector('[role="button"]') as HTMLElement
+    const tab2Label = queryElement(tab2, '[role="button"]', HTMLElement)
     tab2Label.focus()
     fireEvent.contextMenu(tab2, { clientX: 20, clientY: 20 })
     await user.click(screen.getByTestId('tab-context-menu-item-move-left'))
@@ -557,9 +557,11 @@ describe('ConnectionTabBar', () => {
       seedSessionTabs(['sess-1'])
     })
     fireEvent.keyDown(document, { key: 'Escape' })
-    const tab1Label = screen
-      .getByTestId('connection-session-tab-sess-1')
-      .querySelector('[role="button"]') as HTMLElement
+    const tab1Label = queryElement(
+      screen.getByTestId('connection-session-tab-sess-1'),
+      '[role="button"]',
+      HTMLElement
+    )
     await waitFor(() => expect(tab1Label).toHaveFocus())
   })
 

@@ -57,6 +57,32 @@ export interface BrowserStoreHandle {
   ) => void
 }
 
+export interface BoundingBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export async function requireBoundingBox(
+  target: { boundingBox: () => Promise<BoundingBox | null> },
+  label = 'element'
+): Promise<BoundingBox> {
+  const box = await target.boundingBox()
+  if (!box) {
+    throw new Error(`Expected ${label} to have a bounding box`)
+  }
+  return box
+}
+
+export function requireViewportSize(page: Page): { width: number; height: number } {
+  const viewport = page.viewportSize()
+  if (!viewport) {
+    throw new Error('Expected page to have a viewport size')
+  }
+  return viewport
+}
+
 export async function readWindowStore<TState = Record<string, unknown>>(
   page: Page,
   storeName: WindowStoreName

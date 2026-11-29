@@ -7,7 +7,7 @@ import {
   isBlobEnvelope,
   parseHexPrefixedBytes,
 } from '../../lib/blob-utils'
-import type { BlobEnvelope, TableDataColumnMeta } from '../../types/schema'
+import type { TableDataColumnMeta } from '../../types/schema'
 import {
   EXPECTED_BARE_HEX_BYTES,
   EXPECTED_BINARY_PK_BYTES,
@@ -32,10 +32,10 @@ function column(name: string, isBinary: boolean): TableDataColumnMeta {
 }
 
 function expectBytes(value: unknown): Uint8Array {
-  expect(isBlobEnvelope(value)).toBe(true)
-  const envelope = value as BlobEnvelope
-  expect(envelope.kind).toBe('bytes')
-  return base64ToBytes(envelope.base64 as string)
+  if (!isBlobEnvelope(value) || value.kind !== 'bytes' || typeof value.base64 !== 'string') {
+    throw new Error('Expected a bytes BlobEnvelope with base64 payload')
+  }
+  return base64ToBytes(value.base64)
 }
 
 describe('parseHexPrefixedBytes', () => {
@@ -65,8 +65,11 @@ describe('convertBinaryPrimaryKeyValuesToEnvelopes', () => {
     const result = convertBinaryPrimaryKeyValuesToEnvelopes(['id'], columns, { id: '0x' })
     expect(result.ok).toBe(true)
     if (result.ok) {
-      expect(isBlobEnvelope(result.values.id)).toBe(true)
-      expect((result.values.id as BlobEnvelope).kind).toBe('empty')
+      const envelope = result.values.id
+      if (!isBlobEnvelope(envelope)) {
+        throw new Error('Expected BlobEnvelope for empty binary PK')
+      }
+      expect(envelope.kind).toBe('empty')
     }
   })
 })

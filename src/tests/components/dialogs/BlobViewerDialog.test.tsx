@@ -187,7 +187,7 @@ describe('BlobViewerDialog', () => {
 
   it('pastes base64 and applies a bytes envelope', async () => {
     const user = userEvent.setup()
-    const onApply = vi.fn()
+    const onApply = vi.fn<(envelope: BlobEnvelope) => void>()
     render(<BlobViewerDialog {...baseProps} onApply={onApply} initialBase64="" />)
 
     await user.click(screen.getByTestId('blob-paste-toggle'))
@@ -195,14 +195,14 @@ describe('BlobViewerDialog', () => {
     await user.click(screen.getByTestId('blob-paste-apply'))
     await user.click(screen.getByTestId('blob-apply'))
 
-    const envelope = onApply.mock.calls[0][0] as BlobEnvelope
+    const envelope = onApply.mock.calls[0][0]
     expect(envelope.kind).toBe('bytes')
     expect(envelope.base64).toBe(TEXT_B64)
   })
 
   it('pastes hex and applies a bytes envelope', async () => {
     const user = userEvent.setup()
-    const onApply = vi.fn()
+    const onApply = vi.fn<(envelope: BlobEnvelope) => void>()
     render(<BlobViewerDialog {...baseProps} onApply={onApply} initialBase64="" />)
 
     await user.click(screen.getByTestId('blob-paste-toggle'))
@@ -211,7 +211,7 @@ describe('BlobViewerDialog', () => {
     await user.click(screen.getByTestId('blob-paste-apply'))
     await user.click(screen.getByTestId('blob-apply'))
 
-    const envelope = onApply.mock.calls[0][0] as BlobEnvelope
+    const envelope = onApply.mock.calls[0][0]
     expect(envelope.kind).toBe('bytes')
     expect(envelope.base64).toBe(HI_B64)
   })
@@ -240,7 +240,7 @@ describe('BlobViewerDialog', () => {
 
   it('Load from file reads bytes and applies a bytes envelope', async () => {
     const user = userEvent.setup()
-    const onApply = vi.fn()
+    const onApply = vi.fn<(envelope: BlobEnvelope) => void>()
     ipc.override(PLUGIN_DIALOG_OPEN, () => '/tmp/pic.png')
     ipc.override('read_file_bytes', () => PNG_B64)
 
@@ -249,7 +249,7 @@ describe('BlobViewerDialog', () => {
     await waitFor(() => expect(screen.getByTestId('blob-image')).toBeInTheDocument())
     await user.click(screen.getByTestId('blob-apply'))
 
-    const envelope = onApply.mock.calls[0][0] as BlobEnvelope
+    const envelope = onApply.mock.calls[0][0]
     expect(envelope.kind).toBe('bytes')
     expect(envelope.base64).toBe(PNG_B64)
   })
@@ -257,8 +257,10 @@ describe('BlobViewerDialog', () => {
   it('Save to file seeds the detected extension and writes bytes', async () => {
     const user = userEvent.setup()
     const saveOptions: Array<{ defaultPath?: string }> = []
-    ipc.override(PLUGIN_DIALOG_SAVE, (args) => {
-      saveOptions.push((args as { options: { defaultPath?: string } }).options)
+    ipc.overrideArgs<{ options: { defaultPath?: string } }>(PLUGIN_DIALOG_SAVE, (args) => {
+      if (args) {
+        saveOptions.push(args.options)
+      }
       return '/tmp/out.png'
     })
     const writeCalls: unknown[] = []
@@ -482,7 +484,7 @@ describe('BlobViewerDialog', () => {
 
   it('accepts a dropped file and applies its bytes', async () => {
     const user = userEvent.setup()
-    const onApply = vi.fn()
+    const onApply = vi.fn<(envelope: BlobEnvelope) => void>()
     render(<BlobViewerDialog {...baseProps} onApply={onApply} initialBase64="" />)
 
     const root = screen.getByTestId('blob-viewer-root')
@@ -495,7 +497,7 @@ describe('BlobViewerDialog', () => {
     expect(await screen.findByTestId('blob-image')).toBeInTheDocument()
     await user.click(screen.getByTestId('blob-apply'))
 
-    const envelope = onApply.mock.calls[0][0] as BlobEnvelope
+    const envelope = onApply.mock.calls[0][0]
     expect(envelope.kind).toBe('bytes')
     expect(envelope.base64).toBe(PNG_B64)
   })

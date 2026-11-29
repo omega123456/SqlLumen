@@ -10,6 +10,7 @@ import { resetWorkspaceStore } from '../helpers/workspace-test-utils'
 import { useSchemaStore } from '../../stores/schema-store'
 import { useToastStore } from '../../stores/toast-store'
 import { ipc, expectToast } from '../ipc-mock'
+import { requireDefined } from '../helpers/assertion-utils'
 import type { EditableObjectType } from '../../types/schema'
 import { useQueryStore } from '../../stores/query-store'
 import {
@@ -62,11 +63,11 @@ function TestHarness({ onResult }: { onResult: (result: UseObjectBrowserActionsR
 }
 
 function renderActions() {
-  let current: UseObjectBrowserActionsReturn = null!
+  let current: UseObjectBrowserActionsReturn | undefined
   const { rerender } = render(<TestHarness onResult={(actions) => (current = actions)} />)
   return {
     get result() {
-      return current
+      return requireDefined(current, 'useObjectBrowserActions result')
     },
     rerender: () => rerender(<TestHarness onResult={(actions) => (current = actions)} />),
   }

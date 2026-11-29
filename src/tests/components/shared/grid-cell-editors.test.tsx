@@ -14,8 +14,21 @@ import { NullableCellEditor, EnumCellEditor } from '../../../components/shared/g
 import type { CellEditorBaseProps } from '../../../components/shared/grid-cell-editors'
 import { FkLookupProvider } from '../../../components/shared/fk-lookup-context'
 import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { queryElement } from '../../helpers/dom-test-utils'
 import { makeCellEditorProps } from '../../helpers/monaco-fakes'
 import { TEST_TAB_ID } from '../../helpers/test-constants'
+
+function gridCellInput(): HTMLInputElement {
+  return queryElement(document, 'input[data-variant="gridCell"]', HTMLInputElement)
+}
+
+function nullToggleButton(): HTMLButtonElement {
+  return queryElement(document, '[data-null-toggle]', HTMLButtonElement)
+}
+
+function gridEditorButton(): HTMLButtonElement {
+  return queryElement(document, '[data-sqllumen-grid-editor]', HTMLButtonElement)
+}
 
 function makeEditorProps(overrides: Partial<CellEditorBaseProps> = {}): CellEditorBaseProps {
   return makeCellEditorProps({
@@ -39,7 +52,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     expect(input).toBeTruthy()
 
     fireEvent.change(input, { target: { value: 'Updated' } })
@@ -51,7 +64,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     fireEvent.change(input, { target: { value: 'Updated' } })
 
     // syncCellValue must be called alongside updateCellValue so the
@@ -67,7 +80,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     fireEvent.change(input, { target: { value: 'Updated' } })
 
     expect(props.onRowChange).toHaveBeenCalledWith({ col_0: 1, col_1: 'Updated' })
@@ -77,7 +90,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
+    const nullBtn = nullToggleButton()
     fireEvent.click(nullBtn)
 
     expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
@@ -92,8 +105,8 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps({ row: { col_0: 1, col_1: null } })
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
-    const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
+    const input = gridCellInput()
+    const nullBtn = nullToggleButton()
 
     expect(nullBtn).toHaveAttribute('data-active')
     expect(input).toHaveValue('')
@@ -110,8 +123,8 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps({ row: { col_0: 1, col_1: null } })
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
-    const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
+    const input = gridCellInput()
+    const nullBtn = nullToggleButton()
 
     await user.type(input, 'Updated')
     await user.click(nullBtn)
@@ -125,7 +138,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
+    const nullBtn = nullToggleButton()
     fireEvent.click(nullBtn)
 
     expect(props.onRowChange).toHaveBeenCalledWith({ col_0: 1, col_1: null })
@@ -135,7 +148,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps({ row: { col_0: 1, col_1: null } })
     render(<NullableCellEditor {...props} />)
 
-    const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
+    const nullBtn = nullToggleButton()
     fireEvent.click(nullBtn)
 
     // When toggling NULL off, the editor restores with empty string
@@ -150,7 +163,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     // Type something first
     fireEvent.change(input, { target: { value: 'Changed' } })
     vi.clearAllMocks()
@@ -174,7 +187,7 @@ describe('NullableCellEditor — store syncing', () => {
     })
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     expect(input).toHaveValue('N')
     fireEvent.change(input, { target: { value: 'New Value' } })
     vi.clearAllMocks()
@@ -198,7 +211,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     fireEvent.keyDown(input, { key: 'Escape' })
 
     expect(props.onClose).toHaveBeenCalledWith(false, false)
@@ -208,7 +221,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     fireEvent.keyDown(input, { key: 'Tab' })
 
     expect(props.onRowChange).toHaveBeenCalledWith({ col_0: 1, col_1: 'original' }, true)
@@ -218,7 +231,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     fireEvent.keyDown(input, { key: 'Enter' })
 
     expect(props.onRowChange).toHaveBeenCalledWith({ col_0: 1, col_1: 'original' }, true)
@@ -229,7 +242,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps({ tabId: '' })
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     fireEvent.change(input, { target: { value: 'Changed' } })
 
     // With empty tabId, the cell editor guards prevent the call
@@ -241,7 +254,7 @@ describe('NullableCellEditor — store syncing', () => {
     const props = makeEditorProps()
     render(<NullableCellEditor {...props} />)
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     fireEvent.blur(input, { relatedTarget: null })
 
     expect(props.onClose).toHaveBeenCalledWith(true, false)
@@ -273,7 +286,9 @@ describe('NullableCellEditor — store syncing', () => {
   it('closes the overlay before requesting FK lookup via the trigger button', async () => {
     const user = userEvent.setup()
     const onFkLookup = vi.fn()
+    const onClose = vi.fn<CellEditorBaseProps['onClose']>()
     const props = makeEditorProps({
+      onClose: onClose,
       foreignKey: {
         columnName: 'col_1',
         referencedDatabase: 'app',
@@ -290,9 +305,9 @@ describe('NullableCellEditor — store syncing', () => {
 
     await user.click(screen.getByTestId('fk-lookup-trigger'))
 
-    expect(props.onClose).toHaveBeenCalledWith(true, false)
+    expect(onClose).toHaveBeenCalledWith(true, false)
     expect(onFkLookup).toHaveBeenCalledWith(expect.objectContaining({ source: 'editor-trigger' }))
-    const closeOrder = (props.onClose as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]
+    const closeOrder = onClose.mock.invocationCallOrder[0]
     const lookupOrder = onFkLookup.mock.invocationCallOrder[0]
     expect(closeOrder).toBeLessThan(lookupOrder)
   })
@@ -314,7 +329,7 @@ describe('NullableCellEditor — store syncing', () => {
       </FkLookupProvider>
     )
 
-    const input = document.querySelector('input[data-variant="gridCell"]') as HTMLInputElement
+    const input = gridCellInput()
     fireEvent.keyDown(input, { key: 'F4' })
 
     expect(props.onClose).toHaveBeenCalledWith(true, false)
@@ -386,7 +401,7 @@ describe('EnumCellEditor — store syncing', () => {
       </FkLookupProvider>
     )
 
-    const trigger = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const trigger = gridEditorButton()
     fireEvent.keyDown(trigger, { key: 'F4' })
 
     expect(props.onClose).toHaveBeenCalledWith(true, false)
@@ -407,7 +422,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} fullOverlay />)
 
-    const trigger = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const trigger = gridEditorButton()
     await user.click(trigger)
 
     expect(screen.getByRole('listbox', { name: 'col_2' })).toBeInTheDocument()
@@ -418,7 +433,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} fullOverlay />)
 
-    const trigger = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const trigger = gridEditorButton()
     await user.click(trigger)
 
     const listbox = screen.getByRole('listbox', { name: 'col_2' })
@@ -431,7 +446,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     expect(combo).toBeTruthy()
 
     await user.click(combo)
@@ -449,7 +464,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     await user.click(combo)
     await user.click(screen.getByRole('option', { name: 'inactive' }))
 
@@ -460,7 +475,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
+    const nullBtn = nullToggleButton()
     fireEvent.click(nullBtn)
 
     expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
@@ -474,7 +489,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
+    const nullBtn = nullToggleButton()
     fireEvent.click(nullBtn)
 
     expect(props.onRowChange).toHaveBeenCalledWith({ col_0: 1, col_2: null })
@@ -484,7 +499,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     fireEvent.keyDown(combo, { key: 'Escape' })
 
     expect(props.onClose).toHaveBeenCalledWith(false, false)
@@ -494,7 +509,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     fireEvent.keyDown(combo, { key: 'Tab' })
 
     expect(props.onRowChange).toHaveBeenCalledWith({ col_0: 1, col_2: 'active' }, true)
@@ -505,7 +520,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     await user.click(combo)
 
     expect(screen.getByRole('listbox', { name: 'col_2' })).toBeInTheDocument()
@@ -517,7 +532,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     await user.click(combo)
     await user.keyboard('i')
     await user.keyboard('{Enter}')
@@ -531,7 +546,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     await user.click(combo)
     await user.click(screen.getByRole('option', { name: 'inactive' }))
 
@@ -544,7 +559,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     await user.click(combo)
 
     const listbox = screen.getByRole('listbox', { name: 'col_2' })
@@ -560,7 +575,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     await user.click(combo)
 
     const option = screen.getByRole('option', { name: 'inactive' })
@@ -576,7 +591,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     await user.click(combo)
     await user.keyboard('{Escape}')
 
@@ -588,7 +603,7 @@ describe('EnumCellEditor — store syncing', () => {
     const props = makeEnumProps()
     render(<EnumCellEditor {...props} />)
 
-    const combo = document.querySelector('[data-sqllumen-grid-editor]') as HTMLButtonElement
+    const combo = gridEditorButton()
     await user.click(combo)
     await user.keyboard('I')
     await user.keyboard('{Enter}')

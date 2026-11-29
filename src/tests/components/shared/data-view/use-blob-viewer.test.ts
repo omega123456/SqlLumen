@@ -6,9 +6,10 @@ import { useDataColumnDescriptors } from '../../../../components/shared/data-vie
 import { tableSurfaceRef, useTableDataStore } from '../../../../stores/table-data-store'
 import { useDataView } from '../../../../stores/data-view/use-data-view'
 import { useToastStore } from '../../../../stores/toast-store'
-import { base64ToBytes } from '../../../../lib/blob-utils'
+import { base64ToBytes, isBlobEnvelope } from '../../../../lib/blob-utils'
 import type { PrimaryKeyInfo, TableDataColumnMeta } from '../../../../types/schema'
 import { expectToast, ipc } from '../../../ipc-mock'
+import { requireDefined } from '../../../helpers/assertion-utils'
 import { loadTablePage, setupTestConnection } from '../../../helpers/table-data-test-utils'
 import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
@@ -83,12 +84,18 @@ function renderTableBlobViewer() {
 }
 
 function lastFetchKeyPairs(): [string, unknown][] {
-  const request = ipc.lastPayload<{ primaryKeyPairs: [string, unknown][] }>('fetch_blob_value')
-  return request!.primaryKeyPairs
+  const request = requireDefined(
+    ipc.lastPayload<{ primaryKeyPairs: [string, unknown][] }>('fetch_blob_value'),
+    'fetch_blob_value payload'
+  )
+  return request.primaryKeyPairs
 }
 
 function bytesOfEnvelope(value: unknown): number[] {
-  return Array.from(base64ToBytes((value as { base64: string }).base64))
+  if (!isBlobEnvelope(value) || value.kind !== 'bytes' || !value.base64) {
+    throw new Error(`Expected bytes blob envelope, received ${JSON.stringify(value)}`)
+  }
+  return Array.from(base64ToBytes(value.base64))
 }
 
 const ID_KEY_TABLE: StoredBlobTable = {

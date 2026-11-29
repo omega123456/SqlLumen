@@ -5,6 +5,7 @@ import { AiPanel } from '../../../components/ai-panel/AiPanel'
 import { useAiStore } from '../../../stores/ai-store'
 import { useAiMemoryStore } from '../../../stores/ai-memory-store'
 import { useConnectionStore } from '../../../stores/connection-store'
+import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
@@ -246,21 +247,18 @@ describe('AiPanel — re-embedding banner', () => {
     // Set up connection store so conn-1 session maps to profile-1
     useConnectionStore.setState({
       activeConnections: {
-        [TEST_CONNECTION_ID]: {
+        [TEST_CONNECTION_ID]: makeActiveConnection({
           id: TEST_CONNECTION_ID,
-          profile: {
+          profile: makeSavedConnection({
             id: 'profile-1',
             name: 'Test',
             host: 'localhost',
-            port: 3306,
-            username: 'root',
             defaultDatabase: '',
             color: null,
-            group: null,
-          } as never,
+          }),
           sessionDatabase: TEST_DATABASE,
           serverVersion: '8.0',
-        } as never,
+        }),
       },
     })
   })

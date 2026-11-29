@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentType } from 'react'
-import { GridCellKind, type TextCell } from '@glideapps/glide-data-grid'
+import { GridCellKind } from '@glideapps/glide-data-grid'
+import { requireDefined } from '../../../helpers/assertion-utils'
 import {
   computeRequestedEditorWidth,
   getGlideEditor,
   wrapEditorAsGlideOverlay,
+  type GlideEditableTextCell,
 } from '../../../../components/shared/glide/glide-editors'
 import type { CellEditorBaseProps } from '../../../../components/shared/grid-cell-editors'
 import {
@@ -19,7 +21,17 @@ import {
   WIDE_CELL_WITH_ONE_MARKER,
 } from './glide-editors.expected'
 
-type EditorConfig = { editor: ComponentType<Record<string, unknown>> } | null
+type OverlayEditorComponent = ComponentType<Record<string, unknown>>
+
+function requireGlideEditorComponent(
+  editorConfig: ReturnType<typeof getGlideEditor>
+): OverlayEditorComponent {
+  const resolved = requireDefined(editorConfig, 'glide editor config')
+  if (typeof resolved === 'function') {
+    return resolved as unknown as OverlayEditorComponent
+  }
+  return resolved.editor as unknown as OverlayEditorComponent
+}
 
 describe('computeRequestedEditorWidth', () => {
   function requestedWidthFor(cell: { cellWidth: number; markerCount: number }): number {
@@ -54,15 +66,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       { testId: 'test-editor' }
     )
 
-    const value: TextCell & {
-      glideEditorData: {
-        row: Record<string, unknown>
-        columnKey: string
-        isNullable: boolean
-        initialInputValue: string
-        selectAllOnFocus: boolean
-      }
-    } = {
+    const value: GlideEditableTextCell = {
       kind: GridCellKind.Text,
       data: 'alpha',
       displayData: 'alpha',
@@ -104,15 +108,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       { testId: 'test-editor' }
     )
 
-    const buildValue = (): TextCell & {
-      glideEditorData: {
-        row: Record<string, unknown>
-        columnKey: string
-        isNullable: boolean
-        initialInputValue: string
-        selectAllOnFocus: boolean
-      }
-    } => ({
+    const buildValue = (): GlideEditableTextCell => ({
       kind: GridCellKind.Text,
       data: 'alpha',
       displayData: 'alpha',
@@ -137,7 +133,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       />
     )
 
-    changeRow!('1234')
+    requireDefined<(nextValue: string) => void>(changeRow, 'changeRow')('1234')
     rerender(
       <Editor
         target={{ x: 0, y: 0, width: 80, height: 32 }}
@@ -146,7 +142,7 @@ describe('wrapEditorAsGlideOverlay', () => {
         onFinishedEditing={onFinishedEditing}
       />
     )
-    closeEditor!()
+    requireDefined<() => void>(closeEditor, 'closeEditor')()
 
     expect(onFinishedEditing).toHaveBeenCalledWith(
       expect.objectContaining({ data: '1234', displayData: '1234', copyData: '1234' }),
@@ -165,31 +161,31 @@ describe('wrapEditorAsGlideOverlay', () => {
       { testId: 'test-editor' }
     )
 
+    const value: GlideEditableTextCell = {
+      kind: GridCellKind.Text,
+      data: '{"ok":true}',
+      displayData: '{"ok":true}',
+      copyData: '{"ok":true}',
+      allowOverlay: true,
+      readonly: false,
+      glideEditorData: {
+        row: { col_0: '{"ok":true}' },
+        columnKey: 'col_0',
+        columnLabel: 'profile',
+        isNullable: true,
+      },
+    }
+
     render(
       <Editor
         target={{ x: 0, y: 0, width: 80, height: 32 }}
-        value={
-          {
-            kind: GridCellKind.Text,
-            data: '{"ok":true}',
-            displayData: '{"ok":true}',
-            copyData: '{"ok":true}',
-            allowOverlay: true,
-            readonly: false,
-            glideEditorData: {
-              row: { col_0: '{"ok":true}' },
-              columnKey: 'col_0',
-              columnLabel: 'profile',
-              isNullable: true,
-            },
-          } as TextCell & { glideEditorData: Record<string, unknown> }
-        }
+        value={value}
         onChange={onChange}
         onFinishedEditing={vi.fn()}
       />
     )
 
-    setNull!()
+    requireDefined<() => void>(setNull, 'setNull')()
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({ data: '', displayData: 'NULL', copyData: 'NULL' })
@@ -203,13 +199,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       reserveMarkerWidth: false,
     })
 
-    const value: TextCell & {
-      glideEditorData: {
-        row: Record<string, unknown>
-        columnKey: string
-        isNullable: boolean
-      }
-    } = {
+    const value: GlideEditableTextCell = {
       kind: GridCellKind.Text,
       data: 'alpha',
       displayData: 'alpha',
@@ -243,24 +233,24 @@ describe('wrapEditorAsGlideOverlay', () => {
       reserveMarkerWidth: false,
     })
 
+    const value: GlideEditableTextCell = {
+      kind: GridCellKind.Text,
+      data: '{"ok":true}',
+      displayData: '{"ok":true}',
+      copyData: '{"ok":true}',
+      allowOverlay: true,
+      readonly: false,
+      glideEditorData: {
+        row: { payload: '{"ok":true}' },
+        columnKey: 'payload',
+        isNullable: true,
+      },
+    }
+
     render(
       <Editor
         target={{ x: 0, y: 0, width: 120, height: 32 }}
-        value={
-          {
-            kind: GridCellKind.Text,
-            data: '{"ok":true}',
-            displayData: '{"ok":true}',
-            copyData: '{"ok":true}',
-            allowOverlay: true,
-            readonly: false,
-            glideEditorData: {
-              row: { payload: '{"ok":true}' },
-              columnKey: 'payload',
-              isNullable: true,
-            },
-          } as TextCell & { glideEditorData: Record<string, unknown> }
-        }
+        value={value}
         onChange={vi.fn()}
         onFinishedEditing={vi.fn()}
       />
@@ -281,7 +271,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       editor: expect.any(Function),
     })
 
-    const Editor = (editorConfig as EditorConfig)!.editor
+    const Editor = requireGlideEditorComponent(editorConfig)
     expect(Editor).toBeDefined()
 
     render(
@@ -315,7 +305,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       { key: 'notes', name: 'Notes', dataType: 'LONGTEXT' },
       'text'
     )
-    const Editor = (editorConfig as EditorConfig)!.editor
+    const Editor = requireGlideEditorComponent(editorConfig)
 
     render(
       <Editor
@@ -347,7 +337,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       { key: 'payload', name: 'Payload', dataType: 'JSON' },
       'json'
     )
-    const Editor = (editorConfig as EditorConfig)!.editor
+    const Editor = requireGlideEditorComponent(editorConfig)
 
     render(
       <Editor
@@ -382,7 +372,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       { key: 'notes', name: 'Notes', dataType: 'MEDIUMTEXT' },
       'text'
     )
-    const Editor = (editorConfig as EditorConfig)!.editor
+    const Editor = requireGlideEditorComponent(editorConfig)
     const onFinishedEditing = vi.fn()
 
     render(
@@ -419,9 +409,9 @@ describe('wrapEditorAsGlideOverlay', () => {
 
   it('commits single-line editors on Tab and moves to the next or previous column', () => {
     const editorConfig = getGlideEditor({ key: 'name', name: 'Name', dataType: 'VARCHAR' }, 'text')
-    const Editor = (editorConfig as EditorConfig)!.editor
+    const Editor = requireGlideEditorComponent(editorConfig)
     const onFinishedEditing = vi.fn()
-    const value = {
+    const value: GlideEditableTextCell = {
       kind: GridCellKind.Text,
       data: 'alpha',
       displayData: 'alpha',
@@ -429,7 +419,7 @@ describe('wrapEditorAsGlideOverlay', () => {
       allowOverlay: true,
       readonly: false,
       glideEditorData: { row: { name: 'alpha' }, columnKey: 'name', isNullable: false },
-    } as TextCell & { glideEditorData: Record<string, unknown> }
+    }
     const renderEditor = () =>
       render(
         <Editor
@@ -479,18 +469,17 @@ describe('Glide editor adapters', () => {
     const Overlay = wrapEditorAsGlideOverlay(Editor)
     const onChange = vi.fn()
     cleanup()
+    const editableValue: GlideEditableTextCell = {
+      kind: GridCellKind.Text,
+      data: 'old',
+      displayData: 'old',
+      allowOverlay: true,
+      glideEditorData: { row: { name: 'old' }, columnKey: 'name', isNullable: false },
+    }
     render(
       <Overlay
         target={{ x: 0, y: 0, width: 120, height: 24 }}
-        value={
-          {
-            kind: GridCellKind.Text,
-            data: 'old',
-            displayData: 'old',
-            allowOverlay: true,
-            glideEditorData: { row: { name: 'old' }, columnKey: 'name', isNullable: false },
-          } as Parameters<typeof Overlay>[0]['value']
-        }
+        value={editableValue}
         onChange={onChange}
         onFinishedEditing={vi.fn()}
       />
@@ -519,15 +508,7 @@ describe('Glide editor adapters', () => {
     render(
       <Overlay
         target={{ x: 0, y: 0, width: 120, height: 24 }}
-        value={
-          {
-            kind: GridCellKind.Text,
-            data: 'old',
-            displayData: 'old',
-            allowOverlay: true,
-            glideEditorData: { row: { name: 'old' }, columnKey: 'name', isNullable: false },
-          } as Parameters<typeof Overlay>[0]['value']
-        }
+        value={editableValue}
         onChange={vi.fn()}
         onFinishedEditing={onFinishedEditing}
       />

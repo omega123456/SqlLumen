@@ -236,17 +236,36 @@ describe('WorkspaceGroupRail', () => {
     const viewEditorOverrides = { label: 'v_users', databaseName: 'mydb', objectName: 'v_users' }
     const editorTab = objectEditorTab('o1', viewEditorOverrides)
     const cleanEditorTab = objectEditorTab('o2', viewEditorOverrides)
-    useTableDesignerStore.setState({
-      tabs: { d1: { isDirty: true } } as unknown as ReturnType<
-        typeof useTableDesignerStore.getState
-      >['tabs'],
+    useTableDesignerStore.getState().initTab('d1', {
+      mode: 'create',
+      connectionId: usersDesignerTab.connectionId,
+      databaseName: 'mydb',
+      objectName: '',
     })
-    useObjectEditorStore.setState({
+    useTableDesignerStore.setState((state) => ({
+      tabs: { ...state.tabs, d1: { ...state.tabs.d1, isDirty: true } },
+    }))
+    useObjectEditorStore.getState().initTab('o1', {
+      connectionId: editorTab.connectionId,
+      database: 'mydb',
+      objectName: 'v_users',
+      objectType: 'view',
+      mode: 'alter',
+    })
+    useObjectEditorStore.getState().initTab('o2', {
+      connectionId: cleanEditorTab.connectionId,
+      database: 'mydb',
+      objectName: 'v_users',
+      objectType: 'view',
+      mode: 'alter',
+    })
+    useObjectEditorStore.setState((state) => ({
       tabs: {
-        o1: { content: 'SELECT 2', originalContent: 'SELECT 1' },
-        o2: { content: 'SELECT 1', originalContent: 'SELECT 1' },
-      } as unknown as ReturnType<typeof useObjectEditorStore.getState>['tabs'],
-    })
+        ...state.tabs,
+        o1: { ...state.tabs.o1, content: 'SELECT 2', originalContent: 'SELECT 1' },
+        o2: { ...state.tabs.o2, content: 'SELECT 1', originalContent: 'SELECT 1' },
+      },
+    }))
 
     const { rerender } = render(
       <WorkspaceGroupRail

@@ -66,7 +66,7 @@ fn from_connection_record_defaults_and_clamps_timeouts() {
 
     assert_eq!(
         params.connect_timeout_secs,
-        DEFAULT_CONNECT_TIMEOUT_SECS as u64
+        u64::try_from(DEFAULT_CONNECT_TIMEOUT_SECS).expect("default timeout is non-negative")
     );
     assert_eq!(params.keepalive_interval_secs, 60);
 

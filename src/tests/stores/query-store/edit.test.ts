@@ -1539,7 +1539,7 @@ describe('windowed results', () => {
         await useQueryStore.getState().changeRowLimit(CONN, TAB, ROW_LIMIT_10)
       })
 
-      expect('viewSpec' in ipc.payloadOf<Record<string, unknown>>('execute_query')!).toBe(false)
+      expect('viewSpec' in ipc.requirePayload<Record<string, unknown>>('execute_query')).toBe(false)
     })
 
     it('restoring an expired single result re-runs once with the view spec', async () => {

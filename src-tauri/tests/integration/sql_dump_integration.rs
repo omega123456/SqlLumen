@@ -272,7 +272,11 @@ fn test_write_data_inserts_batching() {
     // Create more than INSERT_BATCH_SIZE rows
     let row_count = INSERT_BATCH_SIZE + 5;
     let rows: Vec<Vec<SqlDumpValue>> = (0..row_count)
-        .map(|index| vec![SqlDumpValue::Int(index as i64)])
+        .map(|index| {
+            vec![SqlDumpValue::Int(
+                i64::try_from(index).expect("row index fits i64"),
+            )]
+        })
         .collect();
 
     let count = sql_dump::write_data_inserts(
@@ -286,7 +290,7 @@ fn test_write_data_inserts_batching() {
     .expect("write_data_inserts should succeed");
     let output = String::from_utf8(buf).unwrap();
 
-    assert_eq!(count, row_count as u64);
+    assert_eq!(count, u64::try_from(row_count).expect("row count fits u64"));
     // Should have 2 INSERT statements
     let insert_count = output.matches("INSERT INTO `t`").count();
     assert_eq!(insert_count, 2);

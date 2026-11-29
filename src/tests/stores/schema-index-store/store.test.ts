@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { ipc } from '../../ipc-mock'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { settingsWith } from '../../helpers/settings-test-utils'
 import {
@@ -81,11 +82,11 @@ describe('useSchemaIndexStore', () => {
       useSchemaIndexStore.getState().registerSession(SESSION_ONE, PROFILE_ONE)
 
       await vi.waitFor(() => {
-        const logCalls = ipc.payloads('log_frontend')
+        const logCalls = ipc.payloads<{ level?: string; message?: string }>('log_frontend')
         const hasWarning = logCalls.some(
           (call) =>
-            (call as Record<string, unknown>)?.level === 'warn' &&
-            String((call as Record<string, unknown>)?.message ?? '').includes(
+            call?.level === 'warn' &&
+            String(call?.message ?? '').includes(
               '[schema-index-store] Failed to get initial index status'
             )
         )
@@ -311,9 +312,11 @@ describe('useSchemaIndexStore', () => {
     it('returns connection index state for registered session', () => {
       useSchemaIndexStore.getState().registerSession(SESSION_ONE, PROFILE_ONE)
 
-      const status = useSchemaIndexStore.getState().getStatusForSession(SESSION_ONE)
-      expect(status).toBeDefined()
-      expect(status!.status).toBe('stale')
+      const status = requireDefined(
+        useSchemaIndexStore.getState().getStatusForSession(SESSION_ONE),
+        'index status'
+      )
+      expect(status.status).toBe('stale')
     })
   })
 

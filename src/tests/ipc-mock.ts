@@ -35,6 +35,13 @@ export const ipc = {
     _overrides.set(commandName, handlerFn)
   },
 
+  overrideArgs<TArgs = Record<string, unknown>>(
+    commandName: string,
+    handlerFn: (args: TArgs, commandName?: string) => unknown
+  ): void {
+    ipc.override(commandName, (args, name) => handlerFn((args ?? {}) as TArgs, name))
+  },
+
   overridePayload<TPayload = Record<string, unknown>>(
     commandName: string,
     handlerFn: IpcPayloadHandler<TPayload>
@@ -42,8 +49,8 @@ export const ipc = {
     ipc.override(commandName, onPayload(handlerFn))
   },
 
-  calls(commandName: string): unknown[] {
-    return _calls.get(commandName) ?? []
+  calls<TArgs = unknown>(commandName: string): TArgs[] {
+    return (_calls.get(commandName) ?? []) as TArgs[]
   },
 
   payloads<TPayload = unknown>(commandName: string): TPayload[] {
@@ -53,6 +60,14 @@ export const ipc = {
   payloadOf<TPayload = unknown>(commandName: string, index = 0): TPayload | undefined {
     const allPayloads = ipc.payloads<TPayload>(commandName)
     return allPayloads[index]
+  },
+
+  requirePayload<TPayload = Record<string, unknown>>(commandName: string, index = 0): TPayload {
+    const payload = ipc.payloadOf<TPayload>(commandName, index)
+    if (payload === undefined) {
+      throw new Error(`Expected IPC payload #${index} for "${commandName}"`)
+    }
+    return payload
   },
 
   lastPayload<TPayload = unknown>(commandName: string): TPayload | undefined {

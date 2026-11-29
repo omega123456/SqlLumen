@@ -393,13 +393,13 @@ fn test_batch_byte_budget_uses_half_of_packet() {
 #[test]
 fn test_batch_byte_budget_fallback_when_unknown() {
     let budget = batch_byte_budget(None);
-    assert_eq!(budget, (FALLBACK_PACKET_BYTES as f64 * 0.5) as u64);
+    assert_eq!(budget, FALLBACK_PACKET_BYTES / 2);
 }
 
 #[test]
 fn test_batch_byte_budget_zero_uses_fallback() {
     let budget = batch_byte_budget(Some(0));
-    assert_eq!(budget, (FALLBACK_PACKET_BYTES as f64 * 0.5) as u64);
+    assert_eq!(budget, FALLBACK_PACKET_BYTES / 2);
 }
 
 #[test]

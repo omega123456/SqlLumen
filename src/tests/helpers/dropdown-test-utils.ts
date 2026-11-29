@@ -1,5 +1,6 @@
 import { expect } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { requireDefined } from './assertion-utils'
 
 export function isDropdownOpen(trigger: HTMLElement): boolean {
   return trigger.getAttribute('aria-expanded') === 'true'
@@ -20,7 +21,7 @@ export async function openListbox(triggerTestId: string): Promise<HTMLElement> {
     listbox = listboxId ? document.getElementById(listboxId) : null
     expect(listbox).not.toBeNull()
   })
-  return listbox!
+  return requireDefined<HTMLElement>(listbox, `listbox for ${triggerTestId}`)
 }
 
 export async function pickDropdownOption(
@@ -46,9 +47,11 @@ export async function pickDropdownOptionByName(
   await waitFor(() => {
     openDropdown(trigger)
     const listboxId = trigger.getAttribute('aria-controls')
-    const listbox = listboxId ? document.getElementById(listboxId) : null
-    expect(listbox).not.toBeNull()
-    fireEvent.click(within(listbox!).getByRole('option', { name: name }))
+    const listbox = requireDefined(
+      listboxId ? document.getElementById(listboxId) : null,
+      `listbox for ${triggerTestId}`
+    )
+    fireEvent.click(within(listbox).getByRole('option', { name: name }))
   })
   await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
 }

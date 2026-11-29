@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ipc, expectToast, overrideIpcCommands, overrideNamedIpcCommands } from '../../ipc-mock'
+import { createDeferred, requireDefined } from '../../helpers/assertion-utils'
 import {
   useQueryStore,
   DEFAULT_RESULT_STATE,
@@ -533,12 +534,9 @@ describe('useQueryStore — setCursorPosition', () => {
 describe('useQueryStore — stale query guard', () => {
   it('skips state update if tab was cleaned up during executeQuery', async () => {
     // Use a controlled promise so we can cleanup the tab mid-flight
-    let resolveQuery: ((value: unknown) => void) | null = null
+    const deferredQuery = createDeferred()
     overrideCommands({
-      execute_query: () =>
-        new Promise((resolve) => {
-          resolveQuery = resolve
-        }),
+      execute_query: () => deferredQuery.promise,
       evict_results: () => null,
     })
 
@@ -555,7 +553,7 @@ describe('useQueryStore — stale query guard', () => {
     expect(useQueryStore.getState().tabs['tab-stale']).toBeUndefined()
 
     // Resolve the query
-    resolveQuery!({
+    deferredQuery.resolve({
       queryId: 'q-mock',
       columns: [{ name: 'id', dataType: 'INT' }],
       totalRows: 1,
@@ -572,12 +570,9 @@ describe('useQueryStore — stale query guard', () => {
   })
 
   it('skips state update on error if tab was cleaned up during executeQuery', async () => {
-    let rejectQuery: ((reason: unknown) => void) | null = null
+    const deferredQuery = createDeferred()
     overrideCommands({
-      execute_query: () =>
-        new Promise((_resolve, reject) => {
-          rejectQuery = reject
-        }),
+      execute_query: () => deferredQuery.promise,
       evict_results: () => null,
     })
 
@@ -590,7 +585,7 @@ describe('useQueryStore — stale query guard', () => {
     useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, 'tab-stale2')
 
     // Reject the query
-    rejectQuery!(new Error('Query failed'))
+    deferredQuery.reject(new Error('Query failed'))
     await promise
 
     // Tab state should still be undefined
@@ -956,12 +951,10 @@ describe('useQueryStore — changeRowLimit', () => {
   })
 
   it('skips state update if tab was cleaned up during changeRowLimit', async () => {
-    let resolveQuery: ((value: unknown) => void) | null = null
+    const deferredQuery = createDeferred()
     overrideNamedCommands(QUERY_STORE_COMMANDS, (cmd) => {
       if (cmd === 'execute_query') {
-        return new Promise((resolve) => {
-          resolveQuery = resolve
-        })
+        return deferredQuery.promise
       }
       if (cmd === 'evict_results') return null
       return null
@@ -991,7 +984,7 @@ describe('useQueryStore — changeRowLimit', () => {
     expect(useQueryStore.getState().tabs['tab-stale-ps']).toBeUndefined()
 
     // Resolve the query
-    resolveQuery!({
+    deferredQuery.resolve({
       queryId: 'q-new',
       columns: [{ name: 'id', dataType: 'INT' }],
       totalRows: 10,
@@ -1008,12 +1001,10 @@ describe('useQueryStore — changeRowLimit', () => {
   })
 
   it('skips error update if tab was cleaned up during failed changeRowLimit', async () => {
-    let rejectQuery: ((reason: unknown) => void) | null = null
+    const deferredQuery = createDeferred()
     overrideNamedCommands(QUERY_STORE_COMMANDS, (cmd) => {
       if (cmd === 'execute_query') {
-        return new Promise((_resolve, reject) => {
-          rejectQuery = reject
-        })
+        return deferredQuery.promise
       }
       if (cmd === 'evict_results') return null
       return null
@@ -1042,7 +1033,7 @@ describe('useQueryStore — changeRowLimit', () => {
     useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, 'tab-stale-ps2')
 
     // Reject the query
-    rejectQuery!(new Error('Timeout'))
+    deferredQuery.reject(new Error('Timeout'))
     await promise
 
     // Tab should remain undefined (error handler guard prevents write-back)
@@ -1115,12 +1106,10 @@ describe('useQueryStore — changeRowLimit', () => {
 
 describe('useQueryStore — executeQuery execution timing', () => {
   it('sets executionStartedAt when entering running state', async () => {
-    let resolveQuery: ((value: unknown) => void) | null = null
+    const deferredQuery = createDeferred()
     overrideNamedCommands(QUERY_STORE_COMMANDS, (cmd) => {
       if (cmd === 'execute_query') {
-        return new Promise((resolve) => {
-          resolveQuery = resolve
-        })
+        return deferredQuery.promise
       }
       if (cmd === 'evict_results') return null
       return null
@@ -1135,12 +1124,12 @@ describe('useQueryStore — executeQuery execution timing', () => {
     // While running, executionStartedAt should be set
     const runningState = useQueryStore.getState().getTabState('tab-timing')
     expect(runningState.tabStatus).toBe('running')
-    expect(runningState.executionStartedAt).not.toBeNull()
-    expect(runningState.executionStartedAt!).toBeGreaterThanOrEqual(beforeMs)
-    expect(runningState.executionStartedAt!).toBeLessThanOrEqual(Date.now())
+    const executionStartedAt = requireDefined(runningState.executionStartedAt, 'executionStartedAt')
+    expect(executionStartedAt).toBeGreaterThanOrEqual(beforeMs)
+    expect(executionStartedAt).toBeLessThanOrEqual(Date.now())
 
     // Resolve the query
-    resolveQuery!({
+    deferredQuery.resolve({
       queryId: 'q-mock',
       columns: [{ name: 'id', dataType: 'INT' }],
       totalRows: 1,
@@ -1191,12 +1180,10 @@ describe('useQueryStore — executeQuery execution timing', () => {
   })
 
   it('shows friendly message when query was cancelled', async () => {
-    let rejectQuery: ((reason: unknown) => void) | null = null
+    const deferredQuery = createDeferred()
     overrideNamedCommands(QUERY_STORE_COMMANDS, (cmd) => {
       if (cmd === 'execute_query') {
-        return new Promise((_resolve, reject) => {
-          rejectQuery = reject
-        })
+        return deferredQuery.promise
       }
       if (cmd === 'evict_results') return null
       return null
@@ -1220,7 +1207,7 @@ describe('useQueryStore — executeQuery execution timing', () => {
     }))
 
     // Reject with a MySQL error
-    rejectQuery!(new Error('Query execution was interrupted'))
+    deferredQuery.reject(new Error('Query execution was interrupted'))
     await promise
 
     const state = useQueryStore.getState().getTabState('tab-cancelled')
@@ -1234,12 +1221,10 @@ describe('useQueryStore — executeQuery execution timing', () => {
 
 describe('useQueryStore — changeRowLimit execution timing', () => {
   it('sets executionStartedAt when entering running state', async () => {
-    let resolveQuery: ((value: unknown) => void) | null = null
+    const deferredQuery = createDeferred()
     overrideNamedCommands(QUERY_STORE_COMMANDS, (cmd) => {
       if (cmd === 'execute_query') {
-        return new Promise((resolve) => {
-          resolveQuery = resolve
-        })
+        return deferredQuery.promise
       }
       if (cmd === 'evict_results') return null
       return null
@@ -1268,11 +1253,11 @@ describe('useQueryStore — changeRowLimit execution timing', () => {
     // While running, executionStartedAt should be set
     const runningState = useQueryStore.getState().getTabState('tab-ps-timing')
     expect(runningState.tabStatus).toBe('running')
-    expect(runningState.executionStartedAt).not.toBeNull()
-    expect(runningState.executionStartedAt!).toBeGreaterThanOrEqual(beforeMs)
+    const executionStartedAt = requireDefined(runningState.executionStartedAt, 'executionStartedAt')
+    expect(executionStartedAt).toBeGreaterThanOrEqual(beforeMs)
 
     // Resolve
-    resolveQuery!({
+    deferredQuery.resolve({
       queryId: 'q-new',
       columns: [{ name: 'id', dataType: 'INT' }],
       totalRows: 10,
@@ -1462,12 +1447,10 @@ describe('useQueryStore — cancelQuery', () => {
   })
 
   it('does not create ghost tab state if tab was closed during cancel IPC', async () => {
-    let resolveCancelPromise: ((value: unknown) => void) | null = null
+    const deferredCancel = createDeferred<boolean>()
     overrideNamedCommands(QUERY_STORE_COMMANDS, (cmd) => {
       if (cmd === 'cancel_query') {
-        return new Promise((resolve) => {
-          resolveCancelPromise = resolve
-        })
+        return deferredCancel.promise
       }
       if (cmd === 'evict_results') return null
       return null
@@ -1491,7 +1474,7 @@ describe('useQueryStore — cancelQuery', () => {
     expect(useQueryStore.getState().tabs['tab-ghost']).toBeUndefined()
 
     // Resolve the cancel IPC
-    resolveCancelPromise!(true)
+    deferredCancel.resolve(true)
     await promise
 
     // Tab should remain undefined — no ghost entry created

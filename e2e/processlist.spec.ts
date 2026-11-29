@@ -5,6 +5,7 @@ import {
   activeWorkspaceTabs,
   APP_READY_MS,
   connectToSample,
+  requireBoundingBox,
   waitForApp,
   waitForGlideGrid,
 } from './helpers'
@@ -40,8 +41,8 @@ test.describe('Process List tab', () => {
     await expect(marker).toBeVisible()
     await expect
       .poll(async () => {
-        const markerBox = (await marker.boundingBox())!
-        const itemBox = (await processListTab.boundingBox())!
+        const markerBox = await requireBoundingBox(marker, 'rail marker')
+        const itemBox = await requireBoundingBox(processListTab, 'processlist tab')
         return Math.round(verticalCenter(markerBox) - verticalCenter(itemBox))
       })
       .toBe(0)

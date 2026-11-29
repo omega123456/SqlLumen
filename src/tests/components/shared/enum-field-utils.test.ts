@@ -7,7 +7,7 @@ import {
   serializeSetCellValue,
   ENUM_NULL_SENTINEL,
 } from '../../../components/shared/enum-field-utils'
-import type { TableDataColumnMeta } from '../../../types/schema'
+import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 
 const EXPECTED_ENUM_NULL_SENTINEL = '__MYSQL_CLIENT_ENUM_NULL__'
 const NUMERIC_SET_ENTRY = 2
@@ -21,31 +21,31 @@ describe('enum-field-utils', () => {
 
   describe('isEnumColumn', () => {
     it('returns true when column has non-empty enumValues', () => {
-      const meta = { enumValues: ['a', 'b', 'c'] } as TableDataColumnMeta
+      const meta = makeTableColumnMeta({ enumValues: ['a', 'b', 'c'] })
       expect(isEnumColumn(meta)).toBe(true)
     })
 
     it('returns false when column has empty enumValues', () => {
-      const meta = { enumValues: [] } as unknown as TableDataColumnMeta
+      const meta = makeTableColumnMeta({ enumValues: [] })
       expect(isEnumColumn(meta)).toBe(false)
     })
   })
 
   describe('getEnumFallbackValue', () => {
     it('returns first enum value for enum column', () => {
-      const meta = { enumValues: ['active', 'inactive'] } as TableDataColumnMeta
+      const meta = makeTableColumnMeta({ enumValues: ['active', 'inactive'] })
       expect(getEnumFallbackValue(meta)).toBe('active')
     })
 
     it('returns empty string for non-enum column', () => {
-      const meta = {} as TableDataColumnMeta
+      const meta = makeTableColumnMeta()
       expect(getEnumFallbackValue(meta)).toBe('')
     })
   })
 
   describe('isSetColumn', () => {
     it('returns true when column has non-empty setValues', () => {
-      const meta = { setValues: ['read', 'write'] } as TableDataColumnMeta
+      const meta = makeTableColumnMeta({ setValues: ['read', 'write'] })
       expect(isSetColumn(meta)).toBe(true)
     })
   })

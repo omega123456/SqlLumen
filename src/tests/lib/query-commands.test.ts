@@ -131,7 +131,7 @@ describe('query-commands', () => {
 
   it('executeQuery omits viewSpec by default and sends it when given', async () => {
     await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 1000 })
-    expect('viewSpec' in ipc.payloadOf<Record<string, unknown>>('execute_query')!).toBe(false)
+    expect('viewSpec' in ipc.requirePayload<Record<string, unknown>>('execute_query')).toBe(false)
 
     const spec = viewSpec({ column: 'id', direction: 'desc' })
     await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 500, viewSpec: spec })
@@ -319,7 +319,7 @@ describe('query-commands', () => {
 
   it('updateResultCell does not include resultIndex when omitted', async () => {
     await updateResultCell({ ...QUERY_TAB, rowIndex: 0, updates: { 1: 'val' }, queryId: 'q-1' })
-    const args = ipc.payloadOf<Record<string, unknown>>('update_result_cell')!
+    const args = ipc.requirePayload<Record<string, unknown>>('update_result_cell')
     expect('resultIndex' in args).toBe(false)
   })
 

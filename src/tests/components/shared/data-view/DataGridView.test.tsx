@@ -13,6 +13,7 @@ import { useToastStore } from '../../../../stores/toast-store'
 import { AUTO_SIZE_SAMPLE_LIMIT, getAutoSizedColumnWidth } from '../../../../lib/grid-column-style'
 import type { ColumnMeta, RowEditState, TableDataColumnMeta } from '../../../../types/schema'
 import { expectToast, ipc } from '../../../ipc-mock'
+import { requireDefined } from '../../../helpers/assertion-utils'
 import { makeForeignKeyColumn, makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
 import { lastGridProps } from '../../../helpers/component-stub-utils'
 import { replaceModuleExport } from '../../../helpers/dom-test-utils'
@@ -123,7 +124,9 @@ let capturedBlobDialogProps: BlobDialogProps | null = null
 
 function rowsFromSource(source: GridRowSource<Row> | undefined): Row[] {
   if (!source) return []
-  return Array.from({ length: source.rowCount }, (_, index) => source.getRow(index)!)
+  return Array.from({ length: source.rowCount }, (_, index) =>
+    requireDefined(source.getRow(index), `row ${index}`)
+  )
 }
 
 function gridProps(): CapturedGridProps {
@@ -208,7 +211,7 @@ async function clickCell(rowIdx: number, source?: 'keyboard'): Promise<ClickGuar
       source: source,
     })
   })
-  return result!
+  return requireDefined(result, 'onCellClickGuard result')
 }
 
 function failRowSaves() {
@@ -788,9 +791,7 @@ describe('DataGridView foreign-key lookup', () => {
   }
 
   beforeEach(() => {
-    vi.spyOn(FkLookupDialogModule, 'FkLookupDialog').mockImplementation((props) => {
-      const dialogProps = props as unknown as Record<string, unknown>
-      const apply = dialogProps.onApply as (value: unknown) => void
+    vi.spyOn(FkLookupDialogModule, 'FkLookupDialog').mockImplementation((dialogProps) => {
       return (
         <div data-testid="fk-lookup-dialog-mock">
           <div data-testid="fk-lookup-database">{String(dialogProps.database)}</div>
@@ -798,11 +799,14 @@ describe('DataGridView foreign-key lookup', () => {
           <div data-testid="fk-lookup-source-column">{String(dialogProps.sourceColumn)}</div>
           <button
             data-testid="fk-lookup-apply-same"
-            onClick={() => apply(dialogProps.currentValue)}
+            onClick={() => dialogProps.onApply(dialogProps.currentValue)}
           >
             Apply Same
           </button>
-          <button data-testid="fk-lookup-apply-new" onClick={() => apply(APPLIED_ROLE_ID)}>
+          <button
+            data-testid="fk-lookup-apply-new"
+            onClick={() => dialogProps.onApply(APPLIED_ROLE_ID)}
+          >
             Apply New
           </button>
         </div>

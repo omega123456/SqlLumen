@@ -11,6 +11,7 @@ import type { RoutineParametersWithFoundResponse } from '../../../lib/object-edi
 import * as ObjectEditorCommandsModule from '../../../lib/object-editor-commands'
 import * as AppLogCommandsModule from '../../../lib/app-log-commands'
 import { spiedFn } from '../../helpers/monaco-fakes'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import {
   CONN2_MY_PROC_REQUEST,
@@ -147,15 +148,17 @@ describe('routine-parameter-cache', () => {
 
     // Second call succeeds — the failed fetch was NOT cached
     mockGetRoutineParams().mockResolvedValueOnce(foundResponse(mockFunctionRows))
-    const retriedEntry = await getRoutineParameters({
-      connectionId: 'conn1',
-      database: 'mydb',
-      routineName: 'my_func',
-      routineType: 'function',
-    })
-    expect(retriedEntry).not.toBeNull()
-    expect(retriedEntry!.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
-    expect(retriedEntry!.returnType).toBe('int')
+    const retriedEntry = requireDefined(
+      await getRoutineParameters({
+        connectionId: 'conn1',
+        database: 'mydb',
+        routineName: 'my_func',
+        routineType: 'function',
+      }),
+      'retriedEntry'
+    )
+    expect(retriedEntry.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
+    expect(retriedEntry.returnType).toBe('int')
     expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
 
     // Third call hits the cache (retriedEntry was properly cached on success)
@@ -248,15 +251,17 @@ describe('routine-parameter-cache', () => {
     resolveUnaffectedConnection(foundResponse(mockFunctionRows))
 
     const invalidatedConnectionResult = await invalidatedConnectionFetch
-    const unaffectedConnectionResult = await unaffectedConnectionFetch
+    const unaffectedConnectionResult = requireDefined(
+      await unaffectedConnectionFetch,
+      'unaffectedConnectionResult'
+    )
 
     // conn1 fetch should be discarded (invalidated during flight)
     expect(invalidatedConnectionResult).toBeNull()
 
     // conn2 fetch should succeed — its generation was NOT affected
-    expect(unaffectedConnectionResult).not.toBeNull()
-    expect(unaffectedConnectionResult!.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
-    expect(unaffectedConnectionResult!.returnType).toBe('int')
+    expect(unaffectedConnectionResult.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
+    expect(unaffectedConnectionResult.returnType).toBe('int')
   })
 
   it('should return null for function lookup with zero rows (not found)', async () => {
@@ -370,9 +375,8 @@ describe('routine-parameter-cache', () => {
 
     // Resolve B — it should succeed
     resolveB(foundResponse(mockFunctionRows))
-    const resultB = await promiseB
-    expect(resultB).not.toBeNull()
-    expect(resultB!.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
+    const resultB = requireDefined(await promiseB, 'resultB')
+    expect(resultB.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
 
     // Both IPCs were called
     expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
@@ -396,11 +400,9 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
 
-    const cached = getCachedRoutineParameters('conn1', 'mydb', 'my_func')
-    expect(cached).not.toBeNull()
-    expect(cached).not.toBeUndefined()
-    expect(cached!.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
-    expect(cached!.routineType).toBe('FUNCTION')
+    const cached = requireDefined(getCachedRoutineParameters('conn1', 'mydb', 'my_func'), 'cached')
+    expect(cached.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
+    expect(cached.routineType).toBe('FUNCTION')
   })
   it('getCachedRoutineParameters returns undefined after a failed fetch (errors are not cached)', async () => {
     silenceConsole()

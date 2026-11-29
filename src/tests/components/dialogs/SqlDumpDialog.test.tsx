@@ -239,7 +239,7 @@ describe('SqlDumpDialog', () => {
     await user.click(screen.getByTestId('dump-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.calls('start_sql_dump') as Array<{ input: Record<string, unknown> }>
+      const calls = ipc.calls<{ input: Record<string, unknown> }>('start_sql_dump')
       expect(calls).toEqual([
         {
           input: expect.objectContaining({

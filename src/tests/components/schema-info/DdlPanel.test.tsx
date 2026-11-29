@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DdlPanel } from '../../../components/schema-info/DdlPanel'
 import { expectToast } from '../../ipc-mock'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { useToastStore } from '../../../stores/toast-store'
 import * as contextMenuUtils from '../../../lib/context-menu-utils'
 import type { TableMetadata } from '../../../types/schema'
@@ -102,10 +103,9 @@ describe('DdlPanel', () => {
   it('DDL is rendered as React elements (not innerHTML)', () => {
     const { container } = render(<DdlPanel ddl="CREATE TABLE `t` (`id` int)" objectType="view" />)
 
-    const codeElement = container.querySelector('code')
-    expect(codeElement).toBeTruthy()
-    const spans = Array.from(codeElement!.querySelectorAll('span'))
-    expect(codeElement?.textContent).toBe('CREATE TABLE `t` (`id` int)')
+    const codeElement = requireDefined(container.querySelector('code'), 'code element')
+    const spans = Array.from(codeElement.querySelectorAll('span'))
+    expect(codeElement.textContent).toBe('CREATE TABLE `t` (`id` int)')
     expect(spans.map((span) => span.textContent)).toEqual(['CREATE', 'TABLE', '`t`', '`id`', 'int'])
 
     const rawHtmlElements = Array.from(container.querySelectorAll('[dangerouslySetInnerHTML]'))
@@ -170,10 +170,9 @@ describe('DdlPanel', () => {
   it('no dangerouslySetInnerHTML used', () => {
     const { container } = render(<DdlPanel ddl="SELECT * FROM `t`" objectType="view" />)
 
-    const codeElement = container.querySelector('code')
-    expect(codeElement).toBeTruthy()
-    const children = Array.from(codeElement!.children)
-    expect(codeElement?.textContent).toBe('SELECT * FROM `t`')
+    const codeElement = requireDefined(container.querySelector('code'), 'code element')
+    const children = Array.from(codeElement.children)
+    expect(codeElement.textContent).toBe('SELECT * FROM `t`')
     expect(children.map((child) => child.textContent)).toEqual(['SELECT', 'FROM', '`t`'])
     expect(children.every((child) => child.tagName === 'SPAN')).toBe(true)
   })

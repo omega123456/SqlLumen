@@ -61,6 +61,41 @@ export function stubClipboard(overrides: Partial<ClipboardStub> = {}): Clipboard
   return clipboard
 }
 
+export function requireElement<TElement extends Element>(
+  element: Element | null,
+  elementType: abstract new () => TElement,
+  description: string
+): TElement {
+  if (!(element instanceof elementType)) {
+    throw new Error(`Expected ${description} to be an instance of ${elementType.name}`)
+  }
+  return element
+}
+
+export function queryElement<TElement extends Element>(
+  root: ParentNode,
+  selector: string,
+  elementType: abstract new () => TElement
+): TElement {
+  return requireElement(root.querySelector(selector), elementType, selector)
+}
+
+export function getInputByTestId(testId: string): HTMLInputElement {
+  return requireElement(screen.getByTestId(testId), HTMLInputElement, `[data-testid="${testId}"]`)
+}
+
+export function getTextAreaByTestId(testId: string): HTMLTextAreaElement {
+  return requireElement(
+    screen.getByTestId(testId),
+    HTMLTextAreaElement,
+    `[data-testid="${testId}"]`
+  )
+}
+
+export function getButtonByTestId(testId: string): HTMLButtonElement {
+  return requireElement(screen.getByTestId(testId), HTMLButtonElement, `[data-testid="${testId}"]`)
+}
+
 export function setInputValue(testId: string, value: string): HTMLElement {
   const input = screen.getByTestId(testId)
   fireEvent.change(input, { target: { value: value } })

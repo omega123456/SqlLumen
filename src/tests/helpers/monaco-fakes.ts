@@ -1,4 +1,5 @@
 import React from 'react'
+import type * as monaco from 'monaco-editor'
 import { vi, type MockInstance } from 'vitest'
 import { EntityContextType, StmtContextType } from 'dt-sql-parser'
 import type { CommonEntityContext } from 'monaco-sql-languages'
@@ -76,6 +77,7 @@ export interface FakeMonacoModelOptions {
   uri?: string
   versionId?: number
   selectedText?: string
+  getOffsetAt?: (position: { lineNumber: number; column: number }) => number
 }
 
 export function makeFakeMonacoModel(text: string, options: FakeMonacoModelOptions = {}) {
@@ -92,13 +94,15 @@ export function makeFakeMonacoModel(text: string, options: FakeMonacoModelOption
     getLineCount: () => lines.length,
     getLineContent: (lineNumber: number) => lines[lineNumber - 1] ?? '',
     getLineLength: (lineNumber: number) => (lines[lineNumber - 1] ?? '').length,
-    getOffsetAt: (position: { lineNumber: number; column: number }) => {
-      let offset = 0
-      for (let lineIndex = 0; lineIndex < position.lineNumber - 1; lineIndex += 1) {
-        offset += lines[lineIndex].length + 1
-      }
-      return offset + position.column - 1
-    },
+    getOffsetAt:
+      options.getOffsetAt ??
+      ((position: { lineNumber: number; column: number }) => {
+        let offset = 0
+        for (let lineIndex = 0; lineIndex < position.lineNumber - 1; lineIndex += 1) {
+          offset += lines[lineIndex].length + 1
+        }
+        return offset + position.column - 1
+      }),
     getPositionAt: (offset: number) => {
       const clamped = Math.min(offset, text.length)
       let lineNumber = 1
@@ -123,6 +127,28 @@ export function makeFakeMonacoModel(text: string, options: FakeMonacoModelOption
       }
     },
   }
+}
+
+export function makeMonacoTextModel(
+  text: string,
+  options: FakeMonacoModelOptions = {},
+  overrides: Record<string, unknown> = {}
+): monaco.editor.ITextModel {
+  return {
+    ...makeFakeMonacoModel(text, options),
+    ...overrides,
+  } as unknown as monaco.editor.ITextModel
+}
+
+export function makeMonacoPosition(lineNumber = 1, column = 1): monaco.Position {
+  return { lineNumber: lineNumber, column: column } as unknown as monaco.Position
+}
+
+const SIGNATURE_HELP_INVOKE_KIND: monaco.languages.SignatureHelpTriggerKind = 1
+
+export const EMPTY_SIGNATURE_HELP_CONTEXT: monaco.languages.SignatureHelpContext = {
+  triggerKind: SIGNATURE_HELP_INVOKE_KIND,
+  isRetrigger: false,
 }
 
 export function spyOnEmptySchemaCache() {
@@ -243,7 +269,9 @@ export function createMonacoEditorFake(overrides: Record<string, unknown> = {}) 
     onDidChangeCursorSelection: vi.fn(() => ({ dispose: vi.fn() })),
     onDidChangeModelContent: vi.fn(() => ({ dispose: vi.fn() })),
     onDidDispose: vi.fn(),
-    getModel: vi.fn(() => makeFakeMonacoModel('SELECT 1')),
+    getModel: vi.fn<() => ReturnType<typeof makeFakeMonacoModel> | null>(() =>
+      makeFakeMonacoModel('SELECT 1')
+    ),
     getContainerDomNode: () => document.createElement('div'),
     addCommand: vi.fn(),
     addAction: vi.fn(() => ({ dispose: vi.fn() })),

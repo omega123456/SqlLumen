@@ -1033,7 +1033,7 @@ mod serialization_parity {
 
     #[test]
     fn bigint_unsigned_safe_boundary() {
-        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64);
+        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX.unsigned_abs());
         let result = serialize_mysql_value(
             &mysql_value,
             ColumnType::MYSQL_TYPE_LONGLONG,
@@ -1041,7 +1041,7 @@ mod serialization_parity {
         );
         assert!(result.is_number());
 
-        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64 + 1);
+        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX.unsigned_abs() + 1);
         let result = serialize_mysql_value(
             &mysql_value,
             ColumnType::MYSQL_TYPE_LONGLONG,
@@ -1615,7 +1615,7 @@ mod serialization_parity {
     #[test]
     fn uint_boundary_safe_integer() {
         // At boundary — number
-        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64);
+        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX.unsigned_abs());
         assert!(
             serialize_mysql_value(
                 &mysql_value,
@@ -1626,7 +1626,7 @@ mod serialization_parity {
         );
 
         // Above boundary — string
-        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64 + 1);
+        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX.unsigned_abs() + 1);
         assert!(
             serialize_mysql_value(
                 &mysql_value,

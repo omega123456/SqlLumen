@@ -96,10 +96,16 @@ stubClipboard({ writeText: mockClipboardWriteText })
 const columns = FORM_COLUMNS
 const rows = FORM_ROWS
 
-const defaultProps = {
+const defaultProps: {
+  columns: typeof columns
+  rows: typeof rows
+  selectedRowIndex: number | null
+  totalRows: number
+  tabId: string
+} = {
   columns: columns,
   rows: rows,
-  selectedRowIndex: 0 as number | null,
+  selectedRowIndex: 0,
   totalRows: FORM_ROW_COUNT,
   tabId: TEST_TAB_ID,
 }
@@ -208,13 +214,23 @@ const baseEditState: RowEditState = {
   isNewRow: false,
 }
 
-function buildEditProps(overrides: Record<string, unknown> = {}) {
+interface EditProps {
+  editMode: string | null
+  editableColumnMap: Map<number, boolean>
+  editColumnBindings: Map<number, string>
+  editState: RowEditState | null
+  editingRowIndex: number | null
+  editTableColumns: TableDataColumnMeta[]
+  [key: string]: unknown
+}
+
+function buildEditProps(overrides: Partial<EditProps> = {}): EditProps {
   return {
-    editMode: 'users' as string | null,
+    editMode: 'users',
     editableColumnMap: editableColumnMap,
     editColumnBindings: USERS_COLUMN_BINDINGS,
-    editState: baseEditState as RowEditState | null,
-    editingRowIndex: 0 as number | null,
+    editState: baseEditState,
+    editingRowIndex: 0,
     editTableColumns: editTableColumns,
     ...overrides,
   }
@@ -862,21 +878,27 @@ const temporalEditState: RowEditState = {
   isNewRow: false,
 }
 
-const temporalDefaultProps = {
+const temporalDefaultProps: {
+  columns: typeof temporalColumns
+  rows: typeof temporalRows
+  selectedRowIndex: number | null
+  totalRows: number
+  tabId: string
+} = {
   columns: temporalColumns,
   rows: temporalRows,
-  selectedRowIndex: 0 as number | null,
+  selectedRowIndex: 0,
   totalRows: 1,
   tabId: TEST_TAB_ID,
 }
 
-function buildTemporalEditProps(overrides: Record<string, unknown> = {}) {
+function buildTemporalEditProps(overrides: Partial<EditProps> = {}): EditProps {
   return {
-    editMode: 'testdb.events' as string | null,
+    editMode: 'testdb.events',
     editableColumnMap: temporalEditableMap,
     editColumnBindings: TEMPORAL_COLUMN_BINDINGS,
-    editState: temporalEditState as RowEditState | null,
-    editingRowIndex: 0 as number | null,
+    editState: temporalEditState,
+    editingRowIndex: 0,
     editTableColumns: temporalTableColumns,
     ...overrides,
   }

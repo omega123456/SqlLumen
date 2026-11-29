@@ -149,11 +149,14 @@ describe('createManualSnapshot', () => {
     seedSession()
     seedSnapshotSettings('daily', CUSTOM_KEEP_SETTING)
 
-    let createArgs: Record<string, unknown> | undefined
-    ipc.overridePayload('create_session_snapshot', (args) => {
-      createArgs = args
-      return 1
-    })
+    let createArgs: { summaryJson: string; [key: string]: unknown } | undefined
+    ipc.overridePayload<{ summaryJson: string; [key: string]: unknown }>(
+      'create_session_snapshot',
+      (args) => {
+        createArgs = args
+        return 1
+      }
+    )
     ipc.override('list_session_snapshots', () => MANUAL_SNAPSHOT_LIST)
 
     await act(async () => {
@@ -161,7 +164,7 @@ describe('createManualSnapshot', () => {
     })
 
     expect(createArgs).toMatchObject(EXPECTED_MANUAL_SNAPSHOT_METADATA)
-    const summary = JSON.parse(createArgs?.summaryJson as string)
+    const summary = JSON.parse(createArgs?.summaryJson ?? '')
     expect(summary).toEqual(EXPECTED_MANUAL_SNAPSHOT_SUMMARY)
     expect(useSnapshotStore.getState().snapshots).toEqual(MANUAL_SNAPSHOT_LIST)
     expect(useSnapshotStore.getState().isBusy).toBe(false)
@@ -185,8 +188,8 @@ describe('automatic snapshot persistence guard', () => {
     await useSnapshotStore.getState().createManualSnapshot()
     expect(
       ipc
-        .payloads('create_session_snapshot')
-        .map((args) => (args as { triggerType: string }).triggerType)
+        .payloads<{ triggerType: string }>('create_session_snapshot')
+        .map((args) => args.triggerType)
     ).toEqual(['beforeRestore', 'manual'])
   })
 })
@@ -558,8 +561,8 @@ describe('deleteSnapshot', () => {
       useSnapshotStore.setState({ selectedSnapshotId: SELECTED_SNAPSHOT_ID })
     })
     let deleted: number | undefined
-    ipc.override('delete_session_snapshot', (args) => {
-      deleted = (args as { id: number }).id
+    ipc.overrideArgs<{ id: number }>('delete_session_snapshot', (args) => {
+      deleted = args.id
       return undefined
     })
     ipc.override('list_session_snapshots', () => [])
@@ -598,16 +601,15 @@ describe('runPeriodicCheck — daily', () => {
     const yesterdayEpochSeconds = String(getUnixTime(subHours(now, YESTERDAY_OFFSET_HOURS)))
     let setMarker: string | undefined
     ipc.override('get_setting', () => yesterdayEpochSeconds)
-    ipc.overridePayload('set_setting', (args) => {
-      const payload = args as { key: string; value: string }
+    ipc.overridePayload<{ key: string; value: string }>('set_setting', (payload) => {
       if (payload.key === SNAPSHOT_LAST_PERIODIC_AT_KEY) {
         setMarker = payload.value
       }
       return undefined
     })
     const createCalls = vi.fn()
-    ipc.overridePayload('create_session_snapshot', (args) => {
-      createCalls((args as { triggerType: string }).triggerType)
+    ipc.overridePayload<{ triggerType: string }>('create_session_snapshot', (args) => {
+      createCalls(args.triggerType)
       return 1
     })
 
@@ -651,16 +653,15 @@ describe('runPeriodicCheck — weekly', () => {
     const lastWeekEpochSeconds = String(getUnixTime(subDays(now, LAST_WEEK_OFFSET_DAYS)))
     let setMarker: string | undefined
     ipc.override('get_setting', () => lastWeekEpochSeconds)
-    ipc.overridePayload('set_setting', (args) => {
-      const payload = args as { key: string; value: string }
+    ipc.overridePayload<{ key: string; value: string }>('set_setting', (payload) => {
       if (payload.key === SNAPSHOT_LAST_PERIODIC_AT_KEY) {
         setMarker = payload.value
       }
       return undefined
     })
     const createCalls = vi.fn()
-    ipc.overridePayload('create_session_snapshot', (args) => {
-      createCalls((args as { triggerType: string }).triggerType)
+    ipc.overridePayload<{ triggerType: string }>('create_session_snapshot', (args) => {
+      createCalls(args.triggerType)
       return 1
     })
 
@@ -736,8 +737,8 @@ describe('handleAppClose', () => {
   it('creates an onClose snapshot when frequency is not off', async () => {
     seedSession()
     const createCalls = vi.fn()
-    ipc.overridePayload('create_session_snapshot', (args) => {
-      createCalls((args as { triggerType: string }).triggerType)
+    ipc.overridePayload<{ triggerType: string }>('create_session_snapshot', (args) => {
+      createCalls(args.triggerType)
       return 1
     })
 

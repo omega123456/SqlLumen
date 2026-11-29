@@ -13,6 +13,7 @@ import { useAiStore } from '../../../stores/ai-store'
 import { useQueryStore } from '../../../stores/query-store'
 import { useToastStore } from '../../../stores/toast-store'
 import { _resetToastTimeoutsForTests } from '../../../stores/toast-store'
+import { requireDefined } from '../../helpers/assertion-utils'
 import type * as MonacoType from 'monaco-editor'
 
 beforeEach(() => {
@@ -74,14 +75,20 @@ describe('buildDiffState', () => {
 
   it('drops the trailing newline and delimiter when the range excludes the delimiter', () => {
     const editor = makeMockEditor(() => 'SELECT * FROM users')
-    const result = buildDiffState(editor, 'SELECT id FROM users;\n', DEFAULT_RANGE)
-    expect(result!.proposedSql).toBe('SELECT id FROM users')
+    const result = requireDefined(
+      buildDiffState(editor, 'SELECT id FROM users;\n', DEFAULT_RANGE),
+      'diff state'
+    )
+    expect(result.proposedSql).toBe('SELECT id FROM users')
   })
 
   it('keeps the delimiter when the original range includes one', () => {
     const editor = makeMockEditor(() => 'SELECT * FROM users;')
-    const result = buildDiffState(editor, 'SELECT id FROM users;\n', DEFAULT_RANGE)
-    expect(result!.proposedSql).toBe('SELECT id FROM users;')
+    const result = requireDefined(
+      buildDiffState(editor, 'SELECT id FROM users;\n', DEFAULT_RANGE),
+      'diff state'
+    )
+    expect(result.proposedSql).toBe('SELECT id FROM users;')
   })
 })
 

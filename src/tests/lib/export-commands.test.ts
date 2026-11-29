@@ -32,7 +32,7 @@ describe('exportResults', () => {
       },
     })
 
-    const args = ipc.payloadOf<Record<string, unknown>>('export_results')!
+    const args = ipc.requirePayload<Record<string, unknown>>('export_results')
     expect(args.connectionId).toBe(TEST_CONNECTION_ID)
     expect(args.tabId).toBe(TEST_TAB_ID)
     expect(args.options).toEqual({
@@ -58,7 +58,7 @@ describe('exportResults', () => {
       },
     })
 
-    const args = ipc.payloadOf<Record<string, unknown>>('export_results')!
+    const args = ipc.requirePayload<Record<string, unknown>>('export_results')
     expect(args.options).toEqual({
       format: 'sql-insert',
       filePath: SQL_EXPORT_PATH,
@@ -81,7 +81,7 @@ describe('exportResults', () => {
       },
     })
 
-    const args = ipc.payloadOf<Record<string, unknown>>('export_results')!
+    const args = ipc.requirePayload<Record<string, unknown>>('export_results')
     expect('resultIndex' in args).toBe(false)
   })
 
@@ -118,7 +118,7 @@ describe('exportResults', () => {
       resultIndex: 0,
     })
 
-    const args = ipc.payloadOf<Record<string, unknown>>('export_results')!
+    const args = ipc.requirePayload<Record<string, unknown>>('export_results')
     expect('rowIndices' in args).toBe(false)
   })
 })

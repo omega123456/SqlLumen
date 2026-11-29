@@ -635,7 +635,8 @@ fn window_slicing_clamps_limit_and_offset_and_reports_the_view() {
     assert_eq!(window.offset, 100);
     assert_eq!(
         window.base_indices,
-        (100..100 + MAX_WINDOW_ROWS as u32).collect::<Vec<_>>()
+        (100..100 + u32::try_from(MAX_WINDOW_ROWS).expect("window rows fit u32"))
+            .collect::<Vec<_>>()
     );
     assert_eq!(
         window.rows,
@@ -679,7 +680,7 @@ fn window_slicing_clamps_limit_and_offset_and_reports_the_view() {
 
     assert_eq!(
         first_window(&slot(&state)).base_indices,
-        (0..FIRST_WINDOW_ROWS as u32).collect::<Vec<_>>()
+        (0..u32::try_from(FIRST_WINDOW_ROWS).expect("first window fits u32")).collect::<Vec<_>>()
     );
     assert!(slice_window(&slot(&state), 0, 0).rows.is_empty());
 }
@@ -1300,7 +1301,7 @@ fn first_window_payload_for_100k_by_10_is_under_200_kb() {
     let bytes = serde_json::to_vec(&item).expect("serialize");
     assert_eq!(
         item.first_window.base_indices,
-        (0..FIRST_WINDOW_ROWS as u32).collect::<Vec<_>>()
+        (0..u32::try_from(FIRST_WINDOW_ROWS).expect("first window fits u32")).collect::<Vec<_>>()
     );
     assert_eq!(
         item.first_window.rows,

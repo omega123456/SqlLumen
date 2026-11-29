@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createMockCanvasContext } from '../../../helpers/glide-grid-harness'
 import {
   drawBlobText,
   drawForeignKeyEllipsis,
@@ -20,22 +21,7 @@ import {
 } from './glide-drawers.expected'
 
 function createCanvasContext(): CanvasRenderingContext2D {
-  return {
-    fillRect: vi.fn(),
-    beginPath: vi.fn(),
-    arc: vi.fn(),
-    fill: vi.fn(),
-    stroke: vi.fn(),
-    moveTo: vi.fn(),
-    lineTo: vi.fn(),
-    fillText: vi.fn(),
-    save: vi.fn(),
-    restore: vi.fn(),
-    set fillStyle(_value: string) {},
-    set strokeStyle(_value: string) {},
-    set font(_value: string) {},
-    set textAlign(_value: CanvasTextAlign) {},
-  } as unknown as CanvasRenderingContext2D
+  return createMockCanvasContext()
 }
 
 const theme = {
@@ -104,9 +90,9 @@ describe('glide-drawers', () => {
 
 describe('drawSkeletonCell', () => {
   it('caps the bar height to the cell and draws nothing for collapsed cells', () => {
-    const context = { fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(), fillStyle: '' }
+    const context = createMockCanvasContext()
     drawSkeletonCell({
-      context: context as unknown as CanvasRenderingContext2D,
+      context: context,
       rect: { x: 0, y: 0, width: 50, height: 10 },
       color: 'red',
       horizontalPadding: 4,
@@ -114,9 +100,9 @@ describe('drawSkeletonCell', () => {
     })
     expect(context.fillRect).toHaveBeenCalledWith(...SKELETON_BAR_RECT_ARGS)
 
-    context.fillRect.mockClear()
+    vi.mocked(context.fillRect).mockClear()
     drawSkeletonCell({
-      context: context as unknown as CanvasRenderingContext2D,
+      context: context,
       rect: { x: 0, y: 0, width: 8, height: 28 },
       color: 'red',
       horizontalPadding: 4,

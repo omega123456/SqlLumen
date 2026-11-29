@@ -4,14 +4,15 @@ import { dispatchAuxClick } from '../../helpers/dispatch-aux-click'
 import userEvent from '@testing-library/user-event'
 import { WorkspaceTabs } from '../../../components/workspace/WorkspaceTabs'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { requireActiveTabId, resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { useSettingsStore } from '../../../stores/settings-store'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { makeNodeId, useSchemaStore } from '../../../stores/schema-store'
 import { DEFAULT_SHORTCUTS, useShortcutStore } from '../../../stores/shortcut-store'
 import type { TreeNode as TreeNodeType } from '../../../types/schema'
-import { domRect } from '../../helpers/dom-test-utils'
+import { domRect, queryElement, requireElement } from '../../helpers/dom-test-utils'
 import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
 import {
   CONNECTION_ID,
@@ -593,14 +594,16 @@ describe('WorkspaceTabs', () => {
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
     const members = screen.getByTestId('workspace-tab-members')
     const memberTab = within(members).getByText('Query A')
-    const scrollArea = Array.from(members.children).find((child) => child.contains(memberTab))
+    const scrollArea = requireDefined(
+      Array.from(members.children).find((child) => child.contains(memberTab)),
+      'scrollArea'
+    )
     const newTabButton = screen.getByTestId('new-query-tab-button')
 
-    expect(scrollArea).toBeDefined()
     expect(members.contains(newTabButton)).toBe(true)
-    expect(scrollArea?.contains(newTabButton)).toBe(false)
+    expect(scrollArea.contains(newTabButton)).toBe(false)
     expect(
-      scrollArea!.compareDocumentPosition(newTabButton) & Node.DOCUMENT_POSITION_FOLLOWING
+      scrollArea.compareDocumentPosition(newTabButton) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
 
     const rail = screen.getByTestId('workspace-group-rail')
@@ -736,7 +739,11 @@ describe('WorkspaceTabs', () => {
       <WorkspaceTabs connectionId={TEST_CONNECTION_ID} onRequestRenameTab={onRequestRenameTab} />
     )
 
-    const tabLabelButton = screen.getByText('Query A').closest('[role="button"]') as HTMLElement
+    const tabLabelButton = requireElement(
+      screen.getByText('Query A').closest('[role="button"]'),
+      HTMLElement,
+      'Query A tab button'
+    )
     tabLabelButton.focus()
     await user.keyboard('{Shift>}{F10}{/Shift}')
 
@@ -783,7 +790,11 @@ describe('WorkspaceTabs', () => {
     useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Original')
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
-    const tabButton = screen.getByText('Original').closest('[role="button"]') as HTMLElement
+    const tabButton = requireElement(
+      screen.getByText('Original').closest('[role="button"]'),
+      HTMLElement,
+      'Original tab button'
+    )
     tabButton.focus()
     await user.keyboard('{F2}')
     const firstRenameInput = screen.getByTestId('workspace-tab-rename-input')
@@ -826,7 +837,7 @@ describe('WorkspaceTabs', () => {
       domRect({ left: 44, top: 22, width: 100, height: 44 })
     )
 
-    const tabButton = tabEl.querySelector('[role="button"]') as HTMLElement
+    const tabButton = queryElement(tabEl, '[role="button"]', HTMLElement)
     tabButton.focus()
     await user.keyboard('{ContextMenu}')
 
@@ -900,7 +911,7 @@ describe('WorkspaceTabs', () => {
     useWorkspaceStore
       .getState()
       .openTab(schemaInfoTabInput({ label: 'users', databaseName: 'mydb', objectName: 'users' }))
-    const schemaTabId = useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]!
+    const schemaTabId = requireActiveTabId(TEST_CONNECTION_ID)
     const q1 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
     const q2 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
     useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q3')

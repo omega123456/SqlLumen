@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { ipc, payloadOfArgs } from '../ipc-mock'
+import { requireDefined } from '../helpers/assertion-utils'
 import {
   makeActiveConnection,
   makeSavedConnection,
@@ -119,7 +120,10 @@ function overrideSessionCommands(overrides: Record<string, SessionCommandHandler
   }
 }
 
-function captureSavedSession(): { read: () => string | null } {
+function captureSavedSession(): {
+  read: () => string | null
+  readRequired: () => string
+} {
   let savedValue: string | null = null
   overrideSessionCommands({
     set_setting: (args) => {
@@ -129,7 +133,10 @@ function captureSavedSession(): { read: () => string | null } {
       return null
     },
   })
-  return { read: () => savedValue }
+  return {
+    read: () => savedValue,
+    readRequired: () => requireDefined(savedValue, 'saved session JSON'),
+  }
 }
 
 function overrideSavedState(
@@ -208,9 +215,8 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const savedValue = capture.read()
-    expect(savedValue).not.toBeNull()
-    const parsed = JSON.parse(savedValue!)
+    const savedValue = capture.readRequired()
+    const parsed = JSON.parse(savedValue)
     expect(parsed.version).toBe(1)
     expect(parsed.connections).toEqual([
       expect.objectContaining({
@@ -251,7 +257,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(capture.read()!)
+    const parsed = JSON.parse(capture.readRequired())
     expect(parsed.connections[0].tabs[0]).toMatchObject({
       type: 'query-editor',
       tabId: queryTabId,
@@ -277,7 +283,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(capture.read()!)
+    const parsed = JSON.parse(capture.readRequired())
     expect(parsed.connections[0].tabs).toEqual([
       expect.objectContaining({ type: 'query-editor', label: 'Query 1' }),
     ])
@@ -317,7 +323,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(capture.read()!)
+    const parsed = JSON.parse(capture.readRequired())
     expect(parsed.connections[0].tabs).toEqual([
       expect.objectContaining({
         type: 'table-data',
@@ -337,7 +343,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(capture.read()!)
+    const parsed = JSON.parse(capture.readRequired())
     expect(parsed.connections[0].tabs).toEqual([expect.objectContaining({ type: 'history' })])
   })
 
@@ -398,10 +404,12 @@ describe('useSessionRestoreStore — restoreSession', () => {
       { type: 'history', label: 'History' },
       { type: 'processlist', label: 'Process list' },
     ])
-    const queryTab = workspaceTabs.find((tab) => tab.type === 'query-editor')
-    expect(queryTab).toBeDefined()
+    const queryTab = requireDefined(
+      workspaceTabs.find((tab) => tab.type === 'query-editor'),
+      'queryTab'
+    )
 
-    const queryState = useQueryStore.getState().tabs[queryTab!.id]
+    const queryState = useQueryStore.getState().tabs[queryTab.id]
     expect(queryState).toBeDefined()
     expect(queryState.content).toBe('SELECT * FROM users')
     expect(queryState.cursorPosition).toEqual(RESTORED_CURSOR_POSITION)
@@ -618,11 +626,13 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const tableDataTab = tabs.find((tab) => tab.type === 'table-data')
-    expect(tableDataTab).toBeDefined()
-    expect(tableDataTab!.databaseName).toBe(TEST_DATABASE)
-    expect(tableDataTab!.objectName).toBe('users')
-    expect(tableDataTab!.objectType).toBe('table')
+    const tableDataTab = requireDefined(
+      tabs.find((tab) => tab.type === 'table-data'),
+      'tableDataTab'
+    )
+    expect(tableDataTab.databaseName).toBe(TEST_DATABASE)
+    expect(tableDataTab.objectName).toBe('users')
+    expect(tableDataTab.objectType).toBe('table')
   })
 
   it('restores scoped table-data tabs under their restored parent query tab', async () => {
@@ -657,19 +667,21 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const queryTab = tabs.find((tab) => tab.type === 'query-editor')
+    const queryTab = requireDefined(
+      tabs.find((tab) => tab.type === 'query-editor'),
+      'queryTab'
+    )
     const tableTab = tabs.find((tab) => tab.type === 'table-data')
 
-    expect(queryTab).toBeDefined()
     expect(tableTab).toMatchObject({
       type: 'table-data',
-      parentQueryTabId: queryTab?.id,
+      parentQueryTabId: queryTab.id,
       objectType: 'view',
     })
     expect(useWorkspaceStore.getState().activeTabByConnection['session-profile-1']).toBe(
-      queryTab?.id
+      queryTab.id
     )
-    expect(useQueryStore.getState().getTabState(queryTab!.id).activeBottomPanelItem).toEqual({
+    expect(useQueryStore.getState().getTabState(queryTab.id).activeBottomPanelItem).toEqual({
       type: 'table-data',
       tabId: tableTab?.id,
     })
@@ -780,10 +792,12 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const queryTab = tabs.find((tab) => tab.type === 'query-editor')
+    const queryTab = requireDefined(
+      tabs.find((tab) => tab.type === 'query-editor'),
+      'queryTab'
+    )
     const tableTab = tabs.find((tab) => tab.type === 'table-data')
 
-    expect(queryTab).toBeDefined()
     expect(tableTab).toMatchObject({
       type: 'table-data',
       parentQueryTabId: undefined,
@@ -791,7 +805,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
     expect(useWorkspaceStore.getState().activeTabByConnection['session-profile-1']).toBe(
       tableTab?.id
     )
-    expect(useQueryStore.getState().getTabState(queryTab!.id).activeBottomPanelItem).toEqual({
+    expect(useQueryStore.getState().getTabState(queryTab.id).activeBottomPanelItem).toEqual({
       type: 'result',
     })
   })
@@ -898,10 +912,12 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const schemaTab = tabs.find((tab) => tab.type === 'schema-info')
-    expect(schemaTab).toBeDefined()
-    expect(schemaTab!.databaseName).toBe(TEST_DATABASE)
-    expect(schemaTab!.objectName).toBe('orders')
+    const schemaTab = requireDefined(
+      tabs.find((tab) => tab.type === 'schema-info'),
+      'schemaTab'
+    )
+    expect(schemaTab.databaseName).toBe(TEST_DATABASE)
+    expect(schemaTab.objectName).toBe('orders')
   })
 
   it('restores history tabs', async () => {
@@ -1502,7 +1518,7 @@ describe('useSessionRestoreStore — saveSession with schema-info tabs', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(capture.read()!)
+    const parsed = JSON.parse(capture.readRequired())
     expect(parsed.connections[0].tabs).toEqual([
       expect.objectContaining({
         type: 'schema-info',

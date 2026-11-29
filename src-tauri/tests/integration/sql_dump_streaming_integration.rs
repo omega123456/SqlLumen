@@ -44,7 +44,7 @@ fn generate_rows(count: usize) -> Vec<Vec<SqlDumpValue>> {
     (0..count)
         .map(|index| {
             vec![
-                SqlDumpValue::Int(index as i64),
+                SqlDumpValue::Int(i64::try_from(index).expect("row index fits i64")),
                 SqlDumpValue::QuotedString(format!("row_{index}")),
             ]
         })
@@ -279,7 +279,7 @@ async fn per_batch_progress_is_monotonically_increasing() {
     );
 
     // bytes_written should roughly match the cursor position (minus UNLOCK trailing bytes)
-    let total_written = cursor.get_ref().len() as u64;
+    let total_written = u64::try_from(cursor.get_ref().len()).expect("buffer len fits u64");
     assert!(
         progress.bytes_written <= total_written,
         "bytes_written ({}) should not exceed total output ({})",

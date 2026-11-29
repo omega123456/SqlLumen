@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { requireBoundingBox, requireViewportSize } from './helpers'
 
 test('app loads and has correct title', async ({ page }) => {
   await page.goto('/')
@@ -20,7 +21,7 @@ test('layout fits the window when zoomed in', async ({ page }) => {
     document.documentElement.style.zoom = '150%'
   })
 
-  const statusBar = await page.getByTestId('status-bar').boundingBox()
-  const viewportHeight = page.viewportSize()!.height
-  expect(statusBar!.y + statusBar!.height).toBeLessThanOrEqual(viewportHeight)
+  const statusBar = await requireBoundingBox(page.getByTestId('status-bar'), 'status-bar')
+  const viewportHeight = requireViewportSize(page).height
+  expect(statusBar.y + statusBar.height).toBeLessThanOrEqual(viewportHeight)
 })

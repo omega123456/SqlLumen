@@ -739,9 +739,8 @@ describe('AiSettings - Embedding Base URL', () => {
   })
 
   it('populates the embedding grid from the embedding fetch (incl. uncategorised models)', async () => {
-    ipc.override('list_ai_models', (args) => {
-      const endpoint = (args as { endpoint?: string }).endpoint
-      if (endpoint === EMBED_URL) return { models: EMBED_FETCH_MODELS }
+    ipc.overrideArgs<{ endpoint?: string }>('list_ai_models', (args) => {
+      if (args?.endpoint === EMBED_URL) return { models: EMBED_FETCH_MODELS }
       return { models: CHAT_FETCH_MODELS }
     })
     resetSettingsStore(
@@ -765,9 +764,8 @@ describe('AiSettings - Embedding Base URL', () => {
   })
 
   it('shows an independent loading state for the embedding fetch only', async () => {
-    ipc.override('list_ai_models', (args) => {
-      const endpoint = (args as { endpoint?: string }).endpoint
-      if (endpoint === EMBED_URL) return new Promise(() => {})
+    ipc.overrideArgs<{ endpoint?: string }>('list_ai_models', (args) => {
+      if (args?.endpoint === EMBED_URL) return new Promise(() => {})
       return { models: CHAT_FETCH_MODELS }
     })
     resetSettingsStore(
@@ -786,9 +784,8 @@ describe('AiSettings - Embedding Base URL', () => {
   })
 
   it('scopes an embedding fetch error to the embedding region, not the chat grid', async () => {
-    ipc.override('list_ai_models', (args) => {
-      const endpoint = (args as { endpoint?: string }).endpoint
-      if (endpoint === EMBED_URL) throw new Error('Embedding endpoint unreachable')
+    ipc.overrideArgs<{ endpoint?: string }>('list_ai_models', (args) => {
+      if (args?.endpoint === EMBED_URL) throw new Error('Embedding endpoint unreachable')
       return { models: CHAT_FETCH_MODELS }
     })
     resetSettingsStore(
@@ -812,9 +809,8 @@ describe('AiSettings - Embedding Base URL', () => {
   })
 
   it('reverts to chat-fetch embedding models instantly when the embedding URL is cleared', async () => {
-    ipc.override('list_ai_models', (args) => {
-      const endpoint = (args as { endpoint?: string }).endpoint
-      if (endpoint === EMBED_URL) return { models: EMBED_FETCH_MODELS }
+    ipc.overrideArgs<{ endpoint?: string }>('list_ai_models', (args) => {
+      if (args?.endpoint === EMBED_URL) return { models: EMBED_FETCH_MODELS }
       return { models: CHAT_FETCH_MODELS }
     })
     resetSettingsStore(

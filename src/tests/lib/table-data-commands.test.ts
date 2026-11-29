@@ -420,14 +420,14 @@ describe('readFileBytes / writeFileBytes', () => {
     ipc.override('read_file_bytes', () => 'aGk=')
     const result = await readFileBytes('/tmp/photo.png')
     expect(result).toBe('aGk=')
-    const args = ipc.calls('read_file_bytes')[0] as Record<string, unknown>
+    const args = ipc.calls<{ path: string }>('read_file_bytes')[0]
     expect(args.path).toBe('/tmp/photo.png')
   })
 
   it('writeFileBytes invokes write_file_bytes with path and base64', async () => {
     ipc.override('write_file_bytes', () => undefined)
     await writeFileBytes('/tmp/out.bin', 'aGk=')
-    const args = ipc.payloadOf<{ path: string; base64: string }>('write_file_bytes')!
+    const args = ipc.requirePayload<{ path: string; base64: string }>('write_file_bytes')
     expect(args.path).toBe('/tmp/out.bin')
     expect(args.base64).toBe('aGk=')
   })

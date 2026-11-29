@@ -4,6 +4,14 @@ import userEvent from '@testing-library/user-event'
 import { ShortcutsSettings } from '../../../components/settings/ShortcutsSettings'
 import { useShortcutStore, DEFAULT_SHORTCUTS } from '../../../stores/shortcut-store'
 import { useSettingsStore } from '../../../stores/settings-store'
+import { requireDefined } from '../../helpers/assertion-utils'
+
+type PendingShortcuts = Record<string, { key: string; modifiers: string[] }>
+
+function parsePendingShortcuts(): PendingShortcuts {
+  const raw = requireDefined(useSettingsStore.getState().pendingChanges.shortcuts, 'shortcuts')
+  return JSON.parse(raw) as PendingShortcuts
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -93,9 +101,7 @@ describe('ShortcutsSettings', () => {
     expect(recordBtn.textContent).toContain('F5')
 
     // The change should be staged as a pending change, NOT applied to the store yet
-    const pending = useSettingsStore.getState().pendingChanges['shortcuts']
-    expect(pending).toBeDefined()
-    const parsed = JSON.parse(pending) as Record<string, { key: string; modifiers: string[] }>
+    const parsed = parsePendingShortcuts()
     expect(parsed['execute-query'].key).toBe('F5')
     expect(parsed['execute-query'].modifiers).toEqual([])
 
@@ -141,19 +147,16 @@ describe('ShortcutsSettings', () => {
     expect(screen.getByTestId('shortcut-record-save-file').textContent).toContain('F9')
     expect(screen.getByTestId('shortcut-record-execute-query').textContent).toContain('F9')
 
-    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts) as Record<
-      string,
-      { key: string; modifiers: string[] }
-    >
+    const pending = parsePendingShortcuts()
     expect(pending['save-file']).toEqual({ key: 'F9', modifiers: [] })
     expect(pending['execute-query']).toEqual(DEFAULT_SHORTCUTS['execute-query'])
   })
 
   it('resets a modified shortcut back to default', async () => {
     const user = userEvent.setup()
-    const modifiedShortcuts = {
+    const modifiedShortcuts: PendingShortcuts = {
       ...DEFAULT_SHORTCUTS,
-      'execute-query': { key: 'F5', modifiers: [] as string[] },
+      'execute-query': { key: 'F5', modifiers: [] },
     }
     useSettingsStore.setState({
       pendingChanges: { shortcuts: JSON.stringify(modifiedShortcuts) },
@@ -166,10 +169,7 @@ describe('ShortcutsSettings', () => {
     expect(screen.queryByTestId('shortcut-reset-execute-query')).not.toBeInTheDocument()
     expect(screen.getByTestId('shortcut-record-execute-query').textContent).toContain('F9')
 
-    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts) as Record<
-      string,
-      { key: string; modifiers: string[] }
-    >
+    const pending = parsePendingShortcuts()
     expect(pending['execute-query']).toEqual(DEFAULT_SHORTCUTS['execute-query'])
   })
 
@@ -209,18 +209,15 @@ describe('ShortcutsSettings', () => {
       expect(screen.queryByTestId('shortcut-recording-execute-query')).not.toBeInTheDocument()
     })
 
-    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts) as Record<
-      string,
-      { key: string; modifiers: string[] }
-    >
+    const pending = parsePendingShortcuts()
     expect(pending['execute-query']).toEqual({ key: 'x', modifiers: ['ctrl', 'shift'] })
   })
 
   it('shows reset button when a shortcut is modified', async () => {
     // Manually set pending changes to simulate a modified shortcut
-    const modifiedShortcuts = {
+    const modifiedShortcuts: PendingShortcuts = {
       ...DEFAULT_SHORTCUTS,
-      'execute-query': { key: 'F5', modifiers: [] as string[] },
+      'execute-query': { key: 'F5', modifiers: [] },
     }
     useSettingsStore.setState({
       pendingChanges: { shortcuts: JSON.stringify(modifiedShortcuts) },

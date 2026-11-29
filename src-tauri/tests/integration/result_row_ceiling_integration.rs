@@ -33,6 +33,7 @@ use crate::common::mock_mysql_server::{
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
 const SMALL_CEILING: usize = 5;
+const SMALL_CEILING_ROWS: i64 = 5;
 const LARGE_CEILING: usize = 100_000;
 const FIRST_WINDOW_SIZE: usize = 1_000;
 const EXPLICIT_LIMIT_ROWS: usize = 5_000;
@@ -294,7 +295,7 @@ async fn a_late_ceiling_kill_is_absorbed_before_the_database_probe() {
     assert_eq!(
         ceiling_result_summary(&result),
         vec![
-            (true, true, None, SMALL_CEILING as i64),
+            (true, true, None, SMALL_CEILING_ROWS),
             (true, false, None, 1),
         ]
     );
@@ -338,7 +339,7 @@ async fn a_late_ceiling_kill_after_a_locking_select_does_not_fail_the_next_state
                 true,
                 true,
                 Some(FullExportBlockedReason::Locking),
-                SMALL_CEILING as i64,
+                SMALL_CEILING_ROWS,
             ),
             (true, false, None, 1),
         ]
@@ -393,7 +394,7 @@ async fn an_oversized_last_call_set_is_drained_and_earlier_and_later_items_survi
             (
                 true,
                 true,
-                SMALL_CEILING as i64,
+                SMALL_CEILING_ROWS,
                 Some(FullExportBlockedReason::Call),
                 false,
             ),
@@ -415,7 +416,7 @@ async fn an_oversized_last_call_set_is_drained_and_earlier_and_later_items_survi
         .iter()
         .map(|item| (item.truncated, item.total_rows))
         .collect();
-    assert_eq!(call_summary, vec![(true, SMALL_CEILING as i64)]);
+    assert_eq!(call_summary, vec![(true, SMALL_CEILING_ROWS)]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

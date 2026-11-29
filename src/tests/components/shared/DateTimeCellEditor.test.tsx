@@ -393,8 +393,7 @@ describe('DateTimeCellEditor', () => {
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
 
     // The input should show the new value
-    const input = screen.getAllByRole('textbox')[0] as HTMLInputElement
-    expect(input.value).toBe('2025-06-15 11:00:00')
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('2025-06-15 11:00:00')
 
     // The store was already updated by the picker's Apply (via editor.handleChange).
     expect(editedCellValues.created_at).toBe('2025-06-15 11:00:00')

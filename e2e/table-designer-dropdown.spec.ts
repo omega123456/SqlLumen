@@ -1,5 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { APP_READY_MS, openTableDesignerTab, waitForApp } from './helpers'
+import {
+  APP_READY_MS,
+  openTableDesignerTab,
+  requireBoundingBox,
+  requireViewportSize,
+  waitForApp,
+} from './helpers'
 
 const COMPACT_DESIGNER_VIEWPORT = { width: 1280, height: 520 }
 const MAX_BELOW_TRIGGER_SPACE_PX = 120
@@ -35,35 +41,29 @@ test('table designer type dropdown opens upward when the bottom row lacks space 
   // row fully into view. The dropdown anchors to the trigger's post-scroll position, so measure
   // the input only after the dropdown has opened — comparing against the pre-click box would use a
   // stale position once the scroll shifts the row.
-  const inputBox = await input.boundingBox()
-  expect(inputBox).not.toBeNull()
+  const inputBox = await requireBoundingBox(input, 'column-type-4 input')
+  const dropdownBox = await requireBoundingBox(dropdown, 'type dropdown listbox')
+  const scrollerBox = await requireBoundingBox(scroller, 'column-editor-scroller')
 
-  const dropdownBox = await dropdown.boundingBox()
-  expect(dropdownBox).not.toBeNull()
-
-  const scrollerBox = await scroller.boundingBox()
-  expect(scrollerBox).not.toBeNull()
-
-  const spaceBelow = scrollerBox!.y + scrollerBox!.height - (inputBox!.y + inputBox!.height)
+  const spaceBelow = scrollerBox.y + scrollerBox.height - (inputBox.y + inputBox.height)
 
   expect(spaceBelow).toBeLessThan(MAX_BELOW_TRIGGER_SPACE_PX)
-  expect(dropdownBox!.y + dropdownBox!.height).toBeLessThanOrEqual(
-    inputBox!.y + UPWARD_ANCHOR_TOLERANCE_PX
+  expect(dropdownBox.y + dropdownBox.height).toBeLessThanOrEqual(
+    inputBox.y + UPWARD_ANCHOR_TOLERANCE_PX
   )
 
   await expect(
     dropdown.evaluate((element) => element.parentElement === document.body)
   ).resolves.toBe(true)
 
-  const viewport = page.viewportSize()
-  expect(viewport).not.toBeNull()
-  expect(dropdownBox!.y).toBeGreaterThanOrEqual(-VIEWPORT_EDGE_TOLERANCE_PX)
-  expect(dropdownBox!.y + dropdownBox!.height).toBeLessThanOrEqual(
-    viewport!.height + VIEWPORT_EDGE_TOLERANCE_PX
+  const viewport = requireViewportSize(page)
+  expect(dropdownBox.y).toBeGreaterThanOrEqual(-VIEWPORT_EDGE_TOLERANCE_PX)
+  expect(dropdownBox.y + dropdownBox.height).toBeLessThanOrEqual(
+    viewport.height + VIEWPORT_EDGE_TOLERANCE_PX
   )
-  expect(dropdownBox!.x).toBeGreaterThanOrEqual(-VIEWPORT_EDGE_TOLERANCE_PX)
-  expect(dropdownBox!.x + dropdownBox!.width).toBeLessThanOrEqual(
-    viewport!.width + VIEWPORT_EDGE_TOLERANCE_PX
+  expect(dropdownBox.x).toBeGreaterThanOrEqual(-VIEWPORT_EDGE_TOLERANCE_PX)
+  expect(dropdownBox.x + dropdownBox.width).toBeLessThanOrEqual(
+    viewport.width + VIEWPORT_EDGE_TOLERANCE_PX
   )
 })
 

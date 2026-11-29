@@ -60,9 +60,14 @@ class MockMutationObserver {
 vi.mock('@monaco-editor/react', async () => {
   const React = await import('react')
 
-  function MockMonacoEditor(props: Record<string, unknown>) {
+  interface MockMonacoEditorProps {
+    value?: string
+    onChange?: (value: string | undefined) => void
+    onMount?: (editor: unknown, monaco: unknown) => void
+  }
+
+  function MockMonacoEditor({ value, onChange, onMount }: MockMonacoEditorProps) {
     React.useEffect(() => {
-      const onMount = props.onMount as ((editor: unknown, monaco: unknown) => void) | undefined
       if (!onMount) {
         return
       }
@@ -86,14 +91,13 @@ vi.mock('@monaco-editor/react', async () => {
       }
 
       onMount(editor, monaco)
-    }, [props.onMount])
+    }, [onMount])
 
     return React.createElement('textarea', {
       'data-testid': 'json-monaco',
-      value: (props.value as string) ?? '',
+      value: value ?? '',
       onChange: (event: { target: { value: string } }) => {
-        const fn = props.onChange as ((value: string | undefined) => void) | undefined
-        fn?.(event.target.value)
+        onChange?.(event.target.value)
       },
       onBlur: () => {
         blurHandler?.()

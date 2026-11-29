@@ -83,8 +83,9 @@ fn normalized(mut vector: Vec<f32>) -> Vec<f32> {
 }
 
 pub fn test_embedding(dimension: usize, seed: f32) -> Vec<f32> {
-    (0..dimension)
-        .map(|index| seed + index as f32 * TEST_EMBEDDING_STEP)
+    let limit = u16::try_from(dimension).expect("embedding dimension fits u16");
+    (0..limit)
+        .map(|index| seed + f32::from(index) * TEST_EMBEDDING_STEP)
         .collect()
 }
 

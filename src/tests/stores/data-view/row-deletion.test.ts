@@ -104,8 +104,8 @@ describe('deleteResultRows', () => {
   }
 
   function removedResponse() {
-    ipc.overridePayload('remove_result_rows', (args) => {
-      const removed = (args?.baseIndices as number[]).length
+    ipc.overridePayload<{ baseIndices: number[] }>('remove_result_rows', (args) => {
+      const removed = args.baseIndices.length
       const remainingRows = INITIAL_ROW_COUNT - removed
       return {
         viewVersion: NEXT_VIEW_VERSION,

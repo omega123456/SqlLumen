@@ -64,8 +64,8 @@ describe('zoom-store', () => {
     await waitFor(() =>
       expect(
         ipc
-          .payloads('log_frontend')
-          .some((call) => String((call as { message: string }).message).includes('denied'))
+          .payloads<{ message?: string }>('log_frontend')
+          .some((call) => String(call.message ?? '').includes('denied'))
       ).toBe(true)
     )
   })

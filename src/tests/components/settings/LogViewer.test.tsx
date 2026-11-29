@@ -88,7 +88,7 @@ describe('LogViewer', () => {
     await screen.findByText('row-1-warn')
     const lastCall = ipc.lastPayload<Record<string, unknown>>('list_logs')
     expect(lastCall).toEqual({ page: 1, level: 'warn' })
-    expect((screen.getAllByTestId('pagination-page-input')[0] as HTMLInputElement).value).toBe('1')
+    expect(screen.getAllByTestId('pagination-page-input')[0]).toHaveValue('1')
   })
 
   it('auto-refreshes every 5 seconds while enabled and stops when toggled off', async () => {

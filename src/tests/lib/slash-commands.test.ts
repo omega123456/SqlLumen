@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ipc, expectToast } from '../ipc-mock'
+import { requireDefined } from '../helpers/assertion-utils'
+import { resetSettingsStore, settingsWith } from '../helpers/settings-test-utils'
 import {
   SLASH_COMMANDS,
   listCommands,
@@ -11,13 +13,16 @@ import {
   isEmptyRememberInvocation,
   shouldAskForRememberScope,
 } from '../../lib/slash-commands'
-import { useSettingsStore } from '../../stores/settings-store'
 
 const SESSION_ID = 'session-1'
 const REMEMBER_SCOPE_SETTING = 'ai.rememberScope'
 
 function setRememberScope(value: string): void {
-  useSettingsStore.setState({ settings: { [REMEMBER_SCOPE_SETTING]: value } } as never)
+  resetSettingsStore(settingsWith({ [REMEMBER_SCOPE_SETTING]: value }))
+}
+
+function requireRememberCommand() {
+  return requireDefined(findCommand('remember'), 'remember command')
 }
 
 describe('slash-commands', () => {
@@ -44,10 +49,9 @@ describe('slash-commands', () => {
   })
 
   it('findCommand("remember") returns the command', () => {
-    const cmd = findCommand('remember')
-    expect(cmd).toBeDefined()
-    expect(cmd!.name).toBe('remember')
-    expect(cmd!.description).toBeTruthy()
+    const cmd = requireRememberCommand()
+    expect(cmd.name).toBe('remember')
+    expect(cmd.description).toBeTruthy()
   })
 
   it('findCommand("unknown") returns undefined', () => {
@@ -59,9 +63,9 @@ describe('slash-commands', () => {
   })
 
   it('executes /remember with trimmed args and shows success toast', async () => {
-    const remember = findCommand('remember')
+    const remember = requireRememberCommand()
 
-    await remember!.execute('  save this note  ', SESSION_ID)
+    await remember.execute('  save this note  ', SESSION_ID)
 
     expect(ipc.payloads('save_memory')).toEqual([
       expect.objectContaining({
@@ -73,9 +77,9 @@ describe('slash-commands', () => {
   })
 
   it('rejects /remember with empty args and shows an error toast', async () => {
-    const remember = findCommand('remember')
+    const remember = requireRememberCommand()
 
-    await expect(remember!.execute('   ', SESSION_ID)).rejects.toThrow(
+    await expect(remember.execute('   ', SESSION_ID)).rejects.toThrow(
       'Cannot save empty memory. Usage: /remember <text>'
     )
 
@@ -84,14 +88,12 @@ describe('slash-commands', () => {
   })
 
   it('logs and rethrows when /remember fails to save', async () => {
-    const remember = findCommand('remember')
+    const remember = requireRememberCommand()
     ipc.override('save_memory', () => {
       throw new Error('backend unavailable')
     })
 
-    await expect(remember!.execute('remember me', SESSION_ID)).rejects.toThrow(
-      'backend unavailable'
-    )
+    await expect(remember.execute('remember me', SESSION_ID)).rejects.toThrow('backend unavailable')
 
     const logCalls = ipc.payloads<{ level: string; message: string }>('log_frontend')
     const matched = logCalls.some(

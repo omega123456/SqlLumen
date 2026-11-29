@@ -5,6 +5,8 @@ import {
 } from '../../stores/workspace-store'
 import { useConnectionStore } from '../../stores/connection-store'
 import type { WorkspaceTab } from '../../types/schema'
+import { requireDefined } from './assertion-utils'
+import { TEST_CONNECTION_ID } from './test-constants'
 
 export interface ResetWorkspaceStoreOptions {
   visibleConnectionSessionId?: string
@@ -42,4 +44,21 @@ export function seedActiveWorkspaceTab(tab: WorkspaceTab): void {
     activeTabByConnection: { [tab.connectionId]: tab.id },
     visibleConnectionSessionId: tab.connectionId,
   })
+}
+
+export function requireActiveTabId(connectionId = TEST_CONNECTION_ID): string {
+  return requireDefined(
+    useWorkspaceStore.getState().activeTabByConnection[connectionId],
+    `activeTabByConnection[${connectionId}]`
+  )
+}
+
+export function requireTabOfType<TType extends WorkspaceTab['type']>(
+  tab: WorkspaceTab | undefined,
+  expectedType: TType
+): Extract<WorkspaceTab, { type: TType }> {
+  if (!tab || tab.type !== expectedType) {
+    throw new Error(`Expected workspace tab of type "${expectedType}", got "${tab?.type}"`)
+  }
+  return tab as Extract<WorkspaceTab, { type: TType }>
 }

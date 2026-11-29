@@ -24,7 +24,9 @@ import { useConnectionStore } from '../../../../stores/connection-store'
 import { makeNodeId, useSchemaStore } from '../../../../stores/schema-store'
 import { EditorMySQLParser } from '../../../../workers/editor-mysql-parser'
 import { classifySqlIdentifiers } from '../../../../workers/sql-identifier-classifier'
-import { makeFakeMonacoModel } from '../../../helpers/monaco-fakes'
+import { makeActiveConnection, makeSavedConnection } from '../../../helpers/connection-test-utils'
+import { makeMonacoTextModel } from '../../../helpers/monaco-fakes'
+import { connectionStateWith } from '../../../helpers/schema-tree-fixtures'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import { TWO_STATEMENT_ENCODED_TOKENS } from './semantic-tokens-provider.expected'
 
@@ -58,14 +60,12 @@ function createModel(content: string): FakeModel {
   modelCounter += 1
   const uriText = `inmemory://model/${modelCounter}`
   let disposed = false
-  const baseModel = makeFakeMonacoModel(content, { uri: uriText, versionId: MODEL_VERSION_ID })
-  const uri = baseModel.uri as unknown as Uri
-  const model = {
-    ...baseModel,
+  const model = makeMonacoTextModel(content, { uri: uriText, versionId: MODEL_VERSION_ID })
+  Object.assign(model, {
     getValueLength: () => content.length,
     isDisposed: () => disposed,
-  } as unknown as editor.ITextModel
-  return { uri: uri, model: model, dispose: () => (disposed = true) }
+  })
+  return { uri: model.uri, model: model, dispose: () => (disposed = true) }
 }
 
 function isHighlighted(fakeModel: FakeModel): boolean {
@@ -87,9 +87,13 @@ function setSessionDatabase(database: string | null): void {
   act(() => {
     useConnectionStore.setState({
       activeConnections: {
-        [CONNECTION_ID]: { sessionDatabase: database, profile: { defaultDatabase: null } },
+        [CONNECTION_ID]: makeActiveConnection({
+          id: CONNECTION_ID,
+          sessionDatabase: database,
+          profile: makeSavedConnection({ defaultDatabase: null }),
+        }),
       },
-    } as never)
+    })
   })
 }
 
@@ -157,13 +161,15 @@ describe('MySqlSemanticTokensProvider', () => {
     act(() => {
       useSchemaStore.setState({
         connectionStates: {
-          [CONNECTION_ID]: { selectedNodeId: makeNodeId('database', 'analytics', 'analytics') },
+          [CONNECTION_ID]: connectionStateWith({
+            selectedNodeId: makeNodeId('database', 'analytics', 'analytics'),
+          }),
         },
-      } as never)
+      })
     })
 
     expect(markerMessages(fakeModel.model)).toEqual(['Unknown table `analytics.users`'])
-    act(() => useSchemaStore.setState({ connectionStates: {} } as never))
+    act(() => useSchemaStore.setState({ connectionStates: {} }))
   })
 
   it('leaves markers alone when an unrelated store change keeps the context', async () => {

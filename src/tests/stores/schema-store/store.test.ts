@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useSchemaStore, makeNodeId, SCHEMA_CATEGORIES } from '../../../stores/schema-store'
 import { ipc } from '../../ipc-mock'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 const CATEGORY_LABELS = SCHEMA_CATEGORIES.map((category) => category.label)
@@ -46,12 +47,14 @@ describe('useSchemaStore — loadDatabases', () => {
     const nodeValues = Object.values(connState.nodes)
     expect(nodeValues.map((node) => node.label)).toEqual(['db1', 'db2', 'db3'])
 
-    const db1Node = nodeValues.find((node) => node.label === 'db1')
-    expect(db1Node).toBeDefined()
-    expect(db1Node!.type).toBe('database')
-    expect(db1Node!.parentId).toBeNull()
-    expect(db1Node!.hasChildren).toBe(true)
-    expect(db1Node!.isLoaded).toBe(false)
+    const db1Node = requireDefined(
+      nodeValues.find((node) => node.label === 'db1'),
+      'db1Node'
+    )
+    expect(db1Node.type).toBe('database')
+    expect(db1Node.parentId).toBeNull()
+    expect(db1Node.hasChildren).toBe(true)
+    expect(db1Node.isLoaded).toBe(false)
   })
 
   it('calls listDatabases with the correct connectionId', async () => {
@@ -92,11 +95,14 @@ describe('useSchemaStore — toggleExpand on database', () => {
     expect(children.map((child) => child.label)).toEqual(CATEGORY_LABELS)
 
     // Each category should have metadata
-    const tablesCategory = children.find((child) => child.label === 'Tables')
-    expect(tablesCategory!.metadata?.categoryType).toBe('table')
-    expect(tablesCategory!.metadata?.databaseName).toBe('mydb')
-    expect(tablesCategory!.hasChildren).toBe(true)
-    expect(tablesCategory!.isLoaded).toBe(false)
+    const tablesCategory = requireDefined(
+      children.find((child) => child.label === 'Tables'),
+      'tablesCategory'
+    )
+    expect(tablesCategory.metadata?.categoryType).toBe('table')
+    expect(tablesCategory.metadata?.databaseName).toBe('mydb')
+    expect(tablesCategory.hasChildren).toBe(true)
+    expect(tablesCategory.isLoaded).toBe(false)
   })
 
   it('adds node to expandedNodes set', async () => {

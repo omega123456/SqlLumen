@@ -71,8 +71,7 @@ export async function getGlideGrid(page: Page, testId: string): Promise<Locator>
 
 export async function getGlideGridGeometryFromLocator(grid: Locator): Promise<GlideGridGeometry> {
   const scrollOffsets = await readGridScrollOffsets(grid)
-  const layout = await grid.evaluate((element, defaultRowHeight) => {
-    const host = element as HTMLElement
+  const layout = await grid.evaluate((host: HTMLElement, defaultRowHeight) => {
     const computedStyle = getComputedStyle(document.documentElement)
     const headerHeight =
       Number.parseFloat(computedStyle.getPropertyValue('--spacing-grid-header').trim()) ||

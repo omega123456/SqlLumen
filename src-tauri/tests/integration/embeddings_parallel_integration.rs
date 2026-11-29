@@ -17,6 +17,10 @@ fn test_client() -> reqwest::Client {
 /// A wiremock responder that echoes back one embedding per input, where each
 /// embedding is a single-element vector containing the global text index
 /// (derived from parsing the input text `"text_<N>"`).
+fn index_as_f32(index: usize) -> f32 {
+    f32::from(u16::try_from(index).expect("input index fits u16"))
+}
+
 struct EchoEmbeddings;
 
 impl Respond for EchoEmbeddings {
@@ -33,7 +37,7 @@ impl Respond for EchoEmbeddings {
                     .as_str()
                     .and_then(|text| text.strip_prefix("text_"))
                     .and_then(|number| number.parse::<f32>().ok())
-                    .unwrap_or(index as f32);
+                    .unwrap_or_else(|| index_as_f32(index));
                 serde_json::json!({ "embedding": [val], "index": index })
             })
             .collect();
@@ -117,8 +121,9 @@ async fn embed_texts_multi_batch_parallel_preserves_ordering() {
 
     assert!(result.is_ok(), "should succeed: {:?}", result);
     let vecs = result.unwrap();
-    let expected: Vec<Vec<f32>> = (0..PARALLEL_INPUT_COUNT)
-        .map(|index| vec![index as f32])
+    let input_limit = u16::try_from(PARALLEL_INPUT_COUNT).expect("input count fits u16");
+    let expected: Vec<Vec<f32>> = (0..input_limit)
+        .map(|index| vec![f32::from(index)])
         .collect();
     assert_eq!(
         vecs, expected,

@@ -6,6 +6,7 @@ import { useConnectionStore } from '../../../../stores/connection-store'
 import { useConnectionsPageStore } from '../../../../stores/connections-page-store'
 import type { ConnectionGroup, SavedConnection } from '../../../../types/connection'
 import { ipc } from '../../../ipc-mock'
+import { requireElement } from '../../../helpers/dom-test-utils'
 import {
   makeActiveConnection,
   makeSavedConnection,
@@ -44,7 +45,11 @@ function seedBoard(savedConnections: SavedConnection[] = [ORDERS, SAMPLE]) {
 }
 
 function tileOf(name: string): HTMLElement {
-  return screen.getByRole('button', { name: `Connect to ${name}` }).closest('li') as HTMLElement
+  return requireElement(
+    screen.getByRole('button', { name: `Connect to ${name}` }).closest('li'),
+    HTMLElement,
+    `tile for ${name}`
+  )
 }
 
 beforeEach(() => {

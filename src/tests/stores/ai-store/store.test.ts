@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ipc } from '../../ipc-mock'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
+import type { AiChatRequest, AiMessage } from '../../../lib/ai-commands'
+import type { RetrievalHints, SchemaIndexStatus } from '../../../lib/schema-index-commands'
 import { useAiStore } from '../../../stores/ai-store'
 import type { TabAiState } from '../../../stores/ai-store'
 import { useQueryStore } from '../../../stores/query-store'
@@ -48,7 +51,20 @@ import {
   SORT_ORDER_SEMANTIC_CHUNKS,
 } from './store.fixtures'
 
-function defaultIndexStatus() {
+interface MockIndexStatus {
+  status: SchemaIndexStatus['status']
+  tablesDone: number
+  tablesTotal: number
+  lastBuildTimestamp: number
+}
+
+interface QueryExpandRequestArg {
+  userMessage: string
+  conversationContext?: string
+  [key: string]: unknown
+}
+
+function defaultIndexStatus(): MockIndexStatus {
   return {
     status: 'ready',
     tablesDone: 0,
@@ -60,22 +76,36 @@ function defaultIndexStatus() {
 let mockSettings: Record<string, string> = { ...DEFAULT_AI_SETTINGS }
 let mockPendingChanges: Record<string, string> = {}
 
-const mockSendAiChat = vi.fn().mockResolvedValue(undefined)
-const mockCancelAiStream = vi.fn().mockResolvedValue(undefined)
-const mockAiQueryExpand = vi.fn().mockResolvedValue(DEFAULT_QUERY_EXPANSION)
-const mockSemanticSearch = vi.fn().mockResolvedValue(DEFAULT_SEMANTIC_CHUNKS)
-const mockSearchMemories = vi.fn().mockResolvedValue([])
+const mockSendAiChat = vi
+  .fn<(request: AiChatRequest) => Promise<void>>()
+  .mockResolvedValue(undefined)
+const mockCancelAiStream = vi.fn<(streamId: string) => Promise<void>>().mockResolvedValue(undefined)
+const mockAiQueryExpand = vi
+  .fn<(request: QueryExpandRequestArg) => Promise<typeof DEFAULT_QUERY_EXPANSION>>()
+  .mockResolvedValue(DEFAULT_QUERY_EXPANSION)
+const mockSemanticSearch = vi
+  .fn<
+    (
+      sessionId: string,
+      queries: string[],
+      hints?: RetrievalHints
+    ) => Promise<typeof DEFAULT_SEMANTIC_CHUNKS>
+  >()
+  .mockResolvedValue(DEFAULT_SEMANTIC_CHUNKS)
+const mockSearchMemories = vi
+  .fn<(payload: Record<string, unknown>) => Promise<unknown[]>>()
+  .mockResolvedValue([])
 
-let mockIndexStatus = defaultIndexStatus()
+let mockIndexStatus: MockIndexStatus = defaultIndexStatus()
 
 const SCHEMA_SESSION_ID = TEST_CONNECTION_ID
 
-function setSchemaIndexStatus(sessionId: string, status: typeof mockIndexStatus): void {
+function setSchemaIndexStatus(sessionId: string, status: MockIndexStatus): void {
   mockIndexStatus = status
   useSchemaIndexStore.setState({
     connections: {
       [sessionId]: {
-        status: status.status as 'ready' | 'building' | 'stale' | 'not_configured' | 'error',
+        status: status.status,
         phase: status.status === 'building' ? 'embedding' : null,
         tablesDone: status.tablesDone,
         tablesTotal: status.tablesTotal,
@@ -98,12 +128,7 @@ function resetStores(): void {
   _resetToastTimeoutsForTests()
 }
 
-interface ChatRequestMessage {
-  role: string
-  content: string
-}
-
-function systemMessagesOf(messages: ChatRequestMessage[]): ChatRequestMessage[] {
+function systemMessagesOf(messages: AiMessage[]): AiMessage[] {
   return messages.filter((message) => message.role === 'system')
 }
 
@@ -111,10 +136,18 @@ function getTab(tabId: string): TabAiState | undefined {
   return useAiStore.getState().tabs[tabId]
 }
 
+function requireTab(tabId: string): TabAiState {
+  return requireDefined(useAiStore.getState().tabs[tabId], `AI tab ${tabId}`)
+}
+
+function requireActiveStreamId(tabId: string): string {
+  return requireDefined(requireTab(tabId).activeStreamId, `activeStreamId for ${tabId}`)
+}
+
 async function waitForChatPrompts(expectedLastUserPrompts: string[]): Promise<void> {
   await vi.waitFor(() => {
     const lastUserPrompts = mockSendAiChat.mock.calls.map((call) => {
-      const messages = call[0].messages as Array<{ role: string; content: string }>
+      const messages = call[0].messages
       return messages[messages.length - 1]?.content
     })
     expect(lastUserPrompts).toEqual(expectedLastUserPrompts)
@@ -124,7 +157,7 @@ async function waitForChatPrompts(expectedLastUserPrompts: string[]): Promise<vo
 function expectSemanticSearchPrompts(expectedPrimaryQueries: string[]): void {
   const actual = mockSemanticSearch.mock.calls.map((call) => ({
     sessionId: call[0],
-    primaryQuery: (call[1] as string[])[0],
+    primaryQuery: call[1][0],
   }))
   expect(actual).toEqual(
     expectedPrimaryQueries.map((primaryQuery) => ({
@@ -142,7 +175,7 @@ async function waitForSemanticSearchPrompts(expectedPrimaryQueries: string[]): P
 
 async function waitForQueryExpandMessages(expectedSubstrings: string[]): Promise<void> {
   await vi.waitFor(() => {
-    const calls = mockAiQueryExpand.mock.calls.map((call) => call[0] as { userMessage: string })
+    const calls = mockAiQueryExpand.mock.calls.map((call) => call[0])
     expect(calls).toEqual(
       expectedSubstrings.map((substring) =>
         expect.objectContaining({ userMessage: expect.stringContaining(substring) })
@@ -162,10 +195,12 @@ beforeEach(() => {
   mockSemanticSearch.mockResolvedValue(DEFAULT_SEMANTIC_CHUNKS)
   mockIndexStatus = defaultIndexStatus()
   mockSearchMemories.mockResolvedValue([])
-  ipc.override('ai_chat', (args) => mockSendAiChat(args?.request))
-  ipc.override('ai_cancel', (args) => mockCancelAiStream(args?.streamId))
-  ipc.override('ai_query_expand', (args) => mockAiQueryExpand(args?.req))
-  ipc.overridePayload<{ sessionId: string; queries: unknown; hints: unknown }>(
+  ipc.overrideArgs<{ request: AiChatRequest }>('ai_chat', (args) => mockSendAiChat(args.request))
+  ipc.overrideArgs<{ streamId: string }>('ai_cancel', (args) => mockCancelAiStream(args.streamId))
+  ipc.overrideArgs<{ req: QueryExpandRequestArg }>('ai_query_expand', (args) =>
+    mockAiQueryExpand(args.req)
+  )
+  ipc.overridePayload<{ sessionId: string; queries: string[]; hints?: RetrievalHints }>(
     'semantic_search',
     (payload) => mockSemanticSearch(payload.sessionId, payload.queries, payload.hints)
   )
@@ -194,7 +229,7 @@ describe('useAiStore', () => {
         settings: {},
       })
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.messages).toEqual([
         expect.objectContaining({
           role: 'user',
@@ -216,7 +251,7 @@ describe('useAiStore', () => {
         message: 'Hello AI',
         settings: {},
       })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
 
       useAiStore.getState().onStreamError(TEST_TAB_ID, streamId, 'Request failed')
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
@@ -225,7 +260,7 @@ describe('useAiStore', () => {
         settings: {},
       })
 
-      const userMessages = getTab(TEST_TAB_ID)!.messages.filter(
+      const userMessages = requireTab(TEST_TAB_ID).messages.filter(
         (message) => message.role === 'user'
       )
       expect(userMessages.map((message) => message.content)).toEqual(['Hello AI'])
@@ -239,7 +274,7 @@ describe('useAiStore', () => {
       })
 
       await vi.waitFor(() => {
-        expect(getTab(TEST_TAB_ID)!._unlisten).toEqual(expect.any(Function))
+        expect(requireTab(TEST_TAB_ID)._unlisten).toEqual(expect.any(Function))
       })
 
       expect(mockSendAiChat).toHaveBeenCalledExactlyOnceWith(
@@ -352,7 +387,7 @@ describe('useAiStore', () => {
 
       const searchCall = mockSemanticSearch.mock.calls[0]
       expect(searchCall[0]).toBe(TEST_CONNECTION_ID)
-      const queries = searchCall[1] as string[]
+      const queries = searchCall[1]
       expect(queries).toEqual(EXPECTED_DEFAULT_EXPANDED_QUERIES)
     })
 
@@ -371,8 +406,7 @@ describe('useAiStore', () => {
       await waitForSemanticSearchPrompts(['Explain this query'])
 
       const searchCall = mockSemanticSearch.mock.calls[0]
-      const hints = searchCall[2]
-      expect(hints).toBeDefined()
+      const hints = requireDefined(searchCall[2], 'retrieval hints')
       expect(hints.editorTables).toBeDefined()
       expect(Array.isArray(hints.editorTables)).toBe(true)
       expect(
@@ -402,8 +436,7 @@ describe('useAiStore', () => {
 
       await waitForSemanticSearchPrompts(['Query about customers'])
 
-      const hints = mockSemanticSearch.mock.calls[0][2]
-      expect(hints).toBeDefined()
+      const hints = requireDefined(mockSemanticSearch.mock.calls[0][2], 'retrieval hints')
       expect(
         hints.recentTables.some((table: { tableName: string }) => table.tableName === 'customers')
       ).toBe(true)
@@ -434,7 +467,7 @@ describe('useAiStore', () => {
       })
 
       await vi.waitFor(() => {
-        const tab = getTab(TEST_TAB_ID)!
+        const tab = requireTab(TEST_TAB_ID)
         expect(tab.messages.map((message) => ({ role: message.role, kind: message.kind }))).toEqual(
           [
             { role: 'system', kind: undefined },
@@ -444,24 +477,26 @@ describe('useAiStore', () => {
         )
       })
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.messages[0].role).toBe('system')
-      const baseSystemMessage = tab.messages.find(
-        (message) => message.role === 'system' && !message.kind
+      const baseSystemMessage = requireDefined(
+        tab.messages.find((message) => message.role === 'system' && !message.kind),
+        'baseSystemMessage'
       )
-      const schemaContextMessage = tab.messages.find((message) => message.kind === 'schema-context')
+      const schemaContextMessage = requireDefined(
+        tab.messages.find((message) => message.kind === 'schema-context'),
+        'schemaContextMessage'
+      )
 
-      expect(baseSystemMessage).toBeDefined()
-      expect(baseSystemMessage!.content).toContain(
+      expect(baseSystemMessage.content).toContain(
         'You are an expert SQL assistant integrated into a database client'
       )
-      expect(baseSystemMessage!.content).toContain(
+      expect(baseSystemMessage.content).toContain(
         'additional context messages containing relevant schema, SQL, or user-note context'
       )
-      expect(baseSystemMessage!.content).toContain('database-qualified name')
-      expect(schemaContextMessage).toBeDefined()
-      expect(schemaContextMessage!.role).toBe('user')
-      expect(schemaContextMessage!.content).toContain('CREATE TABLE `testdb`.`users`')
+      expect(baseSystemMessage.content).toContain('database-qualified name')
+      expect(schemaContextMessage.role).toBe('user')
+      expect(schemaContextMessage.content).toContain('CREATE TABLE `testdb`.`users`')
       const userMessages = tab.messages.filter((message) => message.role === 'user')
       expect(userMessages).toEqual([
         expect.objectContaining({
@@ -482,8 +517,7 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['First message'])
 
       expect(
-        ipc.payloads('log_frontend').some((call) => {
-          const payload = call as Record<string, unknown>
+        ipc.payloads<Record<string, unknown>>('log_frontend').some((payload) => {
           return (
             payload.level === 'debug' && String(payload.message ?? '').includes('"dbName":"testdb"')
           )
@@ -499,11 +533,11 @@ describe('useAiStore', () => {
       })
 
       await vi.waitFor(() => {
-        const tab = getTab(TEST_TAB_ID)!
+        const tab = requireTab(TEST_TAB_ID)
         expect(tab.providedChunkKeys).toEqual({ 'testdb.users:table': true })
       })
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.cumulativeSchemaTokens).toBeGreaterThan(0)
     })
 
@@ -519,11 +553,11 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['First message'])
       expectSemanticSearchPrompts(['First message'])
 
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Answer',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         transport: 'chat_completions',
       })
 
@@ -536,7 +570,7 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['First message', 'First message'])
 
       expectSemanticSearchPrompts(['First message', 'First message'])
-      const schemaContextMessages = getTab(TEST_TAB_ID)!.messages.filter(
+      const schemaContextMessages = requireTab(TEST_TAB_ID).messages.filter(
         (message) => message.kind === 'schema-context'
       )
       expect(schemaContextMessages.map((message) => message.content)).toEqual([
@@ -555,11 +589,11 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['First message'])
 
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Answer',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         transport: 'chat_completions',
       })
 
@@ -574,7 +608,7 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['First message', 'Show me orders'])
 
       expectSemanticSearchPrompts(['First message', 'Show me orders'])
-      const schemaContextMessages = getTab(TEST_TAB_ID)!.messages.filter(
+      const schemaContextMessages = requireTab(TEST_TAB_ID).messages.filter(
         (message) => message.kind === 'schema-context'
       )
       expect(schemaContextMessages.map((message) => message.content)).toEqual([
@@ -595,11 +629,11 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['First message'])
       expectSemanticSearchPrompts(['First message'])
 
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Answer',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         transport: 'chat_completions',
       })
 
@@ -618,7 +652,7 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['First message', 'First message'])
 
       expectSemanticSearchPrompts(['First message', 'First message'])
-      const schemaContextMessages = getTab(TEST_TAB_ID)!.messages.filter(
+      const schemaContextMessages = requireTab(TEST_TAB_ID).messages.filter(
         (message) => message.kind === 'schema-context'
       )
       expect(schemaContextMessages.map((message) => message.content)).toEqual([
@@ -639,11 +673,11 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['First message'])
       expectSemanticSearchPrompts(['First message'])
 
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Answer',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         transport: 'chat_completions',
       })
 
@@ -667,7 +701,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      const firstStreamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const firstStreamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, firstStreamId, { content: 'Hello back', kind: 'content' })
@@ -676,7 +710,7 @@ describe('useAiStore', () => {
         transport: 'responses',
       })
 
-      expect(getTab(TEST_TAB_ID)!.previousResponseId).toBe('resp_abc')
+      expect(requireTab(TEST_TAB_ID).previousResponseId).toBe('resp_abc')
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
@@ -700,11 +734,11 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Hello back',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         responseId: 'resp_abc',
         transport: 'responses',
       })
@@ -732,11 +766,11 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Hello back',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         responseId: 'resp_abc',
         transport: 'responses',
       })
@@ -761,11 +795,11 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Hello back',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         responseId: 'resp_abc',
         transport: 'responses',
       })
@@ -792,11 +826,11 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Hello back',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         responseId: 'resp_conversation',
         transport: 'responses',
       })
@@ -823,20 +857,20 @@ describe('useAiStore', () => {
       })
 
       await vi.waitFor(() => {
-        const tab = getTab(TEST_TAB_ID)!
+        const tab = requireTab(TEST_TAB_ID)
         expect(tab.messages.map((message) => message.role)).toEqual(['system', 'user'])
       })
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.messages[0].role).toBe('system')
-      const baseSystemMessage = tab.messages.find(
-        (message) => message.role === 'system' && !message.kind
+      const baseSystemMessage = requireDefined(
+        tab.messages.find((message) => message.role === 'system' && !message.kind),
+        'baseSystemMessage'
       )
-      expect(baseSystemMessage).toBeDefined()
-      expect(baseSystemMessage!.content).toContain(
+      expect(baseSystemMessage.content).toContain(
         'You are an expert SQL assistant integrated into a database client'
       )
-      expect(baseSystemMessage!.content).not.toContain('Database schema:')
+      expect(baseSystemMessage.content).not.toContain('Database schema:')
       expect(tab.messages[1].role).toBe('user')
     })
 
@@ -849,7 +883,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      const firstStreamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const firstStreamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, firstStreamId, { content: 'Hello back', kind: 'content' })
@@ -868,10 +902,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello', 'Unrelated follow up'])
 
-      const secondMessages = mockSendAiChat.mock.calls[1][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const secondMessages = mockSendAiChat.mock.calls[1][0].messages
 
       expect(
         secondMessages.some((message) => message.content.includes('CREATE TABLE `testdb`.`users`'))
@@ -889,11 +920,11 @@ describe('useAiStore', () => {
       })
 
       await vi.waitFor(() => {
-        const tab = getTab(TEST_TAB_ID)!
+        const tab = requireTab(TEST_TAB_ID)
         expect(tab.error).toBe('Network error')
       })
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.isGenerating).toBe(false)
       expect(tab.activeStreamId).toBeNull()
     })
@@ -909,12 +940,12 @@ describe('useAiStore', () => {
 
       // Wait for the error state to be set (async path completes)
       await vi.waitFor(() => {
-        const tab = getTab(TEST_TAB_ID)!
+        const tab = requireTab(TEST_TAB_ID)
         expect(tab.error).toBe('Network error')
       })
 
       // _unlisten should be cleared
-      expect(getTab(TEST_TAB_ID)!._unlisten).toBeNull()
+      expect(requireTab(TEST_TAB_ID)._unlisten).toBeNull()
     })
 
     it('stream listeners call store onStreamChunk/onDone/onError', async () => {
@@ -923,25 +954,25 @@ describe('useAiStore', () => {
         message: 'Hello',
         settings: {},
       })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
 
       await vi.waitFor(() => {
-        expect(getTab(TEST_TAB_ID)!._unlisten).toEqual(expect.any(Function))
+        expect(requireTab(TEST_TAB_ID)._unlisten).toEqual(expect.any(Function))
       })
 
       await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Hello ', kind: 'content' })
       await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'world!', kind: 'content' })
 
-      const tabBeforeDone = getTab(TEST_TAB_ID)!
-      const assistantMessage = tabBeforeDone.messages.find(
-        (message) => message.role === 'assistant'
+      const tabBeforeDone = requireTab(TEST_TAB_ID)
+      const assistantMessage = requireDefined(
+        tabBeforeDone.messages.find((message) => message.role === 'assistant'),
+        'assistantMessage'
       )
-      expect(assistantMessage).toBeDefined()
-      expect(assistantMessage!.content).toBe('Hello world!')
+      expect(assistantMessage.content).toBe('Hello world!')
       expect(tabBeforeDone.isGenerating).toBe(true)
 
       await ipc.emit('ai-stream-done', { streamId: streamId, transport: 'chat_completions' })
-      const tabAfterDone = getTab(TEST_TAB_ID)!
+      const tabAfterDone = requireTab(TEST_TAB_ID)
       expect(tabAfterDone.isGenerating).toBe(false)
     })
 
@@ -951,10 +982,10 @@ describe('useAiStore', () => {
         message: 'Hello',
         settings: {},
       })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
 
       await vi.waitFor(() => {
-        expect(getTab(TEST_TAB_ID)!._unlisten).toEqual(expect.any(Function))
+        expect(requireTab(TEST_TAB_ID)._unlisten).toEqual(expect.any(Function))
       })
 
       await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Token1 ', kind: 'content' })
@@ -962,10 +993,12 @@ describe('useAiStore', () => {
       await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Token3', kind: 'content' })
 
       // Read state directly (no React subscriber needed)
-      const tab = getTab(TEST_TAB_ID)!
-      const assistantMsg = tab.messages.find((message) => message.role === 'assistant')
-      expect(assistantMsg).toBeDefined()
-      expect(assistantMsg!.content).toBe('Token1 Token2 Token3')
+      const tab = requireTab(TEST_TAB_ID)
+      const assistantMsg = requireDefined(
+        tab.messages.find((message) => message.role === 'assistant'),
+        'assistantMsg'
+      )
+      expect(assistantMsg.content).toBe('Token1 Token2 Token3')
     })
 
     it('includes attached context SQL in the IPC messages', async () => {
@@ -994,11 +1027,13 @@ describe('useAiStore', () => {
         }),
       ])
 
-      const contextMsg = params.messages.find(
-        (message: { role: string; content: string }) =>
-          message.role === 'user' && message.content.includes('SELECT * FROM users WHERE id = 1')
+      const contextMsg = requireDefined(
+        params.messages.find(
+          (message: { role: string; content: string }) =>
+            message.role === 'user' && message.content.includes('SELECT * FROM users WHERE id = 1')
+        ),
+        'attached context message'
       )
-      expect(contextMsg).toBeDefined()
       expect(contextMsg.content).toContain('The following SQL statement is the context')
       expect(contextMsg.content).toContain('```sql')
     })
@@ -1009,14 +1044,14 @@ describe('useAiStore', () => {
         range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 8 },
       }
       useAiStore.getState().setAttachedContext(TEST_TAB_ID, context)
-      expect(getTab(TEST_TAB_ID)!.attachedContext).not.toBeNull()
+      expect(requireTab(TEST_TAB_ID).attachedContext).not.toBeNull()
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
         message: 'Explain',
         settings: {},
       })
-      expect(getTab(TEST_TAB_ID)!.attachedContext).toEqual(context)
+      expect(requireTab(TEST_TAB_ID).attachedContext).toEqual(context)
     })
 
     it('clearing attached context removes hidden attached-context prompt messages and resets reuse', async () => {
@@ -1034,7 +1069,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Explain this query'])
 
-      const firstStreamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const firstStreamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, firstStreamId, { content: 'Sure', kind: 'content' })
@@ -1052,10 +1087,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Explain this query', 'Follow up'])
 
-      const secondMessages = mockSendAiChat.mock.calls[1][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const secondMessages = mockSendAiChat.mock.calls[1][0].messages
 
       expect(
         secondMessages.some((message) =>
@@ -1125,7 +1157,7 @@ describe('useAiStore', () => {
       })
 
       await vi.waitFor(() => {
-        expect(getTab(TEST_TAB_ID)!.isWaitingForIndex).toBe(true)
+        expect(requireTab(TEST_TAB_ID).isWaitingForIndex).toBe(true)
       })
 
       await vi.waitFor(
@@ -1135,7 +1167,7 @@ describe('useAiStore', () => {
         { timeout: 5000 }
       )
 
-      expect(getTab(TEST_TAB_ID)!.isWaitingForIndex).toBe(false)
+      expect(requireTab(TEST_TAB_ID).isWaitingForIndex).toBe(false)
     })
 
     it('handles schema retrieval error gracefully', async () => {
@@ -1149,10 +1181,12 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      const tab = getTab(TEST_TAB_ID)!
-      const systemMsg = tab.messages.find((message) => message.role === 'system')
-      expect(systemMsg).toBeDefined()
-      expect(systemMsg!.content).not.toContain('Database schema:')
+      const tab = requireTab(TEST_TAB_ID)
+      const systemMsg = requireDefined(
+        tab.messages.find((message) => message.role === 'system'),
+        'systemMsg'
+      )
+      expect(systemMsg.content).not.toContain('Database schema:')
       expect(tab.messages.find((message) => message.kind === 'schema-context')).toBeUndefined()
     })
   })
@@ -1165,12 +1199,12 @@ describe('useAiStore', () => {
         message: 'Hello',
         settings: {},
       })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore.getState().setUnlisten(TEST_TAB_ID, unlisten)
 
       useAiStore.getState().cancelStream(TEST_TAB_ID)
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.isGenerating).toBe(false)
       expect(tab.activeStreamId).toBeNull()
       expect(unlisten).toHaveBeenCalledExactlyOnceWith()
@@ -1186,11 +1220,11 @@ describe('useAiStore', () => {
         message: 'Hello',
         settings: {},
       })
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Response',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         responseId: 'resp_keep',
         transport: 'responses',
       })
@@ -1202,7 +1236,7 @@ describe('useAiStore', () => {
       })
       useAiStore.getState().cancelStream(TEST_TAB_ID)
 
-      expect(getTab(TEST_TAB_ID)!.previousResponseId).toBeNull()
+      expect(requireTab(TEST_TAB_ID).previousResponseId).toBeNull()
     })
 
     it('does nothing when no active stream exists', async () => {
@@ -1225,7 +1259,7 @@ describe('useAiStore', () => {
 
       await new Promise((resolve) => setTimeout(resolve, FIRE_AND_FORGET_DELAY_MS))
 
-      expect(getTab(TEST_TAB_ID)!.isGenerating).toBe(false)
+      expect(requireTab(TEST_TAB_ID).isGenerating).toBe(false)
     })
   })
 
@@ -1234,14 +1268,16 @@ describe('useAiStore', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, streamId, { content: 'Hello', kind: 'content' })
-      const tab = getTab(TEST_TAB_ID)!
-      const assistantMsg = tab.messages.find((message) => message.role === 'assistant')
-      expect(assistantMsg).toBeDefined()
-      expect(assistantMsg!.content).toBe('Hello')
+      const tab = requireTab(TEST_TAB_ID)
+      const assistantMsg = requireDefined(
+        tab.messages.find((message) => message.role === 'assistant'),
+        'assistantMsg'
+      )
+      expect(assistantMsg.content).toBe('Hello')
       expect(tab.isGenerating).toBe(true)
       expect(tab.activeStreamId).toBe(streamId)
     })
@@ -1250,14 +1286,14 @@ describe('useAiStore', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, streamId, { content: 'Hello', kind: 'content' })
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, streamId, { content: ' world', kind: 'content' })
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       const assistantMessages = tab.messages.filter((message) => message.role === 'assistant')
       expect(assistantMessages).toEqual([
         {
@@ -1277,7 +1313,7 @@ describe('useAiStore', () => {
         content: 'Should be ignored',
         kind: 'content',
       })
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       const assistantMsg = tab.messages.find((message) => message.role === 'assistant')
       expect(assistantMsg).toBeUndefined()
     })
@@ -1286,7 +1322,7 @@ describe('useAiStore', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, streamId, { content: 'think1', kind: 'thinking' })
@@ -1296,10 +1332,13 @@ describe('useAiStore', () => {
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, streamId, { content: 'visible', kind: 'content' })
-      const tab = getTab(TEST_TAB_ID)!
-      const assistantMsg = tab.messages.find((message) => message.role === 'assistant')
-      expect(assistantMsg!.thinkingContent).toBe('think1think2')
-      expect(assistantMsg!.content).toBe('visible')
+      const tab = requireTab(TEST_TAB_ID)
+      const assistantMsg = requireDefined(
+        tab.messages.find((message) => message.role === 'assistant'),
+        'assistantMsg'
+      )
+      expect(assistantMsg.thinkingContent).toBe('think1think2')
+      expect(assistantMsg.content).toBe('visible')
     })
   })
 
@@ -1309,7 +1348,7 @@ describe('useAiStore', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore.getState().setUnlisten(TEST_TAB_ID, unlisten)
       useAiStore
         .getState()
@@ -1317,7 +1356,7 @@ describe('useAiStore', () => {
 
       useAiStore.getState().onStreamDone(TEST_TAB_ID, streamId, { transport: 'chat_completions' })
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.isGenerating).toBe(false)
       expect(tab.activeStreamId).toBeNull()
       expect(unlisten).toHaveBeenCalledExactlyOnceWith()
@@ -1328,24 +1367,24 @@ describe('useAiStore', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
 
       useAiStore.getState().onStreamDone(TEST_TAB_ID, streamId, {
         responseId: 'resp_empty',
         transport: 'responses',
       })
 
-      expect(getTab(TEST_TAB_ID)!.previousResponseId).toBeNull()
-      expect(getTab(TEST_TAB_ID)!.lastCompletedSystemPrompt).toBe('')
-      expect(getTab(TEST_TAB_ID)!.lastCompletedEndpoint).toBe('')
-      expect(getTab(TEST_TAB_ID)!.lastCompletedModel).toBe('')
+      expect(requireTab(TEST_TAB_ID).previousResponseId).toBeNull()
+      expect(requireTab(TEST_TAB_ID).lastCompletedSystemPrompt).toBe('')
+      expect(requireTab(TEST_TAB_ID).lastCompletedEndpoint).toBe('')
+      expect(requireTab(TEST_TAB_ID).lastCompletedModel).toBe('')
     })
 
     it('clears previousResponseId after a non-responses completion', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const firstStreamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const firstStreamId = requireActiveStreamId(TEST_TAB_ID)
 
       useAiStore
         .getState()
@@ -1354,34 +1393,34 @@ describe('useAiStore', () => {
         responseId: 'resp_999',
         transport: 'responses',
       })
-      expect(getTab(TEST_TAB_ID)!.previousResponseId).toBe('resp_999')
+      expect(requireTab(TEST_TAB_ID).previousResponseId).toBe('resp_999')
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
         message: 'Second turn',
         settings: {},
       })
-      const secondStreamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const secondStreamId = requireActiveStreamId(TEST_TAB_ID)
 
       useAiStore.getState().onStreamDone(TEST_TAB_ID, secondStreamId, {
         transport: 'chat_completions',
       })
 
-      expect(getTab(TEST_TAB_ID)!.previousResponseId).toBeNull()
-      expect(getTab(TEST_TAB_ID)!.lastCompletedTransport).toBe('chat_completions')
+      expect(requireTab(TEST_TAB_ID).previousResponseId).toBeNull()
+      expect(requireTab(TEST_TAB_ID).lastCompletedTransport).toBe('chat_completions')
     })
 
     it('ignores done event with stale streamId', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
 
       useAiStore.getState().onStreamDone(TEST_TAB_ID, 'stale-stream-id', {
         transport: 'chat_completions',
       })
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.isGenerating).toBe(true)
       expect(tab.activeStreamId).toBe(streamId)
     })
@@ -1393,7 +1432,7 @@ describe('useAiStore', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore.getState().setUnlisten(TEST_TAB_ID, unlisten)
       useAiStore
         .getState()
@@ -1401,7 +1440,7 @@ describe('useAiStore', () => {
 
       useAiStore.getState().onStreamError(TEST_TAB_ID, streamId, 'Connection failed')
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.isGenerating).toBe(false)
       expect(tab.error).toBe('Connection failed')
       expect(tab.activeStreamId).toBeNull()
@@ -1413,11 +1452,11 @@ describe('useAiStore', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      useAiStore.getState().onStreamChunk(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         content: 'Answer',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         responseId: 'resp_previous',
         transport: 'responses',
       })
@@ -1427,21 +1466,21 @@ describe('useAiStore', () => {
         message: 'Second turn',
         settings: {},
       })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore.getState().onStreamError(TEST_TAB_ID, streamId, 'Connection failed')
 
-      expect(getTab(TEST_TAB_ID)!.previousResponseId).toBeNull()
+      expect(requireTab(TEST_TAB_ID).previousResponseId).toBeNull()
     })
 
     it('ignores error event with stale streamId', () => {
       useAiStore
         .getState()
         .sendMessage(TEST_TAB_ID, { connectionId: TEST_CONNECTION_ID, message: 'Hi', settings: {} })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
 
       useAiStore.getState().onStreamError(TEST_TAB_ID, 'stale-stream-id', 'Should be ignored')
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.isGenerating).toBe(true)
       expect(tab.activeStreamId).toBe(streamId)
       expect(tab.error).toBeNull()
@@ -1453,18 +1492,18 @@ describe('useAiStore', () => {
       expect(getTab(TEST_TAB_ID)).toBeUndefined()
 
       useAiStore.getState().openPanel(TEST_TAB_ID)
-      expect(getTab(TEST_TAB_ID)!.isPanelOpen).toBe(true)
-      expect(getTab(TEST_TAB_ID)!.messages).toEqual([])
-      expect(getTab(TEST_TAB_ID)!.isGenerating).toBe(false)
+      expect(requireTab(TEST_TAB_ID).isPanelOpen).toBe(true)
+      expect(requireTab(TEST_TAB_ID).messages).toEqual([])
+      expect(requireTab(TEST_TAB_ID).isGenerating).toBe(false)
 
       useAiStore.getState().closePanel(TEST_TAB_ID)
-      expect(getTab(TEST_TAB_ID)!.isPanelOpen).toBe(false)
+      expect(requireTab(TEST_TAB_ID).isPanelOpen).toBe(false)
 
       useAiStore.getState().togglePanel(TEST_TAB_ID)
-      expect(getTab(TEST_TAB_ID)!.isPanelOpen).toBe(true)
+      expect(requireTab(TEST_TAB_ID).isPanelOpen).toBe(true)
 
       useAiStore.getState().togglePanel(TEST_TAB_ID)
-      expect(getTab(TEST_TAB_ID)!.isPanelOpen).toBe(false)
+      expect(requireTab(TEST_TAB_ID).isPanelOpen).toBe(false)
     })
   })
 
@@ -1476,10 +1515,10 @@ describe('useAiStore', () => {
       }
 
       useAiStore.getState().setAttachedContext(TEST_TAB_ID, context)
-      expect(getTab(TEST_TAB_ID)!.attachedContext).toEqual(context)
+      expect(requireTab(TEST_TAB_ID).attachedContext).toEqual(context)
 
       useAiStore.getState().clearAttachedContext(TEST_TAB_ID)
-      expect(getTab(TEST_TAB_ID)!.attachedContext).toBeNull()
+      expect(requireTab(TEST_TAB_ID).attachedContext).toBeNull()
     })
   })
 
@@ -1492,14 +1531,14 @@ describe('useAiStore', () => {
         settings: {},
       })
       useAiStore.getState().setError(TEST_TAB_ID, 'some error')
-      useAiStore.getState().onStreamDone(TEST_TAB_ID, getTab(TEST_TAB_ID)!.activeStreamId!, {
+      useAiStore.getState().onStreamDone(TEST_TAB_ID, requireActiveStreamId(TEST_TAB_ID), {
         responseId: 'resp_clear',
         transport: 'responses',
       })
 
       useAiStore.getState().clearConversation(TEST_TAB_ID)
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       expect(tab.messages).toEqual([])
       expect(tab.error).toBeNull()
       expect(tab.previousResponseId).toBeNull()
@@ -1517,13 +1556,12 @@ describe('useAiStore', () => {
         message: 'Hello',
         settings: {},
       })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore.getState().clearConversation(TEST_TAB_ID)
       await vi.waitFor(() => {
         expect(mockCancelAiStream).toHaveBeenCalledExactlyOnceWith(streamId)
         expect(
-          ipc.payloads('log_frontend').some((call) => {
-            const payload = call as Record<string, unknown>
+          ipc.payloads<Record<string, unknown>>('log_frontend').some((payload) => {
             return (
               payload.level === 'warn' &&
               String(payload.message ?? '').includes('AI cancel during clearConversation failed:')
@@ -1539,10 +1577,10 @@ describe('useAiStore', () => {
   describe('error management', () => {
     it('sets and clears the error string', () => {
       useAiStore.getState().setError(TEST_TAB_ID, 'Something went wrong')
-      expect(getTab(TEST_TAB_ID)!.error).toBe('Something went wrong')
+      expect(requireTab(TEST_TAB_ID).error).toBe('Something went wrong')
 
       useAiStore.getState().clearError(TEST_TAB_ID)
-      expect(getTab(TEST_TAB_ID)!.error).toBeNull()
+      expect(requireTab(TEST_TAB_ID).error).toBeNull()
     })
   })
 
@@ -1559,12 +1597,12 @@ describe('useAiStore', () => {
         settings: {},
       })
 
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore.getState().onStreamError(TEST_TAB_ID, streamId, 'Failed')
 
       useAiStore.getState().retryLastMessage(TEST_TAB_ID, TEST_CONNECTION_ID, {})
 
-      const tab = getTab(TEST_TAB_ID)!
+      const tab = requireTab(TEST_TAB_ID)
       const userMessages = tab.messages.filter((message) => message.role === 'user')
       expect(userMessages[userMessages.length - 1].content).toBe('World')
       expect(tab.error).toBeNull()
@@ -1576,7 +1614,7 @@ describe('useAiStore', () => {
       useAiStore.getState().retryLastMessage(TEST_TAB_ID, TEST_CONNECTION_ID, {})
       useAiStore.getState().retryLastMessage('nonexistent', TEST_CONNECTION_ID, {})
 
-      expect(getTab(TEST_TAB_ID)!.messages).toEqual([])
+      expect(requireTab(TEST_TAB_ID).messages).toEqual([])
       expect(getTab('nonexistent')).toBeUndefined()
     })
   })
@@ -1589,7 +1627,7 @@ describe('useAiStore', () => {
         message: 'Hello',
         settings: {},
       })
-      const streamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const streamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore.getState().setUnlisten(TEST_TAB_ID, unlisten)
 
       useAiStore.getState().cleanupTab(TEST_TAB_ID)
@@ -1662,12 +1700,14 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['Now add ORDER BY'])
 
       const params = mockSendAiChat.mock.calls[0][0]
-      const contextMsg = params.messages.find(
-        (message: { role: string; content: string }) =>
-          message.role === 'user' &&
-          message.content.includes('The following SQL statement is the context')
+      const contextMsg = requireDefined(
+        params.messages.find(
+          (message: { role: string; content: string }) =>
+            message.role === 'user' &&
+            message.content.includes('The following SQL statement is the context')
+        ),
+        'updated context message'
       )
-      expect(contextMsg).toBeDefined()
       expect(contextMsg.content).toContain('SELECT id, name FROM users WHERE active = 1')
       expect(contextMsg.content).not.toContain('SELECT * FROM users')
     })
@@ -1687,12 +1727,9 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Explain this query'])
 
-      const firstMessages = mockSendAiChat.mock.calls[0][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const firstMessages = mockSendAiChat.mock.calls[0][0].messages
 
-      const firstStreamId = getTab(TEST_TAB_ID)!.activeStreamId!
+      const firstStreamId = requireActiveStreamId(TEST_TAB_ID)
       useAiStore
         .getState()
         .onStreamChunk(TEST_TAB_ID, firstStreamId, { content: 'Sure', kind: 'content' })
@@ -1709,10 +1746,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Explain this query', 'Add an ORDER BY'])
 
-      const secondMessages = mockSendAiChat.mock.calls[1][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const secondMessages = mockSendAiChat.mock.calls[1][0].messages
       expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages)
 
       const attachedContextMessages = secondMessages.filter(
@@ -1756,7 +1790,7 @@ describe('useAiStore', () => {
         settings: {},
       })
 
-      expect(getTab('tab-lock')!.connectionId).toBe(TEST_CONNECTION_ID)
+      expect(requireTab('tab-lock').connectionId).toBe(TEST_CONNECTION_ID)
       const idleQueryTab = useQueryStore.getState().getTabState('tab-lock')
       expect(idleQueryTab.tabStatus).toBe('ai-pending')
       expect(idleQueryTab.prevTabStatus).toBe('idle')
@@ -1775,12 +1809,12 @@ describe('useAiStore', () => {
         expect(useQueryStore.getState().getTabState(tabId).tabStatus).toBe('ai-pending')
       })
 
-      useAiStore.getState().onStreamDone('tab-done', getTab('tab-done')!.activeStreamId!, {
+      useAiStore.getState().onStreamDone('tab-done', requireActiveStreamId('tab-done'), {
         transport: 'chat_completions',
       })
       useAiStore
         .getState()
-        .onStreamError('tab-err', getTab('tab-err')!.activeStreamId!, 'Network error')
+        .onStreamError('tab-err', requireActiveStreamId('tab-err'), 'Network error')
       useAiStore.getState().cancelStream('tab-cancel')
 
       tabIds.forEach((tabId) => {
@@ -1817,7 +1851,7 @@ describe('useAiStore', () => {
       expect(useQueryStore.getState().getTabState('tab-fail').tabStatus).toBe('ai-pending')
 
       await vi.waitFor(() => {
-        expect(getTab('tab-fail')!.error).toBe('Network error')
+        expect(requireTab('tab-fail').error).toBe('Network error')
       })
 
       expect(useQueryStore.getState().getTabState('tab-fail').tabStatus).toBe('idle')
@@ -1841,9 +1875,10 @@ describe('useAiStore', () => {
         expect(schemaMsg).toBeDefined()
       })
 
-      const schemaMsg = getTab('tab-hdr')!.messages.find(
-        (message) => message.kind === 'schema-context'
-      )!
+      const schemaMsg = requireDefined(
+        requireTab('tab-hdr').messages.find((message) => message.kind === 'schema-context'),
+        'schemaMsg'
+      )
       // Raw DDL only — no headers, no scores, no "Database schema:" wrapper
       expect(schemaMsg.content).not.toContain('## Table')
       expect(schemaMsg.content).not.toContain('## View')
@@ -1893,9 +1928,10 @@ describe('useAiStore', () => {
         expect(schemaMsg).toBeDefined()
       })
 
-      const ddl = getTab('tab-budget')!.messages.find(
-        (message) => message.kind === 'schema-context'
-      )!.content
+      const ddl = requireDefined(
+        requireTab('tab-budget').messages.find((message) => message.kind === 'schema-context'),
+        'schemaMsg'
+      ).content
       expect(ddl).toContain('X')
       expect(ddl.split('\n\n')).toEqual([bigDdl, bigDdl])
     })
@@ -1916,9 +1952,10 @@ describe('useAiStore', () => {
         expect(schemaMsg).toBeDefined()
       })
 
-      const ddl = getTab('tab-sort')!.messages.find(
-        (message) => message.kind === 'schema-context'
-      )!.content
+      const ddl = requireDefined(
+        requireTab('tab-sort').messages.find((message) => message.kind === 'schema-context'),
+        'schemaMsg'
+      ).content
       const tableIdx = ddl.indexOf('TABLE users')
       const viewIdx = ddl.indexOf('VIEW vw')
       const procIdx = ddl.indexOf('PROCEDURE proc1')
@@ -1948,7 +1985,7 @@ describe('useAiStore', () => {
 
       await waitForSemanticSearchPrompts(['revenue by user'])
 
-      const queries = mockSemanticSearch.mock.calls[0][1] as string[]
+      const queries = mockSemanticSearch.mock.calls[0][1]
       expect(queries[0]).toBe('revenue by user') // original always first
       expect(queries).toContain('q1')
       expect(queries).toContain('q2')
@@ -1972,7 +2009,7 @@ describe('useAiStore', () => {
 
       await waitForSemanticSearchPrompts(['test'])
 
-      const queries = mockSemanticSearch.mock.calls[0][1] as string[]
+      const queries = mockSemanticSearch.mock.calls[0][1]
       expect(queries[0]).toBe('test')
       expect(queries).toContain('flat query 1')
       expect(queries).toContain('flat query 2')
@@ -1989,7 +2026,7 @@ describe('useAiStore', () => {
 
       await waitForSemanticSearchPrompts(['my question'])
 
-      const queries = mockSemanticSearch.mock.calls[0][1] as string[]
+      const queries = mockSemanticSearch.mock.calls[0][1]
       expect(queries).toEqual(['my question'])
     })
 
@@ -2016,7 +2053,7 @@ describe('useAiStore', () => {
 
       useAiStore
         .getState()
-        .onStreamDone('tab-hyde-cache', getTab('tab-hyde-cache')!.activeStreamId!, {
+        .onStreamDone('tab-hyde-cache', requireActiveStreamId('tab-hyde-cache'), {
           transport: 'chat_completions',
         })
       useAiStore.getState().clearConversation('tab-hyde-cache')
@@ -2050,7 +2087,7 @@ describe('useAiStore', () => {
       await waitForQueryExpandMessages(['Hello'])
 
       // Simulate an assistant response
-      const streamId = getTab('tab-ctx')!.activeStreamId!
+      const streamId = requireActiveStreamId('tab-ctx')
       useAiStore
         .getState()
         .onStreamChunk('tab-ctx', streamId, { content: 'Hi there!', kind: 'content' })
@@ -2108,7 +2145,7 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['cache test'])
 
       // Simulate stream done
-      const streamId = getTab('tab-cache')!.activeStreamId!
+      const streamId = requireActiveStreamId('tab-cache')
       useAiStore.getState().onStreamDone('tab-cache', streamId, {
         transport: 'chat_completions',
       })
@@ -2167,11 +2204,9 @@ describe('useAiStore', () => {
 
       expect(mockSemanticSearch.mock.calls[0][1]).toEqual(['same prompt'])
 
-      useAiStore
-        .getState()
-        .onStreamDone('tab-bad-cache', getTab('tab-bad-cache')!.activeStreamId!, {
-          transport: 'chat_completions',
-        })
+      useAiStore.getState().onStreamDone('tab-bad-cache', requireActiveStreamId('tab-bad-cache'), {
+        transport: 'chat_completions',
+      })
       useAiStore.getState().clearConversation('tab-bad-cache')
 
       mockAiQueryExpand.mockClear()
@@ -2214,13 +2249,9 @@ describe('useAiStore', () => {
 
       useAiStore
         .getState()
-        .onStreamDone(
-          'tab-invalid-shape-cache',
-          getTab('tab-invalid-shape-cache')!.activeStreamId!,
-          {
-            transport: 'chat_completions',
-          }
-        )
+        .onStreamDone('tab-invalid-shape-cache', requireActiveStreamId('tab-invalid-shape-cache'), {
+          transport: 'chat_completions',
+        })
       useAiStore.getState().clearConversation('tab-invalid-shape-cache')
 
       mockAiQueryExpand.mockClear()
@@ -2259,7 +2290,7 @@ describe('useAiStore', () => {
 
       useAiStore
         .getState()
-        .onStreamDone('tab-endpoint-cache', getTab('tab-endpoint-cache')!.activeStreamId!, {
+        .onStreamDone('tab-endpoint-cache', requireActiveStreamId('tab-endpoint-cache'), {
           transport: 'chat_completions',
         })
       useAiStore.getState().clearConversation('tab-endpoint-cache')
@@ -2340,16 +2371,21 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Show users'])
 
-      const tab = getTab('tab-mem-prompt')!
-      const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
-      expect(memMsg).toBeDefined()
-      expect(memMsg!.role).toBe('user')
-      expect(memMsg!.content).toContain('## User Notes (from memory)')
-      expect(memMsg!.content).toContain('- The users table stores customer data')
-      expect(memMsg!.content).toContain('- Orders use soft deletes')
+      const tab = requireTab('tab-mem-prompt')
+      const memMsg = requireDefined(
+        tab.messages.find((message) => message.kind === 'memory-context'),
+        'memMsg'
+      )
+      expect(memMsg.role).toBe('user')
+      expect(memMsg.content).toContain('## User Notes (from memory)')
+      expect(memMsg.content).toContain('- The users table stores customer data')
+      expect(memMsg.content).toContain('- Orders use soft deletes')
       // Base system prompt should NOT contain memory
-      const baseSystem = tab.messages.find((message) => message.role === 'system' && !message.kind)
-      expect(baseSystem!.content).not.toContain('User Notes')
+      const baseSystem = requireDefined(
+        tab.messages.find((message) => message.role === 'system' && !message.kind),
+        'baseSystem'
+      )
+      expect(baseSystem.content).not.toContain('User Notes')
     })
 
     it('schema-context appears before memory-context in message list', async () => {
@@ -2371,9 +2407,15 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Show users'])
 
-      const tab = getTab('tab-mem-order')!
-      const schemaContext = tab.messages.find((message) => message.kind === 'schema-context')!
-      const memContext = tab.messages.find((message) => message.kind === 'memory-context')!
+      const tab = requireTab('tab-mem-order')
+      const schemaContext = requireDefined(
+        tab.messages.find((message) => message.kind === 'schema-context'),
+        'schemaContext'
+      )
+      const memContext = requireDefined(
+        tab.messages.find((message) => message.kind === 'memory-context'),
+        'memContext'
+      )
       expect(schemaContext.content).toContain('CREATE TABLE')
       expect(memContext.content).toContain('User Notes')
       expect(tab.messages.indexOf(schemaContext)).toBeLessThan(tab.messages.indexOf(memContext))
@@ -2391,7 +2433,7 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['Show users'])
 
       // Should still work, just without memory-context
-      const tab = getTab('tab-mem-fail')!
+      const tab = requireTab('tab-mem-fail')
       const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
       expect(memMsg).toBeUndefined()
     })
@@ -2407,7 +2449,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Show users'])
 
-      const tab = getTab('tab-mem-empty')!
+      const tab = requireTab('tab-mem-empty')
       const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
       expect(memMsg).toBeUndefined()
     })
@@ -2431,15 +2473,17 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Show users'])
 
-      const tab = getTab('tab-mem-cache')!
+      const tab = requireTab('tab-mem-cache')
       const schemaMsg = tab.messages.find((message) => message.kind === 'schema-context')
       if (schemaMsg) {
         expect(schemaMsg.content).not.toContain('User Notes')
         expect(schemaMsg.content).not.toContain('Important note')
       }
-      const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
-      expect(memMsg).toBeDefined()
-      expect(memMsg!.content).toContain('Important note')
+      const memMsg = requireDefined(
+        tab.messages.find((message) => message.kind === 'memory-context'),
+        'memMsg'
+      )
+      expect(memMsg.content).toContain('Important note')
     })
 
     it('augments query expansion context with memory content', async () => {
@@ -2492,16 +2536,17 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1'])
 
-      const tab1 = getTab('tab-cum')!
+      const tab1 = requireTab('tab-cum')
       expect(tab1.cumulativeSchemaTokens).toBeGreaterThan(0)
       expect(tab1.messages.filter((message) => message.kind === 'schema-context')).toEqual([
         expect.objectContaining({ content: largeDdl }),
       ])
 
+      const firstStreamId = requireActiveStreamId('tab-cum')
       useAiStore
         .getState()
-        .onStreamChunk('tab-cum', tab1.activeStreamId!, { content: 'Answer', kind: 'content' })
-      useAiStore.getState().onStreamDone('tab-cum', tab1.activeStreamId!, {
+        .onStreamChunk('tab-cum', firstStreamId, { content: 'Answer', kind: 'content' })
+      useAiStore.getState().onStreamDone('tab-cum', firstStreamId, {
         transport: 'chat_completions',
       })
 
@@ -2526,11 +2571,11 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1', 'Turn 2'])
 
-      useAiStore.getState().onStreamChunk('tab-cum', getTab('tab-cum')!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk('tab-cum', requireActiveStreamId('tab-cum'), {
         content: 'Answer',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone('tab-cum', getTab('tab-cum')!.activeStreamId!, {
+      useAiStore.getState().onStreamDone('tab-cum', requireActiveStreamId('tab-cum'), {
         transport: 'chat_completions',
       })
 
@@ -2555,7 +2600,7 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1', 'Turn 2', 'Turn 3'])
 
-      const tabFinal = getTab('tab-cum')!
+      const tabFinal = requireTab('tab-cum')
       const allSchemaContexts = tabFinal.messages.filter(
         (message) => message.kind === 'schema-context'
       )
@@ -2586,14 +2631,14 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Hello'])
 
-      const tabBefore = getTab('tab-clr')!
+      const tabBefore = requireTab('tab-clr')
       expect(tabBefore.providedChunkKeys).toEqual({ [DEFAULT_SEMANTIC_CHUNKS[0].chunkKey]: true })
       expect(tabBefore.cumulativeSchemaTokens).toBeGreaterThan(0)
       expect(tabBefore.providedMemoryIds).toEqual({ 'connection-1': true })
 
       useAiStore.getState().clearConversation('tab-clr')
 
-      const tabAfter = getTab('tab-clr')!
+      const tabAfter = requireTab('tab-clr')
       expect(tabAfter.providedChunkKeys).toEqual({})
       expect(tabAfter.providedMemoryIds).toEqual({})
       expect(tabAfter.cumulativeSchemaTokens).toBe(0)
@@ -2632,15 +2677,15 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1'])
 
-      useAiStore.getState().onStreamChunk('tab-retry2', getTab('tab-retry2')!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk('tab-retry2', requireActiveStreamId('tab-retry2'), {
         content: 'A1',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone('tab-retry2', getTab('tab-retry2')!.activeStreamId!, {
+      useAiStore.getState().onStreamDone('tab-retry2', requireActiveStreamId('tab-retry2'), {
         transport: 'chat_completions',
       })
 
-      const tokenAfterTurn1 = getTab('tab-retry2')!.cumulativeSchemaTokens
+      const tokenAfterTurn1 = requireTab('tab-retry2').cumulativeSchemaTokens
       expect(tokenAfterTurn1).toBeGreaterThan(0)
 
       mockSearchMemories.mockResolvedValueOnce([
@@ -2673,7 +2718,7 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1', 'Turn 2'])
 
-      const tabBefore = getTab('tab-retry2')!
+      const tabBefore = requireTab('tab-retry2')
       expect(tabBefore.providedChunkKeys['db.t2:table']).toBe(true)
       expect(tabBefore.providedMemoryIds['connection-2']).toBe(true)
       const tokenAfterTurn2 = tabBefore.cumulativeSchemaTokens
@@ -2686,7 +2731,7 @@ describe('useAiStore', () => {
       useAiStore.getState().retryLastMessage('tab-retry2', TEST_CONNECTION_ID, {})
       await waitForChatPrompts(['Turn 1', 'Turn 2', 'Turn 2'])
 
-      const tabAfter = getTab('tab-retry2')!
+      const tabAfter = requireTab('tab-retry2')
 
       // === Turn-1 keys/IDs still present ===
       expect(tabAfter.providedChunkKeys['db.t1:table']).toBe(true)
@@ -2700,10 +2745,7 @@ describe('useAiStore', () => {
 
       // Verify via the messages sent to sendAiChat on call 3 (the retry)
       const retryParams = mockSendAiChat.mock.calls[2][0]
-      const retryMessages = retryParams.messages as Array<{
-        role: string
-        content: string
-      }>
+      const retryMessages = retryParams.messages
 
       // Messages before the retry's user message should not contain turn-2 context
       const lastUserIdx = retryMessages.map((message) => message.role).lastIndexOf('user')
@@ -2757,15 +2799,17 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1'])
 
-      useAiStore.getState().onStreamChunk('tab-md', getTab('tab-md')!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk('tab-md', requireActiveStreamId('tab-md'), {
         content: 'A1',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone('tab-md', getTab('tab-md')!.activeStreamId!, {
+      useAiStore.getState().onStreamDone('tab-md', requireActiveStreamId('tab-md'), {
         transport: 'chat_completions',
       })
 
-      const mc1 = getTab('tab-md')!.messages.filter((message) => message.kind === 'memory-context')
+      const mc1 = requireTab('tab-md').messages.filter(
+        (message) => message.kind === 'memory-context'
+      )
       expect(mc1).toEqual([expect.objectContaining({ memoryIds: DEDUP_MEMORY_IDS })])
 
       // Turn 2: same IDs — no new memory-context
@@ -2778,14 +2822,14 @@ describe('useAiStore', () => {
       await waitForChatPrompts(['Turn 1', 'Turn 2'])
 
       expect(
-        getTab('tab-md')!.messages.filter((message) => message.kind === 'memory-context')
+        requireTab('tab-md').messages.filter((message) => message.kind === 'memory-context')
       ).toEqual(mc1)
 
-      useAiStore.getState().onStreamChunk('tab-md', getTab('tab-md')!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk('tab-md', requireActiveStreamId('tab-md'), {
         content: 'A2',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone('tab-md', getTab('tab-md')!.activeStreamId!, {
+      useAiStore.getState().onStreamDone('tab-md', requireActiveStreamId('tab-md'), {
         transport: 'chat_completions',
       })
 
@@ -2798,7 +2842,9 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1', 'Turn 2', 'Turn 3'])
 
-      const mc3 = getTab('tab-md')!.messages.filter((message) => message.kind === 'memory-context')
+      const mc3 = requireTab('tab-md').messages.filter(
+        (message) => message.kind === 'memory-context'
+      )
       expect(mc3).toEqual([
         expect.objectContaining({ memoryIds: DEDUP_MEMORY_IDS }),
         expect.objectContaining({ memoryIds: NOVEL_DEDUP_MEMORY_IDS }),
@@ -2818,9 +2864,10 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Show users'])
 
-      const memMsg = getTab('tab-order')!.messages.find(
-        (message) => message.kind === 'memory-context'
-      )!
+      const memMsg = requireDefined(
+        requireTab('tab-order').messages.find((message) => message.kind === 'memory-context'),
+        'memMsg'
+      )
       const globalIdx = memMsg.content.indexOf('Global note')
       const groupIdx = memMsg.content.indexOf('Group note')
       const connIdx = memMsg.content.indexOf('Connection note')
@@ -2840,13 +2887,14 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Show users'])
 
-      const memMsg = getTab('tab-dedup')!.messages.find(
-        (message) => message.kind === 'memory-context'
-      )!
+      const memMsg = requireDefined(
+        requireTab('tab-dedup').messages.find((message) => message.kind === 'memory-context'),
+        'memMsg'
+      )
       expect(memMsg.content).toContain('Global one')
       expect(memMsg.content).toContain('Connection one')
       expect(memMsg.memoryIds).toEqual(['global-1', 'connection-1'])
-      const tab = getTab('tab-dedup')!
+      const tab = requireTab('tab-dedup')
       expect(tab.providedMemoryIds['global-1']).toBe(true)
       expect(tab.providedMemoryIds['connection-1']).toBe(true)
     })
@@ -2861,8 +2909,7 @@ describe('useAiStore', () => {
       content = 'Answer',
       transport: 'chat_completions' | 'responses' = 'chat_completions'
     ): void {
-      const tab = getTab(tabId)!
-      const streamId = tab.activeStreamId!
+      const streamId = requireActiveStreamId(tabId)
       useAiStore.getState().onStreamChunk(tabId, streamId, { content: content, kind: 'content' })
       useAiStore.getState().onStreamDone(tabId, streamId, { transport })
     }
@@ -2879,10 +2926,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      const firstMessages = mockSendAiChat.mock.calls[0][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const firstMessages = mockSendAiChat.mock.calls[0][0].messages
       expect(systemMessagesOf(firstMessages)).toEqual([firstMessages[0]])
 
       completeCurrentStream(TEST_TAB_ID, 'First answer')
@@ -2897,17 +2941,14 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello', 'Follow up'])
 
-      const secondMessages = mockSendAiChat.mock.calls[1][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const secondMessages = mockSendAiChat.mock.calls[1][0].messages
       expect(systemMessagesOf(secondMessages)).toEqual([firstMessages[0]])
 
       // The first request's messages must be an exact prefix of the second request
       expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages)
 
       // No new schema-context message should be added (dedup — same chunk key)
-      const schemaContextMessages = getTab(TEST_TAB_ID)!.messages.filter(
+      const schemaContextMessages = requireTab(TEST_TAB_ID).messages.filter(
         (message) => message.kind === 'schema-context'
       )
       expect(schemaContextMessages).toEqual([
@@ -2937,10 +2978,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      const firstMessages = mockSendAiChat.mock.calls[0][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const firstMessages = mockSendAiChat.mock.calls[0][0].messages
 
       completeCurrentStream(TEST_TAB_ID, 'First answer')
 
@@ -2955,10 +2993,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello', 'Show me orders'])
 
-      const secondMessages = mockSendAiChat.mock.calls[1][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const secondMessages = mockSendAiChat.mock.calls[1][0].messages
       expect(systemMessagesOf(firstMessages)).toEqual([firstMessages[0]])
       expect(systemMessagesOf(secondMessages)).toEqual([firstMessages[0]])
 
@@ -3004,10 +3039,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello'])
 
-      const firstMessages = mockSendAiChat.mock.calls[0][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const firstMessages = mockSendAiChat.mock.calls[0][0].messages
 
       completeCurrentStream(TEST_TAB_ID, 'First answer')
 
@@ -3030,10 +3062,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Hello', 'Follow up'])
 
-      const secondMessages = mockSendAiChat.mock.calls[1][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const secondMessages = mockSendAiChat.mock.calls[1][0].messages
       expect(systemMessagesOf(firstMessages)).toEqual([firstMessages[0]])
       expect(systemMessagesOf(secondMessages)).toEqual([firstMessages[0]])
 
@@ -3080,10 +3109,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Explain this query'])
 
-      const firstMessages = mockSendAiChat.mock.calls[0][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const firstMessages = mockSendAiChat.mock.calls[0][0].messages
 
       expect(systemMessagesOf(firstMessages)).toEqual([firstMessages[0]])
       expect(firstMessages[0].role).toBe('system')
@@ -3091,22 +3117,24 @@ describe('useAiStore', () => {
         'additional context messages containing relevant schema, SQL, or user-note context'
       )
 
-      const schemaContext = firstMessages.find((message) =>
-        message.content.includes('CREATE TABLE `testdb`.`users`')
+      const schemaContext = requireDefined(
+        firstMessages.find((message) => message.content.includes('CREATE TABLE `testdb`.`users`')),
+        'schemaContext'
       )
-      const memoryContext = firstMessages.find((message) =>
-        message.content.includes('## User Notes (from memory)')
+      const memoryContext = requireDefined(
+        firstMessages.find((message) => message.content.includes('## User Notes (from memory)')),
+        'memoryContext'
       )
-      const attachedContext = firstMessages.find((message) =>
-        message.content.includes('The following SQL statement is the context')
+      const attachedContext = requireDefined(
+        firstMessages.find((message) =>
+          message.content.includes('The following SQL statement is the context')
+        ),
+        'attachedContext'
       )
 
-      expect(schemaContext).toBeDefined()
-      expect(schemaContext!.role).toBe('user')
-      expect(memoryContext).toBeDefined()
-      expect(memoryContext!.role).toBe('user')
-      expect(attachedContext).toBeDefined()
-      expect(attachedContext!.role).toBe('user')
+      expect(schemaContext.role).toBe('user')
+      expect(memoryContext.role).toBe('user')
+      expect(attachedContext.role).toBe('user')
       expect(firstMessages[firstMessages.length - 1]).toEqual({
         role: 'user',
         content: 'Explain this query',
@@ -3132,30 +3160,29 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Explain this query', 'How should I optimize it?'])
 
-      const secondMessages = mockSendAiChat.mock.calls[1][0].messages as Array<{
-        role: string
-        content: string
-      }>
+      const secondMessages = mockSendAiChat.mock.calls[1][0].messages
 
       expect(systemMessagesOf(secondMessages)).toEqual([firstMessages[0]])
       expect(secondMessages[0]).toEqual(firstMessages[0])
 
-      const secondSchemaContext = secondMessages.find((message) =>
-        message.content.includes('CREATE TABLE `testdb`.`users`')
+      const secondSchemaContext = requireDefined(
+        secondMessages.find((message) => message.content.includes('CREATE TABLE `testdb`.`users`')),
+        'secondSchemaContext'
       )
-      const secondMemoryContext = secondMessages.find((message) =>
-        message.content.includes('## User Notes (from memory)')
+      const secondMemoryContext = requireDefined(
+        secondMessages.find((message) => message.content.includes('## User Notes (from memory)')),
+        'secondMemoryContext'
       )
-      const secondAttachedContext = secondMessages.find((message) =>
-        message.content.includes('The following SQL statement is the context')
+      const secondAttachedContext = requireDefined(
+        secondMessages.find((message) =>
+          message.content.includes('The following SQL statement is the context')
+        ),
+        'secondAttachedContext'
       )
 
-      expect(secondSchemaContext).toBeDefined()
-      expect(secondSchemaContext!.role).toBe('user')
-      expect(secondMemoryContext).toBeDefined()
-      expect(secondMemoryContext!.role).toBe('user')
-      expect(secondAttachedContext).toBeDefined()
-      expect(secondAttachedContext!.role).toBe('user')
+      expect(secondSchemaContext.role).toBe('user')
+      expect(secondMemoryContext.role).toBe('user')
+      expect(secondAttachedContext.role).toBe('user')
       expect(secondMessages[secondMessages.length - 1]).toEqual({
         role: 'user',
         content: 'How should I optimize it?',
@@ -3172,16 +3199,16 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1'])
 
-      const sysContent = getTab('tab-spi')!.messages.filter(
+      const sysContent = requireTab('tab-spi').messages.filter(
         (message) => message.role === 'system' && !message.kind
       )
       expect(sysContent).toEqual([expect.objectContaining({ role: 'system' })])
 
-      useAiStore.getState().onStreamChunk('tab-spi', getTab('tab-spi')!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk('tab-spi', requireActiveStreamId('tab-spi'), {
         content: 'A',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone('tab-spi', getTab('tab-spi')!.activeStreamId!, {
+      useAiStore.getState().onStreamDone('tab-spi', requireActiveStreamId('tab-spi'), {
         transport: 'chat_completions',
       })
 
@@ -3192,16 +3219,16 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1', 'Turn 2'])
 
-      const sys2 = getTab('tab-spi')!.messages.filter(
+      const sys2 = requireTab('tab-spi').messages.filter(
         (message) => message.role === 'system' && !message.kind
       )
       expect(sys2).toEqual(sysContent)
 
-      useAiStore.getState().onStreamChunk('tab-spi', getTab('tab-spi')!.activeStreamId!, {
+      useAiStore.getState().onStreamChunk('tab-spi', requireActiveStreamId('tab-spi'), {
         content: 'B',
         kind: 'content',
       })
-      useAiStore.getState().onStreamDone('tab-spi', getTab('tab-spi')!.activeStreamId!, {
+      useAiStore.getState().onStreamDone('tab-spi', requireActiveStreamId('tab-spi'), {
         transport: 'chat_completions',
       })
 
@@ -3212,7 +3239,7 @@ describe('useAiStore', () => {
       })
       await waitForChatPrompts(['Turn 1', 'Turn 2', 'Turn 3'])
 
-      const sys3 = getTab('tab-spi')!.messages.filter(
+      const sys3 = requireTab('tab-spi').messages.filter(
         (message) => message.role === 'system' && !message.kind
       )
       expect(sys3).toEqual(sysContent)

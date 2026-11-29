@@ -21,12 +21,16 @@ describe('workspace-tab-activity-events', () => {
     dispatchWorkspaceTabActivated(TEST_TAB_ID, TEST_CONNECTION_ID)
     dispatchWorkspaceTabDeactivated(TEST_TAB_ID, TEST_CONNECTION_ID)
 
-    expect(activatedListener.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([
-      { tabId: TEST_TAB_ID, connectionId: TEST_CONNECTION_ID },
-    ])
-    expect(deactivatedListener.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([
-      { tabId: TEST_TAB_ID, connectionId: TEST_CONNECTION_ID },
-    ])
+    expect(
+      activatedListener.mock.calls.map(([event]) =>
+        event instanceof CustomEvent ? event.detail : undefined
+      )
+    ).toEqual([{ tabId: TEST_TAB_ID, connectionId: TEST_CONNECTION_ID }])
+    expect(
+      deactivatedListener.mock.calls.map(([event]) =>
+        event instanceof CustomEvent ? event.detail : undefined
+      )
+    ).toEqual([{ tabId: TEST_TAB_ID, connectionId: TEST_CONNECTION_ID }])
 
     document.removeEventListener(WORKSPACE_TAB_ACTIVATED_EVENT, activatedListener)
     document.removeEventListener(WORKSPACE_TAB_DEACTIVATED_EVENT, deactivatedListener)

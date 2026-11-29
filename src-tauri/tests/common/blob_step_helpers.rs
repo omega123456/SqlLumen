@@ -22,6 +22,14 @@ pub async fn connect_mock_pool(server: &MockMySqlServer) -> BackgroundPool {
     mock_pool_with_params(&params)
 }
 
+pub fn byte_length_cell(length: usize) -> MockCell {
+    MockCell::I64(i64::try_from(length).expect("blob length fits i64"))
+}
+
+pub fn byte_length_u64(length: usize) -> u64 {
+    u64::try_from(length).expect("blob length fits u64")
+}
+
 /// Build the `OCTET_LENGTH(...) AS len` query step returning a single cell.
 pub fn len_step(query: &'static str, cell: MockCell) -> MockQueryStep {
     MockQueryStep::with_rows(query, vec![integer_column("len")], vec![vec![cell]])

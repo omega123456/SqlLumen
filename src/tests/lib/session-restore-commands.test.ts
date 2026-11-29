@@ -33,7 +33,7 @@ describe('saveSessionState', () => {
 
     await saveSessionState(state)
 
-    const args = ipc.payloadOf<{ key: string; value: string }>('set_setting')!
+    const args = ipc.requirePayload<{ key: string; value: string }>('set_setting')
     expect(args.key).toBe(SESSION_STATE_SETTING_KEY)
     expect(JSON.parse(args.value)).toEqual(state)
   })
@@ -42,7 +42,7 @@ describe('saveSessionState', () => {
     const state: SessionState = { version: 1, connections: [] }
     await saveSessionState(state)
 
-    const args = ipc.payloadOf<{ key: string; value: string }>('set_setting')!
+    const args = ipc.requirePayload<{ key: string; value: string }>('set_setting')
     expect(args.key).toBe(SESSION_STATE_SETTING_KEY)
     expect(JSON.parse(args.value)).toEqual(state)
   })

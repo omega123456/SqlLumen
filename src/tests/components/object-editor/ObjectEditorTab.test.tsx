@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ObjectEditorTab } from '../../../components/object-editor/ObjectEditorTab'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { requireTabOfType, resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { ipc } from '../../ipc-mock'
 import type { ObjectEditorTab as ObjectEditorTabType } from '../../../types/schema'
 import { objectEditorTab, objectEditorTabInput } from '../../helpers/workspace-tab-fixtures'
@@ -252,9 +252,10 @@ describe('ObjectEditorTab', () => {
       })
     )
 
-    const workspaceTab = useWorkspaceStore.getState().tabsByConnection[
-      TEST_CONNECTION_ID
-    ][0] as ObjectEditorTabType
+    const workspaceTab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'object-editor'
+    )
     const tabId = workspaceTab.id
 
     // Set up object editor store with dirty content in create mode
@@ -282,9 +283,10 @@ describe('ObjectEditorTab', () => {
     await user.click(screen.getByTestId('object-editor-save-button'))
 
     await waitFor(() => {
-      const updatedTab = useWorkspaceStore.getState().tabsByConnection[
-        TEST_CONNECTION_ID
-      ][0] as ObjectEditorTabType
+      const updatedTab = requireTabOfType(
+        useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+        'object-editor'
+      )
       expect(updatedTab.objectName).toBe('my_new_proc')
       expect(updatedTab.mode).toBe('alter')
       expect(updatedTab.label).toBe('Stored Procedure: my_new_proc')

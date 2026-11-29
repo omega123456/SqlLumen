@@ -214,7 +214,8 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
         done.error
     );
     assert_eq!(
-        done.rows_written, STREAMED_ROW_COUNT as u64,
+        done.rows_written,
+        u64::try_from(STREAMED_ROW_COUNT).expect("row count fits u64"),
         "every row, past the ceiling"
     );
     assert!(done.error.is_none());
@@ -225,7 +226,10 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
     );
     let contents = std::fs::read_to_string(&target).expect("target");
     assert_eq!(contents, common::expected_n_csv(STREAMED_ROW_COUNT));
-    assert_eq!(done.bytes_written, contents.len() as u64);
+    assert_eq!(
+        done.bytes_written,
+        u64::try_from(contents.len()).expect("byte length fits u64")
+    );
     assert!(!temp_path_for(&target).exists());
 
     let queries = texts(&server);

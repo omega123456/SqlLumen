@@ -6,7 +6,7 @@ import { useSchemaStore } from '../../../stores/schema-store'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { useThemeStore } from '../../../stores/theme-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { requireTabOfType, resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { designerTab, designerTabInput } from '../../helpers/workspace-tab-fixtures'
 import { ipc } from '../../ipc-mock'
 import type {
@@ -485,9 +485,10 @@ describe('TableDesignerTab', () => {
       })
     )
 
-    const workspaceTab = useWorkspaceStore.getState().tabsByConnection[
-      TEST_CONNECTION_ID
-    ][0] as TableDesignerTabType
+    const workspaceTab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'table-designer'
+    )
     useTableDesignerStore.getState().initTab(workspaceTab.id, {
       mode: 'create',
       connectionId: TEST_CONNECTION_ID,
@@ -515,9 +516,10 @@ describe('TableDesignerTab', () => {
     await user.click(screen.getByTestId('apply-schema-confirm'))
 
     await waitFor(() => {
-      const updatedTab = useWorkspaceStore.getState().tabsByConnection[
-        TEST_CONNECTION_ID
-      ][0] as TableDesignerTabType
+      const updatedTab = requireTabOfType(
+        useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+        'table-designer'
+      )
       expect(updatedTab.mode).toBe('alter')
       expect(updatedTab.objectName).toBe('audit_log')
       expect(updatedTab.label).toBe('audit_log')

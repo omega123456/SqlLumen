@@ -6,8 +6,15 @@ import * as SchemaMetadataCacheModule from '../../../components/query-editor/sch
 import * as SchemaCacheBootstrapModule from '../../../lib/schema-cache-bootstrap'
 import * as CompletionServiceModule from '../../../components/query-editor/completion-service'
 import * as ConnectionStoreModule from '../../../stores/connection-store'
-import { resetConnectionStore } from '../../helpers/connection-test-utils'
-import { makeFakeMonacoModel, spiedFn } from '../../helpers/monaco-fakes'
+import { requireDefined } from '../../helpers/assertion-utils'
+import { makeActiveConnection, resetConnectionStore } from '../../helpers/connection-test-utils'
+import {
+  EMPTY_SCHEMA_CACHE,
+  EMPTY_SIGNATURE_HELP_CONTEXT,
+  makeMonacoPosition,
+  makeMonacoTextModel,
+  spiedFn,
+} from '../../helpers/monaco-fakes'
 
 import {
   _parseFunctionContext,
@@ -17,35 +24,48 @@ import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
 
 const POSITION_AFTER_THREE_CHARACTERS = 3
 
-type SignatureHelpProviderArgs = [
-  model: unknown,
-  position: unknown,
-  token: unknown,
-  context: unknown,
-]
-
-type ProviderType = {
-  signatureHelpTriggerCharacters: string[]
-  signatureHelpRetriggerCharacters: string[]
-  provideSignatureHelp: (...args: SignatureHelpProviderArgs) => Promise<unknown>
-}
-
 const registrationCalls = vi.mocked(monaco.languages.registerSignatureHelpProvider).mock.calls
-const capturedProvider: ProviderType = registrationCalls[0][1] as ProviderType
+const capturedProvider = registrationCalls[0][1]
 
-function mockModel(sql: string) {
-  return {
-    ...makeFakeMonacoModel(sql, { uri: 'file:///test.sql' }),
+function mockModel(sql: string): monaco.editor.ITextModel {
+  return makeMonacoTextModel(sql, {
+    uri: 'file:///test.sql',
     getOffsetAt: () => sql.length,
-  }
+  })
 }
 
 function mockToken(cancelled = false) {
   return { isCancellationRequested: cancelled, onCancellationRequested: vi.fn() }
 }
 
-function mockPosition() {
-  return { lineNumber: 1, column: 1 }
+function documentationText(documentation: string | monaco.IMarkdownString | undefined): string {
+  if (!documentation) return ''
+  if (typeof documentation === 'string') return documentation
+  return documentation.value
+}
+
+async function provideHelp(
+  sql: string,
+  token: monaco.CancellationToken = mockToken()
+): Promise<monaco.languages.SignatureHelpResult | null | undefined> {
+  return capturedProvider.provideSignatureHelp(
+    mockModel(sql),
+    makeMonacoPosition(),
+    token,
+    EMPTY_SIGNATURE_HELP_CONTEXT
+  )
+}
+
+async function requireHelp(sql: string): Promise<monaco.languages.SignatureHelpResult> {
+  return requireDefined(await provideHelp(sql), `signature help for "${sql}"`)
+}
+
+function setSessionDatabase(sessionDatabase: string): void {
+  ConnectionStoreModule.useConnectionStore.setState({
+    activeConnections: {
+      [TEST_CONNECTION_ID]: makeActiveConnection({ sessionDatabase: sessionDatabase }),
+    },
+  })
 }
 
 function mockGetRoutineParameters() {
@@ -68,7 +88,7 @@ beforeEach(() => {
   vi.spyOn(RoutineParameterCacheModule, 'getRoutineParameters').mockReset().mockResolvedValue(null)
   vi.spyOn(SchemaMetadataCacheModule, 'getCache')
     .mockReset()
-    .mockReturnValue({ status: 'ready', routines: {} } as never)
+    .mockReturnValue({ ...EMPTY_SCHEMA_CACHE, status: 'ready' })
   vi.spyOn(SchemaMetadataCacheModule, 'getPendingLoad').mockReset().mockReturnValue(null)
   vi.spyOn(SchemaMetadataCacheModule, 'loadCache').mockReset().mockResolvedValue(undefined)
   vi.spyOn(SchemaCacheBootstrapModule, 'getPendingBootstrap').mockReset().mockReturnValue(null)
@@ -89,23 +109,22 @@ describe('_parseFunctionContext', () => {
 
   it('ignores commas inside block comments', () => {
     const sql = 'SELECT FUNC(/* a, b */ '
-    const result = _parseFunctionContext(sql, sql.length)
-    expect(result!.activeParameter).toBe(0)
+    const result = requireDefined(_parseFunctionContext(sql, sql.length), 'function context')
+    expect(result.activeParameter).toBe(0)
   })
 
   it('handles backtick-quoted identifiers', () => {
     const sql = 'SELECT `my_func`('
-    const result = _parseFunctionContext(sql, sql.length)
-    expect(result!.functionName).toBe('my_func')
+    const result = requireDefined(_parseFunctionContext(sql, sql.length), 'function context')
+    expect(result.functionName).toBe('my_func')
   })
 
   it('skips backtick-quoted identifiers in backward paren scan', () => {
     // Backtick-quoted identifiers should be skipped when scanning backward for the open paren
     const sql = 'SELECT FUNC(`col name`, '
-    const result = _parseFunctionContext(sql, sql.length)
-    expect(result).not.toBeNull()
-    expect(result!.functionName).toBe('FUNC')
-    expect(result!.activeParameter).toBe(1)
+    const result = requireDefined(_parseFunctionContext(sql, sql.length), 'function context')
+    expect(result.functionName).toBe('FUNC')
+    expect(result.activeParameter).toBe(1)
   })
 
   // -------------------------------------------------------------------------
@@ -114,16 +133,16 @@ describe('_parseFunctionContext', () => {
 
   it('does not count parameters inside -- line comment', () => {
     const sql = 'SELECT FUNC(a, -- b, c\n'
-    const result = _parseFunctionContext(sql, sql.length)
-    expect(result!.activeParameter).toBe(1) // only the comma before "-- " counts
+    const result = requireDefined(_parseFunctionContext(sql, sql.length), 'function context')
+    expect(result.activeParameter).toBe(1) // only the comma before "-- " counts
   })
 
   it('treats -- without trailing space as NOT a comment (MySQL rule)', () => {
     // --x is not a comment in MySQL; it should be treated as identifiers/operators
     const sql = 'SELECT FUNC(--x,\n'
-    const result = _parseFunctionContext(sql, sql.length)
+    const result = requireDefined(_parseFunctionContext(sql, sql.length), 'function context')
     // --x is not a comment so the comma after it counts
-    expect(result!.activeParameter).toBe(1)
+    expect(result.activeParameter).toBe(1)
   })
 
   // -------------------------------------------------------------------------
@@ -133,9 +152,8 @@ describe('_parseFunctionContext', () => {
   it('does not miscount comma inside doubled-quote string', () => {
     // FUNC('it''s cool, right', x) — one string arg with comma inside, then x
     const sql = "SELECT FUNC('it''s cool, right', x)"
-    const result = _parseFunctionContext(sql, sql.length - 1)
-    expect(result).not.toBeNull()
-    expect(result!.activeParameter).toBe(1) // x is param index 1
+    const result = requireDefined(_parseFunctionContext(sql, sql.length - 1), 'function context')
+    expect(result.activeParameter).toBe(1) // x is param index 1
   })
 
   // -------------------------------------------------------------------------
@@ -159,11 +177,10 @@ describe('_parseFunctionContext', () => {
     // The \\\\ in JS becomes \\ in the actual string
     const sql = "FUNC('C:\\\\temp\\\\', x)"
     // Cursor before closing paren
-    const result = _parseFunctionContext(sql, sql.length - 1)
-    expect(result).not.toBeNull()
-    expect(result!.functionName).toBe('FUNC')
+    const result = requireDefined(_parseFunctionContext(sql, sql.length - 1), 'function context')
+    expect(result.functionName).toBe('FUNC')
     // The comma between the string and x is outside the string → activeParameter = 1
-    expect(result!.activeParameter).toBe(1)
+    expect(result.activeParameter).toBe(1)
   })
 })
 
@@ -197,28 +214,14 @@ describe('signature help provider registration', () => {
 
 describe('provideSignatureHelp — built-in functions', () => {
   it('returns undefined for unknown function without connection', async () => {
-    const sql = 'SELECT unknown_func('
-    const model = mockModel(sql)
-    const result = await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )
+    const result = await provideHelp('SELECT unknown_func(')
 
     // No builtin match, no connectionId → undefined
     expect(result).toBeUndefined()
   })
 
   it('returns undefined when cursor is not inside any function call', async () => {
-    const sql = 'SELECT * FROM t WHERE '
-    const model = mockModel(sql)
-    const result = await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )
+    const result = await provideHelp('SELECT * FROM t WHERE ')
 
     expect(result).toBeUndefined()
   })
@@ -227,14 +230,7 @@ describe('provideSignatureHelp — built-in functions', () => {
 describe('provideSignatureHelp — cancellation', () => {
   it('returns undefined when token is cancelled', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
-    const sql = 'SELECT unknown_func('
-    const model = mockModel(sql)
-    const result = await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(true),
-      {}
-    )
+    const result = await provideHelp('SELECT unknown_func(', mockToken(true))
 
     expect(result).toBeUndefined()
   })
@@ -242,56 +238,26 @@ describe('provideSignatureHelp — cancellation', () => {
 
 describe('provideSignatureHelp — built-in function has documentation', () => {
   it('includes return type and documentation in built-in signature', async () => {
-    const sql = 'SELECT ABS('
-    const model = mockModel(sql)
-    const result = (await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )) as {
-      value: {
-        signatures: Array<{ label: string; documentation: { value: string } }>
-      }
-    } | null
-
-    expect(result).not.toBeNull()
-    expect(result!.value.signatures[0].documentation.value).toContain('NUMERIC')
-    expect(result!.value.signatures[0].documentation.value).toContain('absolute value')
+    const result = await requireHelp('SELECT ABS(')
+    const doc = documentationText(result.value.signatures[0].documentation)
+    expect(doc).toContain('NUMERIC')
+    expect(doc).toContain('absolute value')
   })
 })
 
 describe('provideSignatureHelp — case insensitive', () => {
   it('matches built-in functions case-insensitively', async () => {
-    const sql = 'SELECT concat('
-    const model = mockModel(sql)
-    const result = (await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )) as { value: { signatures: Array<{ label: string }> } } | null
-
-    expect(result).not.toBeNull()
-    expect(result!.value.signatures[0].label).toContain('CONCAT')
+    const result = await requireHelp('SELECT concat(')
+    expect(result.value.signatures[0].label).toContain('CONCAT')
   })
 })
 
 describe('provideSignatureHelp — dispose method', () => {
   it('result has a dispose method', async () => {
-    const sql = 'SELECT CONCAT('
-    const model = mockModel(sql)
-    const result = (await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )) as { dispose: () => void } | null
-
-    expect(result).not.toBeNull()
-    expect(typeof result!.dispose).toBe('function')
+    const result = await requireHelp('SELECT CONCAT(')
+    expect(typeof result.dispose).toBe('function')
     // Should not throw
-    result!.dispose()
+    result.dispose()
   })
 })
 
@@ -302,48 +268,34 @@ describe('provideSignatureHelp — dispose method', () => {
 describe('provideSignatureHelp — database-qualified stored routine', () => {
   it('returns undefined when database-qualified routine is not found', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: { sessionDatabase: 'mydb', profile: {} },
-      },
-    } as never)
+    setSessionDatabase('mydb')
     mockGetRoutineParameters().mockResolvedValue(null)
 
-    const sql = 'SELECT mydb.unknown_func('
-    const model = mockModel(sql)
-    const result = await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )
+    const result = await provideHelp('SELECT mydb.unknown_func(')
 
     expect(result).toBeUndefined()
   })
 
   it('returns undefined when cancelled during database-qualified lookup', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: { sessionDatabase: 'mydb', profile: {} },
-      },
-    } as never)
+    setSessionDatabase('mydb')
     // Simulate slow fetch — token becomes cancelled before result
-    let resolveRoutine: (v: unknown) => void
+    let resolveRoutine: ((value: unknown) => void) | undefined
     mockGetRoutineParameters().mockReturnValue(
       new Promise((resolve) => {
         resolveRoutine = resolve
       })
     )
 
-    const token = { isCancellationRequested: false, onCancellationRequested: vi.fn() }
-    const sql = 'SELECT mydb.my_func('
-    const model = mockModel(sql)
-    const promise = capturedProvider.provideSignatureHelp(model, mockPosition(), token, {})
+    const token = mockToken(false)
+    const promise = provideHelp('SELECT mydb.my_func(', token)
 
     // Cancel while waiting
     token.isCancellationRequested = true
-    resolveRoutine!({
+    requireDefined(
+      resolveRoutine,
+      'resolveRoutine'
+    )({
       parameters: [{ name: 'x', dataType: 'INT', mode: null }],
       returnType: 'INT',
     })
@@ -356,12 +308,9 @@ describe('provideSignatureHelp — database-qualified stored routine', () => {
 describe('provideSignatureHelp — unqualified stored routine via cache', () => {
   it('returns signature when routine found in session database via cache', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: { sessionDatabase: TEST_DATABASE, profile: { defaultDatabase: '' } },
-      },
-    } as never)
+    setSessionDatabase(TEST_DATABASE)
     mockGetCache().mockReturnValue({
+      ...EMPTY_SCHEMA_CACHE,
       status: 'ready',
       routines: {
         testdb: [{ name: 'my_proc', routineType: 'PROCEDURE' }],
@@ -375,23 +324,10 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
       returnType: null,
     })
 
-    const sql = 'CALL my_proc('
-    const model = mockModel(sql)
-    const result = (await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )) as {
-      value: {
-        signatures: Array<{ label: string; parameters: Array<{ label: string }> }>
-        activeParameter: number
-      }
-    } | null
+    const result = await requireHelp('CALL my_proc(')
 
-    expect(result).not.toBeNull()
-    expect(result!.value.signatures[0].label).toContain('my_proc')
-    expect(result!.value.signatures[0].parameters.map((parameter) => parameter.label)).toEqual([
+    expect(result.value.signatures[0].label).toContain('my_proc')
+    expect(result.value.signatures[0].parameters.map((parameter) => parameter.label)).toEqual([
       'IN p1 VARCHAR(255)',
       'OUT p2 INT',
     ])
@@ -405,22 +341,11 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
 
   it('awaits pending cache load before lookup', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: { sessionDatabase: TEST_DATABASE, profile: {} },
-      },
-    } as never)
+    setSessionDatabase(TEST_DATABASE)
     mockGetPendingLoad().mockReturnValue(Promise.resolve())
-    mockGetCache().mockReturnValue({ status: 'ready', routines: {} })
+    mockGetCache().mockReturnValue({ ...EMPTY_SCHEMA_CACHE, status: 'ready' })
 
-    const sql = 'SELECT some_func('
-    const model = mockModel(sql)
-    const result = await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )
+    const result = await provideHelp('SELECT some_func(')
 
     expect(result).toBeUndefined()
     expect(mockGetPendingLoad()).toHaveBeenCalledWith(TEST_CONNECTION_ID)
@@ -428,12 +353,9 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
 
   it('includes return type in documentation for functions', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: { sessionDatabase: TEST_DATABASE, profile: {} },
-      },
-    } as never)
+    setSessionDatabase(TEST_DATABASE)
     mockGetCache().mockReturnValue({
+      ...EMPTY_SCHEMA_CACHE,
       status: 'ready',
       routines: {
         testdb: [{ name: 'calc', routineType: 'FUNCTION' }],
@@ -444,21 +366,8 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
       returnType: 'DECIMAL(10,2)',
     })
 
-    const sql = 'SELECT calc('
-    const model = mockModel(sql)
-    const result = (await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )) as {
-      value: {
-        signatures: Array<{ documentation?: { value: string } }>
-      }
-    } | null
-
-    expect(result).not.toBeNull()
-    expect(result!.value.signatures[0].documentation!.value).toContain('DECIMAL(10,2)')
+    const result = await requireHelp('SELECT calc(')
+    expect(documentationText(result.value.signatures[0].documentation)).toContain('DECIMAL(10,2)')
   })
 })
 
@@ -469,11 +378,7 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
 describe('provideSignatureHelp — qualified CALL should look up procedure', () => {
   it('CALL mydb.my_proc( returns procedure signature from cache', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: { sessionDatabase: TEST_DATABASE, profile: {} },
-      },
-    } as never)
+    setSessionDatabase(TEST_DATABASE)
     mockGetRoutineParameters().mockResolvedValue({
       parameters: [
         { name: 'p1', dataType: 'INT', mode: 'IN' },
@@ -483,22 +388,10 @@ describe('provideSignatureHelp — qualified CALL should look up procedure', () 
       routineType: 'PROCEDURE',
     })
 
-    const sql = 'CALL mydb.my_proc('
-    const model = mockModel(sql)
-    const result = (await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )) as {
-      value: {
-        signatures: Array<{ label: string; parameters: Array<{ label: string }> }>
-      }
-    } | null
+    const result = await requireHelp('CALL mydb.my_proc(')
 
-    expect(result).not.toBeNull()
-    expect(result!.value.signatures[0].label).toContain('my_proc')
-    expect(result!.value.signatures[0].parameters.map((parameter) => parameter.label)).toEqual([
+    expect(result.value.signatures[0].label).toContain('my_proc')
+    expect(result.value.signatures[0].parameters.map((parameter) => parameter.label)).toEqual([
       'IN p1 INT',
       'OUT p2 TEXT',
     ])
@@ -515,18 +408,10 @@ describe('provideSignatureHelp — same-name disambiguation', () => {
   it('unqualified non-CALL foo( prefers built-in FOO over stored routine', async () => {
     // The built-in map has FOO (e.g. ABS). Even if a stored routine named abs exists,
     // the unqualified non-CALL case should return the built-in.
-    const sql = 'SELECT abs('
-    const model = mockModel(sql)
-    const result = (await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )) as { value: { signatures: Array<{ label: string }> } } | null
+    const result = await requireHelp('SELECT abs(')
 
-    expect(result).not.toBeNull()
     // The built-in ABS label includes the uppercase function name
-    expect(result!.value.signatures[0].label).toContain('ABS')
+    expect(result.value.signatures[0].label).toContain('ABS')
     // Should NOT have attempted a routine cache lookup
     expect(mockGetRoutineParameters()).not.toHaveBeenCalled()
   })
@@ -534,16 +419,7 @@ describe('provideSignatureHelp — same-name disambiguation', () => {
 
 describe('provideSignatureHelp — line comment between name and paren', () => {
   it('FUNC -- comment then paren on next line resolves to built-in', async () => {
-    const sql = 'SELECT CONCAT -- comment\n('
-    const model = mockModel(sql)
-    const result = (await capturedProvider.provideSignatureHelp(
-      model,
-      mockPosition(),
-      mockToken(),
-      {}
-    )) as { value: { signatures: Array<{ label: string }> } } | null
-
-    expect(result).not.toBeNull()
-    expect(result!.value.signatures[0].label).toContain('CONCAT')
+    const result = await requireHelp('SELECT CONCAT -- comment\n(')
+    expect(result.value.signatures[0].label).toContain('CONCAT')
   })
 })

@@ -497,13 +497,14 @@ fn a_completed_export_renames_the_temp_file_onto_the_target() {
         "the target is untouched while streaming"
     );
 
-    let total = PROGRESS_REPORT_EVERY_ROWS as usize + 10;
+    let progress_step = usize::try_from(PROGRESS_REPORT_EVERY_ROWS).expect("step fits usize");
+    let total = progress_step + 10;
     for (index, row) in rows(total).iter().enumerate() {
         assert_eq!(pipeline.accept_row(row).expect("row"), RowWrite::Written);
         let reported = get_result_export_progress_impl(&state, &prepared.job_id)
             .expect("progress")
             .rows_written;
-        let expected = if index + 1 >= PROGRESS_REPORT_EVERY_ROWS as usize {
+        let expected = if index + 1 >= progress_step {
             PROGRESS_REPORT_EVERY_ROWS
         } else {
             1
@@ -517,9 +518,15 @@ fn a_completed_export_renames_the_temp_file_onto_the_target() {
     );
     let progress = get_result_export_progress_impl(&state, &prepared.job_id).expect("progress");
     assert_eq!(progress.status, ResultExportStatus::Completed);
-    assert_eq!(progress.rows_written, total as u64);
+    assert_eq!(
+        progress.rows_written,
+        u64::try_from(total).expect("row count fits u64")
+    );
     let contents = std::fs::read_to_string(&target).expect("target");
-    assert_eq!(progress.bytes_written, contents.len() as u64);
+    assert_eq!(
+        progress.bytes_written,
+        u64::try_from(contents.len()).expect("byte length fits u64")
+    );
     assert_eq!(contents, common::expected_n_csv(total));
     assert!(progress.completed_at.is_some());
     assert!(progress.error.is_none());

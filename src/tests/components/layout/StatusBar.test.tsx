@@ -1,4 +1,5 @@
 import { resultWith } from '../../helpers/query-store-fixtures'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { StatusBar } from '../../../components/layout/StatusBar'
@@ -70,7 +71,8 @@ function startVisibleTableCopy(onCancel: () => void) {
   const ref = tableSurfaceRef('table-1')
   act(() => {
     beginRowAction(ref, { verb: 'Copying', total: 5, onCancel: onCancel })
-    updateView(ref, { rowAction: { ...readView(ref)!.rowAction!, done: 2, visible: true } })
+    const rowAction = requireDefined(readView(ref)?.rowAction, 'table rowAction')
+    updateView(ref, { rowAction: { ...rowAction, done: 2, visible: true } })
   })
 }
 
@@ -581,6 +583,7 @@ describe('StatusBar', () => {
 
       act(() => {
         const result = useQueryStore.getState().tabs[TEST_TAB_ID].results[0]
+        const rowAction = requireDefined(result.view.rowAction, 'result rowAction')
         useQueryStore.setState((state) => ({
           tabs: {
             ...state.tabs,
@@ -589,7 +592,7 @@ describe('StatusBar', () => {
               results: [
                 resultWith(
                   {
-                    view: { rowAction: { ...result.view.rowAction!, done: 4000, visible: true } },
+                    view: { rowAction: { ...rowAction, done: 4000, visible: true } },
                   },
                   result
                 ),

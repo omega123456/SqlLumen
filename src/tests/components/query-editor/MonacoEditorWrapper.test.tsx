@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { MonacoEditorWrapper } from '../../../components/query-editor/MonacoEditorWrapper'
 import { useQueryStore } from '../../../stores/query-store'
 import { useSettingsStore } from '../../../stores/settings-store'
@@ -110,7 +111,7 @@ const mockEditorInstance = createMonacoEditorFake({
     mockOnDidDispose(handler)
     registeredDisposeHandlers.push(handler)
   }),
-  getModel: vi.fn(() => createMockModel()),
+  getModel: vi.fn<() => ReturnType<typeof createMockModel> | null>(() => createMockModel()),
   addCommand: vi.fn((keyCode: number, handler: () => void) => {
     capturedAddCommandHandlers[keyCode] = handler
   }),
@@ -353,9 +354,7 @@ describe('MonacoEditorWrapper', () => {
   })
 
   it('stays pending when the editor has no model', () => {
-    mockEditorInstance.getModel.mockReturnValue(
-      null as unknown as ReturnType<typeof mockEditorInstance.getModel>
-    )
+    mockEditorInstance.getModel.mockReturnValue(null)
     render(<MonacoEditorWrapper tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('monaco-editor-wrapper')).toHaveAttribute(
       'data-semantic-highlighting',
@@ -383,9 +382,7 @@ describe('MonacoEditorWrapper', () => {
 
     // Simulate the model being disposed before our handler runs
     // (getModel returns null when Monaco has already cleaned up)
-    mockEditorInstance.getModel.mockReturnValue(
-      null as unknown as ReturnType<typeof mockEditorInstance.getModel>
-    )
+    mockEditorInstance.getModel.mockReturnValue(null)
 
     // Trigger the dispose handler
     const handleDispose = registeredDisposeHandlers[0]
@@ -715,9 +712,10 @@ describe('MonacoEditorWrapper', () => {
       render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const beforeTabState = useQueryStore.getState().tabs[TEST_TAB_ID]
+      const onContentChange = requireDefined(capturedContentChangeHandler, 'contentChangeHandler')
       act(() => {
-        capturedContentChangeHandler!()
-        capturedContentChangeHandler!()
+        onContentChange()
+        onContentChange()
       })
 
       expect(useQueryStore.getState().tabs[TEST_TAB_ID]).toBe(beforeTabState)
@@ -736,12 +734,14 @@ describe('MonacoEditorWrapper', () => {
 
       render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      capturedContentChangeHandler!()
+      requireDefined(capturedContentChangeHandler, 'contentChangeHandler')()
 
-      const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
-      expect(attachedContext).not.toBeNull()
-      expect(attachedContext!.sql).toBe('SELECT 1')
-      expect(attachedContext!.range).toEqual({
+      const attachedContext = requireDefined(
+        useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext,
+        'attachedContext'
+      )
+      expect(attachedContext.sql).toBe('SELECT 1')
+      expect(attachedContext.range).toEqual({
         startLineNumber: 1,
         startColumn: 1,
         endLineNumber: 1,
@@ -752,7 +752,7 @@ describe('MonacoEditorWrapper', () => {
     it('does not update AI context when no attached context exists', () => {
       render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      capturedContentChangeHandler!()
+      requireDefined(capturedContentChangeHandler, 'contentChangeHandler')()
 
       const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
       expect(attachedContext).toBeFalsy()
@@ -771,14 +771,15 @@ describe('MonacoEditorWrapper', () => {
 
       render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      mockEditorInstance.getModel.mockReturnValue(
-        null as unknown as ReturnType<typeof mockEditorInstance.getModel>
+      mockEditorInstance.getModel.mockReturnValue(null)
+
+      requireDefined(capturedContentChangeHandler, 'contentChangeHandler')()
+
+      const attachedContext = requireDefined(
+        useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext,
+        'attachedContext'
       )
-
-      capturedContentChangeHandler!()
-
-      const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
-      expect(attachedContext!.sql).toBe('old')
+      expect(attachedContext.sql).toBe('old')
     })
   })
 
@@ -869,8 +870,10 @@ describe('MonacoEditorWrapper', () => {
 
       render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      expect(capturedSelectionChangeHandler).not.toBeNull()
-      capturedSelectionChangeHandler!({
+      requireDefined(
+        capturedSelectionChangeHandler,
+        'selectionChangeHandler'
+      )({
         selection: {
           startLineNumber: 1,
           startColumn: 1,

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { ipc, expectToast } from '../ipc-mock'
+import { createDeferred } from '../helpers/assertion-utils'
 import { useProcessListStore } from '../../stores/processlist-store'
 import { useHistoryStore } from '../../stores/history-store'
 import { useToastStore, _resetToastTimeoutsForTests } from '../../stores/toast-store'
@@ -128,11 +129,10 @@ describe('processlist-store', () => {
 
       await useProcessListStore.getState().fetchProcessList(CONN, SESSION, false)
 
-      const logCalls = ipc.payloads('log_frontend')
+      const logCalls = ipc.payloads<{ level?: string; message?: string }>('log_frontend')
       const hasAutoRefreshWarning = logCalls.some(
         (call) =>
-          (call as Record<string, unknown>)?.level === 'warn' &&
-          String((call as Record<string, unknown>)?.message ?? '').includes('Auto-refresh failed')
+          call?.level === 'warn' && String(call?.message ?? '').includes('Auto-refresh failed')
       )
       expect(hasAutoRefreshWarning).toBe(true)
       await expectToast('error', 'Process list refresh failed')
@@ -174,8 +174,8 @@ describe('processlist-store', () => {
 
   describe('killSelectedProcesses', () => {
     it('calls kill with selected IDs', async () => {
-      ipc.overridePayload('kill_queries', (args) => {
-        expect((args as { ids: number[] }).ids).toEqual(FIRST_TWO_IDS)
+      ipc.overridePayload<{ ids: number[] }>('kill_queries', (args) => {
+        expect(args?.ids).toEqual(FIRST_TWO_IDS)
         return MIXED_KILL_RESULTS
       })
 
@@ -339,39 +339,27 @@ describe('processlist-store', () => {
 
   describe('generation guard', () => {
     it('discards stale fetch results after resetConnection', async () => {
-      let resolveIpc: ((rows: ProcessRow[]) => void) | null = null
-      ipc.override(
-        GET_PROCESSLIST_COMMAND,
-        () =>
-          new Promise<ProcessRow[]>((resolve) => {
-            resolveIpc = resolve
-          })
-      )
+      const deferred = createDeferred<ProcessRow[]>()
+      ipc.override(GET_PROCESSLIST_COMMAND, () => deferred.promise)
 
       const fetchPromise = useProcessListStore.getState().fetchProcessList(CONN, SESSION, true)
 
       useProcessListStore.getState().resetConnection(CONN)
 
-      resolveIpc!(makeRows(SAMPLE_ROW_COUNT))
+      deferred.resolve(makeRows(SAMPLE_ROW_COUNT))
       await fetchPromise
 
       expect(useProcessListStore.getState().rowsByConnection[CONN]).toBeUndefined()
     })
 
     it('discards stale fetch errors after resetConnection', async () => {
-      let rejectIpc: ((reason?: unknown) => void) | null = null
-      ipc.override(
-        GET_PROCESSLIST_COMMAND,
-        () =>
-          new Promise<ProcessRow[]>((_, reject) => {
-            rejectIpc = reject
-          })
-      )
+      const deferred = createDeferred<ProcessRow[]>()
+      ipc.override(GET_PROCESSLIST_COMMAND, () => deferred.promise)
 
       const fetchPromise = useProcessListStore.getState().fetchProcessList(CONN, SESSION, true)
       useProcessListStore.getState().resetConnection(CONN)
 
-      rejectIpc!('stale-failure')
+      deferred.reject('stale-failure')
       await fetchPromise
 
       expect(useProcessListStore.getState().fetchErrorByConnection[CONN]).toBeUndefined()

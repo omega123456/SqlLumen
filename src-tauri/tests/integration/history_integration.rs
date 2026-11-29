@@ -37,12 +37,13 @@ fn sorted_sql(page: &history::HistoryPage) -> Vec<String> {
 fn insert_sample_entries(state: &sqllumen_lib::state::AppState, connection_id: &str, count: usize) {
     let conn = state.db.lock().expect("db lock");
     for index in 0..count {
+        let index_i64 = i64::try_from(index).expect("history index fits i64");
         let entry = NewHistoryEntry {
             connection_id: connection_id.to_string(),
             database_name: Some(DEFAULT_DATABASE.to_string()),
             sql_text: format!("SELECT {index} FROM t"),
-            duration_ms: Some((index as i64) * 10),
-            row_count: Some(index as i64),
+            duration_ms: Some(index_i64 * 10),
+            row_count: Some(index_i64),
             affected_rows: Some(0),
             success: true,
             error_message: None,
@@ -122,7 +123,8 @@ fn test_list_history_pagination() {
     let everything = list_all_p1_entries(&state, None);
     let all_sql = sql_texts(&everything);
     assert_eq!(sorted_sql(&everything), sample_sql(15));
-    let (expected_first_page, expected_second_page) = all_sql.split_at(SAMPLE_PAGE_SIZE as usize);
+    let page_size = usize::try_from(SAMPLE_PAGE_SIZE).expect("page size fits usize");
+    let (expected_first_page, expected_second_page) = all_sql.split_at(page_size);
     assert_eq!(first_page_sql, expected_first_page);
     assert_eq!(sql_texts(&page2), expected_second_page);
 }

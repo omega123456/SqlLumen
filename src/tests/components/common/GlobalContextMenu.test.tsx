@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { GlobalContextMenu } from '../../../components/common/GlobalContextMenu'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { domRect, selectTextRange, stubClipboard } from '../../helpers/dom-test-utils'
 
 const CONTEXT_MENU_POINT = { clientX: 1, clientY: 2 }
@@ -12,6 +13,16 @@ const INSERT_CARET_OFFSET = 2
 const LINE_SELECTION_END = 4
 const CUT_SELECTION_END = 2
 const COPY_SELECTION_END = 4
+
+function selectEditableRange(editable: HTMLElement, start: number, end: number): void {
+  const textNode = requireDefined(editable.firstChild, 'editable text node')
+  const range = document.createRange()
+  range.setStart(textNode, start)
+  range.setEnd(textNode, end)
+  const selection = requireDefined(window.getSelection(), 'window selection')
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
 
 describe('GlobalContextMenu', () => {
   beforeEach(() => {
@@ -263,13 +274,7 @@ describe('GlobalContextMenu', () => {
     )
 
     const editable = screen.getByTestId('ce')
-    const textNode = editable.firstChild as Text
-    const range = document.createRange()
-    range.setStart(textNode, 0)
-    range.setEnd(textNode, HELLO_SELECTION_END)
-    const selection = window.getSelection()!
-    selection.removeAllRanges()
-    selection.addRange(range)
+    selectEditableRange(editable, 0, HELLO_SELECTION_END)
 
     fireEvent.contextMenu(editable, CONTEXT_MENU_POINT)
 
@@ -297,13 +302,7 @@ describe('GlobalContextMenu', () => {
     )
 
     const editable = screen.getByTestId('ce')
-    const textNode = editable.firstChild as Text
-    const range = document.createRange()
-    range.setStart(textNode, 0)
-    range.setEnd(textNode, CUT_SELECTION_END)
-    const selection = window.getSelection()!
-    selection.removeAllRanges()
-    selection.addRange(range)
+    selectEditableRange(editable, 0, CUT_SELECTION_END)
 
     fireEvent.contextMenu(editable, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-cut'))
@@ -332,13 +331,7 @@ describe('GlobalContextMenu', () => {
     )
 
     const editable = screen.getByTestId('ce')
-    const textNode = editable.firstChild as Text
-    const range = document.createRange()
-    range.setStart(textNode, 1)
-    range.setEnd(textNode, COPY_SELECTION_END)
-    const selection = window.getSelection()!
-    selection.removeAllRanges()
-    selection.addRange(range)
+    selectEditableRange(editable, 1, COPY_SELECTION_END)
 
     fireEvent.contextMenu(editable, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-copy'))
@@ -367,13 +360,7 @@ describe('GlobalContextMenu', () => {
     )
 
     const editable = screen.getByTestId('ce')
-    const textNode = editable.firstChild as Text
-    const range = document.createRange()
-    range.setStart(textNode, 1)
-    range.setEnd(textNode, 1)
-    const selection = window.getSelection()!
-    selection.removeAllRanges()
-    selection.addRange(range)
+    selectEditableRange(editable, 1, 1)
 
     fireEvent.contextMenu(editable, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-paste'))

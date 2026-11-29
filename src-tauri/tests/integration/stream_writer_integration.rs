@@ -96,7 +96,10 @@ fn csv_stream_is_byte_identical_to_the_slice_writer() {
         let actual = std::fs::read(&path).expect("read csv");
         assert_eq!(actual, expected, "include_headers={include_headers}");
         assert_eq!(summary.rows_written, 4);
-        assert_eq!(summary.bytes_written, expected.len() as u64);
+        assert_eq!(
+            summary.bytes_written,
+            u64::try_from(expected.len()).expect("byte length fits u64")
+        );
         assert!(!summary.stopped_at_sheet_limit);
     }
 }
@@ -133,8 +136,14 @@ fn json_stream_is_byte_identical_to_the_slice_writer() {
             "rows={}",
             case.len()
         );
-        assert_eq!(summary.rows_written, case.len() as u64);
-        assert_eq!(summary.bytes_written, expected.len() as u64);
+        assert_eq!(
+            summary.rows_written,
+            u64::try_from(case.len()).expect("row count fits u64")
+        );
+        assert_eq!(
+            summary.bytes_written,
+            u64::try_from(expected.len()).expect("byte length fits u64")
+        );
     }
 }
 
@@ -219,7 +228,10 @@ fn sql_stream_is_byte_identical_to_the_slice_writer() {
             String::from_utf8(std::fs::read(&path).expect("read")).expect("utf8"),
             String::from_utf8(expected.clone()).expect("utf8")
         );
-        assert_eq!(summary.bytes_written, expected.len() as u64);
+        assert_eq!(
+            summary.bytes_written,
+            u64::try_from(expected.len()).expect("byte length fits u64")
+        );
     }
 }
 
@@ -419,7 +431,7 @@ fn flat_rows(count: usize) -> Vec<Vec<Value>> {
                 if index % 3 == 0 {
                     Value::Null
                 } else {
-                    json!(index as f64 / 4.0)
+                    json!(f64::from(u32::try_from(index).expect("index fits u32")) / 4.0)
                 },
                 json!({"i": index}),
             ]
@@ -532,7 +544,10 @@ fn xlsx_stream_sizes_columns_from_the_first_1000_rows_only() {
         },
         &all,
     );
-    assert_eq!(summary.rows_written, all.len() as u64);
+    assert_eq!(
+        summary.rows_written,
+        u64::try_from(all.len()).expect("row count fits u64")
+    );
 
     // The slice writer over just the sample yields the expected widths.
     let (_dir2, sample_path) = temp("sample.xlsx");
@@ -627,7 +642,7 @@ fn xlsx_stream_stops_at_the_sheet_row_limit_and_reports_it() {
 
 #[test]
 fn xlsx_stream_stops_at_the_limit_after_the_width_sample() {
-    let limit = (XLSX_WIDTH_SAMPLE_ROWS + 6) as u32;
+    let limit = u32::try_from(XLSX_WIDTH_SAMPLE_ROWS + 6).expect("limit fits u32");
     let (_dir, path) = temp("limit-after-sample.xlsx");
     let mut sink = RowSink::create_with_sheet_row_limit(
         &sqllumen_lib::export::stream_writer::RowSinkSpec {
@@ -648,5 +663,8 @@ fn xlsx_stream_stops_at_the_limit_after_the_width_sample() {
     assert_eq!(written, XLSX_WIDTH_SAMPLE_ROWS + 5);
     let summary = sink.finish().expect("finish");
     assert!(summary.stopped_at_sheet_limit);
-    assert_eq!(summary.rows_written, (XLSX_WIDTH_SAMPLE_ROWS + 5) as u64);
+    assert_eq!(
+        summary.rows_written,
+        u64::try_from(XLSX_WIDTH_SAMPLE_ROWS + 5).expect("row count fits u64")
+    );
 }

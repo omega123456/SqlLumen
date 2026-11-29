@@ -17,7 +17,9 @@ pub fn n_column() -> Vec<MockColumnDef> {
 }
 
 pub fn n_row(index: usize) -> Vec<MockCell> {
-    vec![MockCell::I64(index as i64)]
+    vec![MockCell::I64(
+        i64::try_from(index).expect("row index fits i64"),
+    )]
 }
 
 pub fn n_stream(query: &'static str, count: usize) -> MockStreamStep {

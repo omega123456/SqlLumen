@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createMockCanvasContext } from '../../../helpers/glide-grid-harness'
 import {
   buildHeaderMeta,
   drawCustomHeader,
@@ -37,15 +38,7 @@ describe('glide-header-rendering', () => {
   })
 
   it('draws custom header icons and text', () => {
-    const ctx = {
-      fillStyle: '',
-      font: '',
-      textAlign: '',
-      fillText: vi.fn(),
-      fillRect: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-    } as unknown as CanvasRenderingContext2D
+    const ctx = createMockCanvasContext()
     drawCustomHeader({
       context: ctx,
       args: {
@@ -72,13 +65,7 @@ describe('glide-header-rendering', () => {
   })
 
   it('marks a generated column with ƒx in place of the read-only lock', () => {
-    const ctx = {
-      fillStyle: '',
-      font: '',
-      textAlign: '',
-      fillText: vi.fn(),
-      fillRect: vi.fn(),
-    } as unknown as CanvasRenderingContext2D
+    const ctx = createMockCanvasContext()
     const meta = buildHeaderMeta(
       { key: 'total', name: 'total', editable: false, isGenerated: true },
       [],
@@ -101,20 +88,12 @@ describe('glide-header-rendering', () => {
         cellHorizontalPadding: 8,
       } as CustomHeaderDrawing['theme'],
     })
-    const drawnTexts = (ctx.fillText as unknown as ReturnType<typeof vi.fn>).mock.calls.map(
-      ([text]) => text
-    )
+    const drawnTexts = vi.mocked(ctx.fillText).mock.calls.map(([text]) => text)
     expect(drawnTexts).toEqual(['total', 'ƒx'])
   })
 
   it('draws plain headers without optional canvas affordances', () => {
-    const ctx = {
-      fillStyle: '',
-      font: '',
-      textAlign: '',
-      fillText: vi.fn(),
-      fillRect: vi.fn(),
-    } as unknown as CanvasRenderingContext2D
+    const ctx = createMockCanvasContext()
     drawCustomHeader({
       context: ctx,
       args: {

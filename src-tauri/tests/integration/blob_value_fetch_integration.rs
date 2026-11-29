@@ -2,7 +2,9 @@
 
 #[cfg(not(coverage))]
 mod fetch_blob_value_against_mock {
-    use crate::common::blob_step_helpers::{connect_mock_pool, len_step, val_step};
+    use crate::common::blob_step_helpers::{
+        byte_length_cell, byte_length_u64, connect_mock_pool, len_step, val_step,
+    };
     use crate::common::mock_mysql_server::{MockCell, MockMySqlServer};
     use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
     use serde_json::json;
@@ -16,7 +18,7 @@ mod fetch_blob_value_against_mock {
     async fn fetches_bytes_as_base64_for_known_row() {
         let raw: &'static [u8] = b"\x89PNG\r\n\x1a\nhello-blob";
         let server = MockMySqlServer::start_script(vec![
-            len_step(LEN_SQL, MockCell::I64(raw.len() as i64)),
+            len_step(LEN_SQL, byte_length_cell(raw.len())),
             val_step(VAL_SQL, MockCell::Bytes(raw)),
         ])
         .await;
@@ -38,7 +40,7 @@ mod fetch_blob_value_against_mock {
         pool.disconnect().await.expect("mock pool disconnects");
 
         assert_eq!(resp.base64, Some(B64.encode(raw)));
-        assert_eq!(resp.byte_length, raw.len() as u64);
+        assert_eq!(resp.byte_length, byte_length_u64(raw.len()));
         assert!(!resp.too_large);
     }
 
@@ -70,9 +72,10 @@ mod fetch_blob_value_against_mock {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn flags_too_large_without_transporting_bytes() {
         // Length exceeds the cap: only the length query runs; bytes are never fetched.
-        let over_cap = (BLOB_FETCH_CAP + 1) as i64;
+        let over_cap = BLOB_FETCH_CAP + 1;
         let server =
-            MockMySqlServer::start_script(vec![len_step(LEN_SQL, MockCell::I64(over_cap))]).await;
+            MockMySqlServer::start_script(vec![len_step(LEN_SQL, byte_length_cell(over_cap))])
+                .await;
         let pool = connect_mock_pool(&server).await;
 
         let resp = fetch_blob_value_impl(
@@ -92,7 +95,7 @@ mod fetch_blob_value_against_mock {
 
         assert!(resp.too_large);
         assert_eq!(resp.base64, None);
-        assert_eq!(resp.byte_length, over_cap as u64);
+        assert_eq!(resp.byte_length, byte_length_u64(over_cap));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -100,7 +103,7 @@ mod fetch_blob_value_against_mock {
         // Exactly at the cap is allowed (cap is an exclusive upper bound check).
         let raw: &'static [u8] = b"boundary";
         let server = MockMySqlServer::start_script(vec![
-            len_step(LEN_SQL, MockCell::I64(BLOB_FETCH_CAP as i64)),
+            len_step(LEN_SQL, byte_length_cell(BLOB_FETCH_CAP)),
             val_step(VAL_SQL, MockCell::Bytes(raw)),
         ])
         .await;

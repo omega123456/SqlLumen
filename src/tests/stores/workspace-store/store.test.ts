@@ -2,7 +2,13 @@ import { resultWith } from '../../helpers/query-store-fixtures'
 import { getActiveResult } from '../../../stores/query-store'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore, seedVisibleConnection } from '../../helpers/workspace-test-utils'
+import {
+  requireActiveTabId,
+  requireTabOfType,
+  resetWorkspaceStore,
+  seedVisibleConnection,
+} from '../../helpers/workspace-test-utils'
+import { requireDefined } from '../../helpers/assertion-utils'
 import {
   designerTabInput,
   objectEditorTabInput,
@@ -278,13 +284,17 @@ describe('useWorkspaceStore — openTab', () => {
     setBottomPanelEnabled(true)
     const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
     useWorkspaceStore.getState().openTab(makeTab())
-    useQueryStore.getState().setActiveBottomPanelItem(queryTabId, {
-      type: 'table-data',
-      tabId: useWorkspaceStore
+    const scopedTableTab = requireDefined(
+      useWorkspaceStore
         .getState()
         .tabsByConnection[TEST_CONNECTION_ID].find(
           (tab) => tab.type === 'table-data' && tab.parentQueryTabId === queryTabId
-        )!.id,
+        ),
+      'scoped table tab'
+    )
+    useQueryStore.getState().setActiveBottomPanelItem(queryTabId, {
+      type: 'table-data',
+      tabId: scopedTableTab.id,
     })
 
     useWorkspaceStore.getState().normalizeTableDataTabScopes()
@@ -818,7 +828,7 @@ describe('useWorkspaceStore — openTab (object-editor)', () => {
     expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
       { type: 'object-editor', label: 'Stored Procedure: my_proc' },
     ])
-    const tab = state.tabsByConnection[TEST_CONNECTION_ID][0] as ObjectEditorTab
+    const tab = requireTabOfType(state.tabsByConnection[TEST_CONNECTION_ID][0], 'object-editor')
     expect(tab.type).toBe('object-editor')
     expect(tab.objectType).toBe('procedure')
     expect(tab.objectName).toBe('my_proc')
@@ -858,12 +868,12 @@ describe('useWorkspaceStore — openTab (object-editor)', () => {
       { type: 'object-editor', label: 'Stored Procedure: my_obj' },
       { type: 'object-editor', label: 'Function: my_obj' },
     ])
-    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as ObjectEditorTab).objectType).toBe(
-      'procedure'
-    )
-    expect((state.tabsByConnection[TEST_CONNECTION_ID][1] as ObjectEditorTab).objectType).toBe(
-      'function'
-    )
+    expect(
+      requireTabOfType(state.tabsByConnection[TEST_CONNECTION_ID][0], 'object-editor').objectType
+    ).toBe('procedure')
+    expect(
+      requireTabOfType(state.tabsByConnection[TEST_CONNECTION_ID][1], 'object-editor').objectType
+    ).toBe('function')
   })
 
   it('dedups create-mode tabs by placeholder name and objectType', () => {
@@ -1018,21 +1028,25 @@ describe('useWorkspaceStore — reorderWorkspaceTab', () => {
 
     useWorkspaceStore.getState().reorderWorkspaceTab(TEST_CONNECTION_ID, secondQueryTabId, 0)
 
-    expect(
-      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID].map((tab) => tab.id)
-    ).toEqual([
+    const currentTabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
+    const secondTableTab = requireDefined(
+      currentTabs.find(
+        (tab) => tab.type === 'table-data' && tab.parentQueryTabId === secondQueryTabId
+      ),
+      'second scoped table tab'
+    )
+    const firstTableTab = requireDefined(
+      currentTabs.find(
+        (tab) => tab.type === 'table-data' && tab.parentQueryTabId === firstQueryTabId
+      ),
+      'first scoped table tab'
+    )
+
+    expect(currentTabs.map((tab) => tab.id)).toEqual([
       secondQueryTabId,
-      useWorkspaceStore
-        .getState()
-        .tabsByConnection[TEST_CONNECTION_ID].find(
-          (tab) => tab.type === 'table-data' && tab.parentQueryTabId === secondQueryTabId
-        )!.id,
+      secondTableTab.id,
       firstQueryTabId,
-      useWorkspaceStore
-        .getState()
-        .tabsByConnection[TEST_CONNECTION_ID].find(
-          (tab) => tab.type === 'table-data' && tab.parentQueryTabId === firstQueryTabId
-        )!.id,
+      firstTableTab.id,
     ])
   })
 })
@@ -1110,9 +1124,12 @@ describe('useWorkspaceStore — closeTab', () => {
     }))
 
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'users', label: 'users' }))
-    const tableTabId = useWorkspaceStore
-      .getState()
-      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data')!.id
+    const tableTabId = requireDefined(
+      useWorkspaceStore
+        .getState()
+        .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data'),
+      'table-data tab'
+    ).id
     useTableDataStore.setState({
       tabs: {
         [tableTabId]: makeTableDataTabState(),
@@ -1354,7 +1371,9 @@ describe('useWorkspaceStore — closeTabsByDatabase', () => {
     expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
       { type: 'table-data', label: 'c' },
     ])
-    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab).databaseName).toBe('db2')
+    expect(
+      requireTabOfType(state.tabsByConnection[TEST_CONNECTION_ID][0], 'table-data').databaseName
+    ).toBe('db2')
   })
 
   it('closes object-editor tabs for a database', () => {
@@ -1381,9 +1400,9 @@ describe('useWorkspaceStore — closeTabsByDatabase', () => {
     expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
       { type: 'object-editor', label: 'Stored Procedure: my_proc' },
     ])
-    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as ObjectEditorTab).databaseName).toBe(
-      'db2'
-    )
+    expect(
+      requireTabOfType(state.tabsByConnection[TEST_CONNECTION_ID][0], 'object-editor').databaseName
+    ).toBe('db2')
     expect(cleanupSpy).toHaveBeenCalledExactlyOnceWith(closedTabId)
   })
 
@@ -1424,9 +1443,9 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
     expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
       { type: 'table-data', label: 'orders' },
     ])
-    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab).objectName).toBe(
-      'orders'
-    )
+    expect(
+      requireTabOfType(state.tabsByConnection[TEST_CONNECTION_ID][0], 'table-data').objectName
+    ).toBe('orders')
   })
 
   it('closes object-editor tabs without objectType arg (backward compat)', () => {
@@ -1455,9 +1474,9 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
     expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
       { type: 'table-data', label: 'orders' },
     ])
-    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab).objectName).toBe(
-      'orders'
-    )
+    expect(
+      requireTabOfType(state.tabsByConnection[TEST_CONNECTION_ID][0], 'table-data').objectName
+    ).toBe('orders')
   })
 
   it("closeTabsByObject with objectType='procedure' does NOT close table-data tabs for same-named table", () => {
@@ -1522,9 +1541,9 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
     expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
       { type: 'object-editor', label: 'Func: my_obj' },
     ])
-    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as ObjectEditorTab).objectType).toBe(
-      'function'
-    )
+    expect(
+      requireTabOfType(state.tabsByConnection[TEST_CONNECTION_ID][0], 'object-editor').objectType
+    ).toBe('function')
   })
 
   it('keeps focus in the same stack when closing the active object tab in mixed flat order', () => {
@@ -1594,7 +1613,7 @@ describe('useWorkspaceStore — updateTabDatabase', () => {
 
     const state = useWorkspaceStore.getState()
     const tabs = state.tabsByConnection[TEST_CONNECTION_ID]
-    expect((tabs[0] as TableDataTab).databaseName).toBe('newdb')
+    expect(requireTabOfType(tabs[0], 'table-data').databaseName).toBe('newdb')
     expect(tabs[0].label).toBe('users')
   })
 })
@@ -1612,7 +1631,7 @@ describe('useWorkspaceStore — updateTabObject', () => {
 
     const state = useWorkspaceStore.getState()
     const tabs = state.tabsByConnection[TEST_CONNECTION_ID]
-    expect((tabs[0] as TableDataTab).objectName).toBe('new_table')
+    expect(requireTabOfType(tabs[0], 'table-data').objectName).toBe('new_table')
     expect(tabs[0].label).toBe('new_table')
   })
 })
@@ -1651,9 +1670,10 @@ describe('useWorkspaceStore — updateTableDesignerTab', () => {
       objectName: 'accounts',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection[
-      TEST_CONNECTION_ID
-    ][0] as TableDesignerTab
+    const tab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'table-designer'
+    )
     expect(tab.mode).toBe('create')
     expect(tab.objectName).toBe('accounts')
     expect(tab.label).toBe('accounts')
@@ -1668,7 +1688,10 @@ describe('useWorkspaceStore — updateTableDesignerTab', () => {
       objectName: 'accounts',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab
+    const tab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'table-data'
+    )
     expect(tab.objectName).toBe('users')
     expect(tab.label).toBe('users')
   })
@@ -1685,9 +1708,10 @@ describe('useWorkspaceStore — updateObjectEditorTab', () => {
       label: 'Stored Procedure: renamed_proc',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection[
-      TEST_CONNECTION_ID
-    ][0] as ObjectEditorTab
+    const tab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'object-editor'
+    )
     expect(tab.objectName).toBe('renamed_proc')
     expect(tab.mode).toBe('alter')
     expect(tab.label).toBe('Stored Procedure: renamed_proc')
@@ -1702,7 +1726,10 @@ describe('useWorkspaceStore — updateObjectEditorTab', () => {
       label: 'renamed',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab
+    const tab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'table-data'
+    )
     expect(tab.objectName).toBe('users')
     expect(tab.label).toBe('users')
   })
@@ -1715,9 +1742,10 @@ describe('useWorkspaceStore — updateObjectEditorTab', () => {
       mode: 'alter',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection[
-      TEST_CONNECTION_ID
-    ][0] as ObjectEditorTab
+    const tab = requireTabOfType(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0],
+      'object-editor'
+    )
     expect(tab.mode).toBe('alter')
     expect(tab.label).toBe('Stored Procedure: my_proc')
   })
@@ -1783,9 +1811,12 @@ describe('useWorkspaceStore — forceCloseTab', () => {
     }))
 
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'users', label: 'users' }))
-    const tableTabId = useWorkspaceStore
-      .getState()
-      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data')!.id
+    const tableTabId = requireDefined(
+      useWorkspaceStore
+        .getState()
+        .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data'),
+      'table-data tab'
+    ).id
     useTableDataStore.setState({
       tabs: {
         [tableTabId]: makeTableDataTabState(),
@@ -2273,7 +2304,7 @@ describe('useWorkspaceStore — max tabs per group', () => {
       useWorkspaceStore
         .getState()
         .openTab(makeSchemaTab({ objectName: objectName, label: objectName }))
-      return useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]!
+      return requireActiveTabId(TEST_CONNECTION_ID)
     })
   }
 

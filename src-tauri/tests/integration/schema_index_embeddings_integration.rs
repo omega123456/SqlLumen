@@ -436,7 +436,7 @@ async fn detect_dimension_1536() {
     let server = MockServer::start().await;
 
     // Simulate a 1536-dimension model
-    let embedding: Vec<f32> = (0..1536).map(|index| index as f32 * 0.001).collect();
+    let embedding: Vec<f32> = (0u16..1536).map(|index| f32::from(index) * 0.001).collect();
 
     mount_json(
         &server,

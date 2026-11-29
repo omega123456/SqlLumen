@@ -28,10 +28,10 @@ function makeMemory(overrides: Partial<AiMemory> = {}): AiMemory {
 }
 
 beforeEach(() => {
-  ipc.overridePayload('save_memory', (args) =>
+  ipc.overridePayload<{ scope?: AiMemory['scope']; content?: string }>('save_memory', (args) =>
     makeMemory({
-      scope: (args?.scope as AiMemory['scope']) ?? 'connection',
-      content: (args?.content as string) ?? '',
+      scope: args?.scope ?? 'connection',
+      content: args?.content ?? '',
     })
   )
   ipc.override('list_global_memories', () => [
@@ -50,10 +50,10 @@ beforeEach(() => {
     makeMemory({ id: 30, content: 'connection note' }),
   ])
   ipc.override('delete_memory', () => undefined)
-  ipc.overridePayload('move_memory', (args) =>
+  ipc.overridePayload<{ toScope?: AiMemory['scope'] }>('move_memory', (args) =>
     makeMemory({
       id: 99,
-      scope: (args?.toScope as AiMemory['scope']) ?? 'global',
+      scope: args?.toScope ?? 'global',
       connectionId: null,
       content: 'moved',
     })

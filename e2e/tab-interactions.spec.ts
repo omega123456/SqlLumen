@@ -10,6 +10,7 @@ import {
   openWorkspaceTab,
   readActiveTabId,
   readWindowStore,
+  requireBoundingBox,
   SAMPLE_DATABASE,
   SAMPLE_SESSION_ID,
   waitForApp,
@@ -241,8 +242,8 @@ test.describe('Tab interactions', () => {
     // The selected connection tab covers the coloured edge, so the line breaks under it.
     const bar = page.getByTestId('connection-tab-bar')
     const activeConnection = page.getByTestId(`connection-session-tab-${SAMPLE_SESSION_ID}`)
-    const barBox = (await bar.boundingBox())!
-    const tabBox = (await activeConnection.boundingBox())!
+    const barBox = await requireBoundingBox(bar, 'connection-tab-bar')
+    const tabBox = await requireBoundingBox(activeConnection, 'active connection tab')
     expect(tabBox.y + tabBox.height).toBe(barBox.y + barBox.height)
   })
 
@@ -304,10 +305,12 @@ test.describe('Tab interactions', () => {
     expect(await tabRow.evaluate((element: HTMLElement) => element.offsetHeight)).toBe(
       EXPECTED_TAB_STRIP_HEIGHT_PX
     )
-    const stripBox = (await strip.boundingBox())!
-    expect(stripBox.y + stripBox.height).toBeLessThanOrEqual(
-      (await workspace.getByTestId('workspace-body').boundingBox())!.y
+    const stripBox = await requireBoundingBox(strip, 'workspace tab strip')
+    const bodyBox = await requireBoundingBox(
+      workspace.getByTestId('workspace-body'),
+      'workspace-body'
     )
+    expect(stripBox.y + stripBox.height).toBeLessThanOrEqual(bodyBox.y)
 
     // The newest tab is active, so the strip sits at the end with tabs hidden on the left.
     await expect(endChip).toBeDisabled()

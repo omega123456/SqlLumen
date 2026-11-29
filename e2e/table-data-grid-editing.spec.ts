@@ -13,6 +13,7 @@ import {
   openTableDataTab,
   POLL_INTERVALS_MS,
   readWindowStore,
+  requireBoundingBox,
   waitForTableDataGrid,
   waitForApp,
 } from './helpers'
@@ -492,13 +493,11 @@ test('table data datetime editor gives the input enough width for the full field
   await expect(editorInput).toBeVisible({ timeout: APP_READY_MS })
   await expect(calendarButton).toBeVisible({ timeout: APP_READY_MS })
 
-  const cellBox = await createdAtCell.boundingBox()
-  const inputBox = await editorInput.boundingBox()
+  const cellBox = await requireBoundingBox(createdAtCell, 'created_at cell')
+  const inputBox = await requireBoundingBox(editorInput, 'datetime editor input')
 
-  expect(cellBox).not.toBeNull()
-  expect(inputBox).not.toBeNull()
-  expect(inputBox!.width).toBeGreaterThan(MIN_DATETIME_INPUT_WIDTH_PX)
-  expect(inputBox!.width / cellBox.width).toBeGreaterThan(MIN_DATETIME_INPUT_CELL_RATIO)
+  expect(inputBox.width).toBeGreaterThan(MIN_DATETIME_INPUT_WIDTH_PX)
+  expect(inputBox.width / cellBox.width).toBeGreaterThan(MIN_DATETIME_INPUT_CELL_RATIO)
 })
 
 test('table data datetime editor applies a clicked calendar date', async ({ page }) => {

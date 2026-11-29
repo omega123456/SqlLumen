@@ -15,7 +15,7 @@ import * as CompletionServiceModule from '../../../components/query-editor/compl
 import type { CancellationToken, editor } from 'monaco-editor'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
-import { makeFakeMonacoModel } from '../../helpers/monaco-fakes'
+import { makeMonacoTextModel } from '../../helpers/monaco-fakes'
 import { overrideQueryResultCommands } from '../../helpers/query-store-fixtures'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
@@ -34,8 +34,13 @@ const FIRST_STATEMENT_LINE = 1
 const SECOND_STATEMENT_LINE = 3
 const THIRD_STATEMENT_LINE = 5
 
+const UNUSED_CANCELLATION_TOKEN: CancellationToken = {
+  isCancellationRequested: false,
+  onCancellationRequested: vi.fn(),
+}
+
 function makeMockModel(content: string): editor.ITextModel {
-  return makeFakeMonacoModel(content) as unknown as editor.ITextModel
+  return makeMonacoTextModel(content)
 }
 
 beforeEach(() => {
@@ -176,10 +181,7 @@ describe('provideCodeLenses', () => {
       tabType: 'object-editor',
     })
 
-    const result = provideCodeLenses(
-      makeMockModel(SELECT_ONE_SQL),
-      null as unknown as CancellationToken
-    )
+    const result = provideCodeLenses(makeMockModel(SELECT_ONE_SQL), UNUSED_CANCELLATION_TOKEN)
     expect(result.lenses).toEqual([])
   })
 
@@ -190,10 +192,7 @@ describe('provideCodeLenses', () => {
       tabType: 'query-editor',
     })
 
-    const result = provideCodeLenses(
-      makeMockModel(WHITESPACE_SQL),
-      null as unknown as CancellationToken
-    )
+    const result = provideCodeLenses(makeMockModel(WHITESPACE_SQL), UNUSED_CANCELLATION_TOKEN)
     expect(result.lenses).toEqual([])
   })
 
@@ -207,10 +206,7 @@ describe('provideCodeLenses', () => {
       settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
     })
 
-    const result = provideCodeLenses(
-      makeMockModel(SELECT_ONE_SQL),
-      null as unknown as CancellationToken
-    )
+    const result = provideCodeLenses(makeMockModel(SELECT_ONE_SQL), UNUSED_CANCELLATION_TOKEN)
     expect(result.lenses.map((lens) => lens.command?.title)).toEqual([
       expect.stringContaining('Run'),
     ])
@@ -228,7 +224,7 @@ describe('provideCodeLenses', () => {
     const text = 'SELECT 1; # first\n\nSELECT 2; -- second\n\nSELECT 3; /* end */'
     vi.mocked(monaco.Range).mockClear()
 
-    const result = provideCodeLenses(makeMockModel(text), null as unknown as CancellationToken)
+    const result = provideCodeLenses(makeMockModel(text), UNUSED_CANCELLATION_TOKEN)
 
     const lensLines = vi.mocked(monaco.Range).mock.calls.map(([startLineNumber]) => startLineNumber)
     expect(result.lenses.map((lens) => lens.command?.title)).toEqual([
@@ -249,10 +245,7 @@ describe('provideCodeLenses', () => {
       settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
     })
 
-    const result = provideCodeLenses(
-      makeMockModel(SELECT_ONE_SQL),
-      null as unknown as CancellationToken
-    )
+    const result = provideCodeLenses(makeMockModel(SELECT_ONE_SQL), UNUSED_CANCELLATION_TOKEN)
     expect(result.lenses.map((lens) => lens.command?.title)).toEqual([
       expect.stringContaining('Run'),
       expect.stringContaining('Ask AI'),
@@ -266,10 +259,7 @@ describe('provideCodeLenses', () => {
       tabType: 'query-editor',
     })
 
-    const result = provideCodeLenses(
-      makeMockModel(SELECT_ONE_SQL),
-      null as unknown as CancellationToken
-    )
+    const result = provideCodeLenses(makeMockModel(SELECT_ONE_SQL), UNUSED_CANCELLATION_TOKEN)
     expect(typeof result.dispose).toBe('function')
     result.dispose?.()
   })

@@ -140,29 +140,27 @@ describe('BlobPastePopover', () => {
 
   it('applies bytes for valid base64 and closes', async () => {
     const user = userEvent.setup()
-    const onApply = vi.fn()
+    const onApply = vi.fn<(bytes: Uint8Array) => void>()
     const onClose = vi.fn()
     render(<Harness isOpen={true} onApply={onApply} onClose={onClose} />)
 
     await user.type(screen.getByTestId('blob-paste-input'), TEXT_B64)
     await user.click(screen.getByTestId('blob-paste-apply'))
 
-    expect(onApply.mock.calls.map(([bytes]) => bytesToBase64(bytes as Uint8Array))).toEqual([
-      TEXT_B64,
-    ])
+    expect(onApply.mock.calls.map(([bytes]) => bytesToBase64(bytes))).toEqual([TEXT_B64])
     expect(onClose).toHaveBeenCalledExactlyOnceWith()
     expect(screen.getByTestId('anchor')).toHaveFocus()
   })
 
   it('applies bytes for valid hex', async () => {
     const user = userEvent.setup()
-    const onApply = vi.fn()
+    const onApply = vi.fn<(bytes: Uint8Array) => void>()
     render(<Harness isOpen={true} onApply={onApply} />)
 
     await user.type(screen.getByTestId('blob-paste-input'), '68 69')
     await user.click(screen.getByTestId('blob-paste-apply'))
 
-    expect(onApply.mock.calls.map(([bytes]) => bytesToBase64(bytes as Uint8Array))).toEqual([
+    expect(onApply.mock.calls.map(([bytes]) => bytesToBase64(bytes))).toEqual([
       bytesToBase64(HI_BYTES),
     ])
   })

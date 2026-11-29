@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as canvasGridModule from '../../../components/shared/glide/CanvasBaseGridView'
 import { FkLookupDialog } from '../../../components/shared/FkLookupDialog'
 import { makePrimaryKey, makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { replaceModuleExport } from '../../helpers/dom-test-utils'
 import { ipc } from '../../ipc-mock'
 
@@ -46,7 +47,7 @@ const props = {
 type CanvasGridProps = React.ComponentPropsWithoutRef<typeof canvasGridModule.CanvasBaseGridView>
 type CanvasGridRef = React.ComponentRef<typeof canvasGridModule.CanvasBaseGridView>
 
-const canvasCalls: unknown[] = []
+const canvasCalls: CanvasGridProps[] = []
 
 describe('FkLookupDialog', () => {
   beforeEach(() => {
@@ -70,9 +71,7 @@ describe('FkLookupDialog', () => {
     expect(screen.getByTestId('fk-lookup-loading')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('fk-lookup-grid')).toBeInTheDocument())
     expect(screen.getByTestId('fk-lookup-title')).toHaveTextContent('customers.id')
-    const gridProps = canvasCalls[canvasCalls.length - 1] as {
-      rows: Record<string, unknown>[]
-    }
+    const gridProps = requireDefined(canvasCalls[canvasCalls.length - 1], 'canvas grid props')
     expect(gridProps.rows[0].enabled).toBe(1)
   })
 
@@ -83,12 +82,9 @@ describe('FkLookupDialog', () => {
 
     render(<FkLookupDialog {...props} onApply={onApply} onClose={onClose} />)
     await waitFor(() => expect(screen.getByTestId('fk-lookup-grid')).toBeInTheDocument())
-    const gridProps = canvasCalls[canvasCalls.length - 1] as {
-      rows: Record<string, unknown>[]
-      onRowClick: (row: Record<string, unknown>) => void
-    }
+    const gridProps = requireDefined(canvasCalls[canvasCalls.length - 1], 'canvas grid props')
     act(() => {
-      gridProps.onRowClick(gridProps.rows[0])
+      requireDefined(gridProps.onRowClick, 'onRowClick')(gridProps.rows[0])
     })
     await user.click(screen.getByTestId('fk-lookup-apply'))
     expect(onApply).toHaveBeenCalledWith(1)
@@ -100,13 +96,10 @@ describe('FkLookupDialog', () => {
     const onClose = vi.fn()
     render(<FkLookupDialog {...props} onApply={onApply} onClose={onClose} />)
     await waitFor(() => expect(screen.getByTestId('fk-lookup-grid')).toBeInTheDocument())
-    const gridProps = canvasCalls[canvasCalls.length - 1] as {
-      rows: Record<string, unknown>[]
-      onRowDoubleClicked: (row: Record<string, unknown>) => void
-    }
+    const gridProps = requireDefined(canvasCalls[canvasCalls.length - 1], 'canvas grid props')
 
     act(() => {
-      gridProps.onRowDoubleClicked(gridProps.rows[0])
+      requireDefined(gridProps.onRowDoubleClicked, 'onRowDoubleClicked')(gridProps.rows[0])
     })
 
     expect(onApply).toHaveBeenCalledWith(1)

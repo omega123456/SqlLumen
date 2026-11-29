@@ -35,8 +35,8 @@ describe('useCommandPaletteRecentsStore', () => {
     mockGetSetting.mockReturnValue(null)
     mockSetSetting.mockResolvedValue(undefined)
 
-    ipc.override('get_setting', (args) =>
-      mockGetSetting(String((args as Record<string, unknown>)?.key ?? ''))
+    ipc.overrideArgs<{ key?: unknown }>('get_setting', (args) =>
+      mockGetSetting(String(args?.key ?? ''))
     )
     ipc.overridePayload('set_setting', (args) =>
       mockSetSetting(String(args?.key ?? ''), String(args?.value ?? ''))

@@ -14,6 +14,7 @@ import {
   getGridHeaderCellByColumnName,
   getResultWindowRequests,
   readActiveTabId,
+  requireBoundingBox,
   waitForApp,
   waitForResultGrid,
 } from './helpers'
@@ -92,10 +93,13 @@ test.describe('windowed query results', () => {
     )
     await expect(activePanel(page).getByTestId('copy-all-button')).toHaveText('Copy first 5,000')
     const textView = activePanel(page).getByTestId('result-text-view')
-    const resultPanelBox = await textView.locator('..').boundingBox()
-    const scrollerBox = await textView.getByTestId('text-view-scroller').boundingBox()
-    const scrollerBottom = scrollerBox!.y + scrollerBox!.height
-    expect(scrollerBottom).toBeLessThanOrEqual(resultPanelBox!.y + resultPanelBox!.height)
+    const resultPanelBox = await requireBoundingBox(textView.locator('..'), 'result panel')
+    const scrollerBox = await requireBoundingBox(
+      textView.getByTestId('text-view-scroller'),
+      'text-view-scroller'
+    )
+    const scrollerBottom = scrollerBox.y + scrollerBox.height
+    expect(scrollerBottom).toBeLessThanOrEqual(resultPanelBox.y + resultPanelBox.height)
 
     await activePanel(page).getByTestId('view-mode-grid').click()
     const gridAgain = await waitForResultGrid(page)

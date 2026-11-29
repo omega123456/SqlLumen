@@ -11,8 +11,10 @@ import {
 import * as GlideDataGridModule from '../../../../components/shared/glide/GlideDataGrid'
 import type { GridHandle } from '../../../../components/shared/glide/glide-grid-types'
 import { expectToast } from '../../../ipc-mock'
+import { requireDefined } from '../../../helpers/assertion-utils'
 import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
 import { lastGridProps } from '../../../helpers/component-stub-utils'
+import { createMockCanvasContext } from '../../../helpers/glide-grid-harness'
 import { replaceModuleExport, stubClipboard } from '../../../helpers/dom-test-utils'
 import type { GridRowSource, RowRange } from '../../../../components/shared/glide/grid-row-source'
 import { useToastStore } from '../../../../stores/toast-store'
@@ -146,24 +148,7 @@ beforeEach(() => {
 })
 
 function mockCanvasContext(): CanvasRenderingContext2D {
-  return {
-    fillStyle: '',
-    strokeStyle: '',
-    font: '',
-    textAlign: 'left',
-    fillText: vi.fn(),
-    fillRect: vi.fn(),
-    beginPath: vi.fn(),
-    rect: vi.fn(),
-    clip: vi.fn(),
-    arc: vi.fn(),
-    fill: vi.fn(),
-    stroke: vi.fn(),
-    moveTo: vi.fn(),
-    lineTo: vi.fn(),
-    save: vi.fn(),
-    restore: vi.fn(),
-  } as unknown as CanvasRenderingContext2D
+  return createMockCanvasContext()
 }
 
 describe('CanvasBaseGridView', () => {
@@ -3124,6 +3109,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
     onDelete: (selection: GridSelection) => boolean
     onPaste: (target: [number, number], values: string[][]) => boolean
     onSelectionChange: (selection: GridSelection) => void
+    selection: GridSelection
     drawCell: (args: Record<string, unknown>, drawContent: () => void) => void
   }
 
@@ -3326,7 +3312,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
         onRowMarkerRangesChange: onRowMarkerRangesChange,
         initialCheckedRanges: INITIAL_CHECKED_RANGES,
       })
-      const seeded = (gridProps() as unknown as { selection: GridSelection }).selection
+      const seeded = gridProps().selection
       expect([...seeded.rows]).toEqual(BOTH_CHECKED_ROW_INDICES)
 
       await setSelection(selection(CompactSelection.empty()))
@@ -3590,11 +3576,15 @@ describe('windowed rendering and actions over unloaded rows', () => {
       })
       await setSelection(rangeSelection(1, 1))
 
-      fireEvent.contextMenu(screen.getByTestId('glide').parentElement!)
+      fireEvent.contextMenu(
+        requireDefined(screen.getByTestId('glide').parentElement, 'glide container')
+      )
       await user.click(screen.getByRole('menuitem', { name: 'Copy' }))
       expect(writeText).toHaveBeenCalledWith('row 1')
 
-      fireEvent.contextMenu(screen.getByTestId('glide').parentElement!)
+      fireEvent.contextMenu(
+        requireDefined(screen.getByTestId('glide').parentElement, 'glide container')
+      )
       await user.click(screen.getByRole('menuitem', { name: 'Paste' }))
       expect(onCellClipboardEdit).toHaveBeenCalledWith(
         expect.objectContaining({ rowIdx: 1, text: 'from clipboard' })
@@ -3606,7 +3596,9 @@ describe('windowed rendering and actions over unloaded rows', () => {
       vi.spyOn(navigator.clipboard, 'readText').mockRejectedValueOnce(new Error('denied'))
       renderWindowed(fakeSource(SMALL_ROW_COUNT, new Set([0])), { onCellClipboardEdit: vi.fn() })
       await setSelection(rangeSelection(0, 1))
-      fireEvent.contextMenu(screen.getByTestId('glide').parentElement!)
+      fireEvent.contextMenu(
+        requireDefined(screen.getByTestId('glide').parentElement, 'glide container')
+      )
       await user.click(screen.getByRole('menuitem', { name: 'Paste' }))
       await expectToast('error', 'Paste failed')
       await expectToast('error', "Couldn't load all target rows. Nothing was pasted. Try again.")

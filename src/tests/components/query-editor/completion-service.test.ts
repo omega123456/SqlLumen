@@ -1,10 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { languages } from 'monaco-editor'
+import { requireDefined } from '../../helpers/assertion-utils'
 
 import * as SchemaMetadataCacheModule from '../../../components/query-editor/schema-metadata-cache'
 import * as SchemaStoreModule from '../../../stores/schema-store'
 import * as ConnectionStoreModule from '../../../stores/connection-store'
-import { resetConnectionStore } from '../../helpers/connection-test-utils'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
 import {
   makeFakeMonacoModel,
   makeParsedEntity,
@@ -288,12 +293,27 @@ function mockParseNodeId() {
   return spiedFn(SchemaStoreModule, 'parseNodeId')
 }
 
+function setActiveConnectionDatabase(
+  defaultDatabase: string | null,
+  sessionDatabase: string | null | undefined = defaultDatabase
+): void {
+  ConnectionStoreModule.useConnectionStore.setState({
+    activeConnections: {
+      [TEST_CONNECTION_ID]: makeActiveConnection({
+        profile: makeSavedConnection({ defaultDatabase: defaultDatabase }),
+        sessionDatabase: sessionDatabase,
+      }),
+    },
+  })
+}
+
 beforeEach(() => {
   spyOnEmptySchemaCache()
 
   vi.spyOn(SchemaStoreModule.useSchemaStore, 'getState').mockReturnValue({
+    ...SchemaStoreModule.useSchemaStore.getInitialState(),
     connectionStates: {},
-  } as never)
+  })
   vi.spyOn(SchemaStoreModule, 'parseNodeId').mockImplementation((nodeId: string) => {
     const [type, database, name] = nodeId.split(':')
     return {
@@ -634,16 +654,7 @@ describe('completionService — table suggestions', () => {
   it('ignores defaultDatabase when no tree node is selected', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     const items = await callService({
       text: 'SELECT * FROM ',
@@ -825,16 +836,7 @@ describe('completionService — column suggestions broad fallback', () => {
   it('scopes broad SELECT-list column suggestions to the active database', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     const items = await callService({
       text: 'SELECT ',
@@ -918,16 +920,7 @@ describe('completionService — column suggestions broad fallback', () => {
   it('prefers the selected database over the active database for broad SELECT-list suggestions', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
     mockUseSchemaStoreGetState().mockReturnValue({
       connectionStates: {
         [TEST_CONNECTION_ID]: {
@@ -956,16 +949,7 @@ describe('completionService — column suggestions broad fallback', () => {
   it('falls back to the selected schema database when no active database is set', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: null },
-          sessionDatabase: null,
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase(null)
     mockUseSchemaStoreGetState().mockReturnValue({
       connectionStates: {
         [TEST_CONNECTION_ID]: {
@@ -995,16 +979,7 @@ describe('completionService — column suggestions broad fallback', () => {
   it('scopes SELECT-list Ctrl+Space suggestions to tables referenced later in the same statement', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     const items = await callService({
       text: 'SELECT  FROM users u',
@@ -1168,16 +1143,7 @@ describe('completionService — procedure suggestions', () => {
   it('prefers the selected database over the active database for CALL suggestions', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
     mockUseSchemaStoreGetState().mockReturnValue({
       connectionStates: {
         [TEST_CONNECTION_ID]: {
@@ -1528,16 +1494,7 @@ describe('completionService — parse fallback statement-aware routine filtering
   it('CALL parse fallback prefers the selected database over the active database', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
     mockUseSchemaStoreGetState().mockReturnValue({
       connectionStates: {
         [TEST_CONNECTION_ID]: {
@@ -1581,16 +1538,7 @@ describe('completionService — parse fallback statement-aware routine filtering
   it('SELECT parse fallback uses the active database as the current scope when no tree node is selected', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'analytics_db' },
-          sessionDatabase: 'analytics_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('analytics_db')
 
     const items = await callService({ text: 'SELECT ', suggestions: null })
     const labels = items.map(getLabel)
@@ -1609,16 +1557,7 @@ describe('completionService — parse fallback statement-aware routine filtering
   it('CALL parse fallback uses the active database as the current scope when no tree node is selected', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'analytics_db' },
-          sessionDatabase: 'analytics_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('analytics_db')
 
     const items = await callService({ text: 'CALL ', suggestions: null })
     const labels = items.map(getLabel)
@@ -1802,16 +1741,7 @@ describe('completionService — alias resolution via dot notation', () => {
   it('returns columns for an aliased table (unqualified alias with activeDatabase)', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     const entities = [
       makeParsedEntity({
@@ -1839,16 +1769,7 @@ describe('completionService — alias resolution via dot notation', () => {
   it('returns columns for a cross-database alias (analytics_db.events)', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     const entities = [
       makeParsedEntity({
@@ -1876,16 +1797,7 @@ describe('completionService — alias resolution via dot notation', () => {
   it('falls through to db/table matching when word before dot is not an alias', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     // Entity with alias 't', but we type 'app_db.' — should suggest tables, not alias columns
     const entities = [
@@ -1911,16 +1823,7 @@ describe('completionService — alias resolution via dot notation', () => {
   it('returns empty when alias resolves but database/table not in cache', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'nonexistent_db' },
-          sessionDatabase: 'nonexistent_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('nonexistent_db')
 
     // Entity references a table not in the cache
     const entities = [
@@ -1946,16 +1849,7 @@ describe('completionService — derived-table alias via dot notation', () => {
   function connectToAppDb() {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
   }
 
   function cteEntity(columnTexts: string[]) {
@@ -2011,16 +1905,7 @@ describe('completionService — text-based alias fallback (entities null)', () =
   it('resolves alias from SQL text when entities are null', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     // entities is null (parser didn't produce entities) but SQL text has alias
     const items = await callService({
@@ -2038,16 +1923,7 @@ describe('completionService — text-based alias fallback (entities null)', () =
   it('resolves cross-database alias from SQL text when entities are null', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     const items = await callService({
       text: 'SELECT * FROM analytics_db.events e WHERE e.',
@@ -2064,16 +1940,7 @@ describe('completionService — text-based alias fallback (entities null)', () =
   it('resolves aliases declared later in the same statement when editing the SELECT list', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     const items = await callService({
       text: 'SELECT u. FROM users u',
@@ -2584,16 +2451,7 @@ describe('completionService — dot notation (db.table.)', () => {
   it('FROM ignores defaultDatabase during parse fallback when no tree node is selected', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
 
     const items = await callService({
       text: 'SELECT * FROM ',
@@ -2611,16 +2469,7 @@ describe('completionService — dot notation (db.table.)', () => {
   it('selected node database overrides defaultDatabase during parse fallback while still listing databases', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          sessionDatabase: 'app_db',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db')
     mockUseSchemaStoreGetState().mockReturnValue({
       connectionStates: {
         [TEST_CONNECTION_ID]: {
@@ -2644,15 +2493,7 @@ describe('completionService — dot notation (db.table.)', () => {
   it('selected node database does not override defaultDatabase for alias column resolution', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'app_db' },
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('app_db', undefined)
     mockUseSchemaStoreGetState().mockReturnValue({
       connectionStates: {
         [TEST_CONNECTION_ID]: {
@@ -2686,16 +2527,7 @@ describe('completionService — dot notation (db.table.)', () => {
   it('selected node database resolves alias columns when defaultDatabase is missing', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: null },
-          sessionDatabase: null,
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase(null)
     mockUseSchemaStoreGetState().mockReturnValue({
       connectionStates: {
         [TEST_CONNECTION_ID]: {
@@ -2772,16 +2604,7 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
   it('unqualified table dot-notation prefers activeDatabase over other databases', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(MULTI_SCHEMA_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'db_beta' },
-          sessionDatabase: 'db_beta',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('db_beta')
 
     // Type "users." — both db_alpha and db_beta have a "users" table.
     // With activeDatabase = db_beta, columns from db_beta.users should be returned.
@@ -2803,7 +2626,7 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(MULTI_SCHEMA_CACHE)
     // No activeDatabase set
-    ConnectionStoreModule.useConnectionStore.setState({ activeConnections: {} } as never)
+    ConnectionStoreModule.useConnectionStore.setState({ activeConnections: {} })
 
     const items = await callService({
       text: 'SELECT users.',
@@ -2822,16 +2645,7 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
   it('addColumnsForTable prefers activeDatabase for unqualified table refs in column context', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(MULTI_SCHEMA_CACHE)
-    ConnectionStoreModule.useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: {
-          id: TEST_CONNECTION_ID,
-          profile: { defaultDatabase: 'db_beta' },
-          sessionDatabase: 'db_beta',
-          status: 'connected',
-        },
-      },
-    } as never)
+    setActiveConnectionDatabase('db_beta')
 
     // Entity references unqualified "users" table in caret statement
     const entities = [buildEntity(EntityContextType.TABLE, 'users', true)]
@@ -3027,10 +2841,12 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
       text: 'SELECT ',
       suggestions: buildSuggestions({ keywords: ['SELECT', 'FROM', 'WHERE'] }),
     })
-    const kwItem = items.find((item) => getLabel(item) === 'SELECT')
-    expect(kwItem).toBeDefined()
-    expect(kwItem!.insertText).toBe('SELECT')
-    expect(kwItem?.filterText).toBeUndefined()
+    const kwItem = requireDefined(
+      items.find((item) => getLabel(item) === 'SELECT'),
+      'SELECT item'
+    )
+    expect(kwItem.insertText).toBe('SELECT')
+    expect(kwItem.filterText).toBeUndefined()
   })
 
   it('escapes internal backticks in identifier names', async () => {
@@ -3059,10 +2875,12 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
       }),
     })
-    const tblItem = items.find((item) => getLabel(item) === 'weird`table')
-    expect(tblItem).toBeDefined()
-    expect(tblItem!.insertText).toBe('`weird``table`')
-    expect(tblItem?.filterText).toBe('weird`table')
+    const tblItem = requireDefined(
+      items.find((item) => getLabel(item) === 'weird`table'),
+      'weird`table item'
+    )
+    expect(tblItem.insertText).toBe('`weird``table`')
+    expect(tblItem.filterText).toBe('weird`table')
   })
 
   it('does NOT wrap items when quoteIdentifiers is false (default)', async () => {
@@ -3075,9 +2893,11 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
       }),
     })
-    const tableItem = items.find((item) => getLabel(item) === 'users')
-    expect(tableItem).toBeDefined()
-    expect(tableItem!.insertText).toBeUndefined()
-    expect(tableItem?.filterText).toBeUndefined()
+    const tableItem = requireDefined(
+      items.find((item) => getLabel(item) === 'users'),
+      'users item'
+    )
+    expect(tableItem.insertText).toBeUndefined()
+    expect(tableItem.filterText).toBeUndefined()
   })
 })

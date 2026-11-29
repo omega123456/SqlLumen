@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { ConnectionWorkspace } from '../../../components/layout/ConnectionWorkspace'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { requireActiveTabId, resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { useQueryStore } from '../../../stores/query-store'
 import { useTableDataStore } from '../../../stores/table-data-store'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
@@ -109,7 +109,7 @@ describe('ConnectionWorkspace', () => {
 
   it('suppresses the tab-rail active-tab scroll lookup while the connection is inactive', () => {
     openTableDataTab({ connectionId: 'session-a', databaseName: 'mydb' })
-    const tableTabId = useWorkspaceStore.getState().activeTabByConnection['session-a']!
+    const tableTabId = requireActiveTabId('session-a')
 
     const querySpy = vi.spyOn(document, 'querySelector')
 

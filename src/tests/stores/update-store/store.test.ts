@@ -40,23 +40,26 @@ function overrideAvailableUpdate(
   options?: { downloadError?: string; emitFinished?: boolean }
 ): void {
   ipc.override(UPDATER_CHECK_COMMAND, () => makeAvailableUpdateMetadata(version))
-  ipc.override(UPDATER_DOWNLOAD_COMMAND, (args) => {
-    const onEvent = args?.onEvent as { onmessage?: (event: MockProgressEvent) => void } | undefined
+  ipc.overrideArgs<{ onEvent?: { onmessage?: (event: MockProgressEvent) => void } }>(
+    UPDATER_DOWNLOAD_COMMAND,
+    (args) => {
+      const onEvent = args?.onEvent
 
-    onEvent?.onmessage?.({ event: 'Started', data: { contentLength: COMPLETE_DOWNLOAD_PERCENT } })
-    for (const chunkLength of progressChunks) {
-      onEvent?.onmessage?.({ event: 'Progress', data: { chunkLength } })
-    }
-    if (options?.emitFinished ?? true) {
-      onEvent?.onmessage?.({ event: 'Finished' })
-    }
+      onEvent?.onmessage?.({ event: 'Started', data: { contentLength: COMPLETE_DOWNLOAD_PERCENT } })
+      for (const chunkLength of progressChunks) {
+        onEvent?.onmessage?.({ event: 'Progress', data: { chunkLength } })
+      }
+      if (options?.emitFinished ?? true) {
+        onEvent?.onmessage?.({ event: 'Finished' })
+      }
 
-    if (options?.downloadError) {
-      throw new Error(options.downloadError)
-    }
+      if (options?.downloadError) {
+        throw new Error(options.downloadError)
+      }
 
-    return null
-  })
+      return null
+    }
+  )
 }
 
 function setReadyToFinishState(version: string, platform: 'macos' | 'windows' | 'linux'): void {
@@ -439,7 +442,7 @@ describe('useUpdateStore', () => {
   })
 
   it('all actions are no-ops when Tauri APIs are unavailable', async () => {
-    delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+    delete tauriTestWindow().__TAURI_INTERNALS__
 
     await useUpdateStore.getState().checkForUpdate(true)
     await useUpdateStore.getState().downloadAndInstall()

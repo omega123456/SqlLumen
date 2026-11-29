@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AlterDatabaseDialog } from '../../../components/dialogs/AlterDatabaseDialog'
 import { ipc } from '../../ipc-mock'
+import { requireElement } from '../../helpers/dom-test-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 const MOCK_CHARSETS = [
@@ -33,7 +34,7 @@ async function waitForAlterDatabaseDialogIdle() {
     // DialogShell's focus trap moves focus into the dialog one frame after open; interacting
     // before that lets it steal focus from a just-opened dropdown listbox.
     expect(screen.getByTestId('alter-database-dialog')).toContainElement(
-      document.activeElement as HTMLElement
+      requireElement(document.activeElement, HTMLElement, 'document.activeElement')
     )
   })
 }

@@ -5,8 +5,15 @@ import { useConnectionStore } from '../../../stores/connection-store'
 import { useShortcutStore } from '../../../stores/shortcut-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore, seedActiveWorkspaceTab } from '../../helpers/workspace-test-utils'
-import { useQueryStore } from '../../../stores/query-store'
-import { useObjectEditorStore } from '../../../stores/object-editor-store'
+import { useQueryStore, type TabQueryState } from '../../../stores/query-store'
+import {
+  useObjectEditorStore,
+  type ObjectEditorStore,
+  type ObjectEditorTabState,
+} from '../../../stores/object-editor-store'
+
+type WorkspaceStore = ReturnType<typeof useWorkspaceStore.getState>
+type QueryStore = ReturnType<typeof useQueryStore.getState>
 import { useCommandPaletteStore } from '../../../stores/command-palette-store'
 import { useCommandPaletteRecentsStore } from '../../../stores/command-palette-recents-store'
 import { makeNodeId, useSchemaStore } from '../../../stores/schema-store'
@@ -33,7 +40,7 @@ beforeEach(() => {
 })
 
 describe('AppLayout', () => {
-  function setActiveQueryEditorTab(tabStateOverrides: Record<string, unknown> = {}) {
+  function setActiveQueryEditorTab(tabStateOverrides: Partial<TabQueryState> = {}) {
     seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
 
     useQueryStore.setState({
@@ -48,7 +55,40 @@ describe('AppLayout', () => {
           ...tabStateOverrides,
         },
       },
-    } as never)
+    })
+  }
+
+  function setObjectEditorTab(
+    overrides: Partial<ObjectEditorTabState>,
+    saveBodyMock: ObjectEditorStore['saveBody']
+  ): void {
+    seedActiveWorkspaceTab(
+      objectEditorTab(TEST_TAB_ID, {
+        label: 'myview',
+        databaseName: 'test',
+        objectName: 'myview',
+      })
+    )
+    useObjectEditorStore.setState({
+      tabs: {
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
+          database: 'test',
+          objectName: 'myview',
+          objectType: 'view',
+          mode: 'alter',
+          content: '',
+          originalContent: '',
+          isLoading: false,
+          isSaving: false,
+          error: null,
+          pendingNavigationAction: null,
+          savedObjectName: null,
+          ...overrides,
+        },
+      },
+      saveBody: saveBodyMock,
+    })
   }
 
   it('shows the status bar, the tab strip and the connections page once restore settles', async () => {
@@ -95,7 +135,7 @@ describe('AppLayout', () => {
 
     it('initializes command palette recents on mount', async () => {
       const initializeFromBackend = vi.fn(() => Promise.resolve())
-      useCommandPaletteRecentsStore.setState({ initializeFromBackend } as never)
+      useCommandPaletteRecentsStore.setState({ initializeFromBackend })
 
       render(<AppLayout />)
 
@@ -214,8 +254,8 @@ describe('AppLayout', () => {
   describe('execute-query action', () => {
     it('does nothing when there is no active connection', () => {
       render(<AppLayout />)
-      const executeQuery = vi.fn()
-      useQueryStore.setState({ executeQuery } as never)
+      const executeQuery = vi.fn<QueryStore['executeQuery']>()
+      useQueryStore.setState({ executeQuery })
 
       act(() => {
         useShortcutStore.getState().dispatchAction('execute-query')
@@ -233,8 +273,8 @@ describe('AppLayout', () => {
       )
 
       render(<AppLayout />)
-      const executeQuery = vi.fn()
-      useQueryStore.setState({ executeQuery } as never)
+      const executeQuery = vi.fn<QueryStore['executeQuery']>()
+      useQueryStore.setState({ executeQuery })
 
       act(() => {
         useShortcutStore.getState().dispatchAction('execute-query')
@@ -244,14 +284,16 @@ describe('AppLayout', () => {
     })
 
     it('executes the query at cursor position for a query-editor tab', () => {
-      const executeQueryMock = vi.fn()
-      const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
+      const executeQueryMock = vi.fn<QueryStore['executeQuery']>()
+      const requestNavigationActionMock = vi.fn<QueryStore['requestTabNavigation']>(
+        (_tabId, action) => action()
+      )
       setActiveQueryEditorTab({ cursorPosition: { lineNumber: 1, column: 1 } })
       useQueryStore.setState({
         executeQuery: executeQueryMock,
-        executeCallQuery: vi.fn(),
+        executeCallQuery: vi.fn<QueryStore['executeCallQuery']>(),
         requestTabNavigation: requestNavigationActionMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -264,17 +306,19 @@ describe('AppLayout', () => {
     })
 
     it('executes selected text when F9 has a selection', () => {
-      const executeQueryMock = vi.fn()
-      const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
+      const executeQueryMock = vi.fn<QueryStore['executeQuery']>()
+      const requestNavigationActionMock = vi.fn<QueryStore['requestTabNavigation']>(
+        (_tabId, action) => action()
+      )
       setActiveQueryEditorTab({
         selectedText: 'ECT 1',
         cursorPosition: { lineNumber: 2, column: 1 },
       })
       useQueryStore.setState({
         executeQuery: executeQueryMock,
-        executeCallQuery: vi.fn(),
+        executeCallQuery: vi.fn<QueryStore['executeCallQuery']>(),
         requestTabNavigation: requestNavigationActionMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -287,14 +331,16 @@ describe('AppLayout', () => {
     })
 
     it('does not fall back to the statement at cursor when the selection is whitespace only', () => {
-      const executeQueryMock = vi.fn()
-      const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
+      const executeQueryMock = vi.fn<QueryStore['executeQuery']>()
+      const requestNavigationActionMock = vi.fn<QueryStore['requestTabNavigation']>(
+        (_tabId, action) => action()
+      )
       setActiveQueryEditorTab({ selectedText: '   ', cursorPosition: { lineNumber: 2, column: 1 } })
       useQueryStore.setState({
         executeQuery: executeQueryMock,
-        executeCallQuery: vi.fn(),
+        executeCallQuery: vi.fn<QueryStore['executeCallQuery']>(),
         requestTabNavigation: requestNavigationActionMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -307,17 +353,19 @@ describe('AppLayout', () => {
     })
 
     it('uses executeCallQuery for selected CALL text', () => {
-      const executeCallQueryMock = vi.fn()
-      const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
+      const executeCallQueryMock = vi.fn<QueryStore['executeCallQuery']>()
+      const requestNavigationActionMock = vi.fn<QueryStore['requestTabNavigation']>(
+        (_tabId, action) => action()
+      )
       setActiveQueryEditorTab({
         content: 'SELECT 1;\nCALL my_proc();',
         selectedText: 'CALL my_proc()',
       })
       useQueryStore.setState({
-        executeQuery: vi.fn(),
+        executeQuery: vi.fn<QueryStore['executeQuery']>(),
         executeCallQuery: executeCallQueryMock,
         requestTabNavigation: requestNavigationActionMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -333,18 +381,20 @@ describe('AppLayout', () => {
     })
 
     it('uses executeMultiQuery when the selection contains multiple statements', () => {
-      const executeMultiQueryMock = vi.fn()
-      const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
+      const executeMultiQueryMock = vi.fn<QueryStore['executeMultiQuery']>()
+      const requestNavigationActionMock = vi.fn<QueryStore['requestTabNavigation']>(
+        (_tabId, action) => action()
+      )
       setActiveQueryEditorTab({
         selectedText: 'SELECT 1;\nSELECT 2;',
         cursorPosition: { lineNumber: 1, column: 1 },
       })
       useQueryStore.setState({
-        executeQuery: vi.fn(),
-        executeCallQuery: vi.fn(),
+        executeQuery: vi.fn<QueryStore['executeQuery']>(),
+        executeCallQuery: vi.fn<QueryStore['executeCallQuery']>(),
         executeMultiQuery: executeMultiQueryMock,
         requestTabNavigation: requestNavigationActionMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -359,20 +409,16 @@ describe('AppLayout', () => {
     })
 
     it('does not execute when tab status is running', () => {
-      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
-      const executeQueryMock = vi.fn()
+      const executeQueryMock = vi.fn<QueryStore['executeQuery']>()
+      setActiveQueryEditorTab({
+        content: 'SELECT 1',
+        cursorPosition: { lineNumber: 1, column: 1 },
+        tabStatus: 'running',
+      })
       useQueryStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: 'SELECT 1',
-            cursorPosition: { lineNumber: 1, column: 1 },
-            status: 'running',
-            results: [],
-          },
-        },
         executeQuery: executeQueryMock,
-        requestTabNavigation: vi.fn(),
-      } as never)
+        requestTabNavigation: vi.fn<QueryStore['requestTabNavigation']>(),
+      })
 
       render(<AppLayout />)
 
@@ -384,20 +430,16 @@ describe('AppLayout', () => {
     })
 
     it('does not execute when content is empty', () => {
-      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
-      const executeQueryMock = vi.fn()
+      const executeQueryMock = vi.fn<QueryStore['executeQuery']>()
+      setActiveQueryEditorTab({
+        content: '   ',
+        cursorPosition: { lineNumber: 1, column: 1 },
+        tabStatus: 'idle',
+      })
       useQueryStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: '   ',
-            cursorPosition: { lineNumber: 1, column: 1 },
-            status: 'idle',
-            results: [],
-          },
-        },
         executeQuery: executeQueryMock,
-        requestTabNavigation: vi.fn(),
-      } as never)
+        requestTabNavigation: vi.fn<QueryStore['requestTabNavigation']>(),
+      })
 
       render(<AppLayout />)
 
@@ -409,22 +451,20 @@ describe('AppLayout', () => {
     })
 
     it('uses executeCallQuery for CALL statements', () => {
-      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
-      const executeCallQueryMock = vi.fn()
-      const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
+      const executeCallQueryMock = vi.fn<QueryStore['executeCallQuery']>()
+      const requestNavigationActionMock = vi.fn<QueryStore['requestTabNavigation']>(
+        (_tabId, action) => action()
+      )
+      setActiveQueryEditorTab({
+        content: 'CALL my_proc()',
+        cursorPosition: { lineNumber: 1, column: 1 },
+        tabStatus: 'idle',
+      })
       useQueryStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: 'CALL my_proc()',
-            cursorPosition: { lineNumber: 1, column: 1 },
-            status: 'idle',
-            results: [],
-          },
-        },
-        executeQuery: vi.fn(),
+        executeQuery: vi.fn<QueryStore['executeQuery']>(),
         executeCallQuery: executeCallQueryMock,
         requestTabNavigation: requestNavigationActionMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -442,23 +482,21 @@ describe('AppLayout', () => {
 
   describe('execute-all action', () => {
     it('executes all statements via executeMultiQuery, or runs them and copies the result path', () => {
-      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
-      const executeMultiQueryMock = vi.fn()
-      const executeAllAndCopyResultPathMock = vi.fn()
-      const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
+      const executeMultiQueryMock = vi.fn<QueryStore['executeMultiQuery']>()
+      const executeAllAndCopyResultPathMock = vi.fn<QueryStore['executeAllAndCopyResultPath']>()
+      const requestNavigationActionMock = vi.fn<QueryStore['requestTabNavigation']>(
+        (_tabId, action) => action()
+      )
+      setActiveQueryEditorTab({
+        content: 'SELECT 1;\nSELECT 2;',
+        cursorPosition: { lineNumber: 1, column: 1 },
+        tabStatus: 'idle',
+      })
       useQueryStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: 'SELECT 1;\nSELECT 2;',
-            cursorPosition: { lineNumber: 1, column: 1 },
-            status: 'idle',
-            results: [],
-          },
-        },
         executeMultiQuery: executeMultiQueryMock,
         executeAllAndCopyResultPath: executeAllAndCopyResultPathMock,
         requestTabNavigation: requestNavigationActionMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -484,19 +522,15 @@ describe('AppLayout', () => {
     })
 
     it('does nothing when content is empty', () => {
-      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
-      const executeMultiQueryMock = vi.fn()
+      const executeMultiQueryMock = vi.fn<QueryStore['executeMultiQuery']>()
+      setActiveQueryEditorTab({
+        content: '   ',
+        tabStatus: 'idle',
+      })
       useQueryStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: '   ',
-            status: 'idle',
-            results: [],
-          },
-        },
         executeMultiQuery: executeMultiQueryMock,
-        requestTabNavigation: vi.fn(),
-      } as never)
+        requestTabNavigation: vi.fn<QueryStore['requestTabNavigation']>(),
+      })
 
       render(<AppLayout />)
 
@@ -515,8 +549,8 @@ describe('AppLayout', () => {
         selectedText: '',
         cursorPosition: { lineNumber: 1, column: 1 },
       })
-      const setContentMock = vi.fn()
-      useQueryStore.setState({ setContent: setContentMock } as never)
+      const setContentMock = vi.fn<QueryStore['setContent']>()
+      useQueryStore.setState({ setContent: setContentMock })
 
       render(<AppLayout />)
 
@@ -525,7 +559,7 @@ describe('AppLayout', () => {
       })
 
       expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
-      const resultContent = setContentMock.mock.calls[0][1] as string
+      const resultContent = setContentMock.mock.calls[0][1]
       // The first statement should be formatted but the second statement should remain unchanged
       expect(resultContent).toContain('select 2;')
       // The formatted first statement should end with a semicolon
@@ -538,8 +572,8 @@ describe('AppLayout', () => {
         selectedText: '',
         cursorPosition: { lineNumber: 2, column: 1 },
       })
-      const setContentMock = vi.fn()
-      useQueryStore.setState({ setContent: setContentMock } as never)
+      const setContentMock = vi.fn<QueryStore['setContent']>()
+      useQueryStore.setState({ setContent: setContentMock })
 
       render(<AppLayout />)
 
@@ -548,7 +582,7 @@ describe('AppLayout', () => {
       })
 
       expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
-      const resultContent = setContentMock.mock.calls[0][1] as string
+      const resultContent = setContentMock.mock.calls[0][1]
       // The first statement should remain unchanged
       expect(resultContent).toMatch(/^select 1;\n/)
     })
@@ -560,8 +594,8 @@ describe('AppLayout', () => {
         selectedText: 'select 1',
         cursorPosition: { lineNumber: 1, column: 9 }, // end of "select 1"
       })
-      const setContentMock = vi.fn()
-      useQueryStore.setState({ setContent: setContentMock } as never)
+      const setContentMock = vi.fn<QueryStore['setContent']>()
+      useQueryStore.setState({ setContent: setContentMock })
 
       render(<AppLayout />)
 
@@ -570,7 +604,7 @@ describe('AppLayout', () => {
       })
 
       expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
-      const resultContent = setContentMock.mock.calls[0][1] as string
+      const resultContent = setContentMock.mock.calls[0][1]
       // The second statement should remain unchanged
       expect(resultContent).toContain('select 2;')
       // The formatted selected text should be different from the raw "select 1"
@@ -584,8 +618,8 @@ describe('AppLayout', () => {
         selectedText: 'select 2',
         cursorPosition: { lineNumber: 2, column: 1 }, // start of "select 2"
       })
-      const setContentMock = vi.fn()
-      useQueryStore.setState({ setContent: setContentMock } as never)
+      const setContentMock = vi.fn<QueryStore['setContent']>()
+      useQueryStore.setState({ setContent: setContentMock })
 
       render(<AppLayout />)
 
@@ -594,7 +628,7 @@ describe('AppLayout', () => {
       })
 
       expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
-      const resultContent = setContentMock.mock.calls[0][1] as string
+      const resultContent = setContentMock.mock.calls[0][1]
       // The first statement should remain unchanged
       expect(resultContent).toMatch(/^select 1;\n/)
     })
@@ -605,8 +639,8 @@ describe('AppLayout', () => {
         selectedText: '',
         cursorPosition: { lineNumber: 1, column: 1 },
       })
-      const setContentMock = vi.fn()
-      useQueryStore.setState({ setContent: setContentMock } as never)
+      const setContentMock = vi.fn<QueryStore['setContent']>()
+      useQueryStore.setState({ setContent: setContentMock })
 
       render(<AppLayout />)
 
@@ -618,18 +652,9 @@ describe('AppLayout', () => {
     })
 
     it('does nothing when content is empty', () => {
-      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
-      const setContentMock = vi.fn()
-      useQueryStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: '   ',
-            status: 'idle',
-            results: [],
-          },
-        },
-        setContent: setContentMock,
-      } as never)
+      const setContentMock = vi.fn<QueryStore['setContent']>()
+      setActiveQueryEditorTab({ content: '   ', tabStatus: 'idle' })
+      useQueryStore.setState({ setContent: setContentMock })
 
       render(<AppLayout />)
 
@@ -646,8 +671,8 @@ describe('AppLayout', () => {
         tabsByConnection: { [TEST_CONNECTION_ID]: [] },
         activeTabByConnection: { [TEST_CONNECTION_ID]: null },
       })
-      const setContentMock = vi.fn()
-      useQueryStore.setState({ setContent: setContentMock } as never)
+      const setContentMock = vi.fn<QueryStore['setContent']>()
+      useQueryStore.setState({ setContent: setContentMock })
 
       render(<AppLayout />)
 
@@ -661,25 +686,14 @@ describe('AppLayout', () => {
 
   describe('save-file action', () => {
     it('calls saveBody for dirty object-editor tabs', () => {
-      seedActiveWorkspaceTab(
-        objectEditorTab(TEST_TAB_ID, {
-          label: 'myview',
-          databaseName: 'test',
-          objectName: 'myview',
-        })
-      )
-      const saveBodyMock = vi.fn(() => Promise.resolve())
-      useObjectEditorStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: 'CREATE VIEW myview AS SELECT 2',
-            originalContent: 'CREATE VIEW myview AS SELECT 1',
-            isSaving: false,
-            error: null,
-          },
+      const saveBodyMock = vi.fn<ObjectEditorStore['saveBody']>(() => Promise.resolve())
+      setObjectEditorTab(
+        {
+          content: 'CREATE VIEW myview AS SELECT 2',
+          originalContent: 'CREATE VIEW myview AS SELECT 1',
         },
-        saveBody: saveBodyMock,
-      } as never)
+        saveBodyMock
+      )
 
       render(<AppLayout />)
 
@@ -691,25 +705,14 @@ describe('AppLayout', () => {
     })
 
     it('does not call saveBody when content matches originalContent', () => {
-      seedActiveWorkspaceTab(
-        objectEditorTab(TEST_TAB_ID, {
-          label: 'myview',
-          databaseName: 'test',
-          objectName: 'myview',
-        })
-      )
-      const saveBodyMock = vi.fn(() => Promise.resolve())
-      useObjectEditorStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: 'same content',
-            originalContent: 'same content',
-            isSaving: false,
-            error: null,
-          },
+      const saveBodyMock = vi.fn<ObjectEditorStore['saveBody']>(() => Promise.resolve())
+      setObjectEditorTab(
+        {
+          content: 'same content',
+          originalContent: 'same content',
         },
-        saveBody: saveBodyMock,
-      } as never)
+        saveBodyMock
+      )
 
       render(<AppLayout />)
 
@@ -721,25 +724,15 @@ describe('AppLayout', () => {
     })
 
     it('does not call saveBody when tab is already saving', () => {
-      seedActiveWorkspaceTab(
-        objectEditorTab(TEST_TAB_ID, {
-          label: 'myview',
-          databaseName: 'test',
-          objectName: 'myview',
-        })
-      )
-      const saveBodyMock = vi.fn(() => Promise.resolve())
-      useObjectEditorStore.setState({
-        tabs: {
-          [TEST_TAB_ID]: {
-            content: 'changed',
-            originalContent: 'original',
-            isSaving: true,
-            error: null,
-          },
+      const saveBodyMock = vi.fn<ObjectEditorStore['saveBody']>(() => Promise.resolve())
+      setObjectEditorTab(
+        {
+          content: 'changed',
+          originalContent: 'original',
+          isSaving: true,
         },
-        saveBody: saveBodyMock,
-      } as never)
+        saveBodyMock
+      )
 
       render(<AppLayout />)
 
@@ -754,12 +747,12 @@ describe('AppLayout', () => {
   describe('new-query-tab action', () => {
     it('opens a new query tab for the active connection', () => {
       useConnectionStore.setState({ activeTabId: TEST_CONNECTION_ID })
-      const openQueryTabMock = vi.fn(() => 'tab-new')
+      const openQueryTabMock = vi.fn<WorkspaceStore['openQueryTab']>(() => 'tab-new')
       useWorkspaceStore.setState({
         tabsByConnection: { [TEST_CONNECTION_ID]: [] },
         activeTabByConnection: { [TEST_CONNECTION_ID]: null },
         openQueryTab: openQueryTabMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -771,8 +764,8 @@ describe('AppLayout', () => {
     })
 
     it('does nothing when there is no active connection', () => {
-      const openQueryTabMock = vi.fn(() => 'tab-new')
-      useWorkspaceStore.setState({ openQueryTab: openQueryTabMock } as never)
+      const openQueryTabMock = vi.fn<WorkspaceStore['openQueryTab']>(() => 'tab-new')
+      useWorkspaceStore.setState({ openQueryTab: openQueryTabMock })
 
       render(<AppLayout />)
 
@@ -787,21 +780,14 @@ describe('AppLayout', () => {
   describe('close-tab action', () => {
     it('closes the active tab for the active connection', () => {
       useConnectionStore.setState({ activeTabId: TEST_CONNECTION_ID })
-      const closeTabMock = vi.fn()
+      const closeTabMock = vi.fn<WorkspaceStore['closeTab']>()
       useWorkspaceStore.setState({
         tabsByConnection: {
-          [TEST_CONNECTION_ID]: [
-            {
-              id: TEST_TAB_ID,
-              type: 'query-editor',
-              connectionId: TEST_CONNECTION_ID,
-              label: 'Q1',
-            },
-          ],
+          [TEST_CONNECTION_ID]: [queryTab(TEST_TAB_ID, 'Q1')],
         },
         activeTabByConnection: { [TEST_CONNECTION_ID]: TEST_TAB_ID },
         closeTab: closeTabMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 
@@ -814,12 +800,12 @@ describe('AppLayout', () => {
 
     it('does nothing when there is no active tab', () => {
       useConnectionStore.setState({ activeTabId: TEST_CONNECTION_ID })
-      const closeTabMock = vi.fn()
+      const closeTabMock = vi.fn<WorkspaceStore['closeTab']>()
       useWorkspaceStore.setState({
         tabsByConnection: { [TEST_CONNECTION_ID]: [] },
         activeTabByConnection: { [TEST_CONNECTION_ID]: null },
         closeTab: closeTabMock,
-      } as never)
+      })
 
       render(<AppLayout />)
 

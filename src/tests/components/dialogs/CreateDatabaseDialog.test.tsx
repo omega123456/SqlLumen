@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { CreateDatabaseDialog } from '../../../components/dialogs/CreateDatabaseDialog'
 import { ipc } from '../../ipc-mock'
+import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 const MOCK_CHARSETS = [
@@ -294,8 +295,14 @@ describe('CreateDatabaseDialog', () => {
     // <ul> is committed to document.body before we access it.
     await act(async () => {})
     // Retrieve the listbox via aria-controls (synchronous, no polling required after act)
-    const charsetListboxId = charsetCombobox.getAttribute('aria-controls')!
-    const charsetListbox = document.getElementById(charsetListboxId)!
+    const charsetListboxId = requireDefined(
+      charsetCombobox.getAttribute('aria-controls'),
+      'charset aria-controls'
+    )
+    const charsetListbox = requireDefined(
+      document.getElementById(charsetListboxId),
+      'charset listbox'
+    )
     // Use fireEvent.click on the option (not user.click) to avoid blur-before-click
     // closing the Dropdown via its onBlur handler.
     fireEvent.click(within(charsetListbox).getByRole('option', { name: 'latin1' }))

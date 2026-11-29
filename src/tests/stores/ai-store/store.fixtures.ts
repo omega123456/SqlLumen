@@ -80,7 +80,7 @@ export const ORDERS_SEMANTIC_CHUNK = {
 }
 
 export const READY_FIXED_INDEX_STATUS = {
-  status: 'ready',
+  status: 'ready' as const,
   tablesDone: 1,
   tablesTotal: 1,
   lastBuildTimestamp: 1234,

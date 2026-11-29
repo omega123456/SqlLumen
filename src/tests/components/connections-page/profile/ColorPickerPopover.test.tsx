@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
 import { ColorPickerPopover } from '../../../../components/connections-page/profile/ColorPickerPopover'
+import { requireDefined } from '../../../helpers/assertion-utils'
 import { domRect } from '../../../helpers/dom-test-utils'
 
 describe('ColorPickerPopover', () => {
@@ -56,7 +57,7 @@ describe('ColorPickerPopover', () => {
 
     // The popover should NOT be a descendant of the overflow:hidden container.
     // If it uses a portal, it will be attached to document.body directly.
-    const overflowContainer = container.firstElementChild!
+    const overflowContainer = requireDefined(container.firstElementChild, 'overflow container')
     const isInsideOverflowContainer = overflowContainer.contains(popover)
 
     expect(isInsideOverflowContainer).toBe(false)

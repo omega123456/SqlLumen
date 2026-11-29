@@ -143,9 +143,9 @@ describe('ForeignKeyEditor', () => {
     useTableDesignerStore.setState({ tabs: {} })
     ipc.override('list_databases', () => ['app_db', 'audit_db'])
     ipc.override('list_schema_objects', () => ['roles', 'teams'])
-    ipc.overridePayload('list_columns', (args) => {
-      const database = (args as { database?: string })?.database
-      const table = (args as { table?: string })?.table
+    ipc.overridePayload<{ database?: string; table?: string }>('list_columns', (args) => {
+      const database = args?.database
+      const table = args?.table
       if (database === 'audit_db' && table === 'audit_roles') {
         return [
           {
@@ -300,8 +300,8 @@ describe('ForeignKeyEditor', () => {
 
   it('changing referenced database clears table and column and loads tables from that database', async () => {
     const user = userEvent.setup()
-    ipc.overridePayload('list_schema_objects', (args) => {
-      const database = (args as { database?: string })?.database
+    ipc.overridePayload<{ database?: string }>('list_schema_objects', (args) => {
+      const database = args?.database
       if (database === 'audit_db') {
         return ['audit_roles']
       }
@@ -373,8 +373,8 @@ describe('ForeignKeyEditor', () => {
 
   it('loads referenced columns from the selected database', async () => {
     const user = userEvent.setup()
-    ipc.overridePayload('list_schema_objects', (args) => {
-      const database = (args as { database?: string })?.database
+    ipc.overridePayload<{ database?: string }>('list_schema_objects', (args) => {
+      const database = args?.database
       if (database === 'audit_db') {
         return ['audit_roles']
       }

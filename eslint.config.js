@@ -189,7 +189,7 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     rules: { '@typescript-eslint/no-unnecessary-type-assertion': 'error' },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { '@typescript-eslint/no-non-null-assertion': 'error' },
   },
   {

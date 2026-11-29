@@ -8,6 +8,7 @@ import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-st
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { ipc } from '../../ipc-mock'
+import { requireDefined } from '../../helpers/assertion-utils'
 import type { SavedConnection } from '../../../types/connection'
 import type { TreeNode as TreeNodeType } from '../../../types/schema'
 import { tableTab } from '../../helpers/workspace-tab-fixtures'
@@ -17,7 +18,7 @@ import {
   makeSavedConnection,
   resetConnectionStore,
 } from '../../helpers/connection-test-utils'
-import { domRect } from '../../helpers/dom-test-utils'
+import { domRect, requireElement } from '../../helpers/dom-test-utils'
 import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
@@ -375,10 +376,12 @@ describe('ObjectBrowser', () => {
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
     )
 
-    const tablesNode = screen.getByText('Tables').closest('[role="treeitem"]')
-    expect(tablesNode).not.toBeNull()
+    const tablesNode = requireDefined(
+      screen.getByText('Tables').closest('[role="treeitem"]'),
+      'Tables treeitem'
+    )
 
-    await user.click(tablesNode!)
+    await user.click(tablesNode)
     await user.keyboard('user')
 
     expect(screen.getByTestId('filter-input')).toHaveValue('user')
@@ -540,10 +543,12 @@ describe('ObjectBrowser', () => {
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
     )
 
-    const usersRow = screen.getByText('users').closest<HTMLElement>('[role="treeitem"]')
-    expect(usersRow).not.toBeNull()
+    const usersRow = requireDefined(
+      screen.getByText('users').closest<HTMLElement>('[role="treeitem"]'),
+      'users treeitem'
+    )
 
-    await user.click(within(usersRow!).getByTestId('tree-node-chevron'))
+    await user.click(within(usersRow).getByTestId('tree-node-chevron'))
 
     expect(screen.getByText('id')).toBeInTheDocument()
     expect(screen.queryByText('orders')).not.toBeInTheDocument()
@@ -614,10 +619,12 @@ describe('ObjectBrowser', () => {
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
     )
 
-    const tablesNode = screen.getByText('Tables').closest('[role="treeitem"]')
-    expect(tablesNode).not.toBeNull()
+    const tablesNode = requireDefined(
+      screen.getByText('Tables').closest('[role="treeitem"]'),
+      'Tables treeitem'
+    )
 
-    await user.click(tablesNode!)
+    await user.click(tablesNode)
     await user.keyboard('{Backspace}')
 
     expect(screen.getByTestId('filter-input')).toHaveValue('use')
@@ -1639,9 +1646,11 @@ describe('ObjectBrowser', () => {
     )
 
     // Focus a tree item and press F5
-    const dbNode = screen.getByText(ECOMMERCE_DB).closest('[role="treeitem"]')
-    expect(dbNode).not.toBeNull()
-    await user.click(dbNode!)
+    const dbNode = requireDefined(
+      screen.getByText(ECOMMERCE_DB).closest('[role="treeitem"]'),
+      'database treeitem'
+    )
+    await user.click(dbNode)
     await user.keyboard('{F5}')
 
     await waitFor(() => {
@@ -1998,8 +2007,11 @@ describe('ObjectBrowser pinned database row and reveal requests', () => {
     renderBrowser()
 
     const scroller = screen.getByTestId('object-browser-scroll')
-    const section = screen.getByTestId(`tree-node-sticky-${databaseId}`)
-      .parentElement as HTMLElement
+    const section = requireElement(
+      screen.getByTestId(`tree-node-sticky-${databaseId}`).parentElement,
+      HTMLElement,
+      'sticky section'
+    )
     scroller.getBoundingClientRect = () => domRect({ top: 100, bottom: 400, height: 300 })
     section.getBoundingClientRect = () => domRect({ top: 40, bottom: 300, height: 260 })
     const scrollTo = vi.fn()
