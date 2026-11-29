@@ -294,13 +294,13 @@ export function createReexecuteResultFixture(sql: string): PlaywrightQueryResult
 // ---------------------------------------------------------------------------
 
 /** `compare_json_values`: NULLs last (ascending), numbers numeric, strings by code unit. */
-export function compareResultValues(a: unknown, b: unknown): number {
-  if (a === null || a === undefined) return b === null || b === undefined ? 0 : 1
-  if (b === null || b === undefined) return -1
-  if (typeof a === 'number' && typeof b === 'number') return a - b
-  const sa = typeof a === 'string' ? a : JSON.stringify(a)
-  const sb = typeof b === 'string' ? b : JSON.stringify(b)
-  return sa < sb ? -1 : sa > sb ? 1 : 0
+export function compareResultValues(left: unknown, right: unknown): number {
+  if (left === null || left === undefined) return right === null || right === undefined ? 0 : 1
+  if (right === null || right === undefined) return -1
+  if (typeof left === 'number' && typeof right === 'number') return left - right
+  const leftAsText = typeof left === 'string' ? left : JSON.stringify(left)
+  const rightAsText = typeof right === 'string' ? right : JSON.stringify(right)
+  return leftAsText < rightAsText ? -1 : leftAsText > rightAsText ? 1 : 0
 }
 
 function likeToRegExp(pattern: string): RegExp {
@@ -364,7 +364,9 @@ export function buildResultView(
   const indices: number[] = []
   fixture.rows.forEach((row, base) => {
     if (tombstones.has(base)) return
-    if (filters.every((f) => matchesCondition(row[f.index], f.operator, f.value))) {
+    if (
+      filters.every((filter) => matchesCondition(row[filter.index], filter.operator, filter.value))
+    ) {
       indices.push(base)
     }
   })
@@ -372,9 +374,12 @@ export function buildResultView(
   if (spec?.sort && sortIndex >= 0) {
     const direction = spec.sort.direction === 'desc' ? -1 : 1
     indices.sort(
-      (a, b) =>
-        direction * compareResultValues(fixture.rows[a][sortIndex], fixture.rows[b][sortIndex]) ||
-        a - b
+      (leftIndex, rightIndex) =>
+        direction *
+          compareResultValues(
+            fixture.rows[leftIndex][sortIndex],
+            fixture.rows[rightIndex][sortIndex]
+          ) || leftIndex - rightIndex
     )
   }
   return indices
@@ -392,7 +397,11 @@ export function sliceResultWindow(params: SliceResultWindowParams): PlaywrightRe
   const start = Math.max(0, Math.min(offset, view.length))
   const end = Math.min(view.length, start + Math.max(0, Math.min(limit, MAX_WINDOW_ROWS)))
   const baseIndices = view.slice(start, end)
-  return { offset: start, rows: baseIndices.map((base) => fixture.rows[base]), baseIndices }
+  return {
+    offset: start,
+    rows: baseIndices.map((base) => fixture.rows[base]),
+    baseIndices: baseIndices,
+  }
 }
 
 export interface WindowedQueryResultParams {

@@ -325,7 +325,7 @@ describe('filter button and dialog', () => {
 
       // filterModel should be cleared immediately
       await waitFor(() => {
-        const result = useQueryStore.getState().tabs['tab-1']!.results[0]
+        const result = useQueryStore.getState().tabs['tab-1'].results[0]
         expect(result.view.spec.filters).toEqual([])
       })
 

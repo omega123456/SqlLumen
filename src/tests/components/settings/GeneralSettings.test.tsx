@@ -65,8 +65,8 @@ describe('GeneralSettings', () => {
     render(<GeneralSettings />)
 
     const sessionRestore = checkboxIn('settings-session-restore')
-    const connectionTimeout = screen.getByTestId('settings-connection-timeout') as HTMLInputElement
-    const keepalive = screen.getByTestId('settings-keepalive') as HTMLInputElement
+    const connectionTimeout = screen.getByTestId<HTMLInputElement>('settings-connection-timeout')
+    const keepalive = screen.getByTestId<HTMLInputElement>('settings-keepalive')
 
     await user.click(sessionRestore)
     await user.clear(connectionTimeout)

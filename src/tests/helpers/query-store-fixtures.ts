@@ -55,7 +55,7 @@ export function resultWith(
 
 export function patchResult(tabId: string, patch: ResultPatch) {
   useQueryStore.setState((prev) => {
-    const tab = prev.tabs[tabId]!
+    const tab = prev.tabs[tabId]
     const existingResult = tab.results[0] ?? DEFAULT_RESULT_STATE
     return {
       tabs: {
@@ -192,13 +192,13 @@ export function aliceBobViewResponse(overrides: { viewVersion?: number; rows?: u
   }
 }
 
-export function flushMicrotasks(): Promise<void> {
+export function flushPendingCallbacks(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 export async function executeAndAnalyze(connId = TEST_CONNECTION_ID, tabId = TEST_TAB_ID) {
   await useQueryStore.getState().executeQuery(connId, tabId, 'SELECT * FROM users')
-  await flushMicrotasks()
+  await flushPendingCallbacks()
 }
 
 export interface BeginEditingFirstRowOptions {

@@ -55,7 +55,7 @@ const PROGRESSIVE_REVEAL_TIMEOUT_MS = 1500
 const TEXT_B64 = bytesToBase64(TEXT_BYTES)
 
 function bytesResponse(base64: string | null, byteLength: number): BlobValueResponse {
-  return { base64, byteLength, tooLarge: false }
+  return { base64: base64, byteLength: byteLength, tooLarge: false }
 }
 
 beforeEach(() => {
@@ -337,16 +337,16 @@ describe('BlobViewerDialog', () => {
   })
 
   it('shows a loading skeleton while the loader is pending', async () => {
-    let resolve: ((r: BlobValueResponse) => void) | undefined
+    let resolveLoader: ((response: BlobValueResponse) => void) | undefined
     const loader = vi.fn(
       () =>
-        new Promise<BlobValueResponse>((r) => {
-          resolve = r
+        new Promise<BlobValueResponse>((resolve) => {
+          resolveLoader = resolve
         })
     )
     render(<BlobViewerDialog {...baseProps} loader={loader} />)
     expect(await screen.findByTestId('blob-loading')).toBeInTheDocument()
-    resolve?.(bytesResponse(TEXT_B64, TEXT_BYTES.length))
+    resolveLoader?.(bytesResponse(TEXT_B64, TEXT_BYTES.length))
     await waitFor(() => expect(screen.queryByTestId('blob-loading')).not.toBeInTheDocument())
   })
 

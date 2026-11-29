@@ -125,7 +125,7 @@ describe('setResultScrollCell', () => {
     useQueryStore
       .getState()
       .setResultScrollCell(activeQuerySurfaceRef('tab-1'), { scrollRow: 10, scrollColumn: 5 })
-    const result = useQueryStore.getState().tabs['tab-1']!.results[0]
+    const result = useQueryStore.getState().tabs['tab-1'].results[0]
     expect(result.view.layout.scrollRow).toBe(10)
     expect(result.view.layout.scrollCol).toBe(5)
   })
@@ -134,11 +134,11 @@ describe('setResultScrollCell', () => {
     useQueryStore
       .getState()
       .setResultScrollCell(activeQuerySurfaceRef('tab-1'), { scrollRow: 10, scrollColumn: 5 })
-    const before = useQueryStore.getState().tabs['tab-1']!.results[0]
+    const before = useQueryStore.getState().tabs['tab-1'].results[0]
     useQueryStore
       .getState()
       .setResultScrollCell(activeQuerySurfaceRef('tab-1'), { scrollRow: 10, scrollColumn: 5 })
-    const after = useQueryStore.getState().tabs['tab-1']!.results[0]
+    const after = useQueryStore.getState().tabs['tab-1'].results[0]
     expect(before).toBe(after)
   })
 
@@ -150,7 +150,7 @@ describe('setResultScrollCell', () => {
   })
 
   it('defaults scroll position to zero', () => {
-    const result = useQueryStore.getState().tabs['tab-1']!.results[0]
+    const result = useQueryStore.getState().tabs['tab-1'].results[0]
     expect(result.view.layout.scrollRow).toBe(0)
     expect(result.view.layout.scrollCol).toBe(0)
   })

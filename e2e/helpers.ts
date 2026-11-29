@@ -96,7 +96,7 @@ export async function callWindowStore<TResult = void>(
     if (typeof method !== 'function') {
       throw new Error(`Action ${action} not found on ${storeName}`)
     }
-    return (await (method as (...callArgs: unknown[]) => unknown)(...(args ?? []))) as unknown
+    return await (method as (...callArgs: unknown[]) => unknown)(...(args ?? []))
   }, options) as Promise<TResult>
 }
 
@@ -132,7 +132,7 @@ export async function mergeWindowStoreState(
       const nextState: Record<string, unknown> = { ...(patch ?? {}) }
       for (const [recordKey, entries] of Object.entries(mergeRecords ?? {})) {
         nextState[recordKey] = {
-          ...((state[recordKey] as Record<string, unknown> | undefined) ?? {}),
+          ...(state[recordKey] ?? {}),
           ...entries,
         }
       }
@@ -612,15 +612,15 @@ export async function getGridCellByColumnName(
   const targetColIdx = await getColumnIndexByName(grid, columnName)
   const geometry = await getGlideGridGeometryFromLocator(grid)
   const width = geometry.columnWidths?.[targetColIdx] ?? DEFAULT_COLUMN_WIDTH_PX
-  const x = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
-  const y = rowCenterY(geometry, rowIndex)
+  const cellX = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
+  const cellY = rowCenterY(geometry, rowIndex)
 
   return makeGridPointHandle(grid, {
-    x: x,
-    y: y,
+    x: cellX,
+    y: cellY,
     width: width,
     height: geometry.rowHeight,
-    boxTopOffset: y - geometry.rowHeight / 2,
+    boxTopOffset: cellY - geometry.rowHeight / 2,
   })
 }
 
@@ -631,12 +631,12 @@ export async function getGridHeaderCellByColumnName(
   const targetColIdx = await getColumnIndexByName(grid, columnName)
   const geometry = await getGlideGridGeometryFromLocator(grid)
   const width = geometry.columnWidths?.[targetColIdx] ?? DEFAULT_COLUMN_WIDTH_PX
-  const x = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
-  const y = geometry.headerHeight / 2
+  const headerX = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
+  const headerY = geometry.headerHeight / 2
 
   return makeGridPointHandle(grid, {
-    x: x,
-    y: y,
+    x: headerX,
+    y: headerY,
     width: width,
     height: geometry.headerHeight,
     boxTopOffset: 0,

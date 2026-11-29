@@ -33,7 +33,7 @@ const MOCK_TABLE_INFO: QueryTableEditInfo = makeEditTable({
   ],
 })
 
-const MOCK_TABLE_INFO_2: QueryTableEditInfo = makeEditTable({
+const MOCK_ORDERS_TABLE_INFO: QueryTableEditInfo = makeEditTable({
   database: 'other_db',
   table: 'orders',
   columns: [
@@ -263,7 +263,7 @@ describe('EditModeDropdown', () => {
           editTarget: {
             tables: {
               'test_db.users': MOCK_TABLE_INFO,
-              'other_db.orders': MOCK_TABLE_INFO_2,
+              'other_db.orders': MOCK_ORDERS_TABLE_INFO,
             },
           },
         },
@@ -282,7 +282,7 @@ describe('EditModeDropdown', () => {
 
     it('does not show database prefix when all tables from same database', async () => {
       const user = userEvent.setup()
-      const sameDbTable: QueryTableEditInfo = { ...MOCK_TABLE_INFO_2, database: 'test_db' }
+      const sameDbTable: QueryTableEditInfo = { ...MOCK_ORDERS_TABLE_INFO, database: 'test_db' }
       setupTabState(tabId, {
         status: 'success',
         view: {

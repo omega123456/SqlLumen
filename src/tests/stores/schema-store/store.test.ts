@@ -34,7 +34,7 @@ describe('useSchemaStore — loadDatabases', () => {
     const nodeValues = Object.values(connState.nodes)
     expect(nodeValues).toHaveLength(3)
 
-    const db1Node = nodeValues.find((n) => n.label === 'db1')
+    const db1Node = nodeValues.find((node) => node.label === 'db1')
     expect(db1Node).toBeDefined()
     expect(db1Node!.type).toBe('database')
     expect(db1Node!.parentId).toBeNull()
@@ -74,12 +74,12 @@ describe('useSchemaStore — toggleExpand on database', () => {
     expect(ipc.payloads('list_schema_objects')).toHaveLength(0)
 
     const connState = useSchemaStore.getState().connectionStates['conn-1']
-    const children = Object.values(connState.nodes).filter((n) => n.parentId === dbNodeId)
+    const children = Object.values(connState.nodes).filter((node) => node.parentId === dbNodeId)
 
     // Should have 6 category nodes
     expect(children).toHaveLength(SCHEMA_CATEGORIES.length)
-    expect(children.every((c) => c.type === 'category')).toBe(true)
-    expect(children.map((c) => c.label).sort()).toEqual([
+    expect(children.every((child) => child.type === 'category')).toBe(true)
+    expect(children.map((child) => child.label).sort()).toEqual([
       'Events',
       'Functions',
       'Procedures',
@@ -89,7 +89,7 @@ describe('useSchemaStore — toggleExpand on database', () => {
     ])
 
     // Each category should have metadata
-    const tablesCategory = children.find((c) => c.label === 'Tables')
+    const tablesCategory = children.find((child) => child.label === 'Tables')
     expect(tablesCategory!.metadata?.categoryType).toBe('table')
     expect(tablesCategory!.metadata?.databaseName).toBe('mydb')
     expect(tablesCategory!.hasChildren).toBe(true)
@@ -162,9 +162,11 @@ describe('useSchemaStore — toggleExpand on category', () => {
     })
 
     const connState = useSchemaStore.getState().connectionStates['conn-1']
-    const tableNodes = Object.values(connState.nodes).filter((n) => n.parentId === tablesCatId)
+    const tableNodes = Object.values(connState.nodes).filter(
+      (node) => node.parentId === tablesCatId
+    )
     expect(tableNodes).toHaveLength(2)
-    expect(tableNodes.map((n) => n.label).sort()).toEqual(['orders', 'users'])
+    expect(tableNodes.map((node) => node.label).sort()).toEqual(['orders', 'users'])
     expect(tableNodes[0].type).toBe('table')
     expect(tableNodes[0].metadata?.databaseName).toBe('mydb')
   })
@@ -186,7 +188,7 @@ describe('useSchemaStore — toggleExpand on category', () => {
     })
 
     const connState = useSchemaStore.getState().connectionStates['conn-1']
-    const procNodes = Object.values(connState.nodes).filter((n) => n.parentId === procCatId)
+    const procNodes = Object.values(connState.nodes).filter((node) => node.parentId === procCatId)
     expect(procNodes).toHaveLength(1)
     expect(procNodes[0].hasChildren).toBe(false) // procedures don't expand
   })
@@ -251,9 +253,9 @@ describe('useSchemaStore — loadChildren for table node', () => {
     })
 
     const connState = useSchemaStore.getState().connectionStates['conn-1']
-    const colNodes = Object.values(connState.nodes).filter((n) => n.parentId === usersNodeId)
+    const colNodes = Object.values(connState.nodes).filter((node) => node.parentId === usersNodeId)
     expect(colNodes).toHaveLength(2)
-    expect(colNodes.map((n) => n.label).sort()).toEqual(['email', 'id'])
+    expect(colNodes.map((node) => node.label).sort()).toEqual(['email', 'id'])
     expect(colNodes[0].type).toBe('column')
     expect(colNodes[0].hasChildren).toBe(false)
   })
@@ -349,7 +351,7 @@ describe('useSchemaStore — refreshAll', () => {
     const connState = useSchemaStore.getState().connectionStates['conn-1']
     const nodes = Object.values(connState.nodes)
     expect(nodes).toHaveLength(2)
-    expect(nodes.map((n) => n.label).sort()).toEqual(['db1', 'db2'])
+    expect(nodes.map((node) => node.label).sort()).toEqual(['db1', 'db2'])
   })
 
   it('preserves filterText and selectedNodeId on refresh', async () => {
@@ -407,7 +409,7 @@ describe('useSchemaStore — refreshDatabase', () => {
 
     // db1 should have category children
     let connState = useSchemaStore.getState().connectionStates['conn-1']
-    const childrenBefore = Object.values(connState.nodes).filter((n) => n.parentId === db1Id)
+    const childrenBefore = Object.values(connState.nodes).filter((node) => node.parentId === db1Id)
     expect(childrenBefore.length).toBeGreaterThan(0)
 
     // Refresh db1 — should keep it expanded and re-create categories
@@ -417,7 +419,7 @@ describe('useSchemaStore — refreshDatabase', () => {
     // Database node is re-loaded with fresh category nodes
     expect(connState.nodes[db1Id].isLoaded).toBe(true) // re-loaded after refresh
     expect(connState.expandedNodes.has(db1Id)).toBe(true) // stays expanded
-    const childrenAfter = Object.values(connState.nodes).filter((n) => n.parentId === db1Id)
+    const childrenAfter = Object.values(connState.nodes).filter((node) => node.parentId === db1Id)
     expect(childrenAfter).toHaveLength(SCHEMA_CATEGORIES.length) // 6 categories re-created
 
     // db2 node should still exist
@@ -436,7 +438,7 @@ describe('useSchemaStore — refreshDatabase', () => {
 
     const connState = useSchemaStore.getState().connectionStates['conn-1']
     expect(connState.nodes[db1Id].isLoaded).toBe(false) // stays unloaded
-    const children = Object.values(connState.nodes).filter((n) => n.parentId === db1Id)
+    const children = Object.values(connState.nodes).filter((node) => node.parentId === db1Id)
     expect(children).toHaveLength(0) // no children since it was never expanded
   })
 
@@ -523,7 +525,7 @@ describe('useSchemaStore — refreshCategory', () => {
 
     // Verify we have 2 table nodes
     let connState = useSchemaStore.getState().connectionStates['conn-1']
-    let tableNodes = Object.values(connState.nodes).filter((n) => n.parentId === tablesCatId)
+    let tableNodes = Object.values(connState.nodes).filter((node) => node.parentId === tablesCatId)
     expect(tableNodes).toHaveLength(2)
 
     // Now refresh with different data
@@ -531,9 +533,9 @@ describe('useSchemaStore — refreshCategory', () => {
     await useSchemaStore.getState().refreshCategory('conn-1', 'mydb', 'table')
 
     connState = useSchemaStore.getState().connectionStates['conn-1']
-    tableNodes = Object.values(connState.nodes).filter((n) => n.parentId === tablesCatId)
+    tableNodes = Object.values(connState.nodes).filter((node) => node.parentId === tablesCatId)
     expect(tableNodes).toHaveLength(3)
-    expect(tableNodes.map((n) => n.label).sort()).toEqual(['orders', 'products', 'users'])
+    expect(tableNodes.map((node) => node.label).sort()).toEqual(['orders', 'products', 'users'])
   })
 
   it('does not affect other categories', async () => {
@@ -561,7 +563,7 @@ describe('useSchemaStore — refreshCategory', () => {
     const connState = useSchemaStore.getState().connectionStates['conn-1']
     // Views category should still be loaded
     expect(connState.nodes[viewsCatId].isLoaded).toBe(true)
-    const viewNodes = Object.values(connState.nodes).filter((n) => n.parentId === viewsCatId)
+    const viewNodes = Object.values(connState.nodes).filter((node) => node.parentId === viewsCatId)
     expect(viewNodes).toHaveLength(1)
     expect(viewNodes[0].label).toBe('my_view')
   })
@@ -680,7 +682,7 @@ describe('useSchemaStore — loadGeneration stale guard', () => {
 
     // The stale "stale_table" should NOT appear in the tree
     const connState = useSchemaStore.getState().connectionStates['conn-1']
-    const allLabels = Object.values(connState.nodes).map((n) => n.label)
+    const allLabels = Object.values(connState.nodes).map((node) => node.label)
     expect(allLabels).not.toContain('stale_table')
   })
 })

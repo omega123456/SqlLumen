@@ -61,7 +61,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 async function ensureTheme(page: Page, theme: 'light' | 'dark') {
-  for (let i = 0; i < 6; i++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     if ((await currentTheme(page)) === theme) {
       return
     }
@@ -89,8 +89,8 @@ async function getUnionClip(page: Page, locators: BoundingBoxable[], padding = 8
     throw new Error('Could not compute screenshot clip: missing viewport size')
   }
 
-  const x = Math.max(0, Math.min(...boxes.map((box) => box.x)) - padding)
-  const y = Math.max(0, Math.min(...boxes.map((box) => box.y)) - padding)
+  const left = Math.max(0, Math.min(...boxes.map((box) => box.x)) - padding)
+  const top = Math.max(0, Math.min(...boxes.map((box) => box.y)) - padding)
   const right = Math.min(
     viewport.width,
     Math.max(...boxes.map((box) => box.x + box.width)) + padding
@@ -101,10 +101,10 @@ async function getUnionClip(page: Page, locators: BoundingBoxable[], padding = 8
   )
 
   return {
-    x,
-    y,
-    width: right - x,
-    height: bottom - y,
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
   }
 }
 
@@ -1269,7 +1269,7 @@ for (const theme of themes) {
       await expect(enumEditor).toBeVisible({ timeout: APP_READY_MS })
 
       const clip = await getUnionClip(page, [statusCell, enumEditor])
-      expect(await page.screenshot({ animations: 'disabled', clip })).toMatchSnapshot(
+      expect(await page.screenshot({ animations: 'disabled', clip: clip })).toMatchSnapshot(
         `result-grid-enum-dropdown-open-${theme}.png`
       )
     })

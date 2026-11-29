@@ -179,7 +179,7 @@ describe('AiSettings', () => {
     })
 
     await renderAiSettings()
-    const endpointInput = screen.getByTestId('settings-ai-endpoint') as HTMLInputElement
+    const endpointInput = screen.getByTestId<HTMLInputElement>('settings-ai-endpoint')
     expect(endpointInput.value).toBe('https://pending.com')
   })
 })
@@ -749,14 +749,14 @@ describe('AiSettings - Embedding Base URL', () => {
   it('mirrors the typed chat URL as the embedding placeholder', async () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': CHAT_URL }))
     await renderAiSettings()
-    const embedInput = screen.getByTestId('settings-ai-embedding-endpoint') as HTMLInputElement
+    const embedInput = screen.getByTestId<HTMLInputElement>('settings-ai-embedding-endpoint')
     expect(embedInput).toHaveAttribute('placeholder', CHAT_URL)
   })
 
   it('falls back to the default example placeholder when the chat URL is empty', async () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
     await renderAiSettings()
-    const embedInput = screen.getByTestId('settings-ai-embedding-endpoint') as HTMLInputElement
+    const embedInput = screen.getByTestId<HTMLInputElement>('settings-ai-embedding-endpoint')
     expect(embedInput).toHaveAttribute('placeholder', 'http://localhost:11434/v1')
   })
 
@@ -764,7 +764,7 @@ describe('AiSettings - Embedding Base URL', () => {
     const user = userEvent.setup()
     resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
     await renderAiSettings()
-    const embedInput = screen.getByTestId('settings-ai-embedding-endpoint') as HTMLInputElement
+    const embedInput = screen.getByTestId<HTMLInputElement>('settings-ai-embedding-endpoint')
     await user.clear(embedInput)
     await user.type(embedInput, EMBED_URL)
     expect(useSettingsStore.getState().pendingChanges['ai.embeddingEndpoint']).toBe(EMBED_URL)

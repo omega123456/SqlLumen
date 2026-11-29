@@ -51,9 +51,9 @@ beforeEach(() => {
       isLoading: false,
       selectedSnapshotId: null,
       isBusy: false,
-      createManualSnapshot,
-      restoreSnapshot,
-      deleteSnapshot,
+      createManualSnapshot: createManualSnapshot,
+      restoreSnapshot: restoreSnapshot,
+      deleteSnapshot: deleteSnapshot,
     })
     useConnectionStore.setState({})
   })

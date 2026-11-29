@@ -252,7 +252,7 @@ describe('UnderlineTabs', () => {
         }
         unobserve() {}
         disconnect() {}
-      } as unknown as typeof ResizeObserver
+      }
     })
 
     afterEach(() => {
@@ -263,7 +263,7 @@ describe('UnderlineTabs', () => {
     const resize = (element: Element, width: number) =>
       act(() => {
         callbacks.get(element)?.(
-          [{ contentRect: { width, height: 38 } } as ResizeObserverEntry],
+          [{ contentRect: { width: width, height: 38 } } as ResizeObserverEntry],
           {} as ResizeObserver
         )
       })
@@ -273,10 +273,12 @@ describe('UnderlineTabs', () => {
 
     function renderBar(count: number, wrapTabs = false, widths?: number[]) {
       const tabWidths = widths ?? Array.from({ length: count }, () => TAB_WIDTH)
-      const starts = tabWidths.map((_, i) => tabWidths.slice(0, i).reduce((a, b) => a + b, 0))
-      const tabs = Array.from({ length: count }, (_, i) => (
-        <button key={i} type="button">
-          Tab {i + 1}
+      const starts = tabWidths.map((_, tabIndex) =>
+        tabWidths.slice(0, tabIndex).reduce((total, width) => total + width, 0)
+      )
+      const tabs = Array.from({ length: count }, (_, tabIndex) => (
+        <button key={tabIndex} type="button">
+          Tab {tabIndex + 1}
         </button>
       ))
       render(
@@ -293,13 +295,13 @@ describe('UnderlineTabs', () => {
       defineScrollMetric(
         viewport,
         'scrollWidth',
-        tabWidths.reduce((a, b) => a + b, 0)
+        tabWidths.reduce((total, width) => total + width, 0)
       )
-      Array.from({ length: count }, (_, i) =>
-        screen.getByRole('button', { name: `Tab ${i + 1}` })
-      ).forEach((tab, i) => {
+      Array.from({ length: count }, (_, tabIndex) =>
+        screen.getByRole('button', { name: `Tab ${tabIndex + 1}` })
+      ).forEach((tab, tabIndex) => {
         vi.spyOn(tab, 'getBoundingClientRect').mockImplementation(() =>
-          rect(starts[i]! - scroll, tabWidths[i]!)
+          rect(starts[tabIndex] - scroll, tabWidths[tabIndex])
         )
       })
       return { area, content, viewport }

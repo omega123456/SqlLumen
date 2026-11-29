@@ -33,7 +33,7 @@ const mockContentChangeDispose = vi.fn()
 const mockSelectionDispose = vi.fn()
 let capturedContentChangeHandler: (() => void) | null = null
 let capturedSelectionChangeHandler:
-  | ((e: {
+  | ((event: {
       selection: {
         startLineNumber: number
         startColumn: number
@@ -60,7 +60,7 @@ const mockEditorInstance = createMonacoEditorFake({
   onDidChangeCursorPosition: vi.fn(() => ({ dispose: mockCursorPositionDispose })),
   onDidChangeCursorSelection: vi.fn(
     (
-      handler: (e: {
+      handler: (event: {
         selection: {
           startLineNumber: number
           startColumn: number

@@ -13,9 +13,9 @@ import { checkboxIn } from '../../helpers/dom-test-utils'
 /** `settings-general` mounts before `loadSettings()` finishes; wait for IPC-backed store hydration. */
 async function waitForSettingsHydrated() {
   await waitFor(() => {
-    const s = useSettingsStore.getState()
-    expect(Object.keys(s.settings).length).toBeGreaterThan(0)
-    expect(s.isLoading).toBe(false)
+    const state = useSettingsStore.getState()
+    expect(Object.keys(state.settings).length).toBeGreaterThan(0)
+    expect(state.isLoading).toBe(false)
   })
 }
 
@@ -256,7 +256,7 @@ describe('SettingsDialog', () => {
       availableVersion: null,
       downloadProgress: 0,
       errorMessage: null,
-      restartPeriodicCheck,
+      restartPeriodicCheck: restartPeriodicCheck,
     })
 
     render(<SettingsDialog isOpen={true} onClose={onClose} />)

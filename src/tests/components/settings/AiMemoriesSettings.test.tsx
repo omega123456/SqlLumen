@@ -81,7 +81,7 @@ function setupStore(opts?: {
     useConnectionStore.setState({
       savedConnections: connections,
       connectionGroups: groups,
-      activeConnections,
+      activeConnections: activeConnections,
     })
   })
 }
@@ -168,7 +168,7 @@ describe('AiMemoriesSettings', () => {
 
     const dialogBtns = screen.getAllByRole('button', { name: 'Delete' })
     const confirmBtn =
-      dialogBtns.find((b) => b.closest('[role="dialog"]') !== null) ??
+      dialogBtns.find((button) => button.closest('[role="dialog"]') !== null) ??
       dialogBtns[dialogBtns.length - 1]
     await user.click(confirmBtn)
 
@@ -667,7 +667,7 @@ describe('AiMemoriesSettings', () => {
     await user.click(screen.getByTestId('ai-memory-delete-1'))
     const dialogBtns = screen.getAllByRole('button', { name: 'Delete' })
     const confirmBtn =
-      dialogBtns.find((b) => b.closest('[role="dialog"]') !== null) ??
+      dialogBtns.find((button) => button.closest('[role="dialog"]') !== null) ??
       dialogBtns[dialogBtns.length - 1]
     await user.click(confirmBtn)
     await waitFor(() => expectToast('error', 'Failed to delete'))
@@ -940,12 +940,12 @@ describe('AiMemoriesSettings', () => {
       ],
       connections: [],
     })
-    const many: AiMemory[] = Array.from({ length: 6 }, (_, i) => ({
-      id: i + 1,
+    const many: AiMemory[] = Array.from({ length: 6 }, (_, memoryIndex) => ({
+      id: memoryIndex + 1,
       scope: 'group',
       connectionId: null,
       groupId: 'grp-1',
-      content: `note ${i}`,
+      content: `note ${memoryIndex}`,
       createdAt: 1,
       source: 'manual',
     }))

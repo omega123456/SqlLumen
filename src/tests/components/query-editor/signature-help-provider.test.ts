@@ -363,7 +363,7 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
       routines: {
         testdb: [{ name: 'my_proc', routineType: 'PROCEDURE' }],
       },
-    } as never)
+    })
     mockGetRoutineParameters().mockResolvedValue({
       parameters: [
         { name: 'p1', dataType: 'VARCHAR(255)', mode: 'IN' },
@@ -407,7 +407,7 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
       },
     } as never)
     mockGetPendingLoad().mockReturnValue(Promise.resolve())
-    mockGetCache().mockReturnValue({ status: 'ready', routines: {} } as never)
+    mockGetCache().mockReturnValue({ status: 'ready', routines: {} })
 
     const sql = 'SELECT some_func('
     const model = mockModel(sql)
@@ -434,7 +434,7 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
       routines: {
         testdb: [{ name: 'calc', routineType: 'FUNCTION' }],
       },
-    } as never)
+    })
     mockGetRoutineParameters().mockResolvedValue({
       parameters: [{ name: 'x', dataType: 'DECIMAL', mode: null }],
       returnType: 'DECIMAL(10,2)',

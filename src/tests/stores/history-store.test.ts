@@ -104,7 +104,7 @@ describe('useHistoryStore', () => {
         return {
           entries: [makeEntry(page * 1000, request.connectionId)],
           total: 500,
-          page,
+          page: page,
           pageSize: 50,
         }
       })
@@ -266,7 +266,7 @@ describe('useHistoryStore', () => {
       await older
 
       const state = useHistoryStore.getState()
-      expect(state.entriesByConnection['conn-1'].map((e) => e.id)).toEqual([2])
+      expect(state.entriesByConnection['conn-1'].map((entry) => entry.id)).toEqual([2])
       expect(state.searchByConnection['conn-1']).toBe('new')
       expect(state.isLoadingByConnection['conn-1']).toBe(false)
     })

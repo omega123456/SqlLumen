@@ -19,6 +19,7 @@ const EXPECTED_DATA_FILES = [
   'src/tests/playwright-fixtures/**',
 ]
 const CONSOLE_SINK_FILES = ['src/lib/app-log-commands.ts']
+const TEST_CONSOLE_SINK_FILES = ['src/tests/setup.ts']
 const MODULE_CSS_IMPORT_PATTERN = '**/*.module.css'
 const MODULE_CSS_MESSAGE =
   'CSS Modules are not allowed; style with Tailwind utilities (see the Styling constraint in CLAUDE.md)'
@@ -141,11 +142,12 @@ const CONFORMANCE_RULE_SCOPES = [
 
 export const TEST_CONFORMANCE_RULE_SCOPES = [
   {
-    files: [],
+    files: TEST_CODE_FILES,
+    ignores: TEST_CONSOLE_SINK_FILES,
     rules: { 'no-console': 'error' },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'id-length': ID_LENGTH_SETTING },
   },
   {
@@ -157,7 +159,7 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'object-shorthand': ['error', 'consistent'] },
   },
   {
@@ -181,7 +183,7 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     rules: { 'max-params': ['error', MAXIMUM_PARAMETERS] },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { '@typescript-eslint/no-unnecessary-type-assertion': 'error' },
   },
   {

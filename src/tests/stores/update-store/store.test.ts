@@ -19,7 +19,7 @@ type MockProgressEvent =
 function makeAvailableUpdateMetadata(version = '2.0.0') {
   return {
     rid: 101,
-    version,
+    version: version,
     currentVersion: '1.0.0',
     date: '2026-05-17T12:00:00.000Z',
     body: `Release ${version}`,
@@ -253,9 +253,9 @@ describe('useUpdateStore', () => {
       expect(useUpdateStore.getState()).toMatchObject({
         status: 'ready-to-finish',
         currentPlatform: platform,
-        readyToFinishAction,
-        readyToFinishCta,
-        readyToFinishMessage,
+        readyToFinishAction: readyToFinishAction,
+        readyToFinishCta: readyToFinishCta,
+        readyToFinishMessage: readyToFinishMessage,
         availableVersion: version,
         downloadProgress: 100,
         errorMessage: null,
@@ -481,9 +481,9 @@ describe('useUpdateStore', () => {
 
       expect(useUpdateStore.getState()).toMatchObject({
         currentPlatform: platform,
-        readyToFinishAction,
-        readyToFinishCta,
-        readyToFinishMessage,
+        readyToFinishAction: readyToFinishAction,
+        readyToFinishCta: readyToFinishCta,
+        readyToFinishMessage: readyToFinishMessage,
       })
     }
   )

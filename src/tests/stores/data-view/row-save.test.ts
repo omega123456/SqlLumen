@@ -11,7 +11,7 @@ import {
   aliceBobExecuteQueryResult,
   beginEditingFirstRow,
   executeAndAnalyze,
-  flushMicrotasks,
+  flushPendingCallbacks,
   mockBlobEnvelope,
   mockJoinAnalyzeResult,
   mockNaturalAnalyzeResult,
@@ -142,7 +142,7 @@ describe('saveCurrentRow', () => {
         TEST_TAB_ID,
         'SELECT users.id AS user_id, users.name, users.email, orders.id AS order_id, orders.total FROM users JOIN orders ON users.id = orders.user_id'
       )
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
     useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, 5)
@@ -371,7 +371,7 @@ describe('saveCurrentRow', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM projects')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore
       .getState()
       .setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.projects')
@@ -511,7 +511,7 @@ describe('saveCurrentRow', () => {
     useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     const savePromise = useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM users WHERE id = 9')

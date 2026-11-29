@@ -13,15 +13,15 @@ const CONN = TEST_CONNECTION_ID
 const SESSION = 'session-1'
 
 function makeRows(count: number): ProcessRow[] {
-  return Array.from({ length: count }, (_, i) => ({
-    id: i + 1,
+  return Array.from({ length: count }, (_, rowIndex) => ({
+    id: rowIndex + 1,
     user: 'root',
     host: 'localhost',
     db: 'mydb',
     command: 'Query',
-    time: i,
+    time: rowIndex,
     state: 'executing',
-    info: `SELECT ${i}`,
+    info: `SELECT ${rowIndex}`,
   }))
 }
 
@@ -457,7 +457,7 @@ describe('processlist-store', () => {
       await fetchPromise
 
       expect(useProcessListStore.getState().fetchErrorByConnection[CONN]).toBeUndefined()
-      expect(useToastStore.getState().toasts.some((t) => t.variant === 'error')).toBe(false)
+      expect(useToastStore.getState().toasts.some((toast) => toast.variant === 'error')).toBe(false)
     })
   })
 })

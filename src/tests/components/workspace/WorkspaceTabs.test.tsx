@@ -136,7 +136,7 @@ describe('WorkspaceTabs', () => {
     useWorkspaceStore.getState().openHistoryTab('conn-1', true)
     openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    const historyTab = tabs.find((t) => t.type === 'history')
+    const historyTab = tabs.find((tab) => tab.type === 'history')
     expect(historyTab).toBeDefined()
 
     render(<WorkspaceTabs connectionId="conn-1" />)
@@ -147,7 +147,7 @@ describe('WorkspaceTabs', () => {
 
     expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(2)
     expect(
-      useWorkspaceStore.getState().tabsByConnection['conn-1'].some((t) => t.type === 'history')
+      useWorkspaceStore.getState().tabsByConnection['conn-1'].some((tab) => tab.type === 'history')
     ).toBe(true)
   })
 
@@ -155,7 +155,7 @@ describe('WorkspaceTabs', () => {
     useWorkspaceStore.getState().openProcessListTab('conn-1')
     openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    const processListTab = tabs.find((t) => t.type === 'processlist')
+    const processListTab = tabs.find((tab) => tab.type === 'processlist')
     expect(processListTab).toBeDefined()
 
     render(<WorkspaceTabs connectionId="conn-1" />)
@@ -165,7 +165,9 @@ describe('WorkspaceTabs', () => {
     })
 
     expect(
-      useWorkspaceStore.getState().tabsByConnection['conn-1'].some((t) => t.type === 'processlist')
+      useWorkspaceStore
+        .getState()
+        .tabsByConnection['conn-1'].some((tab) => tab.type === 'processlist')
     ).toBe(true)
   })
 
@@ -764,7 +766,9 @@ describe('WorkspaceTabs', () => {
     await user.clear(renameInput)
     await user.type(renameInput, 'Revenue-Query{Enter}')
 
-    const tab = useWorkspaceStore.getState().tabsByConnection['conn-1'].find((t) => t.id === tabId)
+    const tab = useWorkspaceStore
+      .getState()
+      .tabsByConnection['conn-1'].find((item) => item.id === tabId)
     expect(tab?.label).toBe('Revenue-Query')
     expect(screen.getByText('Revenue-Query')).toBeInTheDocument()
   })
@@ -894,7 +898,7 @@ describe('WorkspaceTabs', () => {
     useWorkspaceStore.getState().openQueryTab('conn-1', 'Q4')
     render(<WorkspaceTabs connectionId="conn-1" />)
     const openTabIds = () =>
-      useWorkspaceStore.getState().tabsByConnection['conn-1'].map((t) => t.id)
+      useWorkspaceStore.getState().tabsByConnection['conn-1'].map((tab) => tab.id)
 
     fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${q2}`), { clientX: 120, clientY: 120 })
     await user.click(screen.getByTestId('tab-context-menu-item-close-right'))
@@ -1048,13 +1052,13 @@ import { WorkspaceTabRail } from '../../../components/workspace/WorkspaceTabRail
 
 describe('WorkspaceTabRail — filtered visible group rendering', () => {
   it('renders only the tabs passed in the visible group', () => {
-    const q1 = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
     useWorkspaceStore.getState().openQueryTab('conn-1', 'Q2')
     openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const allTabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
     // Only pass the first tab (Q1) as the visible group
-    const visibleGroup = allTabs.filter((t) => t.id === q1)
-    const allMovableTabIds = allTabs.map((t) => t.id)
+    const visibleGroup = allTabs.filter((tab) => tab.id === firstQueryTabId)
+    const allMovableTabIds = allTabs.map((tab) => tab.id)
 
     render(
       <WorkspaceTabRail
@@ -1072,29 +1076,29 @@ describe('WorkspaceTabRail — filtered visible group rendering', () => {
 
   it('activates a tab in a filtered visible group', async () => {
     const user = userEvent.setup()
-    const q1 = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
-    const q2 = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q2')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q2')
     const allTabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    const allMovableTabIds = allTabs.map((t) => t.id)
+    const allMovableTabIds = allTabs.map((tab) => tab.id)
 
     render(
       <WorkspaceTabRail
         connectionId="conn-1"
         tabs={allTabs}
         allMovableTabIds={allMovableTabIds}
-        activeTabId={q2}
+        activeTabId={secondQueryTabId}
       />
     )
 
     await user.click(screen.getByText('Q1'))
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(q1)
+    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(firstQueryTabId)
   })
 
   it('closing a tab in a visible group removes it from the store', async () => {
     const user = userEvent.setup()
     useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
     const allTabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    const allMovableTabIds = allTabs.map((t) => t.id)
+    const allMovableTabIds = allTabs.map((tab) => tab.id)
 
     render(
       <WorkspaceTabRail
@@ -1120,14 +1124,14 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
    * insertIndex=0 (before A in the movable list), giving result [C, A, B, D].
    */
   it('reordering in a filtered subset does not disturb tabs outside the visible group', () => {
-    const a = useWorkspaceStore.getState().openQueryTab('conn-1', 'A')
-    const b = useWorkspaceStore.getState().openQueryTab('conn-1', 'B')
-    const c = useWorkspaceStore.getState().openQueryTab('conn-1', 'C')
-    const d = useWorkspaceStore.getState().openQueryTab('conn-1', 'D')
+    const tabAId = useWorkspaceStore.getState().openQueryTab('conn-1', 'A')
+    const tabBId = useWorkspaceStore.getState().openQueryTab('conn-1', 'B')
+    const tabCId = useWorkspaceStore.getState().openQueryTab('conn-1', 'C')
+    const tabDId = useWorkspaceStore.getState().openQueryTab('conn-1', 'D')
     const allTabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    const allMovableTabIds = [a, b, c, d]
+    const allMovableTabIds = [tabAId, tabBId, tabCId, tabDId]
     // Visible group contains only A and C
-    const visibleGroup = allTabs.filter((t) => t.id === a || t.id === c)
+    const visibleGroup = allTabs.filter((tab) => tab.id === tabAId || tab.id === tabCId)
 
     render(
       <WorkspaceTabRail
@@ -1138,8 +1142,8 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       />
     )
 
-    const draggingTab = screen.getByTestId(`workspace-tab-${c}`)
-    const targetTab = screen.getByTestId(`workspace-tab-${a}`)
+    const draggingTab = screen.getByTestId(`workspace-tab-${tabCId}`)
+    const targetTab = screen.getByTestId(`workspace-tab-${tabAId}`)
 
     vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
       domRect({ left: 100, top: 0, width: 100, height: 30 })
@@ -1152,18 +1156,20 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
 
     const ordered = useWorkspaceStore.getState().tabsByConnection['conn-1']
     // C moved before A; B and D should remain in their original relative positions
-    const movableOrder = ordered.filter((t) => [a, b, c, d].includes(t.id)).map((t) => t.id)
-    expect(movableOrder).toEqual([c, a, b, d])
+    const movableOrder = ordered
+      .filter((tab) => [tabAId, tabBId, tabCId, tabDId].includes(tab.id))
+      .map((tab) => tab.id)
+    expect(movableOrder).toEqual([tabCId, tabAId, tabBId, tabDId])
   })
 
   it('reordering to end of visible subset inserts after last visible tab in full list', () => {
-    const a = useWorkspaceStore.getState().openQueryTab('conn-1', 'A')
-    const b = useWorkspaceStore.getState().openQueryTab('conn-1', 'B')
-    const c = useWorkspaceStore.getState().openQueryTab('conn-1', 'C')
+    const tabAId = useWorkspaceStore.getState().openQueryTab('conn-1', 'A')
+    const tabBId = useWorkspaceStore.getState().openQueryTab('conn-1', 'B')
+    const tabCId = useWorkspaceStore.getState().openQueryTab('conn-1', 'C')
     const allTabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    const allMovableTabIds = [a, b, c]
+    const allMovableTabIds = [tabAId, tabBId, tabCId]
     // Visible group contains only A and B; C is outside the visible group
-    const visibleGroup = allTabs.filter((t) => t.id === a || t.id === b)
+    const visibleGroup = allTabs.filter((tab) => tab.id === tabAId || tab.id === tabBId)
 
     render(
       <WorkspaceTabRail
@@ -1174,8 +1180,8 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       />
     )
 
-    const draggingTab = screen.getByTestId(`workspace-tab-${a}`)
-    const targetTab = screen.getByTestId(`workspace-tab-${b}`)
+    const draggingTab = screen.getByTestId(`workspace-tab-${tabAId}`)
+    const targetTab = screen.getByTestId(`workspace-tab-${tabBId}`)
 
     vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
       domRect({ left: 200, top: 0, width: 100, height: 30 })
@@ -1188,20 +1194,22 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     fireEvent.pointerUp(window, { clientX: 270, clientY: 15 })
 
     const ordered = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    const movableOrder = ordered.filter((t) => [a, b, c].includes(t.id)).map((t) => t.id)
+    const movableOrder = ordered
+      .filter((tab) => [tabAId, tabBId, tabCId].includes(tab.id))
+      .map((tab) => tab.id)
     // A moved after B; C stays after B
-    expect(movableOrder).toEqual([b, a, c])
+    expect(movableOrder).toEqual([tabBId, tabAId, tabCId])
   })
 
   it('calls onRequestReorderTab with full-list insert index when reordering in subset', () => {
     const onRequestReorderTab = vi.fn()
-    const a = useWorkspaceStore.getState().openQueryTab('conn-1', 'A')
-    const b = useWorkspaceStore.getState().openQueryTab('conn-1', 'B')
-    const c = useWorkspaceStore.getState().openQueryTab('conn-1', 'C')
+    const tabAId = useWorkspaceStore.getState().openQueryTab('conn-1', 'A')
+    const tabBId = useWorkspaceStore.getState().openQueryTab('conn-1', 'B')
+    const tabCId = useWorkspaceStore.getState().openQueryTab('conn-1', 'C')
     const allTabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
     // Visible group: A and C; B is outside the group
-    const visibleGroup = allTabs.filter((t) => t.id === a || t.id === c)
-    const allMovableTabIds = [a, b, c]
+    const visibleGroup = allTabs.filter((tab) => tab.id === tabAId || tab.id === tabCId)
+    const allMovableTabIds = [tabAId, tabBId, tabCId]
 
     render(
       <WorkspaceTabRail
@@ -1213,8 +1221,8 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       />
     )
 
-    const draggingTab = screen.getByTestId(`workspace-tab-${c}`)
-    const targetTab = screen.getByTestId(`workspace-tab-${a}`)
+    const draggingTab = screen.getByTestId(`workspace-tab-${tabCId}`)
+    const targetTab = screen.getByTestId(`workspace-tab-${tabAId}`)
 
     vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
       domRect({ left: 100, top: 0, width: 100, height: 30 })
@@ -1225,7 +1233,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     fireEvent.pointerMove(window, { clientX: 130, clientY: 15 })
     fireEvent.pointerUp(window, { clientX: 130, clientY: 15 })
 
-    expect(onRequestReorderTab).toHaveBeenCalledWith(c, 0)
+    expect(onRequestReorderTab).toHaveBeenCalledWith(tabCId, 0)
   })
 
   describe('Reveal in object browser', () => {

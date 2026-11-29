@@ -16,11 +16,11 @@ describe('resolveQueryResultColumns', () => {
     ]
 
     const [resolved] = resolveQueryResultColumns({
-      resultColumns,
+      resultColumns: resultColumns,
       editMode: 'db.users',
       editableColumnMap: new Map([[0, true]]),
       editTableColumns: [],
-      editForeignKeys,
+      editForeignKeys: editForeignKeys,
       editColumnBindings: new Map(),
     })
 

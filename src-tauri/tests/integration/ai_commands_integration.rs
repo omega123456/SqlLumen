@@ -688,10 +688,10 @@ async fn query_expand_disables_reasoning_on_request() {
 
     // Verify the actual request body contained /no_think in the last user message
     // but NOT in the system prompt. We replay via a second request to a capturing mock.
-    let server2 = MockServer::start().await;
+    let captured_server = MockServer::start().await;
 
     mount_json(
-        &server2,
+        &captured_server,
         CHAT_COMPLETIONS_PATH,
         serde_json::json!({
             "choices": [{ "message": { "role": "assistant", "content": "ok2" } }]
@@ -699,13 +699,14 @@ async fn query_expand_disables_reasoning_on_request() {
     )
     .await;
 
-    let state2 = common::test_app_state();
-    let req2 = find_active_users_request(server_endpoint(&server2, API_BASE_PATH));
+    let captured_state = common::test_app_state();
+    let captured_request =
+        find_active_users_request(server_endpoint(&captured_server, API_BASE_PATH));
 
-    let _ = ai_query_expand_impl(&state2, req2).await;
+    let _ = ai_query_expand_impl(&captured_state, captured_request).await;
 
     // Check captured requests
-    let requests = server2.received_requests().await.unwrap();
+    let requests = captured_server.received_requests().await.unwrap();
     assert!(
         !requests.is_empty(),
         "should have received at least one request"

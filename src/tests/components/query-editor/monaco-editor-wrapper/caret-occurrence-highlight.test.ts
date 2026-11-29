@@ -120,7 +120,11 @@ describe('bindCaretOccurrenceHighlight', () => {
       getSelection: () => createSelection({ line: 1, startColumn: 9, endColumn: 9 }),
       getOption: () => WORD_SEPARATORS,
     }
-    return { editor: editor as unknown as StandaloneEditor, decorations, listeners }
+    return {
+      editor: editor as unknown as StandaloneEditor,
+      decorations: decorations,
+      listeners: listeners,
+    }
   }
 
   const monacoInstance = {

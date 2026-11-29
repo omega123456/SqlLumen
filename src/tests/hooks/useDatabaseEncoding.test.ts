@@ -105,7 +105,9 @@ describe('useDatabaseEncoding', () => {
     })
 
     expect(result.current.filteredCollations).toHaveLength(2)
-    expect(result.current.filteredCollations.every((c) => c.charset === 'utf8mb4')).toBe(true)
+    expect(
+      result.current.filteredCollations.every((collation) => collation.charset === 'utf8mb4')
+    ).toBe(true)
   })
 
   it('returns all collations when no charset is selected', async () => {
@@ -182,8 +184,11 @@ describe('useDatabaseEncoding', () => {
   })
 
   it('applies initialCharset/initialCollation when they change', async () => {
-    const { result, rerender } = renderHook(
-      ({ charset, collation }: { charset?: string; collation?: string }) =>
+    const { result, rerender } = renderHook<
+      ReturnType<typeof useDatabaseEncoding>,
+      { charset?: string; collation?: string }
+    >(
+      ({ charset, collation }) =>
         useDatabaseEncoding({
           connectionId: 'conn-1',
           isOpen: true,
@@ -191,10 +196,7 @@ describe('useDatabaseEncoding', () => {
           initialCollation: collation,
         }),
       {
-        initialProps: { charset: undefined, collation: undefined } as {
-          charset?: string
-          collation?: string
-        },
+        initialProps: { charset: undefined, collation: undefined },
       }
     )
 

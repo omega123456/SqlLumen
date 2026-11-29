@@ -34,7 +34,7 @@ describe('RenameDialog', () => {
 
   it('input pre-filled with current name', () => {
     render(<RenameDialog {...defaultProps} />)
-    const input = screen.getByTestId('rename-name-input') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('rename-name-input')
     expect(input.value).toBe('users')
   })
 

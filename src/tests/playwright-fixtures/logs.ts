@@ -47,10 +47,10 @@ function buildDefaultLogEntries(): LogEntry[] {
 
     return {
       id: index + 1,
-      timestamp,
+      timestamp: timestamp,
       level: levelToName(level),
       target: index % 2 === 0 ? 'sqllumen::logging::writer' : 'sqllumen::mysql::query_log',
-      message,
+      message: message,
     }
   })
 }
@@ -75,7 +75,7 @@ export function getLogsPageFixture(page: number, level: LogLevelFilter): LogPage
 
   return {
     entries: filteredEntries.slice(startIndex, startIndex + LOG_PAGE_SIZE),
-    total,
+    total: total,
     page: normalizedPage,
     pageSize: LOG_PAGE_SIZE,
   }

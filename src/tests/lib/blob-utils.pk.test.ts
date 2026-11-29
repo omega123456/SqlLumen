@@ -11,7 +11,7 @@ import type { BlobEnvelope, TableDataColumnMeta } from '../../types/schema'
 
 function column(name: string, isBinary: boolean): TableDataColumnMeta {
   return {
-    name,
+    name: name,
     dataType: isBinary ? 'varbinary' : 'int',
     isBooleanAlias: false,
     isNullable: false,
@@ -19,7 +19,7 @@ function column(name: string, isBinary: boolean): TableDataColumnMeta {
     isUniqueKey: false,
     hasDefault: false,
     columnDefault: null,
-    isBinary,
+    isBinary: isBinary,
     isAutoIncrement: false,
   }
 }

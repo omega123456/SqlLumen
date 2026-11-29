@@ -247,9 +247,9 @@ describe('SqlDumpDialog', () => {
       const testDbEntries = tables.test_db
       expect(testDbEntries).toHaveLength(3)
       // Find specific entries by name
-      const usersEntry = testDbEntries.find((e) => e.name === 'users')
-      const ordersEntry = testDbEntries.find((e) => e.name === 'orders')
-      const viewEntry = testDbEntries.find((e) => e.name === 'user_stats_view')
+      const usersEntry = testDbEntries.find((entry) => entry.name === 'users')
+      const ordersEntry = testDbEntries.find((entry) => entry.name === 'orders')
+      const viewEntry = testDbEntries.find((entry) => entry.name === 'user_stats_view')
       expect(usersEntry).toEqual({ name: 'users', objectType: 'table' })
       expect(ordersEntry).toEqual({ name: 'orders', objectType: 'table' })
       expect(viewEntry).toEqual({ name: 'user_stats_view', objectType: 'view' })
@@ -380,7 +380,7 @@ describe('SqlDumpDialog', () => {
     await user.click(screen.getByTestId('dump-browse-button'))
 
     await waitFor(() => {
-      const input = screen.getByTestId('dump-file-path-input') as HTMLInputElement
+      const input = screen.getByTestId<HTMLInputElement>('dump-file-path-input')
       expect(input.value).toBe('/mock/path/dump.sql')
     })
   })

@@ -21,7 +21,7 @@ function isFilteredActNoise(value: unknown): value is string {
 }
 const originalConsoleError = console.error
 console.error = (...args: Parameters<typeof console.error>) => {
-  if (args.some((a) => isFilteredActNoise(a))) {
+  if (args.some((argument) => isFilteredActNoise(argument))) {
     return
   }
   originalConsoleError.apply(console, args)
@@ -50,7 +50,7 @@ function invokeWriteCompletion(
 
 // Under v8 coverage, some act() warnings still reach stderr; filter the same lines as console.error above.
 const originalStderrWrite = process.stderr.write.bind(process.stderr)
-process.stderr.write = ((
+process.stderr.write = (
   chunk: string | Uint8Array,
   encoding?: BufferEncoding | StderrCallback,
   callback?: StderrCallback
@@ -63,7 +63,7 @@ process.stderr.write = ((
     return originalStderrWrite(chunk, encoding)
   }
   return originalStderrWrite(chunk, encoding, callback)
-}) as typeof process.stderr.write
+}
 
 // Register IPC mock hooks (beforeEach + afterEach) for all tests.
 setupIpc()
@@ -320,7 +320,7 @@ vi.mock('@monaco-editor/react', async () => {
       if (editorRef.current === null) {
         const ref: EditorRef = {
           _model: null,
-          setModel(model: MockModel) {
+          setModel: (model: MockModel) => {
             ref._model = model
           },
           onDidUpdateDiff: vi.fn(() => ({ dispose: vi.fn() })),
@@ -365,7 +365,7 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof globalThis.ResizeObserver
+  }
 }
 
 // Polyfill matchMedia for jsdom (needed by theme store)

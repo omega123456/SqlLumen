@@ -66,7 +66,7 @@ describe('LogViewer', () => {
           },
         ],
         total: 60,
-        page,
+        page: page,
         pageSize: 20,
       }
     })
@@ -168,7 +168,7 @@ describe('LogViewer', () => {
           },
         ],
         total: 60,
-        page,
+        page: page,
         pageSize: 20,
       }
     })

@@ -232,7 +232,9 @@ test.describe('Monaco SQL autocomplete', () => {
     // Monaco renders suggestions as role="option" elements with aria-label.
     const optionLabels = await suggestWidget
       .locator('.monaco-list-row')
-      .evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label') ?? r.textContent ?? ''))
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute('aria-label') ?? row.textContent ?? '')
+      )
 
     // Columns from users table in the mock: id, name, email, status, created_at
     const columnNames = ['id', 'name', 'email', 'status', 'created_at']
@@ -287,7 +289,9 @@ test.describe('Monaco SQL autocomplete', () => {
 
     const optionLabels = await suggestWidget
       .locator('.monaco-list-row')
-      .evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label') ?? r.textContent ?? ''))
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute('aria-label') ?? row.textContent ?? '')
+      )
 
     const databaseNames = ['ecommerce_db', 'analytics_db', 'staging_db']
     const keywordNames = ['SELECT', 'FROM', 'WHERE', 'ORDER', 'GROUP', 'LIMIT']
@@ -374,7 +378,9 @@ test.describe('Monaco SQL autocomplete', () => {
 
     const optionLabels = await suggestWidget
       .locator('.monaco-list-row')
-      .evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label') ?? r.textContent ?? ''))
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute('aria-label') ?? row.textContent ?? '')
+      )
 
     const firstSchemaIndex = optionLabels.findIndex((label) =>
       ['analytics_db', 'events'].some((name) => label.toLowerCase().includes(name.toLowerCase()))

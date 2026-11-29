@@ -58,7 +58,7 @@ export function getSavedMemoryFixture(args: Partial<SaveMemoryRequest> | undefin
   const scope = args?.scope ?? 'connection'
   return {
     id: 1,
-    scope,
+    scope: scope,
     connectionId: scope === 'connection' ? PLAYWRIGHT_MOCK_CONNECTION_ID : null,
     groupId: scope === 'group' ? 'grp-playwright-1' : null,
     content: String(args?.content ?? ''),
@@ -72,7 +72,7 @@ export function getMovedMemoryFixture(args: Partial<MoveMemoryRequest> | undefin
   const scope = args?.toScope ?? 'connection'
   return {
     id: 99,
-    scope,
+    scope: scope,
     connectionId: scope === 'connection' ? String(args?.toConnectionId ?? '') || null : null,
     groupId: scope === 'group' ? String(args?.toGroupId ?? '') || null : null,
     content: 'moved memory',

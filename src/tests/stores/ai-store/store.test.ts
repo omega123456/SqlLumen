@@ -296,7 +296,9 @@ describe('useAiStore', () => {
       expect(queries).toContain('search query 2')
       expect(queries).toContain('search query 3')
       expect(queries).toContain('SELECT * FROM users') // HyDE
-      expect(queries.some((q: string) => q.includes('users') && q.includes('orders'))).toBe(true) // entities
+      expect(
+        queries.some((query: string) => query.includes('users') && query.includes('orders'))
+      ).toBe(true) // entities
       expect(queries.length).toBeLessThanOrEqual(8) // max queries default
     })
 
@@ -324,9 +326,9 @@ describe('useAiStore', () => {
       expect(hints.editorTables).toBeDefined()
       expect(Array.isArray(hints.editorTables)).toBe(true)
       // Should contain orders table extracted from the attached SQL
-      expect(hints.editorTables.some((t: { tableName: string }) => t.tableName === 'orders')).toBe(
-        true
-      )
+      expect(
+        hints.editorTables.some((table: { tableName: string }) => table.tableName === 'orders')
+      ).toBe(true)
       expect(hints.recentTables).toBeDefined()
       expect(hints.acceptedTables).toBeDefined()
     })
@@ -357,7 +359,7 @@ describe('useAiStore', () => {
       const hints = mockSemanticSearch.mock.calls[0][2]
       expect(hints).toBeDefined()
       expect(
-        hints.recentTables.some((t: { tableName: string }) => t.tableName === 'customers')
+        hints.recentTables.some((table: { tableName: string }) => table.tableName === 'customers')
       ).toBe(true)
     })
 
@@ -488,7 +490,7 @@ describe('useAiStore', () => {
       expect(mockSemanticSearch).toHaveBeenCalledTimes(2)
       // Only 1 schema-context message (from first turn) — second turn's results are all dupes
       const schemaContextMessages = getTab('tab-1')!.messages.filter(
-        (m) => m.kind === 'schema-context'
+        (message) => message.kind === 'schema-context'
       )
       expect(schemaContextMessages).toHaveLength(1)
     })
@@ -542,7 +544,7 @@ describe('useAiStore', () => {
       expect(mockSemanticSearch).toHaveBeenCalledTimes(2)
       // Should have 2 schema-context messages — one from each turn
       const schemaContextMessages = getTab('tab-1')!.messages.filter(
-        (m) => m.kind === 'schema-context'
+        (message) => message.kind === 'schema-context'
       )
       expect(schemaContextMessages).toHaveLength(2)
       expect(schemaContextMessages[1].content).toContain('CREATE TABLE `testdb`.`orders`')
@@ -602,7 +604,7 @@ describe('useAiStore', () => {
 
       expect(mockSemanticSearch).toHaveBeenCalledTimes(2)
       const schemaContextMessages = getTab('tab-1')!.messages.filter(
-        (m) => m.kind === 'schema-context'
+        (message) => message.kind === 'schema-context'
       )
       expect(schemaContextMessages).toHaveLength(2)
       expect(schemaContextMessages[1].content).toContain('CREATE TABLE `testdb`.`orders`')
@@ -935,18 +937,20 @@ describe('useAiStore', () => {
         expect(getTab('tab-1')!._unlisten).toEqual(expect.any(Function))
       })
 
-      await ipc.emit('ai-stream-chunk', { streamId, content: 'Hello ', kind: 'content' })
-      await ipc.emit('ai-stream-chunk', { streamId, content: 'world!', kind: 'content' })
+      await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Hello ', kind: 'content' })
+      await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'world!', kind: 'content' })
 
-      const tab1 = getTab('tab-1')!
-      const assistantMsg = tab1.messages.find((m) => m.role === 'assistant')
-      expect(assistantMsg).toBeDefined()
-      expect(assistantMsg!.content).toBe('Hello world!')
-      expect(tab1.isGenerating).toBe(true)
+      const tabBeforeDone = getTab('tab-1')!
+      const assistantMessage = tabBeforeDone.messages.find(
+        (message) => message.role === 'assistant'
+      )
+      expect(assistantMessage).toBeDefined()
+      expect(assistantMessage!.content).toBe('Hello world!')
+      expect(tabBeforeDone.isGenerating).toBe(true)
 
-      await ipc.emit('ai-stream-done', { streamId, transport: 'chat_completions' })
-      const tab2 = getTab('tab-1')!
-      expect(tab2.isGenerating).toBe(false)
+      await ipc.emit('ai-stream-done', { streamId: streamId, transport: 'chat_completions' })
+      const tabAfterDone = getTab('tab-1')!
+      expect(tabAfterDone.isGenerating).toBe(false)
     })
 
     it('stream listeners continue to accumulate tokens when no UI is subscribed (store ownership)', async () => {
@@ -959,13 +963,13 @@ describe('useAiStore', () => {
         expect(getTab('tab-1')!._unlisten).toEqual(expect.any(Function))
       })
 
-      await ipc.emit('ai-stream-chunk', { streamId, content: 'Token1 ', kind: 'content' })
-      await ipc.emit('ai-stream-chunk', { streamId, content: 'Token2 ', kind: 'content' })
-      await ipc.emit('ai-stream-chunk', { streamId, content: 'Token3', kind: 'content' })
+      await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Token1 ', kind: 'content' })
+      await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Token2 ', kind: 'content' })
+      await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Token3', kind: 'content' })
 
       // Read state directly (no React subscriber needed)
       const tab = getTab('tab-1')!
-      const assistantMsg = tab.messages.find((m) => m.role === 'assistant')
+      const assistantMsg = tab.messages.find((message) => message.role === 'assistant')
       expect(assistantMsg).toBeDefined()
       expect(assistantMsg!.content).toBe('Token1 Token2 Token3')
     })
@@ -989,14 +993,14 @@ describe('useAiStore', () => {
 
       const params = mockSendAiChat.mock.calls[0][0]
       const systemMessages = params.messages.filter(
-        (m: { role: string; content: string }) => m.role === 'system'
+        (message: { role: string; content: string }) => message.role === 'system'
       )
       expect(systemMessages).toHaveLength(1)
 
       // Should have: base system, schema context, attached context, user messages
       const contextMsg = params.messages.find(
-        (m: { role: string; content: string }) =>
-          m.role === 'user' && m.content.includes('SELECT * FROM users WHERE id = 1')
+        (message: { role: string; content: string }) =>
+          message.role === 'user' && message.content.includes('SELECT * FROM users WHERE id = 1')
       )
       expect(contextMsg).toBeDefined()
       expect(contextMsg.content).toContain('The following SQL statement is the context')
@@ -1078,8 +1082,9 @@ describe('useAiStore', () => {
 
       const params = mockSendAiChat.mock.calls[0][0]
       const contextMsg = params.messages.find(
-        (m: { role: string; content: string }) =>
-          m.role === 'user' && m.content.includes('The following SQL statement is the context')
+        (message: { role: string; content: string }) =>
+          message.role === 'user' &&
+          message.content.includes('The following SQL statement is the context')
       )
       expect(contextMsg).toBeUndefined()
     })
@@ -1087,7 +1092,7 @@ describe('useAiStore', () => {
     it('aborts stream setup if cancelled during schema retrieval', async () => {
       // Make semantic search take a bit of time
       mockSemanticSearch.mockImplementationOnce(
-        () => new Promise((r) => setTimeout(() => r([]), 50))
+        () => new Promise((resolve) => setTimeout(() => resolve([]), 50))
       )
 
       useAiStore
@@ -1098,7 +1103,7 @@ describe('useAiStore', () => {
       useAiStore.getState().cancelStream('tab-1')
 
       // Wait for the async path to try to complete
-      await new Promise((r) => setTimeout(r, 100))
+      await new Promise((resolve) => setTimeout(resolve, 100))
 
       // sendAiChat should NOT have been called because the stream was cancelled
       expect(mockSendAiChat).not.toHaveBeenCalled()
@@ -1159,7 +1164,7 @@ describe('useAiStore', () => {
 
       // The system message should not contain any schema DDL
       const tab = getTab('tab-1')!
-      const systemMsg = tab.messages.find((m) => m.role === 'system')
+      const systemMsg = tab.messages.find((message) => message.role === 'system')
       expect(systemMsg).toBeDefined()
       // Since retrieval failed, schema DDL should be empty
       expect(systemMsg!.content).not.toContain('Database schema:')
@@ -1213,7 +1218,7 @@ describe('useAiStore', () => {
       useAiStore.getState().openPanel('tab-1')
       useAiStore.getState().cancelStream('tab-1')
 
-      await new Promise((r) => setTimeout(r, 10))
+      await new Promise((resolve) => setTimeout(resolve, 10))
       expect(mockCancelAiStream).not.toHaveBeenCalled()
     })
 
@@ -1226,7 +1231,7 @@ describe('useAiStore', () => {
       useAiStore.getState().cancelStream('tab-1')
 
       // Give the fire-and-forget promise a tick
-      await new Promise((r) => setTimeout(r, 10))
+      await new Promise((resolve) => setTimeout(resolve, 10))
 
       // Should not throw, just log
       // State should still be updated
@@ -1243,7 +1248,7 @@ describe('useAiStore', () => {
       const streamId = getTab('tab-1')!.activeStreamId!
       useAiStore.getState().onStreamChunk('tab-1', streamId, { content: 'Hello', kind: 'content' })
       const tab = getTab('tab-1')!
-      const assistantMsg = tab.messages.find((m) => m.role === 'assistant')
+      const assistantMsg = tab.messages.find((message) => message.role === 'assistant')
       expect(assistantMsg).toBeDefined()
       expect(assistantMsg!.content).toBe('Hello')
       expect(tab.isGenerating).toBe(true)
@@ -1258,7 +1263,7 @@ describe('useAiStore', () => {
       useAiStore.getState().onStreamChunk('tab-1', streamId, { content: 'Hello', kind: 'content' })
       useAiStore.getState().onStreamChunk('tab-1', streamId, { content: ' world', kind: 'content' })
       const tab = getTab('tab-1')!
-      const assistantMsgs = tab.messages.filter((m) => m.role === 'assistant')
+      const assistantMsgs = tab.messages.filter((message) => message.role === 'assistant')
       expect(assistantMsgs).toHaveLength(1)
       expect(assistantMsgs[0].content).toBe('Hello world')
       expect(assistantMsgs[0].thinkingContent).toBeUndefined()
@@ -1273,7 +1278,7 @@ describe('useAiStore', () => {
         kind: 'content',
       })
       const tab = getTab('tab-1')!
-      const assistantMsg = tab.messages.find((m) => m.role === 'assistant')
+      const assistantMsg = tab.messages.find((message) => message.role === 'assistant')
       expect(assistantMsg).toBeUndefined()
     })
 
@@ -1292,7 +1297,7 @@ describe('useAiStore', () => {
         .getState()
         .onStreamChunk('tab-1', streamId, { content: 'visible', kind: 'content' })
       const tab = getTab('tab-1')!
-      const assistantMsg = tab.messages.find((m) => m.role === 'assistant')
+      const assistantMsg = tab.messages.find((message) => message.role === 'assistant')
       expect(assistantMsg!.thinkingContent).toBe('think1think2')
       expect(assistantMsg!.content).toBe('visible')
     })
@@ -1547,7 +1552,7 @@ describe('useAiStore', () => {
 
       const tab = getTab('tab-1')!
       // The last user message ("World") should be removed and re-added
-      const userMessages = tab.messages.filter((m) => m.role === 'user')
+      const userMessages = tab.messages.filter((message) => message.role === 'user')
       expect(userMessages[userMessages.length - 1].content).toBe('World')
       expect(tab.error).toBeNull()
     })
@@ -1612,7 +1617,7 @@ describe('useAiStore', () => {
         .sendMessage('tab-1', { connectionId: 'conn-1', message: 'Hello', settings: {} })
       useAiStore.getState().cleanupTab('tab-1')
 
-      await new Promise((r) => setTimeout(r, 10))
+      await new Promise((resolve) => setTimeout(resolve, 10))
 
       // Should not throw, just log
       expect(getTab('tab-1')).toBeUndefined()
@@ -1642,8 +1647,9 @@ describe('useAiStore', () => {
 
       const params = mockSendAiChat.mock.calls[0][0]
       const contextMsg = params.messages.find(
-        (m: { role: string; content: string }) =>
-          m.role === 'user' && m.content.includes('The following SQL statement is the context')
+        (message: { role: string; content: string }) =>
+          message.role === 'user' &&
+          message.content.includes('The following SQL statement is the context')
       )
       expect(contextMsg).toBeDefined()
       expect(contextMsg.content).toContain('SELECT id, name FROM users WHERE active = 1')
@@ -1654,7 +1660,7 @@ describe('useAiStore', () => {
       const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
       useAiStore.getState().setAttachedContext('tab-1', {
         sql: 'SELECT * FROM users',
-        range,
+        range: range,
       })
 
       useAiStore.getState().sendMessage('tab-1', {
@@ -1828,11 +1834,15 @@ describe('useAiStore', () => {
         .sendMessage('tab-hdr', { connectionId: 'conn-1', message: 'show tables', settings: {} })
 
       await vi.waitFor(() => {
-        const schemaMsg = getTab('tab-hdr')?.messages.find((m) => m.kind === 'schema-context')
+        const schemaMsg = getTab('tab-hdr')?.messages.find(
+          (message) => message.kind === 'schema-context'
+        )
         expect(schemaMsg).toBeDefined()
       })
 
-      const schemaMsg = getTab('tab-hdr')!.messages.find((m) => m.kind === 'schema-context')!
+      const schemaMsg = getTab('tab-hdr')!.messages.find(
+        (message) => message.kind === 'schema-context'
+      )!
       // Raw DDL only — no headers, no scores, no "Database schema:" wrapper
       expect(schemaMsg.content).not.toContain('## Table')
       expect(schemaMsg.content).not.toContain('## View')
@@ -1874,11 +1884,15 @@ describe('useAiStore', () => {
         .sendMessage('tab-budget', { connectionId: 'conn-1', message: 'show all', settings: {} })
 
       await vi.waitFor(() => {
-        const schemaMsg = getTab('tab-budget')?.messages.find((m) => m.kind === 'schema-context')
+        const schemaMsg = getTab('tab-budget')?.messages.find(
+          (message) => message.kind === 'schema-context'
+        )
         expect(schemaMsg).toBeDefined()
       })
 
-      const ddl = getTab('tab-budget')!.messages.find((m) => m.kind === 'schema-context')!.content
+      const ddl = getTab('tab-budget')!.messages.find(
+        (message) => message.kind === 'schema-context'
+      )!.content
       expect(ddl).toContain('X')
       // Both chunks should be present (both fit in budget)
       const parts = ddl.split('\n\n')
@@ -1927,11 +1941,15 @@ describe('useAiStore', () => {
         .sendMessage('tab-sort', { connectionId: 'conn-1', message: 'show', settings: {} })
 
       await vi.waitFor(() => {
-        const schemaMsg = getTab('tab-sort')?.messages.find((m) => m.kind === 'schema-context')
+        const schemaMsg = getTab('tab-sort')?.messages.find(
+          (message) => message.kind === 'schema-context'
+        )
         expect(schemaMsg).toBeDefined()
       })
 
-      const ddl = getTab('tab-sort')!.messages.find((m) => m.kind === 'schema-context')!.content
+      const ddl = getTab('tab-sort')!.messages.find(
+        (message) => message.kind === 'schema-context'
+      )!.content
       const tableIdx = ddl.indexOf('TABLE users')
       const viewIdx = ddl.indexOf('VIEW vw')
       const procIdx = ddl.indexOf('PROCEDURE proc1')
@@ -1968,8 +1986,10 @@ describe('useAiStore', () => {
       expect(queries).toContain('q1')
       expect(queries).toContain('q2')
       expect(queries).toContain('SELECT u.* FROM users u JOIN orders o ON u.id = o.user_id')
-      expect(queries.some((q: string) => q.includes('users') && q.includes('orders'))).toBe(true)
-      expect(queries.some((q: string) => q.includes('revenue'))).toBe(true)
+      expect(
+        queries.some((query: string) => query.includes('users') && query.includes('orders'))
+      ).toBe(true)
+      expect(queries.some((query: string) => query.includes('revenue'))).toBe(true)
     })
 
     it('parses flat queries-only response (no HyDE/entities)', async () => {
@@ -2379,14 +2399,14 @@ describe('useAiStore', () => {
       })
 
       const tab = getTab('tab-mem-prompt')!
-      const memMsg = tab.messages.find((m) => m.kind === 'memory-context')
+      const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
       expect(memMsg).toBeDefined()
       expect(memMsg!.role).toBe('user')
       expect(memMsg!.content).toContain('## User Notes (from memory)')
       expect(memMsg!.content).toContain('- The users table stores customer data')
       expect(memMsg!.content).toContain('- Orders use soft deletes')
       // Base system prompt should NOT contain memory
-      const baseSystem = tab.messages.find((m) => m.role === 'system' && !m.kind)
+      const baseSystem = tab.messages.find((message) => message.role === 'system' && !message.kind)
       expect(baseSystem!.content).not.toContain('User Notes')
     })
 
@@ -2412,8 +2432,8 @@ describe('useAiStore', () => {
       })
 
       const tab = getTab('tab-mem-order')!
-      const schemaContext = tab.messages.find((m) => m.kind === 'schema-context')!
-      const memContext = tab.messages.find((m) => m.kind === 'memory-context')!
+      const schemaContext = tab.messages.find((message) => message.kind === 'schema-context')!
+      const memContext = tab.messages.find((message) => message.kind === 'memory-context')!
       expect(schemaContext.content).toContain('CREATE TABLE')
       expect(memContext.content).toContain('User Notes')
       expect(tab.messages.indexOf(schemaContext)).toBeLessThan(tab.messages.indexOf(memContext))
@@ -2434,7 +2454,7 @@ describe('useAiStore', () => {
 
       // Should still work, just without memory-context
       const tab = getTab('tab-mem-fail')!
-      const memMsg = tab.messages.find((m) => m.kind === 'memory-context')
+      const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
       expect(memMsg).toBeUndefined()
     })
 
@@ -2452,7 +2472,7 @@ describe('useAiStore', () => {
       })
 
       const tab = getTab('tab-mem-empty')!
-      const memMsg = tab.messages.find((m) => m.kind === 'memory-context')
+      const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
       expect(memMsg).toBeUndefined()
     })
 
@@ -2478,12 +2498,12 @@ describe('useAiStore', () => {
       })
 
       const tab = getTab('tab-mem-cache')!
-      const schemaMsg = tab.messages.find((m) => m.kind === 'schema-context')
+      const schemaMsg = tab.messages.find((message) => message.kind === 'schema-context')
       if (schemaMsg) {
         expect(schemaMsg.content).not.toContain('User Notes')
         expect(schemaMsg.content).not.toContain('Important note')
       }
-      const memMsg = tab.messages.find((m) => m.kind === 'memory-context')
+      const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
       expect(memMsg).toBeDefined()
       expect(memMsg!.content).toContain('Important note')
     })
@@ -2542,7 +2562,7 @@ describe('useAiStore', () => {
 
       const tab1 = getTab('tab-cum')!
       expect(tab1.cumulativeSchemaTokens).toBeGreaterThan(0)
-      expect(tab1.messages.filter((m) => m.kind === 'schema-context')).toHaveLength(1)
+      expect(tab1.messages.filter((message) => message.kind === 'schema-context')).toHaveLength(1)
 
       useAiStore
         .getState()
@@ -2602,7 +2622,9 @@ describe('useAiStore', () => {
       })
 
       const tabFinal = getTab('tab-cum')!
-      const allSchemaContexts = tabFinal.messages.filter((m) => m.kind === 'schema-context')
+      const allSchemaContexts = tabFinal.messages.filter(
+        (message) => message.kind === 'schema-context'
+      )
       expect(allSchemaContexts.length).toBeLessThanOrEqual(2)
       expect(tabFinal.cumulativeSchemaTokens).toBeLessThanOrEqual(30000)
     })
@@ -2749,29 +2771,29 @@ describe('useAiStore', () => {
       }>
 
       // Messages before the retry's user message should not contain turn-2 context
-      const lastUserIdx = retryMessages.map((m) => m.role).lastIndexOf('user')
+      const lastUserIdx = retryMessages.map((message) => message.role).lastIndexOf('user')
       const historyBeforeRetryUser = retryMessages.slice(0, lastUserIdx)
 
       // === Turn-2 schema-context message ABSENT ===
-      const turn2SchemaInHistory = historyBeforeRetryUser.filter((m) =>
-        m.content.includes('CREATE TABLE t2')
+      const turn2SchemaInHistory = historyBeforeRetryUser.filter((message) =>
+        message.content.includes('CREATE TABLE t2')
       )
       expect(turn2SchemaInHistory).toHaveLength(0)
 
       // === Turn-2 memory-context message ABSENT ===
-      const turn2MemoryInHistory = historyBeforeRetryUser.filter((m) =>
-        m.content.includes('Memory turn 2')
+      const turn2MemoryInHistory = historyBeforeRetryUser.filter((message) =>
+        message.content.includes('Memory turn 2')
       )
       expect(turn2MemoryInHistory).toHaveLength(0)
 
       // === Turn-1 context still present in history ===
-      const turn1SchemaInHistory = historyBeforeRetryUser.filter((m) =>
-        m.content.includes('CREATE TABLE t1')
+      const turn1SchemaInHistory = historyBeforeRetryUser.filter((message) =>
+        message.content.includes('CREATE TABLE t1')
       )
       expect(turn1SchemaInHistory.length).toBeGreaterThan(0)
 
-      const turn1MemoryInHistory = historyBeforeRetryUser.filter((m) =>
-        m.content.includes('Memory turn 1')
+      const turn1MemoryInHistory = historyBeforeRetryUser.filter((message) =>
+        message.content.includes('Memory turn 1')
       )
       expect(turn1MemoryInHistory.length).toBeGreaterThan(0)
       expect(turn1MemoryInHistory.length).toBeGreaterThan(0)
@@ -2833,7 +2855,7 @@ describe('useAiStore', () => {
         transport: 'chat_completions',
       })
 
-      const mc1 = getTab('tab-md')!.messages.filter((m) => m.kind === 'memory-context')
+      const mc1 = getTab('tab-md')!.messages.filter((message) => message.kind === 'memory-context')
       expect(mc1).toHaveLength(1)
       expect(mc1[0].memoryIds).toEqual(['connection-1', 'connection-2', 'connection-3'])
 
@@ -2846,7 +2868,9 @@ describe('useAiStore', () => {
         expect(mockSendAiChat).toHaveBeenCalledTimes(2)
       })
 
-      expect(getTab('tab-md')!.messages.filter((m) => m.kind === 'memory-context')).toHaveLength(1)
+      expect(
+        getTab('tab-md')!.messages.filter((message) => message.kind === 'memory-context')
+      ).toHaveLength(1)
 
       useAiStore.getState().onStreamChunk('tab-md', getTab('tab-md')!.activeStreamId!, {
         content: 'A2',
@@ -2876,7 +2900,7 @@ describe('useAiStore', () => {
         expect(mockSendAiChat).toHaveBeenCalledTimes(3)
       })
 
-      const mc3 = getTab('tab-md')!.messages.filter((m) => m.kind === 'memory-context')
+      const mc3 = getTab('tab-md')!.messages.filter((message) => message.kind === 'memory-context')
       expect(mc3).toHaveLength(2)
       expect(mc3[1].memoryIds).toEqual(['connection-4'])
     })
@@ -2922,7 +2946,9 @@ describe('useAiStore', () => {
         expect(mockSendAiChat).toHaveBeenCalledTimes(1)
       })
 
-      const memMsg = getTab('tab-order')!.messages.find((m) => m.kind === 'memory-context')!
+      const memMsg = getTab('tab-order')!.messages.find(
+        (message) => message.kind === 'memory-context'
+      )!
       const globalIdx = memMsg.content.indexOf('Global note')
       const groupIdx = memMsg.content.indexOf('Group note')
       const connIdx = memMsg.content.indexOf('Connection note')
@@ -2961,7 +2987,9 @@ describe('useAiStore', () => {
         expect(mockSendAiChat).toHaveBeenCalledTimes(1)
       })
 
-      const memMsg = getTab('tab-dedup')!.messages.find((m) => m.kind === 'memory-context')!
+      const memMsg = getTab('tab-dedup')!.messages.find(
+        (message) => message.kind === 'memory-context'
+      )!
       expect(memMsg.content).toContain('Global one')
       expect(memMsg.content).toContain('Connection one')
       expect(memMsg.memoryIds).toEqual(['global-1', 'connection-1'])
@@ -3032,7 +3060,7 @@ describe('useAiStore', () => {
 
       // No new schema-context message should be added (dedup — same chunk key)
       const schemaContextMessages = getTab('tab-1')!.messages.filter(
-        (m) => m.kind === 'schema-context'
+        (message) => message.kind === 'schema-context'
       )
       expect(schemaContextMessages).toHaveLength(1)
 
@@ -3113,7 +3141,8 @@ describe('useAiStore', () => {
       // New orders schema-context message appears after the assistant and before the second user message
       const afterPrefix = secondMessages.slice(firstMessages.length)
       const ordersContextIdx = afterPrefix.findIndex(
-        (m) => m.role === 'user' && m.content.includes('CREATE TABLE `testdb`.`orders`')
+        (message) =>
+          message.role === 'user' && message.content.includes('CREATE TABLE `testdb`.`orders`')
       )
       expect(ordersContextIdx).toBeGreaterThan(0) // after assistant
 
@@ -3124,9 +3153,9 @@ describe('useAiStore', () => {
       })
 
       // The old users schema-context content is still present and unchanged
-      expect(secondMessages.some((m) => m.content.includes('CREATE TABLE `testdb`.`users`'))).toBe(
-        true
-      )
+      expect(
+        secondMessages.some((message) => message.content.includes('CREATE TABLE `testdb`.`users`'))
+      ).toBe(true)
     })
 
     it('preserves first request as exact prefix when second turn appends novel memory context', async () => {
@@ -3186,12 +3215,14 @@ describe('useAiStore', () => {
       // Memory-context message appears after the assistant ('First answer') and before the second user message
       const afterPrefix = secondMessages.slice(firstMessages.length)
       const assistantIdx = afterPrefix.findIndex(
-        (m) => m.role === 'assistant' && m.content === 'First answer'
+        (message) => message.role === 'assistant' && message.content === 'First answer'
       )
       const memoryIdx = afterPrefix.findIndex(
-        (m) => m.role === 'user' && m.content.includes('User Notes')
+        (message) => message.role === 'user' && message.content.includes('User Notes')
       )
-      const userIdx = afterPrefix.findIndex((m) => m.role === 'user' && m.content === 'Follow up')
+      const userIdx = afterPrefix.findIndex(
+        (message) => message.role === 'user' && message.content === 'Follow up'
+      )
 
       expect(assistantIdx).toBeGreaterThanOrEqual(0)
       expect(memoryIdx).toBeGreaterThan(assistantIdx)
@@ -3317,7 +3348,9 @@ describe('useAiStore', () => {
         expect(mockSendAiChat).toHaveBeenCalledTimes(1)
       })
 
-      const sysContent = getTab('tab-spi')!.messages.filter((m) => m.role === 'system' && !m.kind)
+      const sysContent = getTab('tab-spi')!.messages.filter(
+        (message) => message.role === 'system' && !message.kind
+      )
       expect(sysContent).toHaveLength(1)
       const content1 = sysContent[0].content
 
@@ -3336,7 +3369,9 @@ describe('useAiStore', () => {
         expect(mockSendAiChat).toHaveBeenCalledTimes(2)
       })
 
-      const sys2 = getTab('tab-spi')!.messages.filter((m) => m.role === 'system' && !m.kind)
+      const sys2 = getTab('tab-spi')!.messages.filter(
+        (message) => message.role === 'system' && !message.kind
+      )
       expect(sys2).toHaveLength(1)
       expect(sys2[0].content).toBe(content1)
 
@@ -3355,7 +3390,9 @@ describe('useAiStore', () => {
         expect(mockSendAiChat).toHaveBeenCalledTimes(3)
       })
 
-      const sys3 = getTab('tab-spi')!.messages.filter((m) => m.role === 'system' && !m.kind)
+      const sys3 = getTab('tab-spi')!.messages.filter(
+        (message) => message.role === 'system' && !message.kind
+      )
       // System prompt should never be modified after first turn
       expect(sys3).toHaveLength(1)
       expect(sys3[0].content).toBe(content1)

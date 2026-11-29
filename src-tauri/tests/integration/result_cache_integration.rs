@@ -16,8 +16,8 @@ fn stub_result(query_id: &str) -> StoredResult {
 
 #[test]
 fn insert_and_get() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -34,8 +34,8 @@ fn insert_and_get() {
 
 #[test]
 fn cache_miss_returns_never_stored() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     assert!(!cache.get("conn1", "tab1").is_available());
     assert!(matches!(
@@ -46,8 +46,8 @@ fn cache_miss_returns_never_stored() {
 
 #[test]
 fn remove_invalidates_entry() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -61,8 +61,8 @@ fn remove_invalidates_entry() {
 
 #[test]
 fn set_ttl_updates_atomic() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     assert_eq!(cache.ttl_seconds(), 1800);
     cache.set_ttl(900);
@@ -71,8 +71,8 @@ fn set_ttl_updates_atomic() {
 
 #[test]
 fn short_ttl_evicts_entry() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -94,8 +94,8 @@ fn short_ttl_evicts_entry() {
 
 #[test]
 fn lru_ordering_reflects_access() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -125,8 +125,8 @@ fn lru_ordering_reflects_access() {
 
 #[test]
 fn lru_remove_cleans_up() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -146,8 +146,8 @@ fn lru_remove_cleans_up() {
 
 #[test]
 fn multiple_entries_tracked_independently() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -172,8 +172,8 @@ fn multiple_entries_tracked_independently() {
 
 #[test]
 fn session_id_is_uuid_v4() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     let id = cache.session_id();
     assert_eq!(id.len(), 36); // UUID v4 standard format
@@ -182,8 +182,8 @@ fn session_id_is_uuid_v4() {
 
 #[test]
 fn spill_dir_returns_configured_path() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let expected = tmp.path().to_path_buf();
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let expected = cache_dir.path().to_path_buf();
     let cache = ResultCache::new_for_test(1800, expected.clone());
 
     assert_eq!(cache.spill_dir(), &expected);
@@ -191,8 +191,8 @@ fn spill_dir_returns_configured_path() {
 
 #[test]
 fn insert_replaces_existing_entry() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -224,8 +224,8 @@ fn versioned_slot(
 
 #[test]
 fn slot_replacement_keeps_the_old_slot_and_refuses_an_overlapped_earlier_replacement() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
     let key = sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1");
     cache.insert(key, vec![stub_result("old")]);
 
@@ -275,8 +275,8 @@ fn sysinfo_snapshot_reports_sane_available_memory() {
 
 #[test]
 fn generation_increments_on_insert() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -337,8 +337,8 @@ fn swap_rows(
 
 #[test]
 fn slot_write_matching_version_swaps_rows_in_place() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -371,8 +371,8 @@ fn slot_write_matching_version_swaps_rows_in_place() {
 
 #[test]
 fn slot_write_on_a_stale_version_is_refused_and_keeps_the_new_result() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
         vec![stub_result_with_rows(
@@ -417,8 +417,8 @@ fn slot_write_on_a_stale_version_is_refused_and_keeps_the_new_result() {
 
 #[test]
 fn slot_write_closure_error_leaves_cache_unchanged() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
         vec![stub_result_with_rows(
@@ -450,8 +450,8 @@ fn slot_write_closure_error_leaves_cache_unchanged() {
 
 #[test]
 fn slot_write_missing_entry_or_slot_is_refused() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     assert_eq!(
         swap_rows(
@@ -507,8 +507,11 @@ fn set_row_to_its_number(slot: &mut StoredResult, row: usize) -> Result<(), Stri
 
 #[test]
 fn slot_write_concurrent_edits_do_not_lose_updates() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = std::sync::Arc::new(ResultCache::new_for_test(1800, tmp.path().to_path_buf()));
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = std::sync::Arc::new(ResultCache::new_for_test(
+        1800,
+        cache_dir.path().to_path_buf(),
+    ));
     let row_count = 8;
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),

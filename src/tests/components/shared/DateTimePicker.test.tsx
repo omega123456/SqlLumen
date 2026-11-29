@@ -31,7 +31,7 @@ function renderPicker(
   const props = {
     value: '2023-11-24 14:30:00',
     columnType: 'DATETIME' as TemporalColumnType,
-    anchorEl,
+    anchorEl: anchorEl,
     onApply: vi.fn(),
     onCancel: vi.fn(),
     ...overrides,
@@ -84,7 +84,7 @@ describe('DateTimePicker', () => {
 
   it('Apply button calls onApply with formatted MySQL string', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply, columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
+    renderPicker({ onApply: onApply, columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
 
     const applyBtn = screen.getByTestId('btn-picker-apply')
     fireEvent.click(applyBtn)
@@ -97,7 +97,7 @@ describe('DateTimePicker', () => {
 
   it('Apply button for DATE mode returns date-only format', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply, columnType: 'DATE', value: '2023-11-24' })
+    renderPicker({ onApply: onApply, columnType: 'DATE', value: '2023-11-24' })
 
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
 
@@ -107,7 +107,7 @@ describe('DateTimePicker', () => {
 
   it('Apply button for TIME mode returns time-only format', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply, columnType: 'TIME', value: '09:30:00' })
+    renderPicker({ onApply: onApply, columnType: 'TIME', value: '09:30:00' })
 
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
 
@@ -117,7 +117,7 @@ describe('DateTimePicker', () => {
 
   it('selecting a calendar day applies the date immediately', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply, columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
+    renderPicker({ onApply: onApply, columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
 
     fireEvent.click(screen.getByLabelText(/choose wednesday, november 15th, 2023/i))
 
@@ -173,7 +173,7 @@ describe('DateTimePicker', () => {
 
   it('Today button pre-selects today without calling onApply', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply, columnType: 'DATE', value: '2023-11-24' })
+    renderPicker({ onApply: onApply, columnType: 'DATE', value: '2023-11-24' })
 
     fireEvent.click(screen.getByTestId('btn-today'))
     expect(onApply).not.toHaveBeenCalled()
@@ -192,7 +192,7 @@ describe('DateTimePicker', () => {
 
   it('calls onCancel when its owning workspace tab deactivates', () => {
     const onCancel = vi.fn()
-    renderPicker({ onCancel, workspaceTabId: 'workspace-tab-1' })
+    renderPicker({ onCancel: onCancel, workspaceTabId: 'workspace-tab-1' })
 
     act(() => {
       dispatchWorkspaceTabDeactivated('workspace-tab-1', 'conn-1')
@@ -203,7 +203,7 @@ describe('DateTimePicker', () => {
 
   it('ignores workspace tab deactivation events for other tabs', () => {
     const onCancel = vi.fn()
-    renderPicker({ onCancel, workspaceTabId: 'workspace-tab-1' })
+    renderPicker({ onCancel: onCancel, workspaceTabId: 'workspace-tab-1' })
 
     act(() => {
       dispatchWorkspaceTabDeactivated('workspace-tab-2', 'conn-1')
@@ -217,14 +217,14 @@ describe('DateTimePicker', () => {
   it('time input shows initial time value', () => {
     renderPicker({ columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
 
-    const timeInput = screen.getByTestId('time-input') as HTMLInputElement
+    const timeInput = screen.getByTestId<HTMLInputElement>('time-input')
     expect(timeInput.value).toBe('14:30:00')
   })
 
   it('time input allows editing', () => {
     renderPicker({ columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
 
-    const timeInput = screen.getByTestId('time-input') as HTMLInputElement
+    const timeInput = screen.getByTestId<HTMLInputElement>('time-input')
     fireEvent.change(timeInput, { target: { value: '16:45:30' } })
     expect(timeInput.value).toBe('16:45:30')
   })
@@ -260,7 +260,7 @@ describe('DateTimePicker', () => {
     )
 
     // Time input should show initial time
-    const timeInput = screen.getByTestId('time-input') as HTMLInputElement
+    const timeInput = screen.getByTestId<HTMLInputElement>('time-input')
     expect(timeInput.value).toBe('14:30:00')
 
     // Re-render with a different value (simulating parent change)
@@ -325,7 +325,7 @@ describe('DateTimePicker', () => {
     )
 
     // Change the time input manually
-    const timeInput = screen.getByTestId('time-input') as HTMLInputElement
+    const timeInput = screen.getByTestId<HTMLInputElement>('time-input')
     fireEvent.change(timeInput, { target: { value: '16:45:30' } })
     expect(timeInput.value).toBe('16:45:30')
 
@@ -346,7 +346,7 @@ describe('DateTimePicker', () => {
 
   it('Apply then calls onApply only once for TIME mode', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply, columnType: 'TIME', value: '12:00:00' })
+    renderPicker({ onApply: onApply, columnType: 'TIME', value: '12:00:00' })
 
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
     expect(onApply).toHaveBeenCalledTimes(1)

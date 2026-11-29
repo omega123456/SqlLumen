@@ -123,7 +123,7 @@ describe('PaginationGroup', () => {
     expect(combo).toHaveTextContent('1000')
 
     await user.click(combo)
-    const labels = screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))
+    const labels = screen.getAllByRole('option').map((option) => option.getAttribute('aria-label'))
     expect(labels).toEqual(['100', '500', '1000', '5000'])
   })
 
@@ -315,7 +315,7 @@ describe('PaginationGroup', () => {
     )
 
     expect(screen.queryByTestId('page-indicator')).not.toBeInTheDocument()
-    const input = screen.getByTestId('pagination-page-input') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('pagination-page-input')
     expect(input).toHaveValue('3')
     expect(screen.getByLabelText('Current page')).toBeInTheDocument()
 
@@ -337,7 +337,7 @@ describe('PaginationGroup', () => {
       />
     )
 
-    const input = screen.getByTestId('pagination-page-input') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('pagination-page-input')
     await user.clear(input)
     await user.type(input, '12{Enter}')
 
@@ -359,7 +359,7 @@ describe('PaginationGroup', () => {
       />
     )
 
-    const input = screen.getByTestId('pagination-page-input') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('pagination-page-input')
     await user.clear(input)
     await user.type(input, '0{Enter}')
     expect(onPageSubmit).toHaveBeenCalledWith(1)
@@ -380,7 +380,7 @@ describe('PaginationGroup', () => {
       />
     )
 
-    const input = screen.getByTestId('pagination-page-input') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('pagination-page-input')
     await user.clear(input)
     await user.type(input, '2abc{Enter}')
     expect(onPageSubmit).toHaveBeenCalledWith(1)
@@ -400,7 +400,7 @@ describe('PaginationGroup', () => {
       />
     )
 
-    const input = screen.getByTestId('pagination-page-input') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('pagination-page-input')
     await user.clear(input)
     await user.type(input, '33')
     fireEvent.blur(input)

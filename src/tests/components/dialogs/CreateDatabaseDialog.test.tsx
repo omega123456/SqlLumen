@@ -270,14 +270,14 @@ describe('CreateDatabaseDialog', () => {
     const { rerender } = render(<CreateDatabaseDialog {...defaultProps} isOpen={true} />)
 
     await waitForCreateDatabaseEncodingIdle()
-    const input = screen.getByTestId('create-db-name-input') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('create-db-name-input')
     await user.type(input, 'stale_name')
 
     rerender(<CreateDatabaseDialog {...defaultProps} isOpen={false} />)
     rerender(<CreateDatabaseDialog {...defaultProps} isOpen={true} />)
 
     await waitForCreateDatabaseEncodingIdle()
-    expect((screen.getByTestId('create-db-name-input') as HTMLInputElement).value).toBe('')
+    expect(screen.getByTestId<HTMLInputElement>('create-db-name-input').value).toBe('')
     expect(screen.getByTestId('create-db-submit-button')).toBeDisabled()
   })
 

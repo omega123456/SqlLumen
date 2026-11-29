@@ -41,8 +41,8 @@ describe('ResultsSettings', () => {
     const user = userEvent.setup()
     render(<ResultsSettings />)
 
-    const rowLimit = screen.getByTestId('settings-page-size') as HTMLInputElement
-    const nullDisplay = screen.getByTestId('settings-null-display') as HTMLInputElement
+    const rowLimit = screen.getByTestId<HTMLInputElement>('settings-page-size')
+    const nullDisplay = screen.getByTestId<HTMLInputElement>('settings-null-display')
 
     await user.clear(rowLimit)
     await user.type(rowLimit, '750')

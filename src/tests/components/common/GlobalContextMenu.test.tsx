@@ -24,8 +24,8 @@ describe('GlobalContextMenu', () => {
     )
 
     const surface = screen.getByTestId('surface')
-    const spy = vi.fn((e: Event) => {
-      expect(e.defaultPrevented).toBe(true)
+    const spy = vi.fn((event: Event) => {
+      expect(event.defaultPrevented).toBe(true)
     })
     surface.addEventListener('contextmenu', spy)
 
@@ -127,7 +127,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const input = screen.getByTestId('field') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('field')
     selectTextRange(input, 0, 5)
 
     fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
@@ -164,7 +164,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const input = screen.getByTestId('field') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('field')
     selectTextRange(input, 0, 5)
 
     fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
@@ -188,7 +188,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const input = screen.getByTestId('field') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('field')
     input.setSelectionRange(2, 2)
 
     fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
@@ -207,7 +207,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const input = screen.getByTestId('field') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('field')
     input.setSelectionRange(0, 1)
 
     fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
@@ -228,10 +228,10 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const ta = screen.getByTestId('field') as HTMLTextAreaElement
-    ta.setSelectionRange(0, 4)
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('field')
+    textarea.setSelectionRange(0, 4)
 
-    fireEvent.contextMenu(ta, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(textarea, { clientX: 1, clientY: 2 })
     await user.click(screen.getByTestId('global-context-copy'))
 
     await waitFor(() => {
@@ -388,7 +388,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const input = screen.getByTestId('field') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('field')
     selectTextRange(input, 0, 5)
 
     fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })

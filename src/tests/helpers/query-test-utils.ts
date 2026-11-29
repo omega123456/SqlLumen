@@ -152,7 +152,7 @@ function splitOverrides(overrides: MakeTabStateOverrides): SplitOverrides {
     const target = RESULT_FIELD_KEYS.has(key) ? result : tab
     target[key] = value
   }
-  return { result: result as ResultPatch, tab: tab as Partial<TabQueryState> }
+  return { result: result, tab: tab }
 }
 
 function statusPatchOf(overrides: MakeTabStateOverrides): SplitOverrides {

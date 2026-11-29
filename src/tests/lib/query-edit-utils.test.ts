@@ -18,7 +18,7 @@ function col(name: string, dataType = 'VARCHAR'): ColumnMeta {
 
 function tableCol(name: string, overrides: Partial<TableDataColumnMeta> = {}): TableDataColumnMeta {
   return {
-    name,
+    name: name,
     dataType: 'VARCHAR',
     isBooleanAlias: false,
     isNullable: true,
@@ -44,9 +44,9 @@ function queryTable(
   foreignKeys: []
 } {
   return {
-    database,
-    table,
-    columns,
+    database: database,
+    table: table,
+    columns: columns,
     primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
     foreignKeys: [],
   }

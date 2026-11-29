@@ -47,7 +47,9 @@ registerQueryStoreSetup()
 function registerQueryTab(connectionId: string, tabId: string): void {
   useWorkspaceStore.setState({
     tabsByConnection: {
-      [connectionId]: [{ id: tabId, type: 'query-editor', label: 'Query', connectionId }],
+      [connectionId]: [
+        { id: tabId, type: 'query-editor', label: 'Query', connectionId: connectionId },
+      ],
     },
     activeTabByConnection: { [connectionId]: tabId },
   })
@@ -209,12 +211,12 @@ describe('useQueryStore — executeQuery', () => {
     const state = useQueryStore.getState().getTabState('tab-1')
     expect(state.tabStatus).toBe('success')
     expect(state.activeBottomPanelItem).toEqual({ type: 'result' })
-    const f = flat('tab-1')
-    expect(f.view.slot.queryId).toBe('q-mock')
-    expect(f.view.slot.totalRows).toBe(3)
-    expect(f.view.slot.columns).toHaveLength(1)
-    expect(f.rows).toEqual([[1], [2], [3]])
-    expect(f.lastExecutedSql).toBe('SELECT 1')
+    const result = flat('tab-1')
+    expect(result.view.slot.queryId).toBe('q-mock')
+    expect(result.view.slot.totalRows).toBe(3)
+    expect(result.view.slot.columns).toHaveLength(1)
+    expect(result.rows).toEqual([[1], [2], [3]])
+    expect(result.lastExecutedSql).toBe('SELECT 1')
   })
 
   it('sets error status on failure', async () => {
@@ -238,9 +240,9 @@ describe('useQueryStore — executeQuery', () => {
     })
 
     await useQueryStore.getState().executeQuery('conn-1', 'tab-reset', 'SELECT 1')
-    const f = flat('tab-reset')
-    expect(f.view.spec.sort).toBeNull()
-    expect(f.view.selection.rowIndex).toBeNull()
+    const result = flat('tab-reset')
+    expect(result.view.spec.sort).toBeNull()
+    expect(result.view.selection.rowIndex).toBeNull()
   })
 
   it('normalizes tinyint boolean aliases to integer rows on executeQuery', async () => {
@@ -338,7 +340,7 @@ describe('useQueryStore — executeQuery', () => {
       tabs: {
         ...prev.tabs,
         'tab-guard': {
-          ...prev.tabs['tab-guard']!,
+          ...prev.tabs['tab-guard'],
           tabStatus: 'running' as const,
           executionStartedAt: Date.now(),
         },
@@ -554,7 +556,7 @@ describe('useQueryStore — sortResults', () => {
       tabs: {
         ...prev.tabs,
         [tabId]: {
-          ...prev.tabs[tabId]!,
+          ...prev.tabs[tabId],
           connectionId: 'conn-1',
           tabStatus: 'success',
           results: [
@@ -597,12 +599,12 @@ describe('useQueryStore — sortResults', () => {
       baseViewVersion: 1,
       viewSpec: { sort: { column: 'id', direction: 'asc' }, filters: [] },
     })
-    const f = flat('tab-1')
-    expect(f.view.spec.sort).toEqual({ column: 'id', direction: 'asc' })
-    expect(f.rows).toEqual([[1], [2], [3]])
+    const result = flat('tab-1')
+    expect(result.view.spec.sort).toEqual({ column: 'id', direction: 'asc' })
+    expect(result.rows).toEqual([[1], [2], [3]])
     expect(baseIndicesOf('tab-1')).toEqual([1, 2, 0])
     // Checked ranges belong to the old view and are cleared.
-    expect(f.view.checked.ranges).toEqual([])
+    expect(result.view.checked.ranges).toEqual([])
     expect(ipc.calls('sort_results')).toHaveLength(0)
   })
 
@@ -624,9 +626,9 @@ describe('useQueryStore — sortResults', () => {
     })
     expect(ipc.payloads('execute_query')).toHaveLength(0)
     expect(ipc.payloads('reexecute_single_result')).toHaveLength(0)
-    const f = flat('tab-1')
-    expect(f.view.spec.sort).toBeNull()
-    expect(f.rows).toEqual([[3], [1], [2]])
+    const result = flat('tab-1')
+    expect(result.view.spec.sort).toBeNull()
+    expect(result.rows).toEqual([[3], [1], [2]])
   })
 
   it('normalizes tinyint boolean aliases in the sorted window', async () => {
@@ -635,7 +637,7 @@ describe('useQueryStore — sortResults', () => {
       tabs: {
         ...prev.tabs,
         'tab-bool': {
-          ...prev.tabs['tab-bool']!,
+          ...prev.tabs['tab-bool'],
           connectionId: 'conn-1',
           results: [
             resultWith({
@@ -743,7 +745,7 @@ describe('useQueryStore — sortResults', () => {
       .getState()
       .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: null })
 
-    const tab = useQueryStore.getState().tabs['tab-1']!
+    const tab = useQueryStore.getState().tabs['tab-1']
     expect(tab.results[0].view.spec.sort).toBeNull()
     expect(rowsOf('tab-1', 0)).toEqual([[3], [1], [2]])
     expect(ipc.payloads('reexecute_single_result')).toHaveLength(0)
@@ -760,7 +762,7 @@ describe('useQueryStore — sortResults', () => {
       .getState()
       .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: 'desc' })
 
-    const result = useQueryStore.getState().tabs['tab-1']!.results[0]
+    const result = useQueryStore.getState().tabs['tab-1'].results[0]
     expect(result.view.spec.sort?.direction).toBe('asc')
     expect(result.view.spec.error).toBe('Sort failed')
   })
@@ -795,22 +797,22 @@ describe('useQueryStore — changeRowLimit', () => {
       tabs: {
         ...prev.tabs,
         'tab-1': {
-          ...prev.tabs['tab-1']!,
+          ...prev.tabs['tab-1'],
           tabStatus: 'success' as const,
         },
       },
     }))
 
     await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 500)
-    const f = flat('tab-1')
-    expect(f.resultStatus).toBe('success')
-    expect(f.rowLimit).toBe(500)
-    expect(f.view.slot.queryId).toBe('q-new')
-    expect(f.view.slot.totalRows).toBe(100)
-    expect(f.rows).toEqual([[1], [2]])
+    const result = flat('tab-1')
+    expect(result.resultStatus).toBe('success')
+    expect(result.rowLimit).toBe(500)
+    expect(result.view.slot.queryId).toBe('q-new')
+    expect(result.view.slot.totalRows).toBe(100)
+    expect(result.rows).toEqual([[1], [2]])
 
-    expect(f.view.spec.sort).toBeNull()
-    expect(f.view.selection.rowIndex).toBeNull()
+    expect(result.view.spec.sort).toBeNull()
+    expect(result.view.selection.rowIndex).toBeNull()
   })
 
   it('normalizes tinyint boolean aliases when changeRowLimit re-executes the query', async () => {
@@ -841,7 +843,7 @@ describe('useQueryStore — changeRowLimit', () => {
       tabs: {
         ...prev.tabs,
         'tab-bool-size': {
-          ...prev.tabs['tab-bool-size']!,
+          ...prev.tabs['tab-bool-size'],
           tabStatus: 'success' as const,
         },
       },
@@ -849,9 +851,9 @@ describe('useQueryStore — changeRowLimit', () => {
 
     await useQueryStore.getState().changeRowLimit('conn-1', 'tab-bool-size', 250)
 
-    const f = flat('tab-bool-size')
-    expect(f.rows).toEqual([[0, 1, 'resized']])
-    expect(f.rowLimit).toBe(250)
+    const result = flat('tab-bool-size')
+    expect(result.rows).toEqual([[0, 1, 'resized']])
+    expect(result.rowLimit).toBe(250)
   })
 
   it('does nothing when no lastExecutedSql', async () => {
@@ -877,16 +879,16 @@ describe('useQueryStore — changeRowLimit', () => {
       tabs: {
         ...prev.tabs,
         'tab-1': {
-          ...prev.tabs['tab-1']!,
+          ...prev.tabs['tab-1'],
           tabStatus: 'success' as const,
         },
       },
     }))
 
     await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 500)
-    const f = flat('tab-1')
-    expect(f.resultStatus).toBe('error')
-    expect(f.errorMessage).toContain('Query failed')
+    const result = flat('tab-1')
+    expect(result.resultStatus).toBe('error')
+    expect(result.errorMessage).toContain('Query failed')
   })
 
   it('skips state update if tab was cleaned up during changeRowLimit', async () => {
@@ -910,7 +912,7 @@ describe('useQueryStore — changeRowLimit', () => {
       tabs: {
         ...prev.tabs,
         'tab-stale-ps': {
-          ...prev.tabs['tab-stale-ps']!,
+          ...prev.tabs['tab-stale-ps'],
           tabStatus: 'success' as const,
         },
       },
@@ -960,7 +962,7 @@ describe('useQueryStore — changeRowLimit', () => {
       tabs: {
         ...prev.tabs,
         'tab-stale-ps2': {
-          ...prev.tabs['tab-stale-ps2']!,
+          ...prev.tabs['tab-stale-ps2'],
           tabStatus: 'success' as const,
         },
       },
@@ -996,7 +998,7 @@ describe('useQueryStore — changeRowLimit', () => {
       tabs: {
         ...prev.tabs,
         'tab-ps-error-state': {
-          ...prev.tabs['tab-ps-error-state']!,
+          ...prev.tabs['tab-ps-error-state'],
           tabStatus: 'success' as const,
         },
       },
@@ -1034,7 +1036,7 @@ describe('useQueryStore — changeRowLimit', () => {
     await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 50)
 
     // Page size should NOT have changed (non-reExecutable)
-    const tab = useQueryStore.getState().tabs['tab-1']!
+    const tab = useQueryStore.getState().tabs['tab-1']
     expect(tab.results[0].rowLimit).toBe(DEFAULT_RESULT_STATE.rowLimit)
   })
 })
@@ -1100,7 +1102,7 @@ describe('useQueryStore — executeQuery execution timing', () => {
       tabs: {
         ...prev.tabs,
         'tab-cancel-reset': {
-          ...prev.tabs['tab-cancel-reset']!,
+          ...prev.tabs['tab-cancel-reset'],
           isCancelling: true,
           wasCancelled: true,
           runExport: null,
@@ -1136,7 +1138,7 @@ describe('useQueryStore — executeQuery execution timing', () => {
       tabs: {
         ...prev.tabs,
         'tab-cancelled': {
-          ...prev.tabs['tab-cancelled']!,
+          ...prev.tabs['tab-cancelled'],
           wasCancelled: true,
           runExport: null,
         },
@@ -1178,7 +1180,7 @@ describe('useQueryStore — changeRowLimit execution timing', () => {
       tabs: {
         ...prev.tabs,
         'tab-ps-timing': {
-          ...prev.tabs['tab-ps-timing']!,
+          ...prev.tabs['tab-ps-timing'],
           tabStatus: 'success' as const,
         },
       },
@@ -1228,7 +1230,7 @@ describe('useQueryStore — changeRowLimit execution timing', () => {
       tabs: {
         ...prev.tabs,
         'tab-ps-err-timing': {
-          ...prev.tabs['tab-ps-err-timing']!,
+          ...prev.tabs['tab-ps-err-timing'],
           tabStatus: 'success' as const,
         },
       },
@@ -1273,7 +1275,7 @@ describe('useQueryStore — cancelQuery', () => {
       tabs: {
         ...prev.tabs,
         'tab-cancel': {
-          ...prev.tabs['tab-cancel']!,
+          ...prev.tabs['tab-cancel'],
           tabStatus: 'running' as const,
         },
       },
@@ -1302,7 +1304,7 @@ describe('useQueryStore — cancelQuery', () => {
       tabs: {
         ...prev.tabs,
         'tab-noop': {
-          ...prev.tabs['tab-noop']!,
+          ...prev.tabs['tab-noop'],
           tabStatus: 'running' as const,
         },
       },
@@ -1331,7 +1333,7 @@ describe('useQueryStore — cancelQuery', () => {
       tabs: {
         ...prev.tabs,
         'tab-cancel-err': {
-          ...prev.tabs['tab-cancel-err']!,
+          ...prev.tabs['tab-cancel-err'],
           tabStatus: 'running' as const,
         },
       },
@@ -1362,7 +1364,7 @@ describe('useQueryStore — cancelQuery', () => {
       tabs: {
         ...prev.tabs,
         'tab-dbl': {
-          ...prev.tabs['tab-dbl']!,
+          ...prev.tabs['tab-dbl'],
           tabStatus: 'running' as const,
           isCancelling: true,
         },
@@ -1398,7 +1400,7 @@ describe('useQueryStore — cancelQuery', () => {
       tabs: {
         ...prev.tabs,
         'tab-ghost': {
-          ...prev.tabs['tab-ghost']!,
+          ...prev.tabs['tab-ghost'],
           tabStatus: 'running' as const,
         },
       },
@@ -1492,9 +1494,9 @@ describe('useQueryStore — totalTimeMs propagation', () => {
 
     await useQueryStore.getState().executeQuery('conn-1', 'tab-total', 'SELECT id FROM t')
 
-    const f = flat('tab-total')
-    expect(f.executionTimeMs).toBe(10)
-    expect(f.totalTimeMs).toBe(45)
+    const result = flat('tab-total')
+    expect(result.executionTimeMs).toBe(10)
+    expect(result.totalTimeMs).toBe(45)
   })
 
   it('keeps totalTimeMs when clearing a sort (no re-execute)', async () => {
@@ -1549,7 +1551,7 @@ describe('useQueryStore — totalTimeMs propagation', () => {
     useQueryStore.setState((prev) => ({
       tabs: {
         ...prev.tabs,
-        'tab-limit-total': { ...prev.tabs['tab-limit-total']!, tabStatus: 'success' as const },
+        'tab-limit-total': { ...prev.tabs['tab-limit-total'], tabStatus: 'success' as const },
       },
     }))
 
@@ -1615,7 +1617,7 @@ describe('full export job', () => {
 
   const running = (rowsWritten: number): Progress => ({
     status: 'running',
-    rowsWritten,
+    rowsWritten: rowsWritten,
     bytesWritten: rowsWritten * 10,
     elapsedMs: 1_000,
     stoppedAtSheetLimit: false,
@@ -1822,7 +1824,10 @@ describe('full export job', () => {
   it('a cancel while starting is sent as soon as the job id arrives', async () => {
     seedTruncatedTab()
     let resolveStart: (id: string) => void = () => {}
-    ipc.override('start_result_export', () => new Promise<string>((r) => (resolveStart = r)))
+    ipc.override(
+      'start_result_export',
+      () => new Promise<string>((resolve) => (resolveStart = resolve))
+    )
 
     const started = useQueryStore.getState().startFullExport(TAB, REQUEST)
     await vi.advanceTimersByTimeAsync(0)
@@ -1894,7 +1899,10 @@ describe('full export job', () => {
   it('closing the tab while starting cancels the job once it starts', async () => {
     seedTruncatedTab()
     let resolveStart: (id: string) => void = () => {}
-    ipc.override('start_result_export', () => new Promise<string>((r) => (resolveStart = r)))
+    ipc.override(
+      'start_result_export',
+      () => new Promise<string>((resolve) => (resolveStart = resolve))
+    )
 
     const started = useQueryStore.getState().startFullExport(TAB, REQUEST)
     await vi.advanceTimersByTimeAsync(0)
@@ -2038,7 +2046,7 @@ describe('multi-result actions', () => {
           'SELECT name FROM users',
         ])
 
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(tab.tabStatus).toBe('success')
       expect(tab.results).toHaveLength(3)
       expect(tab.activeResultIndex).toBe(0)
@@ -2072,7 +2080,7 @@ describe('multi-result actions', () => {
 
       await useQueryStore.getState().executeMultiQuery('conn-1', 'tab-1', ['SELECT 1', 'SELECT 2'])
 
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(tab.tabStatus).toBe('error')
       expect(tab.results).toHaveLength(1)
       expect(tab.results[0].resultStatus).toBe('error')
@@ -2085,7 +2093,7 @@ describe('multi-result actions', () => {
       useQueryStore.setState((prev) => ({
         tabs: {
           ...prev.tabs,
-          'tab-1': { ...prev.tabs['tab-1']!, tabStatus: 'running' },
+          'tab-1': { ...prev.tabs['tab-1'], tabStatus: 'running' },
         },
       }))
 
@@ -2107,7 +2115,7 @@ describe('multi-result actions', () => {
 
       await useQueryStore.getState().executeCallQuery('conn-1', 'tab-1', 'CALL my_proc()')
 
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(tab.tabStatus).toBe('success')
       expect(tab.results).toHaveLength(3)
       expect(tab.activeResultIndex).toBe(0)
@@ -2123,7 +2131,7 @@ describe('multi-result actions', () => {
 
       await useQueryStore.getState().executeCallQuery('conn-1', 'tab-1', 'CALL my_proc()')
 
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(tab.tabStatus).toBe('error')
       expect(tab.results[0].errorMessage).toBe('Proc not found')
     })
@@ -2164,7 +2172,7 @@ describe('multi-result actions', () => {
 
     it('switches the active result index and ignores out-of-bounds, negative and unknown tabs', () => {
       setupMultiResult()
-      const tabBefore = useQueryStore.getState().tabs['tab-1']!
+      const tabBefore = useQueryStore.getState().tabs['tab-1']
       useQueryStore.setState({
         tabs: {
           'tab-1': {
@@ -2182,14 +2190,14 @@ describe('multi-result actions', () => {
       })
 
       useQueryStore.getState().setActiveResultIndex('tab-1', 1)
-      expect(useQueryStore.getState().tabs['tab-1']!.activeResultIndex).toBe(1)
-      expect(useQueryStore.getState().tabs['tab-1']!.results[1].view.checked.ranges).toEqual([])
+      expect(useQueryStore.getState().tabs['tab-1'].activeResultIndex).toBe(1)
+      expect(useQueryStore.getState().tabs['tab-1'].results[1].view.checked.ranges).toEqual([])
 
       useQueryStore.getState().setActiveResultIndex('tab-1', 5)
       useQueryStore.getState().setActiveResultIndex('tab-1', -1)
       useQueryStore.getState().setActiveResultIndex('nonexistent', 0)
 
-      expect(useQueryStore.getState().tabs['tab-1']!.activeResultIndex).toBe(1)
+      expect(useQueryStore.getState().tabs['tab-1'].activeResultIndex).toBe(1)
       expect(useQueryStore.getState().tabs['nonexistent']).toBeUndefined()
     })
 
@@ -2220,7 +2228,7 @@ describe('multi-result actions', () => {
 
       useQueryStore.getState().setActiveResultIndex('tab-1', 1)
 
-      expect(useQueryStore.getState().tabs['tab-1']!.activeResultIndex).toBe(1)
+      expect(useQueryStore.getState().tabs['tab-1'].activeResultIndex).toBe(1)
       expect(ipc.payloads('touch_results')).toHaveLength(0)
     })
   })
@@ -2261,7 +2269,7 @@ describe('multi-result actions', () => {
       useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 1)
       useQueryStore.getState().setViewMode(activeQuerySurfaceRef('tab-1'), 'form')
 
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(tab.results[0].view.selection.rowIndex).toBe(1)
       expect(tab.results[0].view.mode).toBe('form')
       expect(tab.results[1].view.selection.rowIndex).toBeNull()
@@ -2296,7 +2304,7 @@ describe('multi-result actions', () => {
         },
       })
 
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(hasAnyUnsavedEdits(tab)).toBe(false)
     })
 
@@ -2328,7 +2336,7 @@ describe('multi-result actions', () => {
         },
       })
 
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(hasAnyUnsavedEdits(tab)).toBe(true)
     })
 
@@ -2390,7 +2398,7 @@ describe('multi-result actions', () => {
       })
 
       useQueryStore.getState().setActiveResultIndex('tab-1', 1)
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(tab.activeResultIndex).toBe(1)
 
       // Allow the fire-and-forget analysis to settle
@@ -2431,8 +2439,8 @@ describe('multi-result actions', () => {
       await Promise.resolve()
       await Promise.resolve()
 
-      expect(useQueryStore.getState().tabs['tab-1']!.activeResultIndex).toBe(1)
-      expect(useQueryStore.getState().tabs['tab-1']!.results[1]!.view.slot.queryId).toBe('q2-newer')
+      expect(useQueryStore.getState().tabs['tab-1'].activeResultIndex).toBe(1)
+      expect(useQueryStore.getState().tabs['tab-1'].results[1].view.slot.queryId).toBe('q2-newer')
     })
 
     it('discards clean editState when switching result', () => {
@@ -2477,7 +2485,7 @@ describe('multi-result actions', () => {
       })
 
       useQueryStore.getState().setActiveResultIndex('tab-1', 1)
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(tab.activeResultIndex).toBe(1)
       // The clean editState should have been discarded
       expect(tab.results[0].view.edit.state).toBeNull()
@@ -2505,7 +2513,7 @@ describe('multi-result actions', () => {
       // tab-1 now has results: []
       useQueryStore.getState().setViewMode(activeQuerySurfaceRef('tab-1'), 'form')
 
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(tab.results).toHaveLength(1)
       expect(tab.results[0].view.mode).toBe('form')
     })
@@ -2562,7 +2570,7 @@ describe('multi-result actions', () => {
       expect(rowsOf('tab-1', 1)).toEqual([['Alice'], ['Bob']])
       expect(rowsOf('tab-1', 0)).toEqual([[1]])
       expect(
-        useQueryStore.getState().tabs['tab-1']!.results[0].view.spec.sort?.column ?? null
+        useQueryStore.getState().tabs['tab-1'].results[0].view.spec.sort?.column ?? null
       ).toBeNull()
     })
   })
@@ -2653,7 +2661,7 @@ describe('multi-result actions', () => {
       await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 50)
 
       // The stale result should have been discarded
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(rowsOf('tab-1', 0)).toEqual([[777]])
       expect(tab.results[0].view.slot.queryId).toBe('q1-replaced-newer')
       expect(warnSpy).not.toHaveBeenCalled()
@@ -2685,7 +2693,7 @@ describe('multi-result actions', () => {
       await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 50)
 
       // The result should have been applied normally
-      const tab = useQueryStore.getState().tabs['tab-1']!
+      const tab = useQueryStore.getState().tabs['tab-1']
       expect(rowsOf('tab-1', 0)).toEqual([[42]])
       expect(tab.results[0].view.slot.queryId).toBe('new-q1')
       expect(tab.results[0].rowLimit).toBe(50)
@@ -2701,7 +2709,7 @@ describe('multi-result actions', () => {
         .getState()
         .executeMultiQuery('conn-1', 'tab-multi', ['SELECT 1', 'INSERT INTO t', 'SELECT name'])
 
-      const results = useQueryStore.getState().tabs['tab-multi']!.results
+      const results = useQueryStore.getState().tabs['tab-multi'].results
       expect(results[0].view.residency.rows.isActive).toBe(true)
       expect(results[1].view.residency.rows.isActive).toBe(false)
       expect(results[2].view.residency.rows.isActive).toBe(false)
@@ -2715,7 +2723,7 @@ describe('multi-result actions', () => {
         .getState()
         .executeMultiQuery('conn-1', 'tab-multi-bg', ['SELECT 1', 'INSERT INTO t', 'SELECT name'])
 
-      const results = useQueryStore.getState().tabs['tab-multi-bg']!.results
+      const results = useQueryStore.getState().tabs['tab-multi-bg'].results
       expect(results.every((result) => result.view.residency.rows.isActive === false)).toBe(true)
       expect(results[0].view.residency.rows.status).toBe('resident')
       expect(results[0].view.residency.rows.inactiveSince).toBeTypeOf('number')
@@ -3018,7 +3026,7 @@ describe('expired results', () => {
           return {
             tabs: {
               ...state.tabs,
-              [TAB_ID]: { ...tab, results, activeResultIndex: 1 },
+              [TAB_ID]: { ...tab, results: results, activeResultIndex: 1 },
             },
           }
         })
@@ -3087,7 +3095,7 @@ describe('expired results', () => {
           return {
             tabs: {
               ...state.tabs,
-              [TAB_ID]: { ...tab, results, activeResultIndex: 1 },
+              [TAB_ID]: { ...tab, results: results, activeResultIndex: 1 },
             },
           }
         })
@@ -3352,7 +3360,7 @@ describe('expired results', () => {
                 content: 'SELECT * FROM users;\nSELECT * FROM orders WHERE id = 9;',
                 selectedText: 'SELECT * FROM orders WHERE id = 9',
                 cursorPosition: { lineNumber: 1, column: 10 },
-                results,
+                results: results,
               },
             },
           }
@@ -3402,7 +3410,13 @@ describe('expired results', () => {
           return {
             tabs: {
               ...state.tabs,
-              [TAB_ID]: { ...tab, content: '   ', selectedText: '', cursorPosition: null, results },
+              [TAB_ID]: {
+                ...tab,
+                content: '   ',
+                selectedText: '',
+                cursorPosition: null,
+                results: results,
+              },
             },
           }
         })

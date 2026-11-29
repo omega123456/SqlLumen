@@ -70,8 +70,8 @@ vi.mock('@monaco-editor/react', async () => {
       const editor = {
         focus: mockFocus,
         addCommand: vi.fn(),
-        onDidBlurEditorWidget: (cb: () => void) => {
-          blurHandler = cb
+        onDidBlurEditorWidget: (callback: () => void) => {
+          blurHandler = callback
           return {
             dispose: mockDisposeBlur,
           }

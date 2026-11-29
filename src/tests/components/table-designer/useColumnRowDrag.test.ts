@@ -49,12 +49,12 @@ describe('useColumnRowDrag', () => {
   it('reorders after a drag past the threshold and swallows the closing click', () => {
     const { hook, onSelect, onReorder } = renderDrag()
     const row = makeRow()
-    act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row, clientY: 0 }), 0))
-    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row, clientY: 62 })))
+    act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row: row, clientY: 0 }), 0))
+    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row: row, clientY: 62 })))
     expect(hook.result.current.drag).toEqual({ from: 0, to: 2, rowHeight: ROW_HEIGHT_PX })
     expect(row.style.transform).toBe('translateY(62px)')
 
-    act(() => hook.result.current.handlers.onPointerUp(pointerEvent({ row, clientY: 62 })))
+    act(() => hook.result.current.handlers.onPointerUp(pointerEvent({ row: row, clientY: 62 })))
     expect(onReorder).toHaveBeenCalledWith({ from: 0, to: 2 })
     expect(hook.result.current.drag).toBeNull()
     expect(row.style.transform).toBe('')
@@ -66,9 +66,9 @@ describe('useColumnRowDrag', () => {
   it('ignores moves below the drag threshold', () => {
     const { hook, onReorder } = renderDrag()
     const row = makeRow()
-    act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row, clientY: 0 }), 1))
-    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row, clientY: 2 })))
-    act(() => hook.result.current.handlers.onPointerUp(pointerEvent({ row, clientY: 2 })))
+    act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row: row, clientY: 0 }), 1))
+    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row: row, clientY: 2 })))
+    act(() => hook.result.current.handlers.onPointerUp(pointerEvent({ row: row, clientY: 2 })))
     expect(hook.result.current.drag).toBeNull()
     expect(onReorder).not.toHaveBeenCalled()
   })
@@ -76,9 +76,9 @@ describe('useColumnRowDrag', () => {
   it('does not reorder a cancelled drag', () => {
     const { hook, onReorder } = renderDrag()
     const row = makeRow()
-    act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row, clientY: 0 }), 0))
-    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row, clientY: 40 })))
-    act(() => hook.result.current.handlers.onPointerCancel(pointerEvent({ row, clientY: 40 })))
+    act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row: row, clientY: 0 }), 0))
+    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row: row, clientY: 40 })))
+    act(() => hook.result.current.handlers.onPointerCancel(pointerEvent({ row: row, clientY: 40 })))
     expect(onReorder).not.toHaveBeenCalled()
   })
 
@@ -88,15 +88,18 @@ describe('useColumnRowDrag', () => {
     const input = document.createElement('input')
     row.appendChild(input)
     act(() =>
-      hook.result.current.handlers.onPointerDown(pointerEvent({ row, clientY: 0, button: 2 }), 0)
-    )
-    act(() =>
       hook.result.current.handlers.onPointerDown(
-        pointerEvent({ row, clientY: 0, target: input }),
+        pointerEvent({ row: row, clientY: 0, button: 2 }),
         0
       )
     )
-    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row, clientY: 60 })))
+    act(() =>
+      hook.result.current.handlers.onPointerDown(
+        pointerEvent({ row: row, clientY: 0, target: input }),
+        0
+      )
+    )
+    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row: row, clientY: 60 })))
     expect(hook.result.current.drag).toBeNull()
     expect(row.setPointerCapture).not.toHaveBeenCalled()
   })
@@ -108,7 +111,7 @@ describe('useColumnRowDrag', () => {
     document.body.appendChild(portalledOption)
     act(() =>
       hook.result.current.handlers.onPointerDown(
-        pointerEvent({ row, clientY: 0, target: portalledOption }),
+        pointerEvent({ row: row, clientY: 0, target: portalledOption }),
         0
       )
     )

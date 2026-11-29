@@ -530,11 +530,14 @@ mod stream_integration {
 
         let result = stream_chat(&server, "stream-500").await;
         assert!(result.is_err());
-        let err = result.unwrap_err();
-        assert!(err.contains("HTTP"), "error should mention HTTP: {err}");
+        let stream_error = result.unwrap_err();
         assert!(
-            err.contains("500"),
-            "error should mention status 500: {err}"
+            stream_error.contains("HTTP"),
+            "error should mention HTTP: {stream_error}"
+        );
+        assert!(
+            stream_error.contains("500"),
+            "error should mention status 500: {stream_error}"
         );
     }
 
@@ -550,10 +553,10 @@ mod stream_integration {
 
         let result = stream_chat(&server, "stream-401").await;
         assert!(result.is_err());
-        let err = result.unwrap_err();
+        let stream_error = result.unwrap_err();
         assert!(
-            err.contains("401"),
-            "error should mention status 401: {err}"
+            stream_error.contains("401"),
+            "error should mention status 401: {stream_error}"
         );
     }
 
@@ -568,10 +571,10 @@ mod stream_integration {
 
         let result = run_stream(request).await;
         assert!(result.is_err());
-        let err = result.unwrap_err();
+        let stream_error = result.unwrap_err();
         assert!(
-            err.contains("HTTP request failed"),
-            "error should describe connection failure: {err}"
+            stream_error.contains("HTTP request failed"),
+            "error should describe connection failure: {stream_error}"
         );
     }
 

@@ -317,14 +317,14 @@ describe('BaseFormView — navigation buttons', () => {
 
   it('Previous button calls onNavigatePrev', () => {
     const onNavigatePrev = vi.fn()
-    renderForm({ isFirstRecord: false, onNavigatePrev })
+    renderForm({ isFirstRecord: false, onNavigatePrev: onNavigatePrev })
     fireEvent.click(screen.getByTestId('btn-form-previous'))
     expect(onNavigatePrev).toHaveBeenCalledTimes(1)
   })
 
   it('Next button calls onNavigateNext', () => {
     const onNavigateNext = vi.fn()
-    renderForm({ isLastRecord: false, onNavigateNext })
+    renderForm({ isLastRecord: false, onNavigateNext: onNavigateNext })
     fireEvent.click(screen.getByTestId('btn-form-next'))
     expect(onNavigateNext).toHaveBeenCalledTimes(1)
   })
@@ -367,7 +367,7 @@ describe('BaseFormView — read-only vs edit mode', () => {
       currentValues: { id: 1, name: 'Alice' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), onDiscard: vi.fn(), editState })
+    renderForm({ onSave: vi.fn(), onDiscard: vi.fn(), editState: editState })
     expect(screen.getByTestId('btn-form-save')).toBeDisabled()
     expect(screen.getByTestId('btn-form-discard')).toBeDisabled()
   })
@@ -378,7 +378,7 @@ describe('BaseFormView — read-only vs edit mode', () => {
       currentValues: { id: 1, name: 'Changed' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), onDiscard: vi.fn(), editState })
+    renderForm({ onSave: vi.fn(), onDiscard: vi.fn(), editState: editState })
     expect(screen.getByTestId('btn-form-save')).not.toBeDisabled()
     expect(screen.getByTestId('btn-form-discard')).not.toBeDisabled()
   })
@@ -402,7 +402,7 @@ describe('BaseFormView — read-only vs edit mode', () => {
       currentValues: { id: 1, name: 'Changed' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), onDiscard, editState })
+    renderForm({ onSave: vi.fn(), onDiscard: onDiscard, editState: editState })
     fireEvent.click(screen.getByTestId('btn-form-discard'))
     expect(onDiscard).toHaveBeenCalledTimes(1)
   })
@@ -436,7 +436,7 @@ describe('BaseFormView — lock icons', () => {
       currentValues: { id: 1, name: 'Alice' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), editState })
+    renderForm({ onSave: vi.fn(), editState: editState })
     expect(screen.getByTestId('lock-icon-id')).toBeInTheDocument()
   })
 
@@ -451,7 +451,7 @@ describe('BaseFormView — lock icons', () => {
       currentValues: { id: 1, name: 'Alice' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), editState })
+    renderForm({ onSave: vi.fn(), editState: editState })
     expect(screen.queryByTestId('lock-icon-name')).not.toBeInTheDocument()
   })
 
@@ -468,7 +468,7 @@ describe('BaseFormView — lock icons', () => {
     }
     renderForm({
       onSave: vi.fn(),
-      editState,
+      editState: editState,
       columns: mockColumns.map((column) =>
         column.key === 'avatar' ? { ...column, editable: false, blobViewerEditable: true } : column
       ),
@@ -534,7 +534,7 @@ describe('BaseFormView — BLOB field', () => {
     const onBlobView = vi.fn()
     const user = userEvent.setup()
     renderForm({
-      onBlobView,
+      onBlobView: onBlobView,
       currentRowData: { id: 1, name: 'Alice', avatar: '[BLOB - 128 bytes]' },
     })
     await user.click(screen.getByTestId('btn-blob-view-avatar'))
@@ -557,7 +557,7 @@ describe('BaseFormView — BLOB field', () => {
   it('does not invoke onBlobView when the disabled View/Edit button is clicked', async () => {
     const onBlobView = vi.fn()
     const user = userEvent.setup()
-    renderForm({ onBlobView, blobViewDisabled: true })
+    renderForm({ onBlobView: onBlobView, blobViewDisabled: true })
     await user.click(screen.getByTestId('btn-blob-view-avatar'))
     expect(onBlobView).not.toHaveBeenCalled()
   })
@@ -593,7 +593,7 @@ describe('BaseFormView — NULL toggle', () => {
     }
     renderForm({
       onSave: vi.fn(),
-      editState,
+      editState: editState,
       currentRow: [1, 'Alice', null],
     })
     const btn = screen.getByTestId('btn-null-name')
@@ -602,7 +602,7 @@ describe('BaseFormView — NULL toggle', () => {
 
   it('clicking NULL toggle calls onUpdateCell with null when value is not null', () => {
     const onUpdateCell = vi.fn()
-    renderForm({ onSave: vi.fn(), onUpdateCell })
+    renderForm({ onSave: vi.fn(), onUpdateCell: onUpdateCell })
     fireEvent.click(screen.getByTestId('btn-null-name'))
     expect(onUpdateCell).toHaveBeenCalledWith('name', null)
   })
@@ -616,8 +616,8 @@ describe('BaseFormView — NULL toggle', () => {
     }
     renderForm({
       onSave: vi.fn(),
-      onUpdateCell,
-      editState,
+      onUpdateCell: onUpdateCell,
+      editState: editState,
       currentRow: [1, 'Alice', null],
     })
     fireEvent.click(screen.getByTestId('btn-null-name'))
@@ -635,8 +635,8 @@ describe('BaseFormView — NULL toggle', () => {
       columns: temporalColumns,
       currentRow: [1, '2023-06-15 10:30:00', '14:30:00'],
       onSave: vi.fn(),
-      onUpdateCell,
-      editState,
+      onUpdateCell: onUpdateCell,
+      editState: editState,
     })
     fireEvent.click(screen.getByTestId('btn-null-created_at'))
     expect(onUpdateCell).toHaveBeenCalledTimes(1)
@@ -659,8 +659,8 @@ describe('BaseFormView — NULL toggle', () => {
       columns: enumColumns,
       currentRow: [1, 'active'],
       onSave: vi.fn(),
-      onUpdateCell,
-      editState,
+      onUpdateCell: onUpdateCell,
+      editState: editState,
     })
     fireEvent.click(screen.getByTestId('btn-null-status'))
     expect(onUpdateCell).toHaveBeenCalledWith('status', 'active')
@@ -677,8 +677,8 @@ describe('BaseFormView — NULL toggle', () => {
       columns: jsonColumns,
       currentRow: [1, null],
       onSave: vi.fn(),
-      onUpdateCell,
-      editState,
+      onUpdateCell: onUpdateCell,
+      editState: editState,
     })
 
     fireEvent.click(screen.getByTestId('btn-null-payload'))
@@ -694,7 +694,7 @@ describe('BaseFormView — modified field indicators', () => {
       currentValues: { id: 1, name: 'Changed' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), editState })
+    renderForm({ onSave: vi.fn(), editState: editState })
     expect(screen.getByTestId('modified-dot-name')).toBeInTheDocument()
   })
 
@@ -704,7 +704,7 @@ describe('BaseFormView — modified field indicators', () => {
       currentValues: { id: 1, name: 'Changed' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), editState })
+    renderForm({ onSave: vi.fn(), editState: editState })
     expect(screen.getByTestId('modified-note-name')).toBeInTheDocument()
     expect(screen.getByText('Unsaved change detected')).toBeInTheDocument()
   })
@@ -715,7 +715,7 @@ describe('BaseFormView — modified field indicators', () => {
       currentValues: { id: 1, name: 'Alice' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), editState })
+    renderForm({ onSave: vi.fn(), editState: editState })
     expect(screen.queryByTestId('modified-dot-name')).not.toBeInTheDocument()
   })
 
@@ -725,7 +725,7 @@ describe('BaseFormView — modified field indicators', () => {
       currentValues: { id: 1, name: 'Changed' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), editState })
+    renderForm({ onSave: vi.fn(), editState: editState })
     const nameInput = screen.getByTestId('form-input-name')
     expect(nameInput).toHaveAttribute('data-modified')
   })
@@ -734,8 +734,8 @@ describe('BaseFormView — modified field indicators', () => {
 describe('BaseFormView — input interactions', () => {
   it('typing in input calls onUpdateCell', () => {
     const onUpdateCell = vi.fn()
-    renderForm({ onSave: vi.fn(), onUpdateCell })
-    const nameInput = screen.getByTestId('form-input-name') as HTMLInputElement
+    renderForm({ onSave: vi.fn(), onUpdateCell: onUpdateCell })
+    const nameInput = screen.getByTestId<HTMLInputElement>('form-input-name')
     fireEvent.focus(nameInput)
     fireEvent.change(nameInput, { target: { value: 'NewName' } })
     expect(onUpdateCell).toHaveBeenCalledWith('name', 'NewName')
@@ -743,7 +743,7 @@ describe('BaseFormView — input interactions', () => {
 
   it('focusing input calls onEnsureEditing', () => {
     const onEnsureEditing = vi.fn()
-    renderForm({ onSave: vi.fn(), onEnsureEditing })
+    renderForm({ onSave: vi.fn(), onEnsureEditing: onEnsureEditing })
     const nameInput = screen.getByTestId('form-input-name')
     fireEvent.focus(nameInput)
     expect(onEnsureEditing).toHaveBeenCalled()
@@ -755,8 +755,8 @@ describe('BaseFormView — input interactions', () => {
       currentValues: { id: 1, name: 'Edited' },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), editState })
-    const nameInput = screen.getByTestId('form-input-name') as HTMLInputElement
+    renderForm({ onSave: vi.fn(), editState: editState })
+    const nameInput = screen.getByTestId<HTMLInputElement>('form-input-name')
     expect(nameInput.value).toBe('Edited')
   })
 
@@ -766,8 +766,8 @@ describe('BaseFormView — input interactions', () => {
       currentValues: { id: 1, name: null },
       originalValues: { id: 1, name: 'Alice' },
     }
-    renderForm({ onSave: vi.fn(), editState })
-    const nameInput = screen.getByTestId('form-input-name') as HTMLInputElement
+    renderForm({ onSave: vi.fn(), editState: editState })
+    const nameInput = screen.getByTestId<HTMLInputElement>('form-input-name')
     expect(nameInput.value).toBe('')
   })
 
@@ -839,7 +839,7 @@ describe('BaseFormView — enum fields', () => {
       onSave: vi.fn(),
     })
     await user.click(screen.getByTestId('form-input-status'))
-    const names = screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))
+    const names = screen.getAllByRole('option').map((option) => option.getAttribute('aria-label'))
     expect(names).toContain('active')
     expect(names).toContain('disabled')
   })
@@ -852,7 +852,7 @@ describe('BaseFormView — enum fields', () => {
       onSave: vi.fn(),
     })
     await user.click(screen.getByTestId('form-input-status'))
-    const names = screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))
+    const names = screen.getAllByRole('option').map((option) => option.getAttribute('aria-label'))
     expect(names).toContain('NULL')
   })
 
@@ -863,7 +863,7 @@ describe('BaseFormView — enum fields', () => {
       columns: enumColumns,
       currentRow: [1, 'active'],
       onSave: vi.fn(),
-      onUpdateCell,
+      onUpdateCell: onUpdateCell,
     })
     await user.click(screen.getByTestId('form-input-status'))
     await user.click(screen.getByRole('option', { name: 'NULL' }))
@@ -877,7 +877,7 @@ describe('BaseFormView — enum fields', () => {
       columns: enumColumns,
       currentRow: [1, 'active'],
       onSave: vi.fn(),
-      onUpdateCell,
+      onUpdateCell: onUpdateCell,
     })
     await user.click(screen.getByTestId('form-input-status'))
     await user.click(screen.getByRole('option', { name: 'disabled' }))
@@ -970,7 +970,7 @@ describe('BaseFormView — DateTimePicker integration', () => {
       columns: temporalColumns,
       currentRow: [1, '2023-06-15 10:30:00', '14:30:00'],
       onSave: vi.fn(),
-      onUpdateCell,
+      onUpdateCell: onUpdateCell,
     })
     fireEvent.click(screen.getByTestId('calendar-btn-created_at'))
     // Apply button in the real DateTimePicker
@@ -986,7 +986,7 @@ describe('BaseFormView — DateTimePicker integration', () => {
       columns: temporalColumns,
       currentRow: [1, '2023-06-15 10:30:00', '14:30:00'],
       onSave: vi.fn(),
-      onUpdateCell,
+      onUpdateCell: onUpdateCell,
     })
     fireEvent.click(screen.getByTestId('calendar-btn-created_at'))
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
@@ -1014,7 +1014,7 @@ describe('BaseFormView — DateTimePicker integration', () => {
       columns: temporalColumns,
       currentRow: [1, null, null],
       onSave: vi.fn(),
-      onUpdateCell,
+      onUpdateCell: onUpdateCell,
     })
     fireEvent.click(screen.getByTestId('calendar-btn-created_at'))
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
@@ -1031,7 +1031,7 @@ describe('BaseFormView — DateTimePicker integration', () => {
       columns: temporalColumns,
       currentRow: [1, '2023-06-15 10:30:00', '14:30:00'],
       onSave: vi.fn(),
-      onUpdateCell,
+      onUpdateCell: onUpdateCell,
     })
     // Open picker
     fireEvent.click(screen.getByTestId('calendar-btn-created_at'))
@@ -1058,9 +1058,9 @@ describe('BaseFormView — DateTimePicker integration', () => {
       columns: temporalColumns,
       currentRow: [1, '2023-06-15 10:30:00', '14:30:00'],
       onSave: vi.fn(),
-      onUpdateCell,
+      onUpdateCell: onUpdateCell,
     })
-    const input = screen.getByTestId('form-input-created_at') as HTMLInputElement
+    const input = screen.getByTestId<HTMLInputElement>('form-input-created_at')
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '2023-12-25 00:00:00' } })
     expect(onUpdateCell).toHaveBeenCalledWith('created_at', '2023-12-25 00:00:00')
@@ -1094,8 +1094,8 @@ describe('BaseFormView — optional insert/delete capabilities', () => {
     const onInsertRow = vi.fn()
     const onDeleteRow = vi.fn()
     renderForm({
-      onInsertRow,
-      onDeleteRow,
+      onInsertRow: onInsertRow,
+      onDeleteRow: onDeleteRow,
       canInsert: true,
       canDelete: true,
     })

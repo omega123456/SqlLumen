@@ -119,7 +119,7 @@ describe('DdlPanel', () => {
     const keywordSpans = container.querySelectorAll('span')
     const keywordTexts = Array.from(keywordSpans)
       .filter((span) => span.dataset.token === 'keyword')
-      .map((s) => s.textContent)
+      .map((span) => span.textContent)
 
     expect(keywordTexts).toContain('CREATE')
     expect(keywordTexts).toContain('TABLE')
@@ -131,7 +131,7 @@ describe('DdlPanel', () => {
     const identSpans = Array.from(container.querySelectorAll('span')).filter(
       (span) => span.dataset.token === 'identifier'
     )
-    expect(identSpans.some((s) => s.textContent === '`users`')).toBe(true)
+    expect(identSpans.some((span) => span.textContent === '`users`')).toBe(true)
   })
 
   it('highlights routine DDL keywords and data types for schema-only views', () => {

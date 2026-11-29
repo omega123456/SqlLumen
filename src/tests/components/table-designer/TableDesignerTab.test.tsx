@@ -16,7 +16,7 @@ import type {
 
 function makeColumn(name: string): TableDesignerColumnDef {
   return {
-    name,
+    name: name,
     type: 'INT',
     length: '',
     nullable: false,
@@ -471,7 +471,7 @@ describe('TableDesignerTab', () => {
     const refreshCategory = vi.fn().mockResolvedValue(undefined)
     useSchemaStore.setState({
       connectionStates: {},
-      refreshCategory,
+      refreshCategory: refreshCategory,
     })
 
     useWorkspaceStore.getState().openTab(

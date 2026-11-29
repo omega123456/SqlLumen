@@ -92,8 +92,8 @@ impl MemorySnapshot for StepMemorySnapshot {
 
 #[test]
 fn ttl_expired_entry_creates_spill_file() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -119,8 +119,8 @@ fn ttl_expired_entry_creates_spill_file() {
 
 #[test]
 fn cache_miss_rewarms_from_spill_file() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -158,8 +158,8 @@ fn cache_miss_rewarms_from_spill_file() {
 
 #[test]
 fn rewarmed_data_preserves_number_types() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -195,8 +195,8 @@ fn rewarmed_data_preserves_number_types() {
 
 #[test]
 fn known_key_no_spill_file_returns_expired() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -223,8 +223,8 @@ fn known_key_no_spill_file_returns_expired() {
 
 #[test]
 fn unknown_key_returns_never_stored() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     assert!(matches!(
         cache.get("unknown", "tab"),
@@ -236,8 +236,8 @@ fn unknown_key_returns_never_stored() {
 
 #[test]
 fn remove_with_spill_cleanup_deletes_spill_file() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -283,8 +283,8 @@ fn remove_with_spill_cleanup_deletes_spill_file() {
 
 #[test]
 fn startup_cleanup_wipes_spill_dir() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let spill_dir = tmp.path().join("spill");
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let spill_dir = cache_dir.path().join("spill");
     let session_dir = spill_dir.join("some-session");
     std::fs::create_dir_all(&session_dir).unwrap();
     std::fs::write(session_dir.join("test.msgpack"), b"data").unwrap();
@@ -299,10 +299,10 @@ fn startup_cleanup_wipes_spill_dir() {
 
 #[test]
 fn ram_pressure_eviction_triggers_spill() {
-    let tmp = tempfile::tempdir().expect("tempdir");
+    let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = ResultCache::new_for_test_with_ram_pressure_idle(
         3600,
-        tmp.path().to_path_buf(),
+        cache_dir.path().to_path_buf(),
         Duration::from_millis(1),
     );
 
@@ -336,10 +336,10 @@ fn ram_pressure_eviction_triggers_spill() {
 
 #[test]
 fn ram_pressure_stops_after_memory_recovers() {
-    let tmp = tempfile::tempdir().expect("tempdir");
+    let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = ResultCache::new_for_test_with_ram_pressure_idle(
         3600,
-        tmp.path().to_path_buf(),
+        cache_dir.path().to_path_buf(),
         Duration::from_millis(1),
     );
 
@@ -381,8 +381,8 @@ fn ram_pressure_stops_after_memory_recovers() {
 
 #[test]
 fn stale_spill_deleted_on_overwrite() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -416,8 +416,8 @@ fn stale_spill_deleted_on_overwrite() {
 
 #[test]
 fn replacement_does_not_leave_orphan_spill() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(3600, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(3600, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -442,10 +442,10 @@ fn replacement_does_not_leave_orphan_spill() {
 
 #[test]
 fn stale_eviction_notification_does_not_write_outdated_spill_file() {
-    let tmp = tempfile::tempdir().expect("tempdir");
+    let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = ResultCache::new_for_test_with_ram_pressure_idle(
         3600,
-        tmp.path().to_path_buf(),
+        cache_dir.path().to_path_buf(),
         Duration::from_millis(1),
     );
 
@@ -474,10 +474,10 @@ fn stale_eviction_notification_does_not_write_outdated_spill_file() {
 
 #[test]
 fn maintenance_refreshes_memory_between_passes() {
-    let tmp = tempfile::tempdir().expect("tempdir");
+    let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = ResultCache::new_for_test_with_ram_pressure_idle(
         3600,
-        tmp.path().to_path_buf(),
+        cache_dir.path().to_path_buf(),
         Duration::from_millis(1),
     );
 
@@ -516,8 +516,8 @@ fn maintenance_refreshes_memory_between_passes() {
 
 #[test]
 fn ram_pressure_skips_recently_touched_entries_until_idle_threshold() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(3600, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(3600, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -550,8 +550,8 @@ fn ram_pressure_skips_recently_touched_entries_until_idle_threshold() {
 
 #[test]
 fn safe_filename_no_path_separators() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     // Use IDs with path separators and special characters
     let path = cache.spill_file_path("conn/../../etc", "tab\\..\\windows");
@@ -568,8 +568,8 @@ fn safe_filename_no_path_separators() {
 
 #[test]
 fn tab_close_cleanup_prevents_spill_recreation() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(3600, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(3600, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -592,8 +592,8 @@ fn tab_close_cleanup_prevents_spill_recreation() {
 
 #[test]
 fn drop_cleans_up_current_session_spill_directory() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let spill_root = tmp.path().to_path_buf();
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let spill_root = cache_dir.path().to_path_buf();
     let session_dir = {
         let cache = ResultCache::new_for_test(1, spill_root.clone());
         let session_dir = spill_root.join(cache.session_id());
@@ -622,8 +622,8 @@ fn drop_cleans_up_current_session_spill_directory() {
 
 #[test]
 fn spilled_file_serializes_bare_value_without_generation_metadata() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     let original = vec![stub_result_with_numbers("q-roundtrip")];
     cache.insert(
@@ -681,8 +681,8 @@ fn spilled_file_serializes_bare_value_without_generation_metadata() {
 
 #[test]
 fn in_memory_hit_returns_found() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, tmp.path().to_path_buf());
+    let cache_dir = tempfile::tempdir().expect("tempdir");
+    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),

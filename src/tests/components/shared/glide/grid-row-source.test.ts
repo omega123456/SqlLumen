@@ -10,7 +10,7 @@ type Row = { id: number }
 function windowedSource(loaded: Set<number>, rowCount: number): GridRowSource<Row> {
   return {
     kind: 'windowed',
-    rowCount,
+    rowCount: rowCount,
     getRow: (index) => (loaded.has(index) ? { id: index } : undefined),
     isLoaded: (index) => loaded.has(index),
     readRange: vi.fn(async ([start, end]) =>

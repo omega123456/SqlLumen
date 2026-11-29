@@ -40,7 +40,7 @@ function TestEditor(props: { params: CellEditorParams }) {
       <input
         ref={inputRef}
         value={isNull ? '' : (value ?? '')}
-        onChange={(e) => handleChange(e.target.value)}
+        onChange={(event) => handleChange(event.target.value)}
         data-testid="test-input"
       />
       <button onClick={handleToggleNull} data-testid="toggle-null">

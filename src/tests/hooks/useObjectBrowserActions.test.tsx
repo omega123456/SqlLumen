@@ -62,12 +62,12 @@ function TestHarness({ onResult }: { onResult: (result: UseObjectBrowserActionsR
 
 function renderActions() {
   let current: UseObjectBrowserActionsReturn = null!
-  const { rerender } = render(<TestHarness onResult={(r) => (current = r)} />)
+  const { rerender } = render(<TestHarness onResult={(actions) => (current = actions)} />)
   return {
     get result() {
       return current
     },
-    rerender: () => rerender(<TestHarness onResult={(r) => (current = r)} />),
+    rerender: () => rerender(<TestHarness onResult={(actions) => (current = actions)} />),
   }
 }
 
@@ -202,9 +202,9 @@ describe('useObjectBrowserActions — object editor actions', () => {
           connectionId: CONN_ID,
           databaseName: 'testdb',
           objectName: placeholder,
-          objectType,
+          objectType: objectType,
           mode: 'create',
-          label,
+          label: label,
         })
       })
     }

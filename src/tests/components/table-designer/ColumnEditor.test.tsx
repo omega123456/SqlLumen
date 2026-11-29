@@ -118,7 +118,7 @@ describe('ColumnEditor', () => {
     seedStore(overrides)
     render(<ColumnEditor tabId="tab-1" />)
     return {
-      user,
+      user: user,
       getTab: () => useTableDesignerStore.getState().tabs['tab-1'],
     }
   }

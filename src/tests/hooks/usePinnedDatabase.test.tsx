@@ -30,8 +30,8 @@ function buildContainer(sections: SectionSpec[]): HTMLDivElement {
     }
     const top = offset
     section.getBoundingClientRect = () => {
-      const y = top - container.scrollTop
-      return { top: y, bottom: y + height, height } as DOMRect
+      const topOffset = top - container.scrollTop
+      return { top: topOffset, bottom: topOffset + height, height: height } as DOMRect
     }
     offset += height
     tree.appendChild(section)

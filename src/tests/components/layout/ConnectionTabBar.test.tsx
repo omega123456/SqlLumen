@@ -111,9 +111,9 @@ describe('ConnectionTabBar', () => {
 
   it('disambiguates duplicate profiles with (2), (3) in tab labels', () => {
     const profile = makeSavedConnection({ id: 'conn-1', name: 'Prod' })
-    const connA = makeActiveConnection({ id: 'sess-a', profile })
-    const connB = makeActiveConnection({ id: 'sess-b', profile })
-    const connC = makeActiveConnection({ id: 'sess-c', profile })
+    const connA = makeActiveConnection({ id: 'sess-a', profile: profile })
+    const connB = makeActiveConnection({ id: 'sess-b', profile: profile })
+    const connC = makeActiveConnection({ id: 'sess-c', profile: profile })
 
     useConnectionStore.setState({
       activeConnections: { 'sess-a': connA, 'sess-b': connB, 'sess-c': connC },
@@ -340,7 +340,7 @@ describe('ConnectionTabBar', () => {
 
   it('renders a read-only padlock icon for read-only connections', () => {
     const profile = makeSavedConnection({ readOnly: true })
-    const conn = makeActiveConnection({ id: 'sess-1', profile })
+    const conn = makeActiveConnection({ id: 'sess-1', profile: profile })
 
     useConnectionStore.setState({
       activeConnections: { 'sess-1': conn },
@@ -353,7 +353,7 @@ describe('ConnectionTabBar', () => {
 
   it('does not render a read-only padlock icon for writable connections', () => {
     const profile = makeSavedConnection({ readOnly: false })
-    const conn = makeActiveConnection({ id: 'sess-1', profile })
+    const conn = makeActiveConnection({ id: 'sess-1', profile: profile })
 
     useConnectionStore.setState({
       activeConnections: { 'sess-1': conn },
@@ -564,12 +564,16 @@ describe('ConnectionTabBar', () => {
 
   it('keeps duplicate suffix ordering deterministic after reorder', () => {
     const profile = makeSavedConnection({ id: 'shared', name: 'Prod' })
-    const a = makeActiveConnection({ id: 'sess-a', profile })
-    const b = makeActiveConnection({ id: 'sess-b', profile })
-    const c = makeActiveConnection({ id: 'sess-c', profile })
+    const firstConnection = makeActiveConnection({ id: 'sess-a', profile: profile })
+    const secondConnection = makeActiveConnection({ id: 'sess-b', profile: profile })
+    const thirdConnection = makeActiveConnection({ id: 'sess-c', profile: profile })
 
     useConnectionStore.setState({
-      activeConnections: { 'sess-a': a, 'sess-b': b, 'sess-c': c },
+      activeConnections: {
+        'sess-a': firstConnection,
+        'sess-b': secondConnection,
+        'sess-c': thirdConnection,
+      },
       activeConnectionOrder: ['sess-b', 'sess-a', 'sess-c'],
       activeTabId: 'sess-b',
     })

@@ -81,8 +81,8 @@ const rows: unknown[][] = [
 ]
 
 const defaultProps = {
-  columns,
-  rows,
+  columns: columns,
+  rows: rows,
   selectedRowIndex: 0 as number | null,
   totalRows: 5,
   tabId: 'tab-1',
@@ -99,7 +99,7 @@ function buildTabState(overrides: MakeTabStateOverrides = {}) {
           slot: { columns: columns, totalRows: 5, queryId: 'q1' },
           selection: { rowIndex: 0 },
         },
-        rows,
+        rows: rows,
         executionTimeMs: 10,
         affectedRows: 0,
       },
@@ -195,7 +195,7 @@ const baseEditState: RowEditState = {
 function buildEditProps(overrides: Record<string, unknown> = {}) {
   return {
     editMode: 'users' as string | null,
-    editableColumnMap,
+    editableColumnMap: editableColumnMap,
     editColumnBindings: new Map<number, string>([
       [0, 'id'],
       [1, 'name'],
@@ -203,7 +203,7 @@ function buildEditProps(overrides: Record<string, unknown> = {}) {
     ]),
     editState: baseEditState as RowEditState | null,
     editingRowIndex: 0 as number | null,
-    editTableColumns,
+    editTableColumns: editTableColumns,
     ...overrides,
   }
 }
@@ -299,9 +299,9 @@ describe('DataFormView — Edit Mode', () => {
 
   it('populates editable inputs with current values', () => {
     renderForm(<ResultFormView {...defaultProps} {...buildEditProps()} />)
-    const nameInput = screen.getByTestId('form-input-name') as HTMLInputElement
+    const nameInput = screen.getByTestId<HTMLInputElement>('form-input-name')
     expect(nameInput.value).toBe('Alice')
-    const emailInput = screen.getByTestId('form-input-email') as HTMLInputElement
+    const emailInput = screen.getByTestId<HTMLInputElement>('form-input-email')
     expect(emailInput.value).toBe('alice@example.com')
   })
 
@@ -368,7 +368,7 @@ describe('DataFormView — Edit Mode', () => {
       />
     )
 
-    const userIdInput = screen.getByTestId('form-input-user_id') as HTMLInputElement
+    const userIdInput = screen.getByTestId<HTMLInputElement>('form-input-user_id')
     expect(userIdInput.value).toBe('5')
   })
 
@@ -409,7 +409,7 @@ describe('DataFormView — Edit Mode', () => {
     )
 
     expect(screen.getByTestId('form-input-id').tagName).toBe('DIV')
-    expect((screen.getByTestId('form-input-user_id') as HTMLInputElement).value).toBe('5')
+    expect(screen.getByTestId<HTMLInputElement>('form-input-user_id').value).toBe('5')
   })
 
   it('starts editing the shown row when an editable input receives focus', () => {
@@ -484,7 +484,7 @@ describe('DataFormView — Edit Mode', () => {
       <ResultFormView {...defaultProps} rows={[]} totalRows={4000} selectedRowIndex={3000} />
     )
     await waitFor(() =>
-      expect(useQueryStore.getState().tabs['tab-1']!.results[0].view.residency.isExpired).toBe(true)
+      expect(useQueryStore.getState().tabs['tab-1'].results[0].view.residency.isExpired).toBe(true)
     )
   })
 
@@ -623,9 +623,9 @@ describe('DataFormView — Edit Mode', () => {
       modifiedColumns: new Set(['name', 'email']),
     }
     renderForm(<ResultFormView {...defaultProps} {...buildEditProps({ editState })} />)
-    const nameInput = screen.getByTestId('form-input-name') as HTMLInputElement
+    const nameInput = screen.getByTestId<HTMLInputElement>('form-input-name')
     expect(nameInput.value).toBe('EditedName')
-    const emailInput = screen.getByTestId('form-input-email') as HTMLInputElement
+    const emailInput = screen.getByTestId<HTMLInputElement>('form-input-email')
     expect(emailInput.value).toBe('edited@example.com')
   })
 
@@ -714,7 +714,7 @@ describe('DataFormView — Edit Mode', () => {
         {...defaultProps}
         {...buildEditProps({
           editTableColumns: enumTableColumns,
-          editState,
+          editState: editState,
         })}
       />
     )
@@ -741,7 +741,7 @@ describe('DataFormView — Edit Mode', () => {
         })}
       />
     )
-    const nameInput = screen.getByTestId('form-input-name') as HTMLInputElement
+    const nameInput = screen.getByTestId<HTMLInputElement>('form-input-name')
     expect(nameInput.value).toBe('{"foo":"bar"}')
   })
 
@@ -762,7 +762,7 @@ describe('DataFormView — Edit Mode', () => {
         })}
       />
     )
-    const nameInput = screen.getByTestId('form-input-name') as HTMLInputElement
+    const nameInput = screen.getByTestId<HTMLInputElement>('form-input-name')
     expect(nameInput.value).toBe('42')
   })
 })
@@ -980,7 +980,7 @@ describe('DataFormView paging on the table route', () => {
   }
 
   function pagedView() {
-    return useTableDataStore.getState().tabs[PAGED_TAB_ID]!
+    return useTableDataStore.getState().tabs[PAGED_TAB_ID]
   }
 
   beforeEach(async () => {

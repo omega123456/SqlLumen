@@ -281,7 +281,11 @@ test.describe('Tab interactions', () => {
     await expect(endChip).toHaveCount(0)
 
     await page.setViewportSize({ width: 900, height: 720 })
-    for (let i = 0; i < 12 && (await strip.getAttribute('data-overflowing')) !== 'true'; i++) {
+    for (
+      let attempt = 0;
+      attempt < 12 && (await strip.getAttribute('data-overflowing')) !== 'true';
+      attempt++
+    ) {
       await openQueryTab(page)
     }
 

@@ -410,41 +410,41 @@ describe('playwrightIpcMockHandler', () => {
     expect(result.results).toHaveLength(3)
 
     // Result 1: SELECT-like
-    const r1 = result.results[0]
-    expect(r1.queryId).toBe('mock-multi-q1')
-    expect(r1.sourceSql).toBe('SELECT id, name FROM users')
-    expect(r1.columns).toHaveLength(2)
-    expect(r1.columns[0]).toEqual({ name: 'id', dataType: 'BIGINT' })
-    expect(r1.columns[1]).toEqual({ name: 'name', dataType: 'VARCHAR' })
-    expect(r1.totalRows).toBe(2)
-    expect(r1.firstWindow.rows).toEqual([
+    const usersSelectResult = result.results[0]
+    expect(usersSelectResult.queryId).toBe('mock-multi-q1')
+    expect(usersSelectResult.sourceSql).toBe('SELECT id, name FROM users')
+    expect(usersSelectResult.columns).toHaveLength(2)
+    expect(usersSelectResult.columns[0]).toEqual({ name: 'id', dataType: 'BIGINT' })
+    expect(usersSelectResult.columns[1]).toEqual({ name: 'name', dataType: 'VARCHAR' })
+    expect(usersSelectResult.totalRows).toBe(2)
+    expect(usersSelectResult.firstWindow.rows).toEqual([
       [1, 'Alice'],
       [2, 'Bob'],
     ])
-    expect(r1.error).toBeNull()
-    expect(r1.reExecutable).toBe(true)
-    expect(r1.affectedRows).toBe(0)
+    expect(usersSelectResult.error).toBeNull()
+    expect(usersSelectResult.reExecutable).toBe(true)
+    expect(usersSelectResult.affectedRows).toBe(0)
 
     // Result 2: SELECT-like with different data
-    const r2 = result.results[1]
-    expect(r2.queryId).toBe('mock-multi-q2')
-    expect(r2.sourceSql).toBe('SELECT product_id, price FROM products')
-    expect(r2.columns).toHaveLength(2)
-    expect(r2.totalRows).toBe(2)
-    expect(r2.firstWindow.rows).toEqual([
+    const productsSelectResult = result.results[1]
+    expect(productsSelectResult.queryId).toBe('mock-multi-q2')
+    expect(productsSelectResult.sourceSql).toBe('SELECT product_id, price FROM products')
+    expect(productsSelectResult.columns).toHaveLength(2)
+    expect(productsSelectResult.totalRows).toBe(2)
+    expect(productsSelectResult.firstWindow.rows).toEqual([
       [101, '29.99'],
       [102, '49.99'],
     ])
-    expect(r2.reExecutable).toBe(true)
+    expect(productsSelectResult.reExecutable).toBe(true)
 
     // Result 3: DML
-    const r3 = result.results[2]
-    expect(r3.queryId).toBe('mock-multi-q3')
-    expect(r3.columns).toHaveLength(0)
-    expect(r3.totalRows).toBe(0)
-    expect(r3.affectedRows).toBe(1)
-    expect(r3.firstWindow.rows).toEqual([])
-    expect(r3.reExecutable).toBe(true)
+    const updateResult = result.results[2]
+    expect(updateResult.queryId).toBe('mock-multi-q3')
+    expect(updateResult.columns).toHaveLength(0)
+    expect(updateResult.totalRows).toBe(0)
+    expect(updateResult.affectedRows).toBe(1)
+    expect(updateResult.firstWindow.rows).toEqual([])
+    expect(updateResult.reExecutable).toBe(true)
   })
 
   it('returns a MultiQueryResult with 2 results for execute_call_query', () => {
@@ -460,25 +460,25 @@ describe('playwrightIpcMockHandler', () => {
     expect(result.results).toHaveLength(2)
 
     // Result 1: SELECT-like, not re-executable
-    const r1 = result.results[0]
-    expect(r1.queryId).toBe('mock-call-q1')
-    expect(r1.sourceSql).toBe('CALL sp_get_orders()')
-    expect(r1.columns).toHaveLength(2)
-    expect(r1.totalRows).toBe(2)
-    expect(r1.firstWindow.rows).toEqual([
+    const ordersResult = result.results[0]
+    expect(ordersResult.queryId).toBe('mock-call-q1')
+    expect(ordersResult.sourceSql).toBe('CALL sp_get_orders()')
+    expect(ordersResult.columns).toHaveLength(2)
+    expect(ordersResult.totalRows).toBe(2)
+    expect(ordersResult.firstWindow.rows).toEqual([
       [1, '150.00'],
       [2, '230.50'],
     ])
-    expect(r1.reExecutable).toBe(false)
+    expect(ordersResult.reExecutable).toBe(false)
 
     // Result 2: SELECT-like with 1 row, not re-executable
-    const r2 = result.results[1]
-    expect(r2.queryId).toBe('mock-call-q2')
-    expect(r2.sourceSql).toBe('CALL sp_get_orders()')
-    expect(r2.columns).toHaveLength(2)
-    expect(r2.totalRows).toBe(1)
-    expect(r2.firstWindow.rows).toEqual([['total_orders', 42]])
-    expect(r2.reExecutable).toBe(false)
+    const summaryResult = result.results[1]
+    expect(summaryResult.queryId).toBe('mock-call-q2')
+    expect(summaryResult.sourceSql).toBe('CALL sp_get_orders()')
+    expect(summaryResult.columns).toHaveLength(2)
+    expect(summaryResult.totalRows).toBe(1)
+    expect(summaryResult.firstWindow.rows).toEqual([['total_orders', 42]])
+    expect(summaryResult.reExecutable).toBe(false)
   })
 
   it('returns a single MultiQueryResultItem for reexecute_single_result', () => {
@@ -547,22 +547,22 @@ describe('playwrightIpcMockHandler', () => {
     }) as { queryId: string }
     const queryId = executed.queryId
 
-    const window = playwrightIpcMockHandler('fetch_result_window', {
+    const fetchedWindow = playwrightIpcMockHandler('fetch_result_window', {
       payload: {
         ...slot,
-        queryId,
+        queryId: queryId,
         viewVersion: 1,
         offset: 3,
         limit: 5000,
       },
     }) as { offset: number; rows: unknown[][]; baseIndices: number[] }
-    expect(window.offset).toBe(3)
-    expect(window.baseIndices).toEqual([3, 4])
+    expect(fetchedWindow.offset).toBe(3)
+    expect(fetchedWindow.baseIndices).toEqual([3, 4])
 
     const sorted = playwrightIpcMockHandler('set_result_view', {
       payload: {
         ...slot,
-        queryId,
+        queryId: queryId,
         baseViewVersion: 1,
         viewSpec: { sort: { column: 'name', direction: 'asc' }, filters: [] },
       },
@@ -580,7 +580,7 @@ describe('playwrightIpcMockHandler', () => {
       playwrightIpcMockHandler('set_result_view', {
         payload: {
           ...slot,
-          queryId,
+          queryId: queryId,
           baseViewVersion: 1,
           viewSpec: { sort: null, filters: [] },
         },
@@ -590,7 +590,7 @@ describe('playwrightIpcMockHandler', () => {
       playwrightIpcMockHandler('fetch_result_window', {
         payload: {
           ...slot,
-          queryId,
+          queryId: queryId,
           viewVersion: 1,
           offset: 0,
           limit: 10,
@@ -601,7 +601,7 @@ describe('playwrightIpcMockHandler', () => {
       playwrightIpcMockHandler('set_result_view', {
         payload: {
           ...slot,
-          queryId,
+          queryId: queryId,
           baseViewVersion: 2,
           viewSpec: { sort: { column: 'missing', direction: 'asc' }, filters: [] },
         },
@@ -611,7 +611,7 @@ describe('playwrightIpcMockHandler', () => {
     const filtered = playwrightIpcMockHandler('set_result_view', {
       payload: {
         ...slot,
-        queryId,
+        queryId: queryId,
         baseViewVersion: 2,
         viewSpec: {
           sort: null,
@@ -637,7 +637,7 @@ describe('playwrightIpcMockHandler', () => {
     const removed = playwrightIpcMockHandler('remove_result_rows', {
       payload: {
         ...slot,
-        queryId,
+        queryId: queryId,
         baseViewVersion: 1,
         baseIndices: [1, 3],
       },
@@ -660,7 +660,7 @@ describe('playwrightIpcMockHandler', () => {
         payload: {
           ...slot,
           tabId: 'no-such-tab',
-          queryId,
+          queryId: queryId,
           viewVersion: 1,
           offset: 0,
           limit: 1,

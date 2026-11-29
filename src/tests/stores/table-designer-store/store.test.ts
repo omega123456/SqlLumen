@@ -551,10 +551,12 @@ describe('useTableDesignerStore — debounce', () => {
     ipc.reset()
     registerTableDesignerIpc()
 
-    for (let i = 0; i < 5; i += 1) {
-      useTableDesignerStore
-        .getState()
-        .updateColumn('debounce-tab', { index: 1, field: 'comment', value: `comment-${i}` })
+    for (let editIndex = 0; editIndex < 5; editIndex += 1) {
+      useTableDesignerStore.getState().updateColumn('debounce-tab', {
+        index: 1,
+        field: 'comment',
+        value: `comment-${editIndex}`,
+      })
     }
 
     expect(getGenerateDdlCalls()).toHaveLength(0)
@@ -684,8 +686,8 @@ describe('useTableDesignerStore — loadSchema', () => {
 
   it('loadSchema restores default integer display lengths when metadata omits them', async () => {
     const schemaWithoutIntegerLengths = clone(loadedSchema)
-    schemaWithoutIntegerLengths.columns[0]!.length = ''
-    schemaWithoutIntegerLengths.columns[2]!.length = ''
+    schemaWithoutIntegerLengths.columns[0].length = ''
+    schemaWithoutIntegerLengths.columns[2].length = ''
     loadTableForDesignerImpl = () => schemaWithoutIntegerLengths
     generateTableDdlImpl = () => ({ ddl: '', warnings: [] })
 

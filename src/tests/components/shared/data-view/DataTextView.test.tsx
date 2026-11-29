@@ -100,9 +100,13 @@ describe('DataTextView', () => {
     ipc.overridePayload('fetch_result_window', (args) => {
       const offset = Number(args?.offset)
       const limit = Number(args?.limit)
-      const windowRows = Array.from({ length: limit }, (_, i) => [offset + i, 'x', null])
+      const windowRows = Array.from({ length: limit }, (_, rowIndex) => [
+        offset + rowIndex,
+        'x',
+        null,
+      ])
       return {
-        offset,
+        offset: offset,
         rows: windowRows,
         baseIndices: windowRows.map((row) => row[0] as number),
         viewRowCount: 12340,
@@ -160,7 +164,7 @@ describe('DataTextView', () => {
     renderTextView({ viewRowCount: 9000, loaded: [] })
     await waitFor(() =>
       expect(
-        useQueryStore.getState().tabs[DATA_VIEW_TAB_ID]!.results[0].view.residency.isExpired
+        useQueryStore.getState().tabs[DATA_VIEW_TAB_ID].results[0].view.residency.isExpired
       ).toBe(true)
     )
   })

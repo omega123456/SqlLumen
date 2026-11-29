@@ -105,7 +105,7 @@ fn fetch_result_window_with_out_of_range_index_errors() {
     let state = test_app_state();
     insert_multi_results(&state, CacheKey::new("c1", "t1"), two_results());
 
-    let err = fetch_result_window_impl(
+    let error_message = fetch_result_window_impl(
         &state,
         &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
             slot: sqllumen_lib::mysql::result_view::ResultSlotKey {
@@ -120,7 +120,7 @@ fn fetch_result_window_with_out_of_range_index_errors() {
         },
     )
     .expect_err("out-of-range result_index should error");
-    assert!(err.contains("Result index 5 out of range"));
+    assert!(error_message.contains("Result index 5 out of range"));
 }
 
 // ── set_result_view with result_index ────────────────────────────────────────
@@ -167,7 +167,7 @@ fn set_result_view_with_out_of_range_index_errors() {
     let state = test_app_state();
     insert_multi_results(&state, CacheKey::new("c1", "t1"), two_results());
 
-    let err = set_result_view_impl(
+    let error_message = set_result_view_impl(
         &state,
         &sqllumen_lib::mysql::result_view::SetResultViewRequest {
             slot: sqllumen_lib::mysql::result_view::ResultSlotKey {
@@ -181,7 +181,7 @@ fn set_result_view_with_out_of_range_index_errors() {
         },
     )
     .expect_err("out-of-range result_index should error");
-    assert!(err.contains("Result index 99 out of range"));
+    assert!(error_message.contains("Result index 99 out of range"));
 }
 
 // ── update_result_cell with result_index ─────────────────────────────────────
@@ -287,7 +287,7 @@ fn export_with_result_index_out_of_range_errors() {
         table_name: None,
     };
 
-    let err = export_results_impl(
+    let error_message = export_results_impl(
         &state,
         sqllumen_lib::commands::export::ExportResultsRequest {
             connection_id: "c1".to_string(),
@@ -297,7 +297,7 @@ fn export_with_result_index_out_of_range_errors() {
         },
     )
     .expect_err("out-of-range result_index should error");
-    assert!(err.contains("Result index 5 out of range"));
+    assert!(error_message.contains("Result index 5 out of range"));
 }
 
 #[test]
@@ -428,7 +428,7 @@ mod coverage_reexecute {
             two_results(),
         );
 
-        let err = reexecute_single_result_impl(
+        let error_message = reexecute_single_result_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ReexecuteSingleResultRequest {
                 connection_id: "conn-missing".to_string(),
@@ -441,7 +441,7 @@ mod coverage_reexecute {
         )
         .await
         .expect_err("missing connection should error");
-        assert!(err.contains("not found"));
+        assert!(error_message.contains("not found"));
     }
 
     #[tokio::test]
@@ -450,7 +450,7 @@ mod coverage_reexecute {
         register_lazy_pool(&state, "ro-conn", true);
         insert_multi_results(&state, CacheKey::new("ro-conn", EDITOR_TAB), two_results());
 
-        let err = reexecute_single_result_impl(
+        let error_message = reexecute_single_result_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ReexecuteSingleResultRequest {
                 connection_id: "ro-conn".to_string(),
@@ -463,7 +463,7 @@ mod coverage_reexecute {
         )
         .await
         .expect_err("read-only should block DML");
-        assert!(err.contains("read-only"));
+        assert!(error_message.contains("read-only"));
     }
 
     #[tokio::test]
@@ -472,7 +472,7 @@ mod coverage_reexecute {
         register_lazy_pool(&state, "conn-re2", false);
         insert_multi_results(&state, CacheKey::new("conn-re2", EDITOR_TAB), two_results());
 
-        let err = reexecute_single_result_impl(
+        let error_message = reexecute_single_result_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ReexecuteSingleResultRequest {
                 connection_id: "conn-re2".to_string(),
@@ -485,7 +485,7 @@ mod coverage_reexecute {
         )
         .await
         .expect_err("out-of-range index should error");
-        assert!(err.contains("Result index 5 out of range"));
+        assert!(error_message.contains("Result index 5 out of range"));
     }
 
     #[tokio::test]
@@ -493,7 +493,7 @@ mod coverage_reexecute {
         let state = test_app_state();
         register_lazy_pool(&state, "conn-re3", false);
 
-        let err = reexecute_single_result_impl(
+        let error_message = reexecute_single_result_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ReexecuteSingleResultRequest {
                 connection_id: "conn-re3".to_string(),
@@ -506,7 +506,7 @@ mod coverage_reexecute {
         )
         .await
         .expect_err("missing results should error");
-        assert!(err.contains("No results found"));
+        assert!(error_message.contains("No results found"));
     }
 }
 
@@ -620,7 +620,7 @@ mod coverage_multi_query {
         let state = test_app_state();
 
         let stmts = vec!["SELECT 1".to_string()];
-        let err = execute_multi_query_impl(
+        let error_message = execute_multi_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "no-conn".to_string(),
@@ -632,7 +632,7 @@ mod coverage_multi_query {
         )
         .await
         .expect_err("missing connection should error");
-        assert!(err.contains("not found"));
+        assert!(error_message.contains("not found"));
     }
 
     #[tokio::test]
@@ -935,7 +935,7 @@ mod coverage_call_query {
     async fn call_query_missing_connection_errors() {
         let state = test_app_state();
 
-        let err = execute_call_query_impl(
+        let error_message = execute_call_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteCallQueryRequest {
                 connection_id: "no-conn".to_string(),
@@ -946,7 +946,7 @@ mod coverage_call_query {
         )
         .await
         .expect_err("missing connection should error");
-        assert!(err.contains("not found"));
+        assert!(error_message.contains("not found"));
     }
 
     #[tokio::test]
@@ -954,7 +954,7 @@ mod coverage_call_query {
         let state = test_app_state();
         register_lazy_pool(&state, "ro-call", true);
 
-        let err = execute_call_query_impl(
+        let error_message = execute_call_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteCallQueryRequest {
                 connection_id: "ro-call".to_string(),
@@ -965,8 +965,8 @@ mod coverage_call_query {
         )
         .await
         .expect_err("read-only should block CALL");
-        assert!(err.contains("read-only"));
-        assert!(err.contains("CALL"));
+        assert!(error_message.contains("read-only"));
+        assert!(error_message.contains("CALL"));
     }
 }
 
@@ -1017,50 +1017,67 @@ mod serialization_parity {
 
     #[test]
     fn int_types_serialize_as_numbers() {
-        let val = mysql_async::Value::Int(127);
-        let result = serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_TINY, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Int(127);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_TINY,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!(127));
 
-        let val = mysql_async::Value::Int(32000);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_SHORT, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Int(32000);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_SHORT,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!(32000));
 
-        let val = mysql_async::Value::Int(2_000_000_000);
-        let result = serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONG, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Int(2_000_000_000);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_LONG,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!(2_000_000_000i64));
     }
 
     #[test]
     fn bigint_safe_boundary() {
         // Exactly at boundary: number
-        let val = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_LONGLONG,
+            ColumnFlags::empty(),
+        );
         assert!(result.is_number());
         assert_eq!(result.as_i64().unwrap(), JS_SAFE_INTEGER_MAX);
 
         // One over: string
-        let val = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX + 1);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX + 1);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_LONGLONG,
+            ColumnFlags::empty(),
+        );
         assert!(result.is_string());
         assert_eq!(result.as_str().unwrap(), "9007199254740992");
     }
 
     #[test]
     fn bigint_unsigned_safe_boundary() {
-        let val = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64);
+        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64);
         let result = serialize_mysql_value(
-            &val,
+            &mysql_value,
             ColumnType::MYSQL_TYPE_LONGLONG,
             ColumnFlags::UNSIGNED_FLAG,
         );
         assert!(result.is_number());
 
-        let val = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64 + 1);
+        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64 + 1);
         let result = serialize_mysql_value(
-            &val,
+            &mysql_value,
             ColumnType::MYSQL_TYPE_LONGLONG,
             ColumnFlags::UNSIGNED_FLAG,
         );
@@ -1071,27 +1088,39 @@ mod serialization_parity {
 
     #[test]
     fn float_double_serialize_as_numbers() {
-        let val = mysql_async::Value::Float(1.25);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_FLOAT, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Float(1.25);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_FLOAT,
+            ColumnFlags::empty(),
+        );
         assert!(result.is_number());
 
-        let val = mysql_async::Value::Double(2.5);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_DOUBLE, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Double(2.5);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_DOUBLE,
+            ColumnFlags::empty(),
+        );
         assert!(result.is_number());
     }
 
     #[test]
     fn float_nan_serializes_as_null() {
-        let val = mysql_async::Value::Float(f32::NAN);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_FLOAT, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Float(f32::NAN);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_FLOAT,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::Value::Null);
 
-        let val = mysql_async::Value::Double(f64::NAN);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_DOUBLE, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Double(f64::NAN);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_DOUBLE,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::Value::Null);
     }
 
@@ -1112,24 +1141,31 @@ mod serialization_parity {
 
     #[test]
     fn date_formats() {
-        let val = mysql_async::Value::Date(2025, 1, 15, 0, 0, 0, 0);
-        let result = serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_DATE, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Date(2025, 1, 15, 0, 0, 0, 0);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_DATE,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!("2025-01-15"));
     }
 
     #[test]
     fn datetime_without_microseconds() {
-        let val = mysql_async::Value::Date(2025, 1, 15, 10, 30, 45, 0);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_DATETIME, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Date(2025, 1, 15, 10, 30, 45, 0);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_DATETIME,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!("2025-01-15 10:30:45"));
     }
 
     #[test]
     fn datetime_with_microseconds() {
-        let val = mysql_async::Value::Date(2025, 1, 15, 10, 30, 45, 123456);
+        let mysql_value = mysql_async::Value::Date(2025, 1, 15, 10, 30, 45, 123456);
         let result = cell_json(&decode_cell(
-            &val,
+            &mysql_value,
             &microsecond_column(ColumnType::MYSQL_TYPE_TIMESTAMP),
         ));
         assert_eq!(result, serde_json::json!("2025-01-15 10:30:45.123456"));
@@ -1138,24 +1174,36 @@ mod serialization_parity {
     #[test]
     fn time_formats() {
         // Simple time
-        let val = mysql_async::Value::Time(false, 0, 10, 30, 45, 0);
-        let result = serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_TIME, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Time(false, 0, 10, 30, 45, 0);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_TIME,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!("10:30:45"));
 
         // Negative time
-        let val = mysql_async::Value::Time(true, 0, 2, 15, 0, 0);
-        let result = serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_TIME, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Time(true, 0, 2, 15, 0, 0);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_TIME,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!("-02:15:00"));
 
         // Time with days (hours exceed 24)
-        let val = mysql_async::Value::Time(false, 3, 5, 0, 0, 0);
-        let result = serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_TIME, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Time(false, 3, 5, 0, 0, 0);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_TIME,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!("77:00:00")); // 3*24+5 = 77
 
         // Time with microseconds
-        let val = mysql_async::Value::Time(false, 0, 1, 2, 3, 456789);
+        let mysql_value = mysql_async::Value::Time(false, 0, 1, 2, 3, 456789);
         let result = cell_json(&decode_cell(
-            &val,
+            &mysql_value,
             &microsecond_column(ColumnType::MYSQL_TYPE_TIME),
         ));
         assert_eq!(result, serde_json::json!("01:02:03.456789"));
@@ -1256,8 +1304,12 @@ mod serialization_parity {
 
     #[test]
     fn null_serializes_as_json_null() {
-        let val = mysql_async::Value::NULL;
-        let result = serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONG, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::NULL;
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_LONG,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::Value::Null);
     }
 
@@ -1550,41 +1602,57 @@ mod serialization_parity {
     #[test]
     fn int_boundary_safe_integer() {
         // Exactly at JS_SAFE_INTEGER_MAX — number
-        let val = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX);
+        let mysql_value = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX);
         assert!(
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty())
-                .is_number()
+            serialize_mysql_value(
+                &mysql_value,
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::empty()
+            )
+            .is_number()
         );
 
         // One above — string
-        let val = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX + 1);
+        let mysql_value = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX + 1);
         assert!(
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty())
-                .is_string()
+            serialize_mysql_value(
+                &mysql_value,
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::empty()
+            )
+            .is_string()
         );
 
         // Negative boundary — number
-        let val = mysql_async::Value::Int(-JS_SAFE_INTEGER_MAX);
+        let mysql_value = mysql_async::Value::Int(-JS_SAFE_INTEGER_MAX);
         assert!(
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty())
-                .is_number()
+            serialize_mysql_value(
+                &mysql_value,
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::empty()
+            )
+            .is_number()
         );
 
         // One below negative boundary — string
-        let val = mysql_async::Value::Int(-JS_SAFE_INTEGER_MAX - 1);
+        let mysql_value = mysql_async::Value::Int(-JS_SAFE_INTEGER_MAX - 1);
         assert!(
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty())
-                .is_string()
+            serialize_mysql_value(
+                &mysql_value,
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::empty()
+            )
+            .is_string()
         );
     }
 
     #[test]
     fn uint_boundary_safe_integer() {
         // At boundary — number
-        let val = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64);
+        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64);
         assert!(
             serialize_mysql_value(
-                &val,
+                &mysql_value,
                 ColumnType::MYSQL_TYPE_LONGLONG,
                 ColumnFlags::UNSIGNED_FLAG
             )
@@ -1592,10 +1660,10 @@ mod serialization_parity {
         );
 
         // Above boundary — string
-        let val = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64 + 1);
+        let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX as u64 + 1);
         assert!(
             serialize_mysql_value(
-                &val,
+                &mysql_value,
                 ColumnType::MYSQL_TYPE_LONGLONG,
                 ColumnFlags::UNSIGNED_FLAG
             )
@@ -1676,21 +1744,31 @@ mod serialization_parity {
 
     #[test]
     fn serialize_float_and_double_values() {
-        let val = mysql_async::Value::Float(1.25);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_FLOAT, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Float(1.25);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_FLOAT,
+            ColumnFlags::empty(),
+        );
         assert!(result.is_number());
 
-        let val = mysql_async::Value::Double(2.5);
-        let result =
-            serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_DOUBLE, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Double(2.5);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_DOUBLE,
+            ColumnFlags::empty(),
+        );
         assert!(result.is_number());
     }
 
     #[test]
     fn serialize_negative_int() {
-        let val = mysql_async::Value::Int(-100);
-        let result = serialize_mysql_value(&val, ColumnType::MYSQL_TYPE_LONG, ColumnFlags::empty());
+        let mysql_value = mysql_async::Value::Int(-100);
+        let result = serialize_mysql_value(
+            &mysql_value,
+            ColumnType::MYSQL_TYPE_LONG,
+            ColumnFlags::empty(),
+        );
         assert_eq!(result, serde_json::json!(-100));
     }
 }

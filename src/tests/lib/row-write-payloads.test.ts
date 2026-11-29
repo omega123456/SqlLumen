@@ -10,7 +10,7 @@ import { bytesEnvelope, emptyEnvelope, nullEnvelope } from '../../lib/blob-utils
 
 function tableCol(name: string, overrides: Partial<TableDataColumnMeta> = {}): TableDataColumnMeta {
   return {
-    name,
+    name: name,
     dataType: 'VARCHAR',
     isBooleanAlias: false,
     isNullable: true,

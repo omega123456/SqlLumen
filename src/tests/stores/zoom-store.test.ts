@@ -154,7 +154,7 @@ describe('zoom-store', () => {
       ipc.override('set_setting', () => null)
       useZoomStore.setState({ zoomLevel: ZOOM_LEVELS[0] })
       const visited: number[] = [ZOOM_LEVELS[0]]
-      for (let i = 1; i < ZOOM_LEVELS.length; i++) {
+      for (let levelIndex = 1; levelIndex < ZOOM_LEVELS.length; levelIndex++) {
         await useZoomStore.getState().zoomIn()
         visited.push(useZoomStore.getState().zoomLevel)
       }

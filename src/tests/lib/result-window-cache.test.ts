@@ -38,29 +38,29 @@ function serveWindows(total: number, viewVersion = 1) {
     const offset = Math.min(Number(args?.offset), total)
     const limit = Math.min(Number(args?.limit), 2000)
     const end = Math.min(total, offset + limit)
-    const rows = Array.from({ length: end - offset }, (_, i) => [offset + i])
+    const rows = Array.from({ length: end - offset }, (_, rowIndex) => [offset + rowIndex])
     return {
-      offset,
-      rows,
+      offset: offset,
+      rows: rows,
       baseIndices: rows.map((row) => row[0]),
       viewRowCount: total,
-      viewVersion,
+      viewVersion: viewVersion,
     }
   })
 }
 
 function seed(total: number, firstRows = Math.min(total, 1000), viewVersion = 1) {
-  const rows = Array.from({ length: firstRows }, (_, i) => [i])
+  const rows = Array.from({ length: firstRows }, (_, rowIndex) => [rowIndex])
   seedResultWindow({
     route: 'query',
     connectionId: 'conn-1',
     tabId: TAB,
     resultIndex: 0,
     queryId: 'q-1',
-    viewVersion,
+    viewVersion: viewVersion,
     viewRowCount: total,
     columns: COLUMNS,
-    window: { offset: 0, rows, baseIndices: rows.map((_, i) => i) },
+    window: { offset: 0, rows: rows, baseIndices: rows.map((_, rowIndex) => rowIndex) },
   })
 }
 
@@ -247,7 +247,7 @@ describe('visible-range loading', () => {
           const list = releases.get(offset) ?? []
           list.push(() =>
             resolve({
-              offset,
+              offset: offset,
               rows: [[offset]],
               baseIndices: [offset],
               viewRowCount: 5000,

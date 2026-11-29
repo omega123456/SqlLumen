@@ -438,7 +438,7 @@ describe('CanvasBaseGridView', () => {
       {
         row: 0,
         col: 1,
-        ctx,
+        ctx: ctx,
         rect: { x: 10, y: 20, width: 100, height: 24 },
         theme: { linkColor: 'link', bgBubbleSelected: 'selected', accentColor: 'accent' },
       },
@@ -516,7 +516,7 @@ describe('CanvasBaseGridView', () => {
       {
         row: 0,
         col: 0,
-        ctx,
+        ctx: ctx,
         rect: { x: 1, y: 2, width: 3, height: 4 },
         theme: {
           bgSearchResult: 'highlight',
@@ -575,9 +575,9 @@ describe('CanvasBaseGridView', () => {
       {
         columnIndex: 0,
         column: { title: 'Name' },
-        ctx,
+        ctx: ctx,
         rect: { x: 0, y: 0, width: 100, height: 30 },
-        theme,
+        theme: theme,
       },
       fallbackDraw
     )
@@ -588,9 +588,9 @@ describe('CanvasBaseGridView', () => {
       {
         columnIndex: 99,
         column: { title: 'Missing' },
-        ctx,
+        ctx: ctx,
         rect: { x: 0, y: 0, width: 100, height: 30 },
-        theme,
+        theme: theme,
       },
       fallbackDraw
     )
@@ -621,7 +621,7 @@ describe('CanvasBaseGridView', () => {
       onKeyDown: (event: { key: string; preventDefault: () => void }) => void
     }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
-    props.onKeyDown({ key: 'Enter', preventDefault })
+    props.onKeyDown({ key: 'Enter', preventDefault: preventDefault })
     expect(preventDefault).toHaveBeenCalled()
     expect(onRowDoubleClicked).toHaveBeenCalledWith(rows[0])
   })
@@ -720,7 +720,7 @@ describe('CanvasBaseGridView', () => {
       props.onCellClicked([0, 0], {
         bounds: { x: 0, y: 0, width: 100, height: 20 },
         localEventX: 90,
-        preventDefault,
+        preventDefault: preventDefault,
       })
     )
     // Suppresses Glide's second-click activation so the overlay editor stays closed.
@@ -797,7 +797,7 @@ describe('CanvasBaseGridView', () => {
       captureProps().onSelectionChange({
         columns: CompactSelection.empty(),
         rows: CompactSelection.empty().add(0).add(1),
-      } as GridSelection)
+      })
     })
     expect(captureProps().selection?.rows.length ?? 0).toBe(2)
 
@@ -1130,7 +1130,9 @@ describe('CanvasBaseGridView', () => {
       }) => void
     }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
-    await act(async () => props.onKeyDown({ key: 'x', ctrlKey: true, preventDefault }))
+    await act(async () =>
+      props.onKeyDown({ key: 'x', ctrlKey: true, preventDefault: preventDefault })
+    )
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('alpha'))
     expect(preventDefault).toHaveBeenCalled()
     expect(onCellValueChange).toHaveBeenCalledWith(0, 'name', '')
@@ -1238,7 +1240,7 @@ describe('CanvasBaseGridView', () => {
             editable: true,
             isNullable: true,
             editorType: 'enum' as const,
-            enumValues,
+            enumValues: enumValues,
           },
         ]}
         editState={null}
@@ -1303,7 +1305,7 @@ describe('CanvasBaseGridView', () => {
             editable: true,
             editorType: 'enum' as const,
             enumValues: ['alpha', 'beta'],
-            foreignKey,
+            foreignKey: foreignKey,
           },
         ]}
         editState={null}
@@ -1339,7 +1341,7 @@ describe('CanvasBaseGridView', () => {
       {
         row: 0,
         col: 0,
-        ctx,
+        ctx: ctx,
         rect: { x: 0, y: 0, width: 100, height: 24 },
         theme: { linkColor: 'link', bgBubbleSelected: 'selected', accentColor: 'accent' },
       },
@@ -1411,7 +1413,7 @@ describe('CanvasBaseGridView', () => {
     }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     const cancel = vi.fn()
-    props.onKeyDown({ key: 'Enter', preventDefault, cancel })
+    props.onKeyDown({ key: 'Enter', preventDefault: preventDefault, cancel: cancel })
 
     expect(preventDefault).toHaveBeenCalled()
     expect(cancel).toHaveBeenCalled()
@@ -1936,11 +1938,11 @@ describe('CanvasBaseGridView', () => {
     }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     const cancel = vi.fn()
-    act(() => props.onKeyDown({ key: 'ArrowDown', preventDefault, cancel }))
+    act(() => props.onKeyDown({ key: 'ArrowDown', preventDefault: preventDefault, cancel: cancel }))
     expect(onSelectedRowChange).toHaveBeenCalledWith(rows[0], 0)
-    act(() => props.onKeyDown({ key: 'ArrowUp', preventDefault, cancel }))
+    act(() => props.onKeyDown({ key: 'ArrowUp', preventDefault: preventDefault, cancel: cancel }))
     expect(onSelectedRowChange).toHaveBeenCalledWith(rows[0], 0)
-    props.onKeyDown({ key: 'F4', preventDefault, cancel })
+    props.onKeyDown({ key: 'F4', preventDefault: preventDefault, cancel: cancel })
     await waitFor(() =>
       expect(onFkCellAction).toHaveBeenCalledWith({
         rowIdx: 0,
@@ -2010,7 +2012,9 @@ describe('CanvasBaseGridView', () => {
     const cancel = vi.fn()
 
     // ArrowRight from column 1 should move to column 2
-    act(() => props.onKeyDown({ key: 'ArrowRight', preventDefault, cancel }))
+    act(() =>
+      props.onKeyDown({ key: 'ArrowRight', preventDefault: preventDefault, cancel: cancel })
+    )
     expect(onSelectedCellChange).toHaveBeenCalledWith({ rowIdx: 0, idx: 2 })
     expect(preventDefault).toHaveBeenCalled()
     expect(cancel).toHaveBeenCalled()
@@ -2020,17 +2024,31 @@ describe('CanvasBaseGridView', () => {
     cancel.mockClear()
 
     // ArrowLeft from column 1 should move to column 0
-    act(() => props.onKeyDown({ key: 'ArrowLeft', preventDefault, cancel }))
+    act(() => props.onKeyDown({ key: 'ArrowLeft', preventDefault: preventDefault, cancel: cancel }))
     expect(onSelectedCellChange).toHaveBeenCalledWith({ rowIdx: 0, idx: 0 })
     expect(preventDefault).toHaveBeenCalled()
     expect(cancel).toHaveBeenCalled()
 
     onSelectedCellChange.mockClear()
     cancel.mockClear()
-    act(() => props.onKeyDown({ key: 'Tab', shiftKey: false, preventDefault, cancel }))
+    act(() =>
+      props.onKeyDown({
+        key: 'Tab',
+        shiftKey: false,
+        preventDefault: preventDefault,
+        cancel: cancel,
+      })
+    )
     expect(onSelectedCellChange).toHaveBeenLastCalledWith({ rowIdx: 0, idx: 2 })
     expect(cancel).toHaveBeenCalled()
-    act(() => props.onKeyDown({ key: 'Tab', shiftKey: true, preventDefault, cancel }))
+    act(() =>
+      props.onKeyDown({
+        key: 'Tab',
+        shiftKey: true,
+        preventDefault: preventDefault,
+        cancel: cancel,
+      })
+    )
     expect(onSelectedCellChange).toHaveBeenLastCalledWith({ rowIdx: 0, idx: 0 })
 
     const finishEditing = lastGridProps<{
@@ -2064,7 +2082,9 @@ describe('CanvasBaseGridView', () => {
     const cancel = vi.fn()
 
     // With only one column, ArrowRight at column 0 should clamp to column 0
-    act(() => props.onKeyDown({ key: 'ArrowRight', preventDefault, cancel }))
+    act(() =>
+      props.onKeyDown({ key: 'ArrowRight', preventDefault: preventDefault, cancel: cancel })
+    )
     expect(mockSelectCell).toHaveBeenCalledWith(
       { rowIdx: 0, idx: 0 },
       { shouldFocusCell: true, enableEditor: false }
@@ -2073,7 +2093,7 @@ describe('CanvasBaseGridView', () => {
     mockSelectCell.mockClear()
 
     // ArrowLeft at column 0 should clamp to column 0
-    act(() => props.onKeyDown({ key: 'ArrowLeft', preventDefault, cancel }))
+    act(() => props.onKeyDown({ key: 'ArrowLeft', preventDefault: preventDefault, cancel: cancel }))
     expect(mockSelectCell).toHaveBeenCalledWith(
       { rowIdx: 0, idx: 0 },
       { shouldFocusCell: true, enableEditor: false }
@@ -2118,8 +2138,8 @@ describe('CanvasBaseGridView', () => {
     act(() =>
       props.onKeyDown({
         key: 'x',
-        preventDefault,
-        cancel,
+        preventDefault: preventDefault,
+        cancel: cancel,
         altKey: false,
         ctrlKey: false,
         metaKey: false,
@@ -2178,8 +2198,8 @@ describe('CanvasBaseGridView', () => {
     act(() =>
       props.onKeyDown({
         key: 'x',
-        preventDefault,
-        cancel,
+        preventDefault: preventDefault,
+        cancel: cancel,
         altKey: false,
         ctrlKey: false,
         metaKey: false,
@@ -2685,7 +2705,7 @@ describe('CanvasBaseGridView', () => {
 
     const preventDefault = vi.fn()
     const cancel = vi.fn()
-    act(() => props.onKeyDown({ key: 'ArrowDown', preventDefault, cancel }))
+    act(() => props.onKeyDown({ key: 'ArrowDown', preventDefault: preventDefault, cancel: cancel }))
 
     await waitFor(() =>
       expect(onCellClickGuard).toHaveBeenCalledWith({
@@ -2745,7 +2765,7 @@ describe('CanvasBaseGridView', () => {
     }>(mockGlideDataGrid)
 
     const preventDefault = vi.fn()
-    act(() => updatedProps.onKeyDown({ key: 'F4', preventDefault }))
+    act(() => updatedProps.onKeyDown({ key: 'F4', preventDefault: preventDefault }))
 
     await waitFor(() =>
       expect(onFkCellAction).toHaveBeenCalledWith({
@@ -2980,7 +3000,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
     const listeners = new Set<(range: RowRange, info?: { reseeded: boolean }) => void>()
     return {
       kind: 'windowed',
-      rowCount,
+      rowCount: rowCount,
       getRow: (index) => (loaded.has(index) ? { name: `row ${index}` } : undefined),
       isLoaded: (index) => loaded.has(index),
       onVisibleRangeChange: vi.fn<(range: RowRange) => void>(),
@@ -3031,20 +3051,20 @@ describe('windowed rendering and actions over unloaded rows', () => {
   }
 
   function selection(rows: CompactSelection, current?: GridSelection['current']): GridSelection {
-    return { rows, columns: CompactSelection.empty(), current }
+    return { rows: rows, columns: CompactSelection.empty(), current: current }
   }
 
-  function rangeSelection(y: number, height: number): GridSelection {
+  function rangeSelection(startRow: number, height: number): GridSelection {
     return selection(CompactSelection.empty(), {
-      cell: [0, y],
-      range: { x: 0, y, width: 1, height },
+      cell: [0, startRow],
+      range: { x: 0, y: startRow, width: 1, height: height },
       rangeStack: [],
     })
   }
 
   function keyEvent(key: string, extra: Record<string, unknown> = {}) {
     return {
-      key,
+      key: key,
       metaKey: false,
       ctrlKey: false,
       preventDefault: vi.fn(),
@@ -3146,7 +3166,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const drawContent = vi.fn()
       gridProps().drawCell(
         {
-          ctx,
+          ctx: ctx,
           row: 5,
           col: 0,
           rect: { x: 0, y: 0, width: 120, height: 28 },
@@ -3168,7 +3188,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       expect(source.onVisibleRangeChange).toHaveBeenCalledWith([100, 103])
 
       act(() => {
-        ;(source as FakeSource).emit([0, 500])
+        source.emit([0, 500])
       })
       expect(mockUpdateCells).toHaveBeenCalledWith([
         [0, 100],
@@ -3177,7 +3197,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       ])
       mockUpdateCells.mockClear()
       act(() => {
-        ;(source as FakeSource).emit([1000, 1500])
+        source.emit([1000, 1500])
       })
       expect(mockUpdateCells).not.toHaveBeenCalled()
     })
@@ -3187,7 +3207,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       renderWindowed(source)
       // Before any region was reported, a re-seed has nothing to re-request.
       act(() => {
-        ;(source as FakeSource).emit([0, 5000], { reseeded: true })
+        source.emit([0, 5000], { reseeded: true })
       })
       expect(source.onVisibleRangeChange).not.toHaveBeenCalled()
 
@@ -3196,11 +3216,11 @@ describe('windowed rendering and actions over unloaded rows', () => {
       })
       source.onVisibleRangeChange.mockClear()
       act(() => {
-        ;(source as FakeSource).emit([0, 5000])
+        source.emit([0, 5000])
       })
       expect(source.onVisibleRangeChange).not.toHaveBeenCalled()
       act(() => {
-        ;(source as FakeSource).emit([0, 5000], { reseeded: true })
+        source.emit([0, 5000], { reseeded: true })
       })
       expect(source.onVisibleRangeChange).toHaveBeenCalledWith([4000, 4020])
     })
@@ -3208,7 +3228,10 @@ describe('windowed rendering and actions over unloaded rows', () => {
     it('ignores a single checkbox click on a loading row but keeps header select-all as a range', async () => {
       const onRowMarkerRangesChange = vi.fn()
       const source = fakeSource(100000, new Set([0]))
-      renderWindowed(source, { rowMarkers: 'checkbox', onRowMarkerRangesChange })
+      renderWindowed(source, {
+        rowMarkers: 'checkbox',
+        onRowMarkerRangesChange: onRowMarkerRangesChange,
+      })
 
       await setSelection(selection(CompactSelection.fromSingleSelection(50)))
       expect(onRowMarkerRangesChange).not.toHaveBeenCalled()
@@ -3223,7 +3246,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const source = fakeSource(100, new Set([0, 1, 2]))
       renderWindowed(source, {
         rowMarkers: 'checkbox',
-        onRowMarkerRangesChange,
+        onRowMarkerRangesChange: onRowMarkerRangesChange,
         initialCheckedRanges: [[0, 2]],
       })
       const seeded = (gridProps() as unknown as { selection: GridSelection }).selection
@@ -3474,7 +3497,10 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const writeText = vi.spyOn(navigator.clipboard, 'writeText')
       vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('from clipboard')
       const onCellClipboardEdit = vi.fn(async () => true)
-      renderWindowed(fakeSource(10, new Set([0, 1])), { onCellClipboardEdit, testId: 'wgrid' })
+      renderWindowed(fakeSource(10, new Set([0, 1])), {
+        onCellClipboardEdit: onCellClipboardEdit,
+        testId: 'wgrid',
+      })
       await setSelection(rangeSelection(1, 1))
 
       fireEvent.contextMenu(screen.getByTestId('glide').parentElement!)
@@ -3503,7 +3529,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
   describe('CanvasBaseGridView — windowed Clear and multi-cell Paste', () => {
     const blockColumns = ['a', 'b', 'c'].map((key) => ({
       ...columns[0],
-      key,
+      key: key,
       displayName: key.toUpperCase(),
     }))
 
@@ -3563,7 +3589,11 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const onCellClipboardEdit = vi.fn(async () => true)
       const { actions } = fakeRowActions(true)
       const source = blockSource(new Set())
-      renderBlock(source, { onCellValueChange, onCellClipboardEdit, rowActions: actions })
+      renderBlock(source, {
+        onCellValueChange: onCellValueChange,
+        onCellClipboardEdit: onCellClipboardEdit,
+        rowActions: actions,
+      })
       let handled = true
       await act(async () => {
         handled = gridProps().onPaste([0, 3000], clipboard)
@@ -3616,7 +3646,10 @@ describe('windowed rendering and actions over unloaded rows', () => {
     it('clips the pasted line to the grid and shows no warning for a single line', async () => {
       const onCellValueChange = vi.fn()
       const source = blockSource(new Set([4999]))
-      renderBlock(source, { onCellValueChange, onCellClipboardEdit: vi.fn(async () => true) })
+      renderBlock(source, {
+        onCellValueChange: onCellValueChange,
+        onCellClipboardEdit: vi.fn(async () => true),
+      })
       await act(async () => {
         // Starts at column B: the third clipboard column falls off the grid.
         gridProps().onPaste([1, 4999], [clipboard[0]])
@@ -3663,8 +3696,8 @@ describe('windowed rendering and actions over unloaded rows', () => {
           column.key === 'a' ? { ...column, editable: false } : column
         ),
         editableColumnKeys: new Set(['b', 'c']),
-        onCellValueChange,
-        onCellClipboardEdit,
+        onCellValueChange: onCellValueChange,
+        onCellClipboardEdit: onCellClipboardEdit,
       })
       await act(async () => {
         gridProps().onPaste([0, 100], [clipboard[0]])
@@ -3680,7 +3713,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       renderBlock(blockSource(new Set([0])), {
         columns: blockColumns.map((column) => ({ ...column, editable: false })),
         editableColumnKeys: new Set(),
-        onCellClipboardEdit,
+        onCellClipboardEdit: onCellClipboardEdit,
       })
       await act(async () => {
         gridProps().onPaste([0, 0], [clipboard[0]])
@@ -3697,7 +3730,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
           { ...blockColumns[1], editorType: 'enum', enumValues: ['q1', 'other'] },
           { ...blockColumns[2], editorType: 'set', setValues: ['r1', 'x'] },
         ],
-        onCellValueChange,
+        onCellValueChange: onCellValueChange,
         onCellClipboardEdit: vi.fn(async () => true),
       })
       await act(async () => {

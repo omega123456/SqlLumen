@@ -183,7 +183,7 @@ describe('ResultPanel', () => {
       expect(band.querySelector('[aria-label="Close"], [data-testid*="dismiss"]')).toBeNull()
 
       await user.click(screen.getByTestId('truncation-export-all'))
-      const after = useQueryStore.getState().tabs.tab1!.results[0]
+      const after = useQueryStore.getState().tabs.tab1.results[0]
       expect(after.view.prompts.isExportOpen).toBe(true)
       expect(after.view.prompts.exportScope).toBe('allRows')
     })
@@ -265,7 +265,7 @@ describe('ResultPanel', () => {
         tabId: 'tab1',
         resultIndex: 0,
         queryId: 'q-1',
-        viewVersion: useQueryStore.getState().tabs.tab1!.results[0]!.view.slot.viewVersion,
+        viewVersion: useQueryStore.getState().tabs.tab1.results[0].view.slot.viewVersion,
         viewRowCount: 100000,
         columns: [],
         window: { offset: 0, rows: [], baseIndices: [] },

@@ -126,12 +126,12 @@ describe('CopyToHostDialog', () => {
     render(<CopyToHostDialog {...defaultProps} />)
     await waitForLoaded()
 
-    const conn = screen.getByTestId('copy-source-connection') as HTMLInputElement
-    const db = screen.getByTestId('copy-source-database') as HTMLInputElement
-    expect(conn.value).toBe('Source DB')
-    expect(conn).toBeDisabled()
-    expect(db.value).toBe('shop')
-    expect(db).toBeDisabled()
+    const connectionInput = screen.getByTestId<HTMLInputElement>('copy-source-connection')
+    const databaseInput = screen.getByTestId<HTMLInputElement>('copy-source-database')
+    expect(connectionInput.value).toBe('Source DB')
+    expect(connectionInput).toBeDisabled()
+    expect(databaseInput.value).toBe('shop')
+    expect(databaseInput).toBeDisabled()
   })
 
   it('renders the four sections', async () => {
@@ -316,9 +316,7 @@ describe('CopyToHostDialog', () => {
     )
     await waitForLoaded()
 
-    const checkbox = (await screen.findByTestId(
-      'copy-object-procedures-sp_recalc'
-    )) as HTMLInputElement
+    const checkbox = await screen.findByTestId<HTMLInputElement>('copy-object-procedures-sp_recalc')
     expect(checkbox.checked).toBe(true)
   })
 
@@ -327,12 +325,12 @@ describe('CopyToHostDialog', () => {
     render(<CopyToHostDialog {...defaultProps} />)
     await waitForLoaded()
 
-    const categoryCheckbox = screen.getByTestId('copy-category-tables') as HTMLInputElement
+    const categoryCheckbox = screen.getByTestId<HTMLInputElement>('copy-category-tables')
 
     // Select all
     await user.click(categoryCheckbox)
-    expect((screen.getByTestId('copy-object-tables-users') as HTMLInputElement).checked).toBe(true)
-    expect((screen.getByTestId('copy-object-tables-orders') as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByTestId<HTMLInputElement>('copy-object-tables-users').checked).toBe(true)
+    expect(screen.getByTestId<HTMLInputElement>('copy-object-tables-orders').checked).toBe(true)
     expect(categoryCheckbox.checked).toBe(true)
 
     // Deselect one -> indeterminate

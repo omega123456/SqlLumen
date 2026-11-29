@@ -427,8 +427,8 @@ describe('useConnectionStore — openConnection creates default workspace tabs',
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-1']
     expect(tabs).toBeDefined()
-    expect(tabs!.map((tab) => tab.type)).toEqual(['history', 'processlist', 'query-editor'])
-    expect(useWorkspaceStore.getState().activeTabByConnection['session-1']).toBe(tabs![2].id)
+    expect(tabs.map((tab) => tab.type)).toEqual(['history', 'processlist', 'query-editor'])
+    expect(useWorkspaceStore.getState().activeTabByConnection['session-1']).toBe(tabs[2].id)
   })
 
   it('skips the blank query tab when asked not to open one', async () => {
@@ -440,7 +440,7 @@ describe('useConnectionStore — openConnection creates default workspace tabs',
     await useConnectionStore.getState().openConnection('profile-1', { openQueryTab: false })
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-1']
-    expect(tabs!.map((tab) => tab.type)).toEqual(['history', 'processlist'])
+    expect(tabs.map((tab) => tab.type)).toEqual(['history', 'processlist'])
   })
 })
 
@@ -921,10 +921,10 @@ describe('connection store sessions', () => {
 
     it('opens multiple sessions for the same saved profile', async () => {
       useConnectionStore.setState({ savedConnections: [mockSavedConnection] })
-      let n = 0
+      let sessionCounter = 0
       ipc.override('open_connection', () => {
-        n += 1
-        return { sessionId: `sess-${n}`, serverVersion: '8.0.35' }
+        sessionCounter += 1
+        return { sessionId: `sess-${sessionCounter}`, serverVersion: '8.0.35' }
       })
 
       await useConnectionStore.getState().openConnection('conn-1')
@@ -1113,10 +1113,10 @@ describe('connection store sessions', () => {
 
     it('moves visibility to the most recently opened session', async () => {
       useConnectionStore.setState({ savedConnections: [mockSavedConnection] })
-      let n = 0
+      let sessionCounter = 0
       ipc.override('open_connection', () => {
-        n += 1
-        return { sessionId: `sess-${n}`, serverVersion: '8.0.35' }
+        sessionCounter += 1
+        return { sessionId: `sess-${sessionCounter}`, serverVersion: '8.0.35' }
       })
 
       await useConnectionStore.getState().openConnection('conn-1')

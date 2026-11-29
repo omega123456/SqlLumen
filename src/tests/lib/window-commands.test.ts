@@ -42,7 +42,9 @@ describe('syncNativeTheme', () => {
       throw new Error('no window')
     })
     await expect(syncNativeTheme('dark')).resolves.toBeUndefined()
-    expect(logMessages().some((m) => m.includes('set_window_theme failed (dark)'))).toBe(true)
+    expect(
+      logMessages().some((message) => message.includes('set_window_theme failed (dark)'))
+    ).toBe(true)
   })
 })
 
@@ -65,6 +67,8 @@ describe('applyWindowBackdrop', () => {
     })
     await expect(applyWindowBackdrop()).resolves.toBeUndefined()
     expect(document.documentElement).not.toHaveAttribute('data-backdrop')
-    expect(logMessages().some((m) => m.includes('get_window_backdrop failed'))).toBe(true)
+    expect(logMessages().some((message) => message.includes('get_window_backdrop failed'))).toBe(
+      true
+    )
   })
 })

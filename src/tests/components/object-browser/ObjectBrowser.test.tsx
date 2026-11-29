@@ -69,15 +69,15 @@ function setBottomPanelSetting(enabled: boolean) {
 }
 
 function setupDatabaseNodes() {
-  const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+  const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
   const db2Id = makeNodeId('database', 'analytics_db', 'analytics_db')
-  const catId = makeNodeId('category', 'ecommerce_db', 'table')
+  const tablesCategoryId = makeNodeId('category', 'ecommerce_db', 'table')
   const viewsCatId = makeNodeId('category', 'ecommerce_db', 'view')
   const tableId = makeNodeId('table', 'ecommerce_db', 'users')
 
   const nodes: Record<string, TreeNodeType> = {
-    [db1Id]: {
-      id: db1Id,
+    [databaseId]: {
+      id: databaseId,
       label: 'ecommerce_db',
       type: 'database',
       parentId: null,
@@ -92,11 +92,11 @@ function setupDatabaseNodes() {
       hasChildren: true,
       isLoaded: false,
     },
-    [catId]: {
-      id: catId,
+    [tablesCategoryId]: {
+      id: tablesCategoryId,
       label: 'Tables',
       type: 'category',
-      parentId: db1Id,
+      parentId: databaseId,
       hasChildren: true,
       isLoaded: true,
       metadata: { categoryType: 'table', databaseName: 'ecommerce_db' },
@@ -105,7 +105,7 @@ function setupDatabaseNodes() {
       id: viewsCatId,
       label: 'Views',
       type: 'category',
-      parentId: db1Id,
+      parentId: databaseId,
       hasChildren: false,
       isLoaded: false,
       metadata: { categoryType: 'view', databaseName: 'ecommerce_db' },
@@ -114,7 +114,7 @@ function setupDatabaseNodes() {
       id: tableId,
       label: 'users',
       type: 'table',
-      parentId: catId,
+      parentId: tablesCategoryId,
       hasChildren: true,
       isLoaded: false,
       metadata: { databaseName: 'ecommerce_db' },
@@ -272,14 +272,14 @@ function setupFilteredTableNodes() {
 
 /** Expand tree nodes so table "users" is visible */
 function expandToTable() {
-  const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
-  const catId = makeNodeId('category', 'ecommerce_db', 'table')
+  const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+  const tablesCategoryId = makeNodeId('category', 'ecommerce_db', 'table')
   act(() => {
     useSchemaStore.setState({
       connectionStates: {
         [CONN_ID]: {
           ...useSchemaStore.getState().connectionStates[CONN_ID],
-          expandedNodes: new Set([db1Id, catId]),
+          expandedNodes: new Set([databaseId, tablesCategoryId]),
         },
       },
     })
@@ -358,13 +358,13 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+    const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
 
     setSchemaState({
       connectionStates: {
         [CONN_ID]: {
           ...useSchemaStore.getState().connectionStates[CONN_ID],
-          expandedNodes: new Set([db1Id]),
+          expandedNodes: new Set([databaseId]),
         },
       },
     })
@@ -419,10 +419,10 @@ describe('ObjectBrowser', () => {
   it('with a database selected, filter is scoped to that database and other DBs stay visible', () => {
     setupConnectedState()
     setupDatabaseNodes()
-    const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+    const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
 
     act(() => {
-      useSchemaStore.getState().selectNode(db1Id, CONN_ID)
+      useSchemaStore.getState().selectNode(databaseId, CONN_ID)
       useSchemaStore.getState().setFilter('users', CONN_ID)
     })
 
@@ -457,16 +457,16 @@ describe('ObjectBrowser', () => {
   it('with Tables selected, filter only affects table list; sibling Views stays visible', () => {
     setupConnectedState()
     setupDatabaseNodes()
-    const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
-    const catId = makeNodeId('category', 'ecommerce_db', 'table')
+    const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+    const tablesCategoryId = makeNodeId('category', 'ecommerce_db', 'table')
 
     act(() => {
       useSchemaStore.setState({
         connectionStates: {
           [CONN_ID]: {
             ...useSchemaStore.getState().connectionStates[CONN_ID],
-            expandedNodes: new Set([db1Id]),
-            selectedNodeId: catId,
+            expandedNodes: new Set([databaseId]),
+            selectedNodeId: tablesCategoryId,
             filterText: 'users',
           },
         },
@@ -486,16 +486,16 @@ describe('ObjectBrowser', () => {
   it('with Tables selected, keeps Tables row visible when no table name matches', () => {
     setupConnectedState()
     setupDatabaseNodes()
-    const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
-    const catId = makeNodeId('category', 'ecommerce_db', 'table')
+    const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+    const tablesCategoryId = makeNodeId('category', 'ecommerce_db', 'table')
 
     act(() => {
       useSchemaStore.setState({
         connectionStates: {
           [CONN_ID]: {
             ...useSchemaStore.getState().connectionStates[CONN_ID],
-            expandedNodes: new Set([db1Id]),
-            selectedNodeId: catId,
+            expandedNodes: new Set([databaseId]),
+            selectedNodeId: tablesCategoryId,
             filterText: 'no_such_table_xyz',
           },
         },
@@ -914,12 +914,10 @@ describe('ObjectBrowser', () => {
     await user.click(screen.getByText('Copy to another host...'))
 
     expect(await screen.findByRole('heading', { name: 'Copy to another host' })).toBeInTheDocument()
-    expect((screen.getByTestId('copy-source-connection') as HTMLInputElement).value).toBe('Test DB')
-    expect((screen.getByTestId('copy-source-database') as HTMLInputElement).value).toBe(
-      'ecommerce_db'
-    )
+    expect(screen.getByTestId<HTMLInputElement>('copy-source-connection').value).toBe('Test DB')
+    expect(screen.getByTestId<HTMLInputElement>('copy-source-database').value).toBe('ecommerce_db')
     expect(await screen.findByTestId('copy-object-tables-users')).toBeInTheDocument()
-    expect((screen.getByTestId('copy-object-tables-users') as HTMLInputElement).checked).toBe(false)
+    expect(screen.getByTestId<HTMLInputElement>('copy-object-tables-users').checked).toBe(false)
   })
 
   it.each([
@@ -967,7 +965,7 @@ describe('ObjectBrowser', () => {
       expect(
         await screen.findByRole('heading', { name: 'Copy to another host' })
       ).toBeInTheDocument()
-      expect((await screen.findByTestId(expectedCheckboxTestId)) as HTMLInputElement).toBeChecked()
+      expect(await screen.findByTestId<HTMLInputElement>(expectedCheckboxTestId)).toBeChecked()
     }
   )
 
@@ -1056,23 +1054,23 @@ describe('ObjectBrowser', () => {
 
     // Set up nodes with a view node visible
     const viewId = makeNodeId('view', 'ecommerce_db', 'user_stats')
-    const viewCatId = makeNodeId('category', 'ecommerce_db', 'view')
-    const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+    const viewsCategoryId = makeNodeId('category', 'ecommerce_db', 'view')
+    const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
 
     const nodes: Record<string, TreeNodeType> = {
-      [db1Id]: {
-        id: db1Id,
+      [databaseId]: {
+        id: databaseId,
         label: 'ecommerce_db',
         type: 'database',
         parentId: null,
         hasChildren: true,
         isLoaded: true,
       },
-      [viewCatId]: {
-        id: viewCatId,
+      [viewsCategoryId]: {
+        id: viewsCategoryId,
         label: 'Views',
         type: 'category',
-        parentId: db1Id,
+        parentId: databaseId,
         hasChildren: true,
         isLoaded: true,
         metadata: { categoryType: 'view', databaseName: 'ecommerce_db' },
@@ -1081,7 +1079,7 @@ describe('ObjectBrowser', () => {
         id: viewId,
         label: 'user_stats',
         type: 'view',
-        parentId: viewCatId,
+        parentId: viewsCategoryId,
         hasChildren: false,
         isLoaded: true,
         metadata: { databaseName: 'ecommerce_db' },
@@ -1092,7 +1090,7 @@ describe('ObjectBrowser', () => {
       connectionStates: {
         [CONN_ID]: connectionStateWith({
           nodes: nodes,
-          expandedNodes: new Set([db1Id, viewCatId]),
+          expandedNodes: new Set([databaseId, viewsCategoryId]),
         }),
       },
     })
@@ -1198,7 +1196,7 @@ describe('ObjectBrowser', () => {
         type: expectedTabType,
         label: objectName,
         objectType: expectedObjectType,
-        objectName,
+        objectName: objectName,
         databaseName: 'ecommerce_db',
       })
     }
@@ -1606,15 +1604,15 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+    const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
     const refreshDatabase = vi.fn().mockResolvedValue(undefined)
     setSchemaState({
-      refreshDatabase,
+      refreshDatabase: refreshDatabase,
       connectionStates: {
         [CONN_ID]: {
           ...useSchemaStore.getState().connectionStates[CONN_ID],
-          selectedNodeId: db1Id,
-          expandedNodes: new Set([db1Id]),
+          selectedNodeId: databaseId,
+          expandedNodes: new Set([databaseId]),
         },
       },
     })
@@ -1642,7 +1640,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+    const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
 
     // Set initial state: ecommerce_db selected with filterText 'users'
     act(() => {
@@ -1650,9 +1648,9 @@ describe('ObjectBrowser', () => {
         connectionStates: {
           [CONN_ID]: {
             ...useSchemaStore.getState().connectionStates[CONN_ID],
-            selectedNodeId: db1Id,
+            selectedNodeId: databaseId,
             filterText: 'users',
-            expandedNodes: new Set([db1Id]),
+            expandedNodes: new Set([databaseId]),
           },
         },
       })
@@ -1710,7 +1708,7 @@ describe('ObjectBrowser', () => {
     setupConnectedState()
     setupDatabaseNodes()
 
-    const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+    const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
 
     // Select a database node and set up mock before render
     const refreshMock = vi.fn().mockResolvedValue(undefined)
@@ -1724,7 +1722,7 @@ describe('ObjectBrowser', () => {
           ...state.connectionStates,
           [CONN_ID]: {
             ...state.connectionStates[CONN_ID],
-            selectedNodeId: db1Id,
+            selectedNodeId: databaseId,
           },
         },
       })
@@ -1854,8 +1852,8 @@ describe('ObjectBrowser', () => {
 })
 
 describe('ObjectBrowser pinned database row and reveal requests', () => {
-  const db1Id = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
-  const catId = makeNodeId('category', 'ecommerce_db', 'table')
+  const databaseId = makeNodeId('database', 'ecommerce_db', 'ecommerce_db')
+  const tablesCategoryId = makeNodeId('category', 'ecommerce_db', 'table')
   const tableId = makeNodeId('table', 'ecommerce_db', 'users')
 
   function expandEcommerce() {
@@ -1865,7 +1863,7 @@ describe('ObjectBrowser pinned database row and reveal requests', () => {
           ...state.connectionStates,
           [CONN_ID]: {
             ...state.connectionStates[CONN_ID],
-            expandedNodes: new Set([db1Id, catId]),
+            expandedNodes: new Set([databaseId, tablesCategoryId]),
           },
         },
       }))
@@ -1983,25 +1981,28 @@ describe('ObjectBrowser pinned database row and reveal requests', () => {
     renderBrowser()
 
     const scroller = screen.getByTestId('object-browser-scroll')
-    const section = screen.getByTestId(`tree-node-sticky-${db1Id}`).parentElement as HTMLElement
+    const section = screen.getByTestId(`tree-node-sticky-${databaseId}`)
+      .parentElement as HTMLElement
     scroller.getBoundingClientRect = () => domRect({ top: 100, bottom: 400, height: 300 })
     section.getBoundingClientRect = () => domRect({ top: 40, bottom: 300, height: 260 })
     const scrollTo = vi.fn()
-    scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo
+    scroller.scrollTo = scrollTo
     scroller.scrollTop = 200
 
     act(() => {
       scroller.dispatchEvent(new Event('scroll'))
     })
 
-    const sticky = screen.getByTestId(`tree-node-sticky-${db1Id}`)
+    const sticky = screen.getByTestId(`tree-node-sticky-${databaseId}`)
     await waitFor(() => expect(sticky).toHaveAttribute('data-pinned', 'true'))
 
-    await user.click(screen.getByTestId(`tree-node-${db1Id}`))
+    await user.click(screen.getByTestId(`tree-node-${databaseId}`))
 
     expect(scrollTo).toHaveBeenCalledWith({ top: 140, behavior: 'smooth' })
     // Clicking the pinned row must not collapse the database
-    expect(useSchemaStore.getState().connectionStates[CONN_ID].expandedNodes.has(db1Id)).toBe(true)
+    expect(useSchemaStore.getState().connectionStates[CONN_ID].expandedNodes.has(databaseId)).toBe(
+      true
+    )
   })
 })
 
@@ -2067,7 +2068,7 @@ describe('activation', () => {
 
       act(() => {
         useSchemaStore.setState({
-          loadDatabases,
+          loadDatabases: loadDatabases,
           connectionStates: {
             [CONNECTION_ID]: connectionStateWith({
               nodes: nodes,

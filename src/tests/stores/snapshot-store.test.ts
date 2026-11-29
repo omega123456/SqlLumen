@@ -126,7 +126,7 @@ describe('createManualSnapshot', () => {
       },
     ]
     ipc.overridePayload('create_session_snapshot', (args) => {
-      createArgs = args as Record<string, unknown>
+      createArgs = args
       return 1
     })
     ipc.override('list_session_snapshots', () => listResult)
@@ -195,7 +195,7 @@ describe('restoreSnapshot', () => {
       const activeConnections = { ...state.activeConnections }
       delete activeConnections[sessionId]
       useConnectionStore.setState({
-        activeConnections,
+        activeConnections: activeConnections,
         activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
         activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
       })
@@ -242,7 +242,7 @@ describe('restoreSnapshot', () => {
       const activeConnections = { ...state.activeConnections }
       delete activeConnections[sessionId]
       useConnectionStore.setState({
-        activeConnections,
+        activeConnections: activeConnections,
         activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
         activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
       })
@@ -287,7 +287,7 @@ describe('restoreSnapshot', () => {
       const activeConnections = { ...state.activeConnections }
       delete activeConnections[sessionId]
       useConnectionStore.setState({
-        activeConnections,
+        activeConnections: activeConnections,
         activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
         activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
       })
@@ -389,7 +389,7 @@ describe('restoreSnapshot', () => {
       const activeConnections = { ...state.activeConnections }
       delete activeConnections[sessionId]
       useConnectionStore.setState({
-        activeConnections,
+        activeConnections: activeConnections,
         activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
         activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
       })
@@ -502,7 +502,7 @@ describe('restoreSnapshot', () => {
         const activeConnections = { ...state.activeConnections }
         delete activeConnections[sessionId]
         useConnectionStore.setState({
-          activeConnections,
+          activeConnections: activeConnections,
           activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
           activeTabId: 'sess-staging',
         })
@@ -567,7 +567,7 @@ describe('restoreSnapshot', () => {
       const activeConnections = { ...state.activeConnections }
       delete activeConnections[sessionId]
       useConnectionStore.setState({
-        activeConnections,
+        activeConnections: activeConnections,
         activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
         activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
       })
@@ -650,9 +650,9 @@ describe('runPeriodicCheck — daily', () => {
     let setMarker: string | undefined
     ipc.override('get_setting', () => yesterdayEpochSeconds)
     ipc.overridePayload('set_setting', (args) => {
-      const a = args as { key: string; value: string }
-      if (a.key === 'snapshots.lastPeriodicAt') {
-        setMarker = a.value
+      const payload = args as { key: string; value: string }
+      if (payload.key === 'snapshots.lastPeriodicAt') {
+        setMarker = payload.value
       }
       return undefined
     })
@@ -705,9 +705,9 @@ describe('runPeriodicCheck — weekly', () => {
     let setMarker: string | undefined
     ipc.override('get_setting', () => lastWeekEpochSeconds)
     ipc.overridePayload('set_setting', (args) => {
-      const a = args as { key: string; value: string }
-      if (a.key === 'snapshots.lastPeriodicAt') {
-        setMarker = a.value
+      const payload = args as { key: string; value: string }
+      if (payload.key === 'snapshots.lastPeriodicAt') {
+        setMarker = payload.value
       }
       return undefined
     })

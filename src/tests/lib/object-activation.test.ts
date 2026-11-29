@@ -63,7 +63,7 @@ describe('object-activation', () => {
       connectionId: CONNECTION_ID,
       databaseName: DATABASE,
       objectName: 'users',
-      objectType,
+      objectType: objectType,
       label: 'Users',
     })
   })
@@ -265,7 +265,7 @@ describe('object-activation', () => {
   it('requests a column jump on the matching table tab instead of the active query tab', () => {
     const openTab = vi.fn()
     useWorkspaceStore.setState({
-      openTab,
+      openTab: openTab,
       tabsByConnection: {
         [CONNECTION_ID]: [
           {

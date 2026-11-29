@@ -1153,9 +1153,9 @@ mod command_wrapper_coverage {
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
         // Verify history was logged
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "hist-conn",
                 page: 1,
@@ -1211,9 +1211,9 @@ mod command_wrapper_coverage {
 
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "hist-sf",
                 page: 1,
@@ -1273,9 +1273,9 @@ mod command_wrapper_coverage {
 
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "hist-fallback",
                 page: 1,
@@ -1331,9 +1331,9 @@ mod command_wrapper_coverage {
         // fetch_table_data returns early before logging when connection is not found
         // (the pool lookup fails before the impl call), so we expect NO history entry
         // since the error path logs with the session_id fallback
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "missing-conn",
                 page: 1,
@@ -1380,9 +1380,9 @@ mod command_wrapper_coverage {
 
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "hist-export",
                 page: 1,
@@ -1440,9 +1440,9 @@ mod command_wrapper_coverage {
 
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "hist-export-sf",
                 page: 1,
@@ -1494,9 +1494,9 @@ mod command_wrapper_coverage {
 
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "hist-update",
                 page: 1,
@@ -1553,9 +1553,9 @@ mod command_wrapper_coverage {
 
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "hist-insert",
                 page: 1,
@@ -1608,9 +1608,9 @@ mod command_wrapper_coverage {
 
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
-        let conn = db.lock().expect("db lock");
+        let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
-            &conn,
+            &app_database,
             &sqllumen_lib::db::history::HistoryQuery {
                 connection_id: "hist-delete",
                 page: 1,

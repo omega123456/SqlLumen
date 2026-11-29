@@ -339,7 +339,7 @@ describe('schema-metadata-cache', () => {
       },
       foreignKeys: {},
       indexes: {},
-    } as never)
+    })
 
     await loadCache('conn-malformed')
 

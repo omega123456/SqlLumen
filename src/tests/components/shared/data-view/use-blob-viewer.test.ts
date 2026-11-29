@@ -67,7 +67,10 @@ function renderTableBlobViewer() {
       editTarget: editTarget,
       metadata: null,
     })
-    return { viewer: useBlobViewer({ session: session, columns: descriptors }), descriptors }
+    return {
+      viewer: useBlobViewer({ session: session, columns: descriptors }),
+      descriptors: descriptors,
+    }
   })
 }
 

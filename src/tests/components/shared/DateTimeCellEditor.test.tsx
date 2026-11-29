@@ -89,7 +89,7 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps()
     render(<DateTimeCellEditor {...props} />)
 
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('2023-11-24')
   })
 
@@ -97,7 +97,7 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps({ initialInputValue: '2', selectAllOnFocus: false })
     render(<DateTimeCellEditor {...props} />)
 
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('2')
   })
 
@@ -129,7 +129,7 @@ describe('DateTimeCellEditor', () => {
 
     expect(screen.queryByTestId('date-time-picker-popup')).not.toBeInTheDocument()
 
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('2025-06-15 16:45:00')
     expect(props.onRowChange).toHaveBeenCalledWith(
       expect.objectContaining({ created_at: '2025-06-15 16:45:00' })
@@ -162,7 +162,7 @@ describe('DateTimeCellEditor', () => {
     expect(screen.queryByTestId('date-time-picker-popup')).not.toBeInTheDocument()
 
     // Value should remain unchanged
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('2023-11-24')
   })
 
@@ -196,7 +196,7 @@ describe('DateTimeCellEditor', () => {
     fireEvent.click(nullToggle)
 
     // Input should be empty
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('')
   })
 
@@ -205,7 +205,7 @@ describe('DateTimeCellEditor', () => {
     render(<DateTimeCellEditor {...props} />)
 
     // Should start as null (empty input)
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('')
 
     // Toggle NULL off
@@ -278,7 +278,7 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps()
     render(<DateTimeCellEditor {...props} />)
 
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     fireEvent.change(input, { target: { value: '2024-01-01 12:00:00' } })
 
     expect(input.value).toBe('2024-01-01 12:00:00')
@@ -293,7 +293,7 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps({ row: { id: 1, created_at: null } })
     render(<DateTimeCellEditor {...props} />)
 
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('')
   })
 
@@ -309,7 +309,7 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps({ row: { id: 1, created_at: null } })
     render(<DateTimeCellEditor {...props} />)
 
-    const input = screen.getByRole('textbox') as HTMLInputElement
+    const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('')
 
     fireEvent.change(input, { target: { value: '2024-01-01' } })
@@ -335,7 +335,7 @@ describe('DateTimeCellEditor', () => {
     fireEvent.click(screen.getByTestId('btn-today'))
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
 
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('2025-06-15')
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('2025-06-15')
     expect(props.onRowChange).toHaveBeenCalledWith(
       expect.objectContaining({ created_at: '2025-06-15' })
     )

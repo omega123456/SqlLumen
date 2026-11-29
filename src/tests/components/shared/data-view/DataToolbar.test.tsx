@@ -643,7 +643,7 @@ describe('DataToolbar', () => {
 
       await waitFor(() => expect(flat(tabId).view.slot.totalRows).toBe(1))
       const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
-      expect(calls.map((c) => c.primaryKeyValues)).toEqual([{ id: 1 }, { id: 3 }])
+      expect(calls.map((call) => call.primaryKeyValues)).toEqual([{ id: 1 }, { id: 3 }])
       expect(ipc.payloads('remove_result_rows')[0]).toMatchObject({ baseIndices: [0, 2] })
       expect(ipc.payloads('execute_query')).toHaveLength(0)
       expect(flat(tabId).view.checked.ranges).toEqual([])
@@ -756,9 +756,9 @@ describe('DataToolbar', () => {
       ipc.overridePayload('fetch_result_window', (args) => {
         const offset = Number(args?.offset)
         const limit = Number(args?.limit)
-        const windowRows = Array.from({ length: limit }, (_, i) => [offset + i])
+        const windowRows = Array.from({ length: limit }, (_, rowIndex) => [offset + rowIndex])
         return {
-          offset,
+          offset: offset,
           rows: windowRows,
           baseIndices: windowRows.map((row) => row[0]),
           viewRowCount: 3000,
@@ -770,7 +770,9 @@ describe('DataToolbar', () => {
       await waitFor(() => expect(writeText).toHaveBeenCalled())
       const csv = writeText.mock.lastCall?.[0] as string
       expect(csv.split('\r\n').filter(Boolean)).toHaveLength(3001)
-      const limits = ipc.payloads<{ limit: number }>('fetch_result_window').map((c) => c.limit)
+      const limits = ipc
+        .payloads<{ limit: number }>('fetch_result_window')
+        .map((payload) => payload.limit)
       expect(Math.max(...limits)).toBeLessThanOrEqual(2000)
       writeText.mockRestore()
     })
@@ -881,8 +883,8 @@ describe('DataToolbar paging on the table route', () => {
       useTableDataStore.setState((state) => ({
         tabs: {
           [PAGED_TAB_ID]: {
-            ...state.tabs[PAGED_TAB_ID]!,
-            page: { ...state.tabs[PAGED_TAB_ID]!.page, isLoading: true },
+            ...state.tabs[PAGED_TAB_ID],
+            page: { ...state.tabs[PAGED_TAB_ID].page, isLoading: true },
           },
         },
       }))

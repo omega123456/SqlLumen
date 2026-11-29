@@ -8,7 +8,7 @@ import {
 import { makeNodeId } from '../../stores/schema-store'
 import type { TreeNode } from '../../types/schema'
 
-function n(partial: TreeNode): TreeNode {
+function treeNode(partial: TreeNode): TreeNode {
   return partial
 }
 
@@ -17,7 +17,7 @@ describe('tree-filter', () => {
     it('returns true for the scope root itself', () => {
       const dbId = makeNodeId('database', 'a', 'a')
       const nodes: Record<string, TreeNode> = {
-        [dbId]: n({
+        [dbId]: treeNode({
           id: dbId,
           label: 'a',
           type: 'database',
@@ -35,7 +35,7 @@ describe('tree-filter', () => {
       const dbA = makeNodeId('database', 'a', 'a')
       const dbB = makeNodeId('database', 'b', 'b')
       const nodes: Record<string, TreeNode> = {
-        [dbA]: n({
+        [dbA]: treeNode({
           id: dbA,
           label: 'findme',
           type: 'database',
@@ -43,7 +43,7 @@ describe('tree-filter', () => {
           hasChildren: false,
           isLoaded: true,
         }),
-        [dbB]: n({
+        [dbB]: treeNode({
           id: dbB,
           label: 'other',
           type: 'database',
@@ -60,7 +60,7 @@ describe('tree-filter', () => {
     it('falls back to global when scope root is missing from nodes', () => {
       const dbA = makeNodeId('database', 'a', 'a')
       const nodes: Record<string, TreeNode> = {
-        [dbA]: n({
+        [dbA]: treeNode({
           id: dbA,
           label: 'findme',
           type: 'database',
@@ -79,7 +79,7 @@ describe('tree-filter', () => {
       const dbId = makeNodeId('database', 'a', 'a')
       const catId = makeNodeId('category', 'a', 'table')
       const nodes: Record<string, TreeNode> = {
-        [dbId]: n({
+        [dbId]: treeNode({
           id: dbId,
           label: 'a',
           type: 'database',
@@ -87,7 +87,7 @@ describe('tree-filter', () => {
           hasChildren: true,
           isLoaded: true,
         }),
-        [catId]: n({
+        [catId]: treeNode({
           id: catId,
           label: 'Tables',
           type: 'category',
@@ -107,7 +107,7 @@ describe('tree-filter', () => {
       const catId = makeNodeId('category', 'a', 'table')
       const tableId = makeNodeId('table', 'a', 't')
       const nodes: Record<string, TreeNode> = {
-        [dbId]: n({
+        [dbId]: treeNode({
           id: dbId,
           label: 'a',
           type: 'database',
@@ -115,7 +115,7 @@ describe('tree-filter', () => {
           hasChildren: true,
           isLoaded: true,
         }),
-        [catId]: n({
+        [catId]: treeNode({
           id: catId,
           label: 'Tables',
           type: 'category',
@@ -123,7 +123,7 @@ describe('tree-filter', () => {
           hasChildren: true,
           isLoaded: true,
         }),
-        [tableId]: n({
+        [tableId]: treeNode({
           id: tableId,
           label: 't',
           type: 'table',

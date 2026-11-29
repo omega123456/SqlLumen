@@ -9,7 +9,10 @@ import {
   waitForApp,
 } from './helpers'
 
-const MANY_TABLES = Array.from({ length: 60 }, (_, i) => `table_${String(i + 1).padStart(3, '0')}`)
+const MANY_TABLES = Array.from(
+  { length: 60 },
+  (_, index) => `table_${String(index + 1).padStart(3, '0')}`
+)
 
 /** Serve a long table list through the fixture registry so the tree scrolls. */
 async function overrideTableList(page: Page, tables: string[]): Promise<void> {

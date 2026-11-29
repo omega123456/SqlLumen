@@ -19,7 +19,7 @@ import {
   aliceBobExecuteQueryResult,
   beginEditingFirstRow,
   executeAndAnalyze,
-  flushMicrotasks,
+  flushPendingCallbacks,
   mockAnalyzeResult,
   mockNaturalAnalyzeResult,
   mockPrimaryKey,
@@ -77,7 +77,7 @@ describe('cloneSelectedRow', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM projects')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore
       .getState()
       .setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.projects')
@@ -180,7 +180,7 @@ describe('cloneSelectedRow', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT id FROM users')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
 
@@ -220,7 +220,7 @@ describe('cloneSelectedRow', () => {
       await useQueryStore
         .getState()
         .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM files')
-      await flushMicrotasks()
+      await flushPendingCallbacks()
       await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.files')
       useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     }

@@ -75,8 +75,8 @@ describe('useToastStore', () => {
     useToastStore.getState().showError('e', undefined, 3000)
     useToastStore.getState().showWarning('w', undefined, 4000)
     const { toasts } = useToastStore.getState()
-    expect(toasts.find((t) => t.title === 'e')?.durationMs).toBe(3000)
-    expect(toasts.find((t) => t.title === 'w')?.durationMs).toBe(4000)
+    expect(toasts.find((toast) => toast.title === 'e')?.durationMs).toBe(3000)
+    expect(toasts.find((toast) => toast.title === 'w')?.durationMs).toBe(4000)
   })
 
   it('dismiss removes a toast', () => {
@@ -87,12 +87,18 @@ describe('useToastStore', () => {
   })
 
   it('caps visible toasts at 5 (drops oldest)', () => {
-    for (let i = 0; i < 6; i++) {
-      useToastStore.getState().showWarning(`msg-${i}`)
+    for (let index = 0; index < 6; index++) {
+      useToastStore.getState().showWarning(`msg-${index}`)
     }
     const { toasts } = useToastStore.getState()
     expect(toasts).toHaveLength(5)
-    expect(toasts.map((t) => t.title)).toEqual(['msg-1', 'msg-2', 'msg-3', 'msg-4', 'msg-5'])
+    expect(toasts.map((toast) => toast.title)).toEqual([
+      'msg-1',
+      'msg-2',
+      'msg-3',
+      'msg-4',
+      'msg-5',
+    ])
   })
 
   it('auto-dismisses after duration and keeps an until-dismissed toast', () => {

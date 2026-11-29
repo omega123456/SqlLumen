@@ -184,7 +184,7 @@ describe('TreeNode', () => {
         id: makeNodeId(nodeType, 'testdb', `sample_${nodeType}`),
         label: `sample_${nodeType}`,
         type: nodeType,
-        hasChildren,
+        hasChildren: hasChildren,
         isLoaded: true,
       })
       setNodes({ [node.id]: node })

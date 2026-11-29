@@ -52,8 +52,8 @@ describe('getAutoSizedColumnWidth', () => {
     overrides: Partial<TableDataColumnMeta> = {}
   ): TableDataColumnMeta {
     return {
-      name,
-      dataType,
+      name: name,
+      dataType: dataType,
       isNullable: false,
       isPrimaryKey: false,
       isUniqueKey: false,

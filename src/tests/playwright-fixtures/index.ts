@@ -959,10 +959,7 @@ export function getLogsPageFixture(
 
   return (
     overrides.logsPage[lookupKey] ??
-    getDefaultLogsPageFixture(
-      typeof page === 'number' ? page : 1,
-      (level ?? 'all') as LogLevelFilter
-    )
+    getDefaultLogsPageFixture(typeof page === 'number' ? page : 1, level ?? 'all')
   )
 }
 

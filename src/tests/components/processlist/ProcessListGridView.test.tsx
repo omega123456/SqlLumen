@@ -264,15 +264,14 @@ describe('column layout in the Playwright build', () => {
       ])
 
     // Apply mocks to the newly-loaded module instances (vi.resetModules creates fresh instances)
-    applyCanvasBaseGridViewMock(canvasMod as typeof CanvasBaseGridViewModule)
-    applyInfoCellPopoverMock(infoMod as typeof InfoCellPopoverModule)
+    applyCanvasBaseGridViewMock(canvasMod)
+    applyInfoCellPopoverMock(infoMod)
 
     return { ProcessListGridView, useProcessListStore }
   }
 
   function getProcessListTestApi(): ProcessListTestApi | undefined {
-    return (window as typeof window & { __processListTestApi__?: ProcessListTestApi })
-      .__processListTestApi__
+    return window.__processListTestApi__
   }
 
   describe('ProcessListGridView Playwright helpers', () => {
@@ -280,15 +279,13 @@ describe('column layout in the Playwright build', () => {
       mockCanvasBaseGridView.mockClear()
       applyCanvasBaseGridViewMock(CanvasBaseGridViewModule)
       applyInfoCellPopoverMock(InfoCellPopoverModule)
-      delete (window as typeof window & { __processListTestApi__?: ProcessListTestApi })
-        .__processListTestApi__
+      delete window.__processListTestApi__
     })
 
     afterEach(() => {
       vi.unstubAllEnvs()
       vi.restoreAllMocks()
-      delete (window as typeof window & { __processListTestApi__?: ProcessListTestApi })
-        .__processListTestApi__
+      delete window.__processListTestApi__
     })
 
     it('registers a Playwright API that opens the info popover with a computed anchor rect', async () => {
@@ -348,11 +345,11 @@ describe('column layout in the Playwright build', () => {
     it('falls back to a default anchor rect and preserves existing Playwright API keys', async () => {
       const { ProcessListGridView, useProcessListStore } = await loadPlaywrightModules()
 
-      ;(
-        window as typeof window & { __processListTestApi__?: ProcessListTestApi }
-      ).__processListTestApi__ = {
-        sentinel: 'keep-me',
-      }
+      Object.assign(window, {
+        __processListTestApi__: {
+          sentinel: 'keep-me',
+        },
+      })
 
       act(() => {
         useProcessListStore.setState({

@@ -100,8 +100,8 @@ describe('useThemeStore — native title bar sync', () => {
     await vi.waitFor(() => {
       expect(
         ipc
-          .payloads('log_frontend')
-          .some((c) => (c as { message: string }).message.includes('set_window_theme failed'))
+          .payloads<{ message: string }>('log_frontend')
+          .some((entry) => entry.message.includes('set_window_theme failed'))
       ).toBe(true)
     })
   })

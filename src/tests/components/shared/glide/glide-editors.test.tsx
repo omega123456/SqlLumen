@@ -263,27 +263,25 @@ describe('wrapEditorAsGlideOverlay', () => {
       editor: expect.any(Function),
     })
 
-    const Editor = (editorConfig as EditorConfig)!.editor!
+    const Editor = (editorConfig as EditorConfig)!.editor
     expect(Editor).toBeDefined()
 
     render(
       <Editor
         target={{ x: 0, y: 0, width: 120, height: 32 }}
-        value={
-          {
-            kind: GridCellKind.Text,
-            data: 'alpha',
-            displayData: 'alpha',
-            copyData: 'alpha',
-            allowOverlay: true,
-            readonly: false,
-            glideEditorData: {
-              row: { notes: 'alpha' },
-              columnKey: 'notes',
-              isNullable: true,
-            },
-          } as TextCell & { glideEditorData: Record<string, unknown> }
-        }
+        value={{
+          kind: GridCellKind.Text,
+          data: 'alpha',
+          displayData: 'alpha',
+          copyData: 'alpha',
+          allowOverlay: true,
+          readonly: false,
+          glideEditorData: {
+            row: { notes: 'alpha' },
+            columnKey: 'notes',
+            isNullable: true,
+          },
+        }}
         onChange={vi.fn()}
         onFinishedEditing={vi.fn()}
       />
@@ -299,26 +297,24 @@ describe('wrapEditorAsGlideOverlay', () => {
       { key: 'notes', name: 'Notes', dataType: 'LONGTEXT' },
       'text'
     )
-    const Editor = (editorConfig as EditorConfig)!.editor!
+    const Editor = (editorConfig as EditorConfig)!.editor
 
     render(
       <Editor
         target={{ x: 0, y: 0, width: 120, height: 32 }}
-        value={
-          {
-            kind: GridCellKind.Text,
-            data: 'alpha',
-            displayData: 'alpha',
-            copyData: 'alpha',
-            allowOverlay: true,
-            readonly: false,
-            glideEditorData: {
-              row: { notes: 'alpha' },
-              columnKey: 'notes',
-              isNullable: true,
-            },
-          } as TextCell & { glideEditorData: Record<string, unknown> }
-        }
+        value={{
+          kind: GridCellKind.Text,
+          data: 'alpha',
+          displayData: 'alpha',
+          copyData: 'alpha',
+          allowOverlay: true,
+          readonly: false,
+          glideEditorData: {
+            row: { notes: 'alpha' },
+            columnKey: 'notes',
+            isNullable: true,
+          },
+        }}
         onChange={vi.fn()}
         onFinishedEditing={vi.fn()}
       />
@@ -333,26 +329,24 @@ describe('wrapEditorAsGlideOverlay', () => {
       { key: 'payload', name: 'Payload', dataType: 'JSON' },
       'json'
     )
-    const Editor = (editorConfig as EditorConfig)!.editor!
+    const Editor = (editorConfig as EditorConfig)!.editor
 
     render(
       <Editor
         target={{ x: 0, y: 0, width: 120, height: 32 }}
-        value={
-          {
-            kind: GridCellKind.Text,
-            data: '{"ok":true}',
-            displayData: '{"ok":true}',
-            copyData: '{"ok":true}',
-            allowOverlay: true,
-            readonly: false,
-            glideEditorData: {
-              row: { payload: '{"ok":true}' },
-              columnKey: 'payload',
-              isNullable: true,
-            },
-          } as TextCell & { glideEditorData: Record<string, unknown> }
-        }
+        value={{
+          kind: GridCellKind.Text,
+          data: '{"ok":true}',
+          displayData: '{"ok":true}',
+          copyData: '{"ok":true}',
+          allowOverlay: true,
+          readonly: false,
+          glideEditorData: {
+            row: { payload: '{"ok":true}' },
+            columnKey: 'payload',
+            isNullable: true,
+          },
+        }}
         onChange={vi.fn()}
         onFinishedEditing={vi.fn()}
       />
@@ -370,27 +364,25 @@ describe('wrapEditorAsGlideOverlay', () => {
       { key: 'notes', name: 'Notes', dataType: 'MEDIUMTEXT' },
       'text'
     )
-    const Editor = (editorConfig as EditorConfig)!.editor!
+    const Editor = (editorConfig as EditorConfig)!.editor
     const onFinishedEditing = vi.fn()
 
     render(
       <Editor
         target={{ x: 0, y: 0, width: 120, height: 32 }}
-        value={
-          {
-            kind: GridCellKind.Text,
-            data: 'alpha',
-            displayData: 'alpha',
-            copyData: 'alpha',
-            allowOverlay: true,
-            readonly: false,
-            glideEditorData: {
-              row: { notes: 'alpha' },
-              columnKey: 'notes',
-              isNullable: true,
-            },
-          } as TextCell & { glideEditorData: Record<string, unknown> }
-        }
+        value={{
+          kind: GridCellKind.Text,
+          data: 'alpha',
+          displayData: 'alpha',
+          copyData: 'alpha',
+          allowOverlay: true,
+          readonly: false,
+          glideEditorData: {
+            row: { notes: 'alpha' },
+            columnKey: 'notes',
+            isNullable: true,
+          },
+        }}
         onChange={vi.fn()}
         onFinishedEditing={onFinishedEditing}
       />
@@ -409,7 +401,7 @@ describe('wrapEditorAsGlideOverlay', () => {
 
   it('commits single-line editors on Tab and moves to the next or previous column', () => {
     const editorConfig = getGlideEditor({ key: 'name', name: 'Name', dataType: 'VARCHAR' }, 'text')
-    const Editor = (editorConfig as EditorConfig)!.editor!
+    const Editor = (editorConfig as EditorConfig)!.editor
     const onFinishedEditing = vi.fn()
     const value = {
       kind: GridCellKind.Text,
@@ -499,11 +491,7 @@ describe('Glide editor adapters', () => {
     render(
       <Overlay
         target={{ x: 0, y: 0, width: 120, height: 24 }}
-        value={
-          { kind: GridCellKind.Boolean, data: true, allowOverlay: false } as Parameters<
-            typeof Overlay
-          >[0]['value']
-        }
+        value={{ kind: GridCellKind.Boolean, data: true, allowOverlay: false }}
         onChange={vi.fn()}
         onFinishedEditing={onFinishedEditing}
       />

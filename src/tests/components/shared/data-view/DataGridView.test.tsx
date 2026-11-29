@@ -308,7 +308,9 @@ describe('DataGridView rows', () => {
   })
 
   it('auto-sizes columns from the sampled rows only', () => {
-    const rows = Array.from({ length: 150 }, (_, i) => [i === 120 ? 'x'.repeat(200) : 'ab'])
+    const rows = Array.from({ length: 150 }, (_, rowIndex) => [
+      rowIndex === 120 ? 'x'.repeat(200) : 'ab',
+    ])
     renderGrid({ ...editFixture, rows: rows, editState: null, editingRowIndex: null })
 
     const props = gridProps()
@@ -799,7 +801,7 @@ describe('DataGridView foreign-key lookup', () => {
             Apply New
           </button>
         </div>
-      ) as unknown as React.ReactElement
+      )
     })
   })
 

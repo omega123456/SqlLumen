@@ -37,10 +37,10 @@ function createMonacoEditorMock() {
       <textarea
         data-testid="monaco-editor"
         value={value}
-        onChange={(e) => {
-          setValue(e.target.value)
+        onChange={(event) => {
+          setValue(event.target.value)
           const onChange = props.onChange as ((value: string | undefined) => void) | undefined
-          onChange?.(e.target.value)
+          onChange?.(event.target.value)
         }}
         ref={() => {
           const onMount = props.onMount as
@@ -118,7 +118,7 @@ describe('JsonFormField', () => {
     const onChange = vi.fn()
     render(<JsonFormField value='{"a":1}' isEditable={true} isNull={false} onChange={onChange} />)
 
-    const editor = screen.getByTestId('monaco-editor') as HTMLTextAreaElement
+    const editor = screen.getByTestId<HTMLTextAreaElement>('monaco-editor')
     fireEvent.change(editor, { target: { value: '{ "a": 1 }' } })
 
     await waitFor(() => {
@@ -130,7 +130,7 @@ describe('JsonFormField', () => {
     const onChange = vi.fn()
     render(<JsonFormField value='{"a":1}' isEditable={true} isNull={false} onChange={onChange} />)
 
-    const editor = screen.getByTestId('monaco-editor') as HTMLTextAreaElement
+    const editor = screen.getByTestId<HTMLTextAreaElement>('monaco-editor')
     fireEvent.change(editor, { target: { value: '{\n  "a": 2\n}' } })
 
     await waitFor(() => {
@@ -146,7 +146,7 @@ describe('JsonFormField', () => {
 
     render(<Harness />)
 
-    const editor = screen.getByTestId('monaco-editor') as HTMLTextAreaElement
+    const editor = screen.getByTestId<HTMLTextAreaElement>('monaco-editor')
     expect(mockMountCount).toHaveBeenCalledTimes(1)
 
     fireEvent.change(editor, { target: { value: '{\n  "a": 12' } })
@@ -165,7 +165,7 @@ describe('JsonFormField', () => {
 
     render(<Harness />)
 
-    const editor = screen.getByTestId('monaco-editor') as HTMLTextAreaElement
+    const editor = screen.getByTestId<HTMLTextAreaElement>('monaco-editor')
     fireEvent.change(editor, { target: { value: '{\n  "a": 3\n}' } })
 
     await waitFor(() => {
@@ -192,7 +192,7 @@ describe('JsonFormField', () => {
       <JsonFormField value='{"a":1}' isEditable={true} isNull={false} onChange={vi.fn()} />
     )
 
-    const editor = screen.getByTestId('monaco-editor') as HTMLTextAreaElement
+    const editor = screen.getByTestId<HTMLTextAreaElement>('monaco-editor')
     act(() => {
       fireEvent.change(editor, { target: { value: '{\n  "a": 12' } })
     })

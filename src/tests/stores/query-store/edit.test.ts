@@ -42,7 +42,7 @@ import {
   aliceBobExecuteQueryResult,
   beginEditingFirstRow,
   executeAndAnalyze,
-  flushMicrotasks,
+  flushPendingCallbacks,
   mockAnalyzeResult,
   mockJoinAnalyzeResult,
   mockOrderColumns,
@@ -65,11 +65,11 @@ describe('useQueryStore — setEditMode', () => {
     await executeAndAnalyze()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
 
-    const f = flat('tab-1')
-    expect(f.view.editTarget.tableName).toBe('testdb.users')
-    expect(f.view.editTarget.editableColumns.size).toBeGreaterThan(0)
-    expect(f.view.slot.connectionId).toBe('conn-1')
-    expect(f.view.edit.state).toBeNull()
+    const result = flat('tab-1')
+    expect(result.view.editTarget.tableName).toBe('testdb.users')
+    expect(result.view.editTarget.editableColumns.size).toBeGreaterThan(0)
+    expect(result.view.slot.connectionId).toBe('conn-1')
+    expect(result.view.edit.state).toBeNull()
   })
 
   it('maps single-column foreign keys into editForeignKeys when enabling edit mode', async () => {
@@ -126,7 +126,7 @@ describe('useQueryStore — setEditMode', () => {
     })
 
     await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT 1')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore
       .getState()
       .setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'somedb.nonexistent')
@@ -146,7 +146,7 @@ describe('useQueryStore — setEditMode', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT name FROM users')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBeNull()
@@ -168,7 +168,7 @@ describe('useQueryStore — setEditMode', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM users JOIN orders')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBeNull()
@@ -220,7 +220,7 @@ describe('useQueryStore — setEditMode', () => {
         TEST_TAB_ID,
         'SELECT users.*, orders.* FROM users JOIN orders ON users.id = orders.user_id'
       )
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     let tab = flat(TEST_TAB_ID)
@@ -259,7 +259,7 @@ describe('useQueryStore — setEditMode', () => {
         TEST_TAB_ID,
         'SELECT users.id AS user_id, users.name, users.email, orders.id AS order_id, orders.total FROM users JOIN orders ON users.id = orders.user_id'
       )
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     let tab = flat(TEST_TAB_ID)
@@ -316,7 +316,7 @@ describe('useQueryStore — setEditMode', () => {
         TEST_TAB_ID,
         'SELECT users.id, users.name, users.created_at, orders.id, orders.created_at FROM users JOIN orders ON users.id = orders.user_id'
       )
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     const tab = flat(TEST_TAB_ID)
@@ -344,7 +344,7 @@ describe('useQueryStore — setEditMode', () => {
         TEST_TAB_ID,
         'SELECT orders.id FROM users JOIN orders ON users.id = orders.user_id'
       )
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     const tab = flat(TEST_TAB_ID)
@@ -366,7 +366,7 @@ describe('useQueryStore — setEditMode', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT COUNT(*) AS id, users.name FROM users')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     const tab = flat(TEST_TAB_ID)
@@ -386,7 +386,7 @@ describe('useQueryStore — setEditMode', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT COUNT(*) AS id FROM users')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     const tab = flat(TEST_TAB_ID)
@@ -405,7 +405,7 @@ describe('useQueryStore — setEditMode', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT id + 1 id FROM users')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     const tab = flat(TEST_TAB_ID)
@@ -431,7 +431,7 @@ describe('useQueryStore — setEditMode', () => {
         TEST_TAB_ID,
         'SELECT x.* FROM (SELECT COUNT(*) AS id, MAX(name) AS name FROM users) x'
       )
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
     const tab = flat(TEST_TAB_ID)
@@ -545,7 +545,7 @@ describe('useQueryStore — clearEditState', () => {
     expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBe('testdb.users')
 
     await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT 1')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
 
     const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
@@ -583,7 +583,7 @@ describe('useQueryStore — executeQuery background analysis', () => {
     await useQueryStore
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'DELETE FROM users')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
 
     expect(Object.keys(flat(TEST_TAB_ID).view.editTarget.tables)).toEqual([])
   })
@@ -598,7 +598,7 @@ describe('useQueryStore — executeQuery background analysis', () => {
     })
 
     await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT 1')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
 
     expect(consoleSpy).not.toHaveBeenCalled()
 
@@ -623,7 +623,7 @@ describe('useQueryStore — executeQuery background analysis', () => {
     })
 
     await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SHOW TABLES')
-    await flushMicrotasks()
+    await flushPendingCallbacks()
 
     const tab = flat(TEST_TAB_ID)
     expect(Object.keys(tab.view.editTarget.tables)).toEqual([])
@@ -656,7 +656,7 @@ describe('useQueryStore — executeQuery background analysis', () => {
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM orders')
 
     resolveFirstAnalysis(mockAnalyzeResult)
-    await flushMicrotasks()
+    await flushPendingCallbacks()
 
     expect(Object.keys(flat(TEST_TAB_ID).view.editTarget.tables)).toEqual([])
   })
@@ -770,7 +770,7 @@ describe('useQueryStore — changeRowLimit clears edit state', () => {
     expect(before.view.edit.rowIndex).toBe(0)
 
     await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 500)
-    await flushMicrotasks()
+    await flushPendingCallbacks()
 
     const after = flat('tab-1')
     expect(after.view.editTarget.tableName).toBeNull()
@@ -779,7 +779,7 @@ describe('useQueryStore — changeRowLimit clears edit state', () => {
     expect(after.view.editTarget.bindings.size).toBe(0)
     expect(after.view.editTarget.boundIndexByName.size).toBe(0)
     // editTableMetadata is cleared then repopulated by background analysis
-    // After flushMicrotasks it should be repopulated
+    // After flushPendingCallbacks it should be repopulated
     expect(after.view.edit.rowIndex).toBeNull()
     expect(after.resultStatus).toBe('success')
   })
@@ -804,7 +804,7 @@ describe('useQueryStore — sortResults sort-clear clears edit state', () => {
     await useQueryStore
       .getState()
       .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: null })
-    await flushMicrotasks()
+    await flushPendingCallbacks()
 
     const after = flat('tab-1')
     expect(after.view.editTarget.tableName).toBe('testdb.users')
@@ -878,18 +878,18 @@ describe('result view filter and sort', () => {
       'set_result_view',
       (args) =>
         new Promise((resolve, reject) => {
-          pending.push({ args: args ?? {}, resolve, reject })
+          pending.push({ args: args ?? {}, resolve: resolve, reject: reject })
         })
     )
     return pending
   }
 
   function result() {
-    return useQueryStore.getState().tabs[TAB]!.results[0]
+    return useQueryStore.getState().tabs[TAB].results[0]
   }
 
   async function flush() {
-    for (let i = 0; i < 5; i++) await Promise.resolve()
+    for (let tick = 0; tick < 5; tick++) await Promise.resolve()
   }
 
   beforeEach(() => {
@@ -951,7 +951,7 @@ describe('result view filter and sort', () => {
           tabs: {
             ...state.tabs,
             [TAB]: {
-              ...state.tabs[TAB]!,
+              ...state.tabs[TAB],
               results: [
                 resultWith(
                   {
@@ -1031,7 +1031,7 @@ describe('result view filter and sort', () => {
           tabs: {
             ...state.tabs,
             [TAB]: {
-              ...state.tabs[TAB]!,
+              ...state.tabs[TAB],
               results: [
                 resultWith(
                   {
@@ -1244,7 +1244,7 @@ describe('result view filter and sort', () => {
       // Meanwhile a delete tombstoned row 1 on top of the sorted view (v3) and painted.
       act(() => {
         useQueryStore.setState((state) => {
-          const tab = state.tabs[TAB]!
+          const tab = state.tabs[TAB]
           return {
             tabs: {
               ...state.tabs,
@@ -1300,7 +1300,7 @@ describe('result view filter and sort', () => {
       })
       act(() => {
         useQueryStore.setState((state) => {
-          const tab = state.tabs[TAB]!
+          const tab = state.tabs[TAB]
           return {
             tabs: {
               ...state.tabs,
@@ -1358,7 +1358,7 @@ describe('result view filter and sort', () => {
           tabs: {
             ...state.tabs,
             [TAB]: {
-              ...state.tabs[TAB]!,
+              ...state.tabs[TAB],
               results: [
                 resultWith(
                   {
@@ -1476,7 +1476,7 @@ describe('windowed results', () => {
         viewSpec: EXPECTED_SPEC,
       })
       expect(ipc.payloads('set_result_view')).toHaveLength(0)
-      const result = useQueryStore.getState().tabs[TAB]!.results[0]
+      const result = useQueryStore.getState().tabs[TAB].results[0]
       expect(result.view.slot.queryId).toBe('q-new')
       expect(result.view.spec.sort?.column).toBe('name')
       // The condition on the missing column is dropped without an error.
@@ -1547,7 +1547,7 @@ describe('windowed results', () => {
 
       expect(ipc.payloads('execute_query')).toHaveLength(1)
       expect(ipc.payloads('execute_query')[0]).toMatchObject({ viewSpec: EXPECTED_SPEC })
-      const result = useQueryStore.getState().tabs[TAB]!.results[0]
+      const result = useQueryStore.getState().tabs[TAB].results[0]
       expect(result.view.residency.isExpired).toBe(false)
       expect(result.view.spec.sort?.column).toBe('name')
       expect(rowsOf(TAB)).toEqual(RERUN_WINDOW_ROWS)
@@ -1610,9 +1610,7 @@ describe('windowed results', () => {
 
       expect(ipc.payloads('insert_table_row')).toHaveLength(1)
       expect(ipc.payloads('execute_query')[0]).toMatchObject({ viewSpec: EXPECTED_SPEC })
-      expect(useQueryStore.getState().tabs[TAB]!.results[0].view.slot.queryId).toBe(
-        'q-after-insert'
-      )
+      expect(useQueryStore.getState().tabs[TAB].results[0].view.slot.queryId).toBe('q-after-insert')
     })
   })
 
@@ -1674,7 +1672,7 @@ describe('windowed results', () => {
         useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TAB), 1)
         useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TAB), 1, 'Zed')
       })
-      expect(useQueryStore.getState().tabs[TAB]!.results[0].view.edit.baseIndex).toBe(0)
+      expect(useQueryStore.getState().tabs[TAB].results[0].view.edit.baseIndex).toBe(0)
 
       await act(async () => {
         expect(await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TAB))).toBe(true)
@@ -1694,7 +1692,7 @@ describe('windowed results', () => {
         [3, 'Dana'],
         [1, 'Zed'],
       ])
-      const result = useQueryStore.getState().tabs[TAB]!.results[0]
+      const result = useQueryStore.getState().tabs[TAB].results[0]
       expect(result.view.slot.viewVersion).toBe(4)
       expect(result.view.edit.state).toBeNull()
     })

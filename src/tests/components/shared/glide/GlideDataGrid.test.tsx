@@ -92,7 +92,7 @@ class MockMutationObserver {
   }
 
   flush() {
-    this.callback([], this as unknown as MutationObserver)
+    this.callback([], this)
   }
 }
 

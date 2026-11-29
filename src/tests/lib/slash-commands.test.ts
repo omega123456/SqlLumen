@@ -25,7 +25,7 @@ describe('slash-commands', () => {
   })
 
   it('registry contains /remember', () => {
-    const names = SLASH_COMMANDS.map((c) => c.name)
+    const names = SLASH_COMMANDS.map((command) => command.name)
     expect(names).toContain('remember')
   })
 
@@ -97,15 +97,13 @@ describe('slash-commands', () => {
       'backend unavailable'
     )
 
-    const logCalls = ipc.payloads('log_frontend')
-    const matched = logCalls.some((call) => {
-      const a = call as Record<string, unknown>
-      return (
-        a.level === 'error' &&
-        typeof a.message === 'string' &&
-        a.message.includes('[slash-commands] /remember failed: backend unavailable')
-      )
-    })
+    const logCalls = ipc.payloads<{ level: string; message: string }>('log_frontend')
+    const matched = logCalls.some(
+      (entry) =>
+        entry.level === 'error' &&
+        typeof entry.message === 'string' &&
+        entry.message.includes('[slash-commands] /remember failed: backend unavailable')
+    )
     expect(matched).toBe(true)
 
     await expectToast('error', 'Failed to save memory')

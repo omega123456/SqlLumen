@@ -5,8 +5,14 @@ import userEvent from '@testing-library/user-event'
 import { Checkbox } from '../../../components/common/Checkbox'
 
 function ControlledToggle() {
-  const [on, setOn] = useState(false)
-  return <Checkbox checked={on} onChange={(e) => setOn(e.target.checked)} aria-label="Toggle me" />
+  const [checked, setChecked] = useState(false)
+  return (
+    <Checkbox
+      checked={checked}
+      onChange={(event) => setChecked(event.target.checked)}
+      aria-label="Toggle me"
+    />
+  )
 }
 
 describe('Checkbox', () => {

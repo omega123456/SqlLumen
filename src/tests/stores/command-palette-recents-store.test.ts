@@ -28,13 +28,10 @@ describe('useCommandPaletteRecentsStore', () => {
       mockGetSetting(String((args as Record<string, unknown>)?.key ?? ''))
     )
     ipc.overridePayload('set_setting', (args) =>
-      mockSetSetting(
-        String((args as Record<string, unknown>)?.key ?? ''),
-        String((args as Record<string, unknown>)?.value ?? '')
-      )
+      mockSetSetting(String(args?.key ?? ''), String(args?.value ?? ''))
     )
     ipc.overridePayload('log_frontend', (args) => {
-      const payload = args as Record<string, unknown>
+      const payload = args
       mockLogFrontend(String(payload.level), String(payload.message))
       return undefined
     })

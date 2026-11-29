@@ -283,7 +283,7 @@ describe('StatusBar', () => {
             tabs: {
               'tab-1': makeTabState({
                 content: 'SELECT * FROM users',
-                status,
+                status: status,
                 errorMessage: 'Syntax error near...',
               }),
             },
@@ -564,12 +564,12 @@ describe('StatusBar', () => {
       expect(screen.queryByTestId('status-pending-work')).not.toBeInTheDocument()
 
       act(() => {
-        const result = useQueryStore.getState().tabs['tab-1']!.results[0]
+        const result = useQueryStore.getState().tabs['tab-1'].results[0]
         useQueryStore.setState((state) => ({
           tabs: {
             ...state.tabs,
             'tab-1': {
-              ...state.tabs['tab-1']!,
+              ...state.tabs['tab-1'],
               results: [
                 resultWith(
                   {

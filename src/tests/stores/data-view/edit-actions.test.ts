@@ -7,7 +7,7 @@ import {
   aliceBobExecuteQueryResult,
   beginEditingFirstRow,
   executeAndAnalyze,
-  flushMicrotasks,
+  flushPendingCallbacks,
   mockBlobEnvelope,
   mockJoinAnalyzeResult,
   mockPrimaryKey,
@@ -120,7 +120,7 @@ describe('discardCurrentRow', () => {
         TEST_TAB_ID,
         'SELECT users.id AS user_id, users.name, users.email, orders.id AS order_id, orders.total FROM users JOIN orders ON users.id = orders.user_id'
       )
-    await flushMicrotasks()
+    await flushPendingCallbacks()
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
     useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, 5)

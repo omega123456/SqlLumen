@@ -95,7 +95,7 @@ describe('ShortcutsSettings', () => {
     // The change should be staged as a pending change, NOT applied to the store yet
     const pending = useSettingsStore.getState().pendingChanges['shortcuts']
     expect(pending).toBeDefined()
-    const parsed = JSON.parse(pending!) as Record<string, { key: string; modifiers: string[] }>
+    const parsed = JSON.parse(pending) as Record<string, { key: string; modifiers: string[] }>
     expect(parsed['execute-query'].key).toBe('F5')
     expect(parsed['execute-query'].modifiers).toEqual([])
 
@@ -141,7 +141,7 @@ describe('ShortcutsSettings', () => {
     expect(screen.getByTestId('shortcut-record-save-file').textContent).toContain('F9')
     expect(screen.getByTestId('shortcut-record-execute-query').textContent).toContain('F9')
 
-    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts!) as Record<
+    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts) as Record<
       string,
       { key: string; modifiers: string[] }
     >
@@ -166,7 +166,7 @@ describe('ShortcutsSettings', () => {
     expect(screen.queryByTestId('shortcut-reset-execute-query')).not.toBeInTheDocument()
     expect(screen.getByTestId('shortcut-record-execute-query').textContent).toContain('F9')
 
-    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts!) as Record<
+    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts) as Record<
       string,
       { key: string; modifiers: string[] }
     >
@@ -209,7 +209,7 @@ describe('ShortcutsSettings', () => {
       expect(screen.queryByTestId('shortcut-recording-execute-query')).not.toBeInTheDocument()
     })
 
-    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts!) as Record<
+    const pending = JSON.parse(useSettingsStore.getState().pendingChanges.shortcuts) as Record<
       string,
       { key: string; modifiers: string[] }
     >

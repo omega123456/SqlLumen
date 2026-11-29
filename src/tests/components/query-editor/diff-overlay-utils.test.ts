@@ -159,7 +159,7 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
     const originalSql = 'SELECT * FROM users'
     const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
 
-    useAiStore.getState().setAttachedContext('tab-1', { sql: originalSql, range })
+    useAiStore.getState().setAttachedContext('tab-1', { sql: originalSql, range: range })
     expect(useAiStore.getState().tabs['tab-1']?.attachedContext?.sql).toBe(originalSql)
 
     // 2. AI proposes a change, user accepts — handleDiffAccept calls applyDiff + restoreTabAfterDiff
@@ -167,7 +167,7 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
     const editor = makeMockEditor(() => originalSql)
     const state: DiffOverlayState = {
       visible: true,
-      originalSql,
+      originalSql: originalSql,
       proposedSql: 'SELECT id, name FROM users WHERE active = 1',
       originalRange: range,
     }
@@ -226,7 +226,9 @@ describe('applyDiff — attachedContext sync edge cases', () => {
 
   it('updates attachedContext range for multi-line finalSql', () => {
     const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
-    useAiStore.getState().setAttachedContext('tab-multi', { sql: 'SELECT * FROM users', range })
+    useAiStore
+      .getState()
+      .setAttachedContext('tab-multi', { sql: 'SELECT * FROM users', range: range })
 
     const editor = makeMockEditor()
     const state: DiffOverlayState = {

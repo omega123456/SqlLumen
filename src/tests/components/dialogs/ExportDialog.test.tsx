@@ -132,10 +132,10 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(calls).toHaveLength(1)
-        const args = calls[0]
-        expect(args).toMatchObject({
+        const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
+        expect(exportCalls).toHaveLength(1)
+        const exportRequest = exportCalls[0]
+        expect(exportRequest).toMatchObject({
           connectionId: 'conn-1',
           tabId: 'tab-1',
           options: {
@@ -164,10 +164,10 @@ describe('ExportDialog', () => {
     fireEvent.submit(screen.getByTestId('export-dialog-panel'))
 
     await waitFor(() => {
-      const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
-      expect(calls).toHaveLength(1)
-      const args = calls[0]
-      const options = args.options ?? {}
+      const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
+      expect(exportCalls).toHaveLength(1)
+      const exportRequest = exportCalls[0]
+      const options = exportRequest.options ?? {}
       expect(options.filePath).toBe('/tmp/export.csv')
     })
   })
@@ -186,10 +186,10 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(calls).toHaveLength(1)
-        const args = calls[0]
-        const options = args.options ?? {}
+        const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
+        expect(exportCalls).toHaveLength(1)
+        const exportRequest = exportCalls[0]
+        const options = exportRequest.options ?? {}
         expect(options).toMatchObject({
           format: 'sql-insert',
           tableName: 'exported_results',
@@ -331,10 +331,10 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(calls).toHaveLength(1)
-        const args = calls[0]
-        const options = args.options ?? {}
+        const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
+        expect(exportCalls).toHaveLength(1)
+        const exportRequest = exportCalls[0]
+        const options = exportRequest.options ?? {}
         expect(options).toMatchObject({ includeHeaders: false })
       },
       { timeout: 5000 }
@@ -349,7 +349,7 @@ describe('ExportDialog', () => {
 
     // The mock save dialog returns '/mock/path/export.csv'
     await waitFor(() => {
-      const input = screen.getByTestId('export-file-path-input') as HTMLInputElement
+      const input = screen.getByTestId<HTMLInputElement>('export-file-path-input')
       expect(input.value).toBe('/mock/path/export.csv')
     })
   })
@@ -555,11 +555,11 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(calls).toHaveLength(1)
-        const args = calls[0]
-        expect(args.options).toMatchObject({ format: 'csv' })
-        expect('rowIndices' in args).toBe(false)
+        const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
+        expect(exportCalls).toHaveLength(1)
+        const exportRequest = exportCalls[0]
+        expect(exportRequest.options).toMatchObject({ format: 'csv' })
+        expect('rowIndices' in exportRequest).toBe(false)
       },
       { timeout: 5000 }
     )
@@ -585,9 +585,9 @@ describe('ExportDialog — full export of truncated results', () => {
   let progress: Progress
   const running = (rowsWritten: number, bytesWritten = 0, elapsedMs = 0): Progress => ({
     status: 'running',
-    rowsWritten,
-    bytesWritten,
-    elapsedMs,
+    rowsWritten: rowsWritten,
+    bytesWritten: bytesWritten,
+    elapsedMs: elapsedMs,
     stoppedAtSheetLimit: false,
     error: null,
   })
@@ -619,7 +619,9 @@ describe('ExportDialog — full export of truncated results', () => {
 
   /** Renders the dialog while the store says it is open, as ResultPanel does. */
   function Harness() {
-    const open = useQueryStore((s) => s.tabs[TAB]?.results[0]?.view.prompts.isExportOpen ?? false)
+    const open = useQueryStore(
+      (state) => state.tabs[TAB]?.results[0]?.view.prompts.isExportOpen ?? false
+    )
     if (!open) return null
     return (
       <ExportDialog

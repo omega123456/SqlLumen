@@ -10,7 +10,7 @@ import {
 } from '../../../../components/shared/glide/glide-drawers'
 import type { Theme } from '@glideapps/glide-data-grid'
 
-function ctx(): CanvasRenderingContext2D {
+function createCanvasContext(): CanvasRenderingContext2D {
   return {
     fillRect: vi.fn(),
     beginPath: vi.fn(),
@@ -22,10 +22,10 @@ function ctx(): CanvasRenderingContext2D {
     fillText: vi.fn(),
     save: vi.fn(),
     restore: vi.fn(),
-    set fillStyle(_v: string) {},
-    set strokeStyle(_v: string) {},
-    set font(_v: string) {},
-    set textAlign(_v: CanvasTextAlign) {},
+    set fillStyle(_value: string) {},
+    set strokeStyle(_value: string) {},
+    set font(_value: string) {},
+    set textAlign(_value: CanvasTextAlign) {},
   } as unknown as CanvasRenderingContext2D
 }
 
@@ -39,80 +39,80 @@ const theme = {
 
 describe('glide-drawers', () => {
   it('draws selected row accent', () => {
-    const c = ctx()
-    drawSelectedRowAccent(c, { x: 1, y: 2, width: 30, height: 40 }, '#f00')
-    expect(c.fillRect).toHaveBeenCalledWith(1, 2, 2, 40)
+    const context = createCanvasContext()
+    drawSelectedRowAccent(context, { x: 1, y: 2, width: 30, height: 40 }, '#f00')
+    expect(context.fillRect).toHaveBeenCalledWith(1, 2, 2, 40)
   })
   it('draws modified indicators', () => {
-    const c = ctx()
+    const context = createCanvasContext()
     drawModifiedCellIndicator({
-      context: c,
+      context: context,
       rect: { x: 0, y: 0, width: 30, height: 20 },
       color: '#f00',
       isDark: false,
     })
-    expect(c.arc).toHaveBeenCalled()
+    expect(context.arc).toHaveBeenCalled()
   })
   it('draws dark modified indicators', () => {
-    const c = ctx()
+    const context = createCanvasContext()
     drawModifiedCellIndicator({
-      context: c,
+      context: context,
       rect: { x: 0, y: 0, width: 30, height: 20 },
       color: '#f00',
       isDark: true,
     })
-    expect(c.moveTo).toHaveBeenCalledWith(0, 6)
-    expect(c.lineTo).toHaveBeenCalledWith(0, 0)
-    expect(c.lineTo).toHaveBeenCalledWith(6, 0)
-    expect(c.stroke).toHaveBeenCalled()
+    expect(context.moveTo).toHaveBeenCalledWith(0, 6)
+    expect(context.lineTo).toHaveBeenCalledWith(0, 0)
+    expect(context.lineTo).toHaveBeenCalledWith(6, 0)
+    expect(context.stroke).toHaveBeenCalled()
   })
   it('draws read-only overlay', () => {
-    const c = ctx()
-    drawReadOnlyOverlay(c, { x: 1, y: 2, width: 30, height: 40 }, '#eee')
-    expect(c.fillRect).toHaveBeenCalledWith(1, 2, 30, 40)
+    const context = createCanvasContext()
+    drawReadOnlyOverlay(context, { x: 1, y: 2, width: 30, height: 40 }, '#eee')
+    expect(context.fillRect).toHaveBeenCalledWith(1, 2, 30, 40)
   })
   it('draws FK ellipsis', () => {
-    const c = ctx()
-    drawForeignKeyEllipsis(c, { x: 0, y: 0, width: 30, height: 20 }, '#f00')
-    expect(c.fillText).toHaveBeenCalledWith('…', 22, 14)
+    const context = createCanvasContext()
+    drawForeignKeyEllipsis(context, { x: 0, y: 0, width: 30, height: 20 }, '#f00')
+    expect(context.fillText).toHaveBeenCalledWith('…', 22, 14)
   })
   it('draws NULL text', () => {
-    const c = ctx()
-    drawNullText(c, { x: 0, y: 0, width: 30, height: 20 }, theme)
-    expect(c.fillText).toHaveBeenCalledWith('NULL', 10, 14)
+    const context = createCanvasContext()
+    drawNullText(context, { x: 0, y: 0, width: 30, height: 20 }, theme)
+    expect(context.fillText).toHaveBeenCalledWith('NULL', 10, 14)
   })
   it('draws blob text', () => {
-    const c = ctx()
+    const context = createCanvasContext()
     drawBlobText({
-      context: c,
+      context: context,
       rect: { x: 0, y: 0, width: 30, height: 20 },
       text: '[blob]',
       theme: theme,
     })
-    expect(c.fillText).toHaveBeenCalledWith('[blob]', 10, 14)
+    expect(context.fillText).toHaveBeenCalledWith('[blob]', 10, 14)
   })
 })
 
 describe('drawSkeletonCell', () => {
   it('caps the bar height to the cell and draws nothing for collapsed cells', () => {
-    const c = { fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(), fillStyle: '' }
+    const context = { fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(), fillStyle: '' }
     drawSkeletonCell({
-      context: c as unknown as CanvasRenderingContext2D,
+      context: context as unknown as CanvasRenderingContext2D,
       rect: { x: 0, y: 0, width: 50, height: 10 },
       color: 'red',
       horizontalPadding: 4,
       lineHeight: 20,
     })
-    expect(c.fillRect).toHaveBeenCalledWith(4, 2, 42, 6)
+    expect(context.fillRect).toHaveBeenCalledWith(4, 2, 42, 6)
 
-    c.fillRect.mockClear()
+    context.fillRect.mockClear()
     drawSkeletonCell({
-      context: c as unknown as CanvasRenderingContext2D,
+      context: context as unknown as CanvasRenderingContext2D,
       rect: { x: 0, y: 0, width: 8, height: 28 },
       color: 'red',
       horizontalPadding: 4,
       lineHeight: 13,
     })
-    expect(c.fillRect).not.toHaveBeenCalled()
+    expect(context.fillRect).not.toHaveBeenCalled()
   })
 })

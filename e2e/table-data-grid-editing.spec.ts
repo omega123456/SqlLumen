@@ -419,7 +419,7 @@ test('table data grid auto-sizes columns from visible data by default', async ({
 
   expect(nameBox).not.toBeNull()
   expect(emailBox).not.toBeNull()
-  expect(emailBox!.width).toBeGreaterThan(nameBox!.width)
+  expect(emailBox.width).toBeGreaterThan(nameBox.width)
 })
 
 test('table data FK header width survives form-to-grid switching without runtime errors', async ({
@@ -440,7 +440,7 @@ test('table data FK header width survives form-to-grid switching without runtime
   const beforeBox = await beforeHeader.boundingBox()
 
   expect(beforeBox).not.toBeNull()
-  expect(beforeBox!.width).toBeGreaterThan(120)
+  expect(beforeBox.width).toBeGreaterThan(120)
 
   await page.getByTestId('view-mode-form').click()
   await expect(page.getByTestId('table-data-form-view')).toBeVisible({ timeout: APP_READY_MS })
@@ -455,7 +455,7 @@ test('table data FK header width survives form-to-grid switching without runtime
   const afterBox = await afterHeader.boundingBox()
 
   expect(afterBox).not.toBeNull()
-  expect(Math.round(afterBox!.width)).toBe(Math.round(beforeBox!.width))
+  expect(Math.round(afterBox.width)).toBe(Math.round(beforeBox.width))
   expect(pageErrors).toEqual([])
 })
 
@@ -484,7 +484,7 @@ test('table data datetime editor gives the input enough width for the full field
   expect(cellBox).not.toBeNull()
   expect(inputBox).not.toBeNull()
   expect(inputBox!.width).toBeGreaterThan(120)
-  expect(inputBox!.width / cellBox!.width).toBeGreaterThan(0.55)
+  expect(inputBox!.width / cellBox.width).toBeGreaterThan(0.55)
 })
 
 test('table data datetime editor applies a clicked calendar date', async ({ page }) => {
@@ -636,7 +636,7 @@ test('table data enum editor fills the cell height and gives options comfortable
   expect(cellBox).not.toBeNull()
   if (editorBox) {
     expect(editorBox.height).toBeGreaterThan(21)
-    expect(editorBox.height).toBeLessThanOrEqual(cellBox!.height + 6)
+    expect(editorBox.height).toBeLessThanOrEqual(cellBox.height + 6)
   }
 
   await expect(glideDropdownCombobox(page)).toBeVisible({ timeout: APP_READY_MS })
@@ -784,7 +784,7 @@ test('query result grid keeps read-only header icon width when edit mode turns o
   const statusBox = await statusHeader.boundingBox()
 
   expect(statusBox).not.toBeNull()
-  expect(statusBox!.width).toBeGreaterThan(120)
+  expect(statusBox.width).toBeGreaterThan(120)
 })
 
 test('query result grid supports keyboard navigation, copy, edit cancel, and tab commit', async ({
@@ -882,7 +882,7 @@ test('table data FK ellipsis on the selected cell does not open the inline edito
   // The buggy overlay editor rendered a couple of frames after the dialog; let several frames
   // pass, then check once. Its trigger only exists while the overlay editor is open.
   await page.evaluate(async () => {
-    for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame)
+    for (let frame = 0; frame < 10; frame++) await new Promise(requestAnimationFrame)
   })
   expect(await page.getByTestId('fk-lookup-trigger').count()).toBe(0)
 })
@@ -935,7 +935,7 @@ test('query result form-to-grid switch keeps header widths and avoids runtime er
   const afterBox = await afterHeader.boundingBox()
 
   expect(afterBox).not.toBeNull()
-  expect(Math.round(afterBox!.width)).toBe(Math.round(beforeBox!.width))
+  expect(Math.round(afterBox.width)).toBe(Math.round(beforeBox.width))
   expect(pageErrors).toEqual([])
 })
 

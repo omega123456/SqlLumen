@@ -34,7 +34,7 @@ function columnEntity(column: ColumnSpec) {
 }
 
 function tableEntity(text: string) {
-  return { entityContextType: EntityContextType.TABLE, text, relatedEntities: null }
+  return { entityContextType: EntityContextType.TABLE, text: text, relatedEntities: null }
 }
 
 function derivedTableEntity(spec: DerivedTableSpec): EntityContext {

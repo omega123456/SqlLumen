@@ -57,7 +57,7 @@ describe('EditorSettings', () => {
     await user.click(screen.getByTestId('settings-font-family-dropdown'))
     await user.click(screen.getByTestId('settings-font-family-dropdown-option-Fira Code'))
 
-    const fontSize = screen.getByTestId('settings-font-size') as HTMLInputElement
+    const fontSize = screen.getByTestId<HTMLInputElement>('settings-font-size')
     await user.clear(fontSize)
     await user.type(fontSize, '16')
 

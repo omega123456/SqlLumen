@@ -43,7 +43,7 @@ describe('AiChatInput', () => {
     const user = userEvent.setup()
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea).toBeInTheDocument()
 
     await user.type(textarea, 'Hello world')
@@ -58,7 +58,7 @@ describe('AiChatInput', () => {
 
     Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
       configurable: true,
-      get() {
+      get: () => {
         return 140
       },
     })
@@ -67,7 +67,7 @@ describe('AiChatInput', () => {
       render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
       await waitFor(() => {
-        const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+        const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
         expect(textarea.style.height).toBe('32px')
       })
     } finally {
@@ -114,7 +114,7 @@ describe('AiChatInput', () => {
 
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
 
     // Type some text and press Shift+Enter — should add newline (no send)
     await user.type(textarea, 'line 1')
@@ -200,7 +200,7 @@ describe('AiChatInput', () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'false' }))
 
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea.placeholder).toContain('AI is disabled')
   })
 
@@ -208,7 +208,7 @@ describe('AiChatInput', () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '', 'ai.model': '' }))
 
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea.placeholder).toContain('Configure AI endpoint')
   })
 
@@ -220,7 +220,7 @@ describe('AiChatInput', () => {
 
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, 'Test message')
     await user.click(screen.getByTestId('ai-send-button'))
 
@@ -317,7 +317,7 @@ describe('AiChatInput', () => {
   it('fills textarea from suggestionText prop', async () => {
     const { rerender } = render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea.value).toBe('')
 
     const onConsumed = vi.fn()
@@ -386,7 +386,7 @@ describe('AiChatInput', () => {
     const user = userEvent.setup()
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/')
     await waitFor(() => {
       expect(screen.getByTestId('slash-command-dropdown')).toBeInTheDocument()
@@ -405,7 +405,7 @@ describe('AiChatInput', () => {
     const user = userEvent.setup()
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/')
     await waitFor(() => {
       expect(screen.getByTestId('slash-command-dropdown')).toBeInTheDocument()
@@ -423,7 +423,7 @@ describe('AiChatInput', () => {
     const user = userEvent.setup()
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" workspaceTabId="workspace-tab-1" />)
 
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/')
     await waitFor(() => {
       expect(screen.getByTestId('slash-command-dropdown')).toBeInTheDocument()
@@ -468,7 +468,7 @@ describe('AiChatInput', () => {
 
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/remember orders_v2 holds data')
     await user.keyboard('{Enter}')
 
@@ -543,7 +543,7 @@ describe('AiChatInput', () => {
           activeConnections: {
             'conn-1': {
               // Only `profile.groupId` is consulted by AiChatInput.
-              profile: { id: 'profile-1', groupId },
+              profile: { id: 'profile-1', groupId: groupId },
             },
           },
         } as unknown as Partial<ReturnType<typeof useConnectionStore.getState>>)
@@ -552,8 +552,8 @@ describe('AiChatInput', () => {
 
     function setRememberScope(scope: string) {
       act(() => {
-        useSettingsStore.setState((s) => ({
-          settings: { ...s.settings, 'ai.rememberScope': scope },
+        useSettingsStore.setState((state) => ({
+          settings: { ...state.settings, 'ai.rememberScope': scope },
         }))
       })
     }
@@ -637,7 +637,7 @@ describe('AiChatInput', () => {
 
       render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-      const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+      const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')
       await user.keyboard('{Enter}')
 
@@ -666,7 +666,7 @@ describe('AiChatInput', () => {
 
       render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-      const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+      const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')
       await user.keyboard('{Enter}')
 
@@ -699,7 +699,7 @@ describe('AiChatInput', () => {
 
       render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
 
-      const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+      const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')
       await user.keyboard('{Enter}')
 

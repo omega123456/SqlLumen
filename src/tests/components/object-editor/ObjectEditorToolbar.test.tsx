@@ -39,12 +39,12 @@ describe('ObjectEditorToolbar', () => {
 
   for (const objectType of objectTypes) {
     it(`renders correct label for ${objectType} in alter mode`, () => {
-      renderToolbar({ objectType, objectName: 'test_obj', mode: 'alter' })
+      renderToolbar({ objectType: objectType, objectName: 'test_obj', mode: 'alter' })
       expect(screen.getByText(`${OBJECT_TYPE_LABELS[objectType]}: test_obj`)).toBeInTheDocument()
     })
 
     it(`renders correct label for ${objectType} in create mode`, () => {
-      renderToolbar({ objectType, mode: 'create' })
+      renderToolbar({ objectType: objectType, mode: 'create' })
       expect(screen.getByText(`New ${OBJECT_TYPE_LABELS[objectType]}`)).toBeInTheDocument()
     })
   }

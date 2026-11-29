@@ -220,7 +220,7 @@ describe('ForeignKeyEditor', () => {
     render(<ForeignKeyEditor tabId="tab-1" />)
 
     await user.click(await screen.findByTestId('fk-source-column-0'))
-    const labels = screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))
+    const labels = screen.getAllByRole('option').map((option) => option.getAttribute('aria-label'))
     expect(labels).toEqual(['Select column', 'id', 'role_id'])
   })
 
@@ -366,7 +366,7 @@ describe('ForeignKeyEditor', () => {
 
     const user = userEvent.setup()
     await user.click(await screen.findByTestId('fk-referenced-column-0'))
-    const labels = screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))
+    const labels = screen.getAllByRole('option').map((option) => option.getAttribute('aria-label'))
     expect(labels).toEqual(['Select column', 'id'])
   })
 
@@ -409,7 +409,7 @@ describe('ForeignKeyEditor', () => {
     })
 
     await user.click(await screen.findByTestId('fk-referenced-column-0'))
-    const labels = screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))
+    const labels = screen.getAllByRole('option').map((option) => option.getAttribute('aria-label'))
     expect(labels).toEqual(['Select column', 'audit_id'])
   })
 
@@ -419,9 +419,8 @@ describe('ForeignKeyEditor', () => {
     seedStore()
     render(<ForeignKeyEditor tabId="tab-1" />)
 
-    const referencedColumnInput = (await screen.findByTestId(
-      'fk-referenced-column-0'
-    )) as HTMLInputElement
+    const referencedColumnInput =
+      await screen.findByTestId<HTMLInputElement>('fk-referenced-column-0')
     expect(referencedColumnInput.tagName).toBe('INPUT')
 
     await user.clear(referencedColumnInput)
@@ -462,9 +461,8 @@ describe('ForeignKeyEditor', () => {
       expect(errorSpy).not.toHaveBeenCalled()
     })
 
-    const referencedColumnInput = (await screen.findByTestId(
-      'fk-referenced-column-0'
-    )) as HTMLInputElement
+    const referencedColumnInput =
+      await screen.findByTestId<HTMLInputElement>('fk-referenced-column-0')
     expect(referencedColumnInput.tagName).toBe('INPUT')
   })
 })

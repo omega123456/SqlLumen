@@ -352,7 +352,7 @@ describe('useSchemaIndexStore', () => {
 
       useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': '' }) })
 
-      await new Promise((r) => setTimeout(r, 20))
+      await new Promise((resolve) => setTimeout(resolve, 20))
 
       expect(ipc.calls('build_schema_index').length).toBe(buildCallsBefore)
     })
@@ -389,7 +389,7 @@ describe('useSchemaIndexStore', () => {
 
       const buildCallsBefore = ipc.calls('build_schema_index').length
       useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': 'model-a' }) })
-      await new Promise((r) => setTimeout(r, 20))
+      await new Promise((resolve) => setTimeout(resolve, 20))
       expect(ipc.calls('build_schema_index').length).toBe(buildCallsBefore)
 
       useSchemaIndexStore.getState().registerSession('session-2', 'profile-2')
@@ -445,7 +445,7 @@ describe('useSchemaIndexStore', () => {
         settings: settingsWith({ 'ai.embeddingModel': 'another-model' }),
       })
 
-      await new Promise((r) => setTimeout(r, 50))
+      await new Promise((resolve) => setTimeout(resolve, 50))
       expect(consoleSpy).not.toHaveBeenCalled()
     })
   })

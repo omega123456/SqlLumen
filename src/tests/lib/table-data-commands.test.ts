@@ -79,7 +79,7 @@ describe('fetchTableData', () => {
       pageSize: 50,
       sortColumn: 'id',
       sortDirection: 'asc',
-      filterModel,
+      filterModel: filterModel,
     })
     expect(ipc.calls('fetch_table_data')).toHaveLength(1)
   })
@@ -94,7 +94,7 @@ describe('fetchTableData', () => {
       table: 'users',
       page: 1,
       pageSize: 1000,
-      filterModel,
+      filterModel: filterModel,
     })
 
     const calls = ipc.calls('fetch_table_data')
@@ -125,7 +125,7 @@ describe('fetchTableData', () => {
       table: 'events',
       page: 1,
       pageSize: 100,
-      filterModel,
+      filterModel: filterModel,
     })
 
     const capturedArgs = payloadOf(ipc.calls('fetch_table_data')[0])
@@ -311,7 +311,7 @@ describe('exportTableData', () => {
       filePath: '/tmp/export.json',
       includeHeaders: false,
       tableNameForSql: 'users',
-      filterModel,
+      filterModel: filterModel,
       sortColumn: 'name',
       sortDirection: 'desc',
     })

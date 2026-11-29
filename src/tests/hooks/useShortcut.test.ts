@@ -9,7 +9,7 @@ function fireKeydown(
   target?: HTMLElement
 ): KeyboardEvent {
   const event = new KeyboardEvent('keydown', {
-    key,
+    key: key,
     ctrlKey: options.ctrlKey ?? false,
     shiftKey: options.shiftKey ?? false,
     altKey: options.altKey ?? false,

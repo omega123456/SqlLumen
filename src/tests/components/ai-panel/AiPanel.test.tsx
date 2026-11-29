@@ -81,7 +81,7 @@ describe('AiPanel', () => {
     await user.click(chips[0])
 
     // The textarea should be filled
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await waitFor(() => {
       expect(textarea.value).toBe('Explain this query step by step')
     })
@@ -100,7 +100,7 @@ describe('AiPanel', () => {
     useAiStore.setState({
       tabs: {
         'tab-1': emptyTabState({
-          attachedContext: { sql: 'SELECT 1', range },
+          attachedContext: { sql: 'SELECT 1', range: range },
           messages: [
             { id: '1', role: 'user', content: 'Explain', timestamp: Date.now() },
             { id: '2', role: 'assistant', content: 'Here it is', timestamp: Date.now() },
@@ -180,7 +180,7 @@ describe('AiPanel — setup required state', () => {
     expect(screen.queryByTestId('ai-chat-messages')).not.toBeInTheDocument()
     // Chat input should be present but disabled
     expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
-    const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
+    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea.disabled).toBe(true)
     expect(textarea.placeholder).toContain('Embedding model required')
   })

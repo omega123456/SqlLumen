@@ -29,7 +29,7 @@ describe('deleteResultRows', () => {
     useQueryStore.setState((prev) => ({
       tabs: {
         ...prev.tabs,
-        [tabId]: { ...prev.tabs[tabId]!, connectionId: 'conn-1' },
+        [tabId]: { ...prev.tabs[tabId], connectionId: 'conn-1' },
       },
     }))
     patchResult(tabId, {
