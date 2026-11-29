@@ -1,9 +1,12 @@
 //! Integration tests for the embeddings module — verifying concurrency,
 //! output ordering, and halving-retry under HTTP 413.
 
+use crate::common::mock_http::{
+    API_BASE_PATH, EMBEDDINGS_PATH, json_response, mount_json, post_route, server_endpoint,
+};
 use sqllumen_lib::schema_index::embeddings::embed_texts;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::matchers::body_partial_json;
+use wiremock::{MockServer, Request, Respond, ResponseTemplate};
 
 fn test_client() -> reqwest::Client {
     sqllumen_lib::http_client()
@@ -21,15 +24,15 @@ impl Respond for EchoEmbeddings {
         let data: Vec<serde_json::Value> = inputs
             .iter()
             .enumerate()
-            .map(|(i, input_val)| {
+            .map(|(index, input_val)| {
                 // Extract the numeric suffix from "text_N" to use as the embedding value,
                 // so we can verify ordering after collection.
                 let val = input_val
                     .as_str()
-                    .and_then(|s| s.strip_prefix("text_"))
-                    .and_then(|n| n.parse::<f32>().ok())
-                    .unwrap_or(i as f32);
-                serde_json::json!({ "embedding": [val], "index": i })
+                    .and_then(|text| text.strip_prefix("text_"))
+                    .and_then(|number| number.parse::<f32>().ok())
+                    .unwrap_or(index as f32);
+                serde_json::json!({ "embedding": [val], "index": index })
             })
             .collect();
         ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": data }))
@@ -43,22 +46,23 @@ async fn embed_texts_preserves_output_ordering_across_batches() {
     let server = MockServer::start().await;
 
     // Return embeddings where the value matches the index so we can verify order.
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [
                 { "embedding": [0.0], "index": 0 },
                 { "embedding": [1.0], "index": 1 },
                 { "embedding": [2.0], "index": 2 },
             ]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
-    let texts: Vec<String> = (0..3).map(|i| format!("text_{i}")).collect();
+    let texts: Vec<String> = (0..3).map(|index| format!("text_{index}")).collect();
     let result = embed_texts(
         &client,
         sqllumen_lib::schema_index::embeddings::EmbeddingModel {
@@ -88,17 +92,16 @@ async fn embed_texts_multi_batch_parallel_preserves_ordering() {
     let server = MockServer::start().await;
 
     // Use a dynamic responder that echoes back one embedding per input
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(EchoEmbeddings)
         .mount(&server)
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     // 70 texts → 3 batches (32 + 32 + 6) with MAX_BATCH_SIZE=32
-    let texts: Vec<String> = (0..70).map(|i| format!("text_{i}")).collect();
+    let texts: Vec<String> = (0..70).map(|index| format!("text_{index}")).collect();
     let result = embed_texts(
         &client,
         sqllumen_lib::schema_index::embeddings::EmbeddingModel {
@@ -116,11 +119,11 @@ async fn embed_texts_multi_batch_parallel_preserves_ordering() {
     let vecs = result.unwrap();
     assert_eq!(vecs.len(), 70);
     // Verify every vector is in the correct position
-    for (i, vector) in vecs.iter().enumerate() {
+    for (index, vector) in vecs.iter().enumerate() {
         assert_eq!(
             *vector,
-            vec![i as f32],
-            "vector at position {i} should be [{i}]"
+            vec![index as f32],
+            "vector at position {index} should be [{index}]"
         );
     }
 }
@@ -132,8 +135,7 @@ async fn embed_texts_halving_retry_on_413_produces_correct_output() {
     let server = MockServer::start().await;
 
     // First request (batch of 2) → 413
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(413).set_body_string("too large"))
         .up_to_n_times(1)
         .expect(1)
@@ -141,16 +143,17 @@ async fn embed_texts_halving_retry_on_413_produces_correct_output() {
         .await;
 
     // Subsequent requests (batch of 1) → succeed
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [{ "embedding": [42.0], "index": 0 }]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -178,14 +181,11 @@ async fn embed_texts_halving_retry_on_413_produces_correct_output() {
 
 #[tokio::test]
 async fn embed_texts_with_dimensions_sends_field() {
-    use wiremock::matchers::body_partial_json;
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .and(body_partial_json(serde_json::json!({ "dimensions": 256 })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        .respond_with(json_response(serde_json::json!({
             "data": [{ "embedding": [1.0, 2.0], "index": 0 }]
         })))
         .expect(1)
@@ -193,7 +193,7 @@ async fn embed_texts_with_dimensions_sends_field() {
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -219,9 +219,8 @@ async fn embed_texts_with_dimensions_sends_field() {
 async fn embed_texts_without_dimensions_omits_field() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    post_route(EMBEDDINGS_PATH)
+        .respond_with(json_response(serde_json::json!({
             "data": [{ "embedding": [1.0], "index": 0 }]
         })))
         .expect(1)
@@ -229,7 +228,7 @@ async fn embed_texts_without_dimensions_omits_field() {
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,

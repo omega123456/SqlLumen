@@ -3,9 +3,6 @@
 use crate::common;
 
 use sqllumen_lib::commands::settings::{get_all_settings_impl, get_setting_impl, set_setting_impl};
-use sqllumen_lib::mysql::registry::ConnectionRegistry;
-use sqllumen_lib::state::AppState;
-use std::sync::{Arc, Mutex};
 
 #[test]
 fn test_get_setting_impl_returns_none_for_missing() {
@@ -105,19 +102,7 @@ fn test_set_setting_impl_handles_log_level_key() {
 #[test]
 fn test_settings_impls_surface_poisoned_db_lock_errors() {
     common::ensure_fake_backend_once();
-    let poisoned_db = Arc::new(Mutex::new(common::test_db()));
-    let poison_handle = Arc::clone(&poisoned_db);
-
-    let join = std::thread::spawn(move || {
-        let _guard = poison_handle.lock().expect("poison lock should succeed");
-        panic!("poison sqlite mutex");
-    });
-    assert!(join.join().is_err(), "thread should panic to poison mutex");
-
-    let state = AppState {
-        db: poisoned_db,
-        ..common::test_app_state()
-    };
+    let state = common::test_app_state_with_db(common::poisoned_db());
 
     let get_error = get_setting_impl(&state, "theme").expect_err("get should fail");
     assert!(
@@ -148,34 +133,7 @@ fn test_settings_impls_surface_poisoned_db_lock_errors() {
 #[test]
 fn test_set_setting_impl_ignores_poisoned_log_reload_mutex() {
     common::ensure_fake_backend_once();
-    let state = AppState {
-        db: Arc::new(Mutex::new(common::test_db())),
-        logs_db: Arc::new(Mutex::new(common::test_db())),
-        registry: ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: std::sync::Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                1800,
-                std::env::temp_dir().join("sqllumen-test-settings-results"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    };
+    let state = common::test_app_state();
 
     std::thread::scope(|scope| {
         let reload_mutex = &state.log_filter_reload;

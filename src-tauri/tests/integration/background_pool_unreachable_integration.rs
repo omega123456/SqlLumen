@@ -2,21 +2,20 @@
 //! every checkout, KILL, transfer checkout and import job reports the failure. These run in
 //! instrumented builds too, where the checkout is a coverage stub that always fails.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use sqllumen_lib::commands::processlist::{KillQueriesRequest, kill_queries_impl};
-use sqllumen_lib::commands::sql_dump::{
-    StartImportInput, get_import_progress_impl, start_sql_import_impl,
-};
+use sqllumen_lib::commands::sql_dump::{StartImportInput, start_sql_import_impl};
 use sqllumen_lib::mysql::connection_options::connect_timed_out_error;
 use sqllumen_lib::mysql::logged_query::{
     LoggedStatement, execute_pooled, fetch_first_decoded_pooled, fetch_first_pooled,
     placeholder_list, text_values,
 };
 use sqllumen_lib::mysql::pool::{KillQuery, KillQueryFailure};
-use sqllumen_lib::state::{AppState, ImportJobProgress, ImportJobStatus};
+use sqllumen_lib::state::ImportJobStatus;
 
 use crate::common;
+use crate::common::job_polling::wait_for_import;
 use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_session::{
     MOCK_CONNECT_TIMEOUT_SECS, register_mock_pool, unreachable_pool,
@@ -26,8 +25,6 @@ const CONNECTION_ID: &str = "conn-unreachable";
 const THREAD_ID: u64 = 42;
 const KILL_CHECKOUT_TIMEOUT: Duration = Duration::from_secs(1);
 const PROBE_SQL: &str = "SELECT 1";
-const JOB_DEADLINE: Duration = Duration::from_millis(1500);
-const JOB_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const BACKGROUND_TASK_TURNS: usize = 8;
 const DISCONNECT_FAILURE_LOG: &str = "background pool disconnect failed";
 
@@ -35,18 +32,6 @@ fn kill_request() -> KillQuery {
     KillQuery {
         thread_id: THREAD_ID,
         checkout_timeout: KILL_CHECKOUT_TIMEOUT,
-    }
-}
-
-async fn wait_for_import(state: &AppState, job_id: &str) -> ImportJobProgress {
-    let deadline = Instant::now() + JOB_DEADLINE;
-    loop {
-        let progress = get_import_progress_impl(state, job_id).expect("job exists");
-        let is_settled = progress.status != ImportJobStatus::Running || Instant::now() >= deadline;
-        if is_settled {
-            return progress;
-        }
-        tokio::time::sleep(JOB_POLL_INTERVAL).await;
     }
 }
 

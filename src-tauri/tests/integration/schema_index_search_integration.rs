@@ -2,7 +2,6 @@
 //! pipeline with dedup, ranking, and FK fan-out.
 
 use rusqlite::Connection;
-use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::search::{
     RetrievalHints, SearchConfig, SearchConfigExt, SearchResult, TableHint, TableRef,
     apply_graph_expansion, multi_query_search, multi_query_search_configured,
@@ -11,48 +10,12 @@ use sqllumen_lib::schema_index::search::{
 use sqllumen_lib::schema_index::storage;
 use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType, FkEdge};
 
-use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::DEFAULT_DATABASE;
 use crate::common::schema_index_chunks::{
-    DEFAULT_CONNECTION_ID, TestTableChunk, insert_default_table_chunk, insert_table_chunk,
+    TEST_VECTOR_DIMENSION, TestTableChunk, blend_vec, insert_default_table_chunk,
+    insert_table_chunk, setup_vec_db, unit_vec,
 };
-
-const DIM: usize = 4;
-
-/// Helper: register sqlite-vec, open an in-memory DB, run all migrations,
-/// and create the vec0 virtual table with a test dimension.
-fn setup_db() -> Connection {
-    init_sqlite_vec();
-    let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", DIM).expect("create vec table");
-    conn
-}
-
-/// Create a unit vector along a single axis.
-/// e.g., `unit_vec(0)` → `[1, 0, 0, 0]`, `unit_vec(1)` → `[0, 1, 0, 0]`
-fn unit_vec(axis: usize) -> Vec<f32> {
-    let mut v = vec![0.0f32; DIM];
-    if axis < DIM {
-        v[axis] = 1.0;
-    }
-    v
-}
-
-/// Create a vector that is a blend of two axes (for intermediate similarity).
-fn blend_vec(axis_a: usize, axis_b: usize, weight_a: f32) -> Vec<f32> {
-    let mut v = vec![0.0f32; DIM];
-    if axis_a < DIM {
-        v[axis_a] = weight_a;
-    }
-    if axis_b < DIM {
-        v[axis_b] = 1.0 - weight_a;
-    }
-    // Normalize to unit length for cosine distance
-    let len: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if len > 0.0 {
-        v.iter_mut().for_each(|x| *x /= len);
-    }
-    v
-}
 
 struct FkChunkFixture<'a> {
     connection_id: &'a str,
@@ -228,12 +191,12 @@ fn insert_conn1_fk_edge_without_rules(conn: &Connection, foreign_key: QualifiedF
 
 #[test]
 fn test_empty_index_returns_empty() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let query = vec![unit_vec(0)];
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -251,12 +214,12 @@ fn test_empty_index_returns_empty() {
 
 #[test]
 fn test_empty_queries_returns_empty() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     insert_default_table_chunk(&conn, "users", unit_vec(0));
     let results: Vec<SearchResult> = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &[],
         },
@@ -274,7 +237,7 @@ fn test_empty_queries_returns_empty() {
 
 #[test]
 fn test_single_query_returns_top_k() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert 3 table chunks with different embeddings
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -286,7 +249,7 @@ fn test_single_query_returns_top_k() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -303,7 +266,7 @@ fn test_single_query_returns_top_k() {
 
     // First result should be "users" (perfect match along axis 0)
     assert_eq!(results[0].table_name, "users");
-    assert_eq!(results[0].db_name, "testdb");
+    assert_eq!(results[0].db_name, DEFAULT_DATABASE);
     assert!(
         results[0]
             .ddl_text
@@ -321,7 +284,7 @@ fn test_single_query_returns_top_k() {
 
 #[test]
 fn test_multi_query_dedup_keeps_best_score() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert 2 table chunks
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -334,7 +297,7 @@ fn test_multi_query_dedup_keeps_best_score() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &[query_exact, query_blend],
         },
@@ -347,8 +310,10 @@ fn test_multi_query_dedup_keeps_best_score() {
     .expect("search should succeed");
 
     // "users" should only appear once (deduped)
-    let users_results: Vec<&SearchResult> =
-        results.iter().filter(|r| r.table_name == "users").collect();
+    let users_results: Vec<&SearchResult> = results
+        .iter()
+        .filter(|result| result.table_name == "users")
+        .collect();
     assert_eq!(
         users_results.len(),
         1,
@@ -368,7 +333,7 @@ fn test_multi_query_dedup_keeps_best_score() {
 
 #[test]
 fn test_top_n_selection() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert 4 table chunks along different axes
     insert_default_table_chunk(&conn, "t0", unit_vec(0));
@@ -383,7 +348,7 @@ fn test_top_n_selection() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -396,8 +361,10 @@ fn test_top_n_selection() {
     .expect("search should succeed");
 
     // Only table chunks in results (no FK chunks inserted)
-    let table_chunks: Vec<&SearchResult> =
-        results.iter().filter(|r| r.chunk_type == "table").collect();
+    let table_chunks: Vec<&SearchResult> = results
+        .iter()
+        .filter(|result| result.chunk_type == "table")
+        .collect();
     assert!(
         table_chunks.len() <= 2,
         "should have at most 2 table chunks in top-N, got {}",
@@ -409,7 +376,7 @@ fn test_top_n_selection() {
 
 #[test]
 fn test_fk_fanout_includes_related_fk_chunks() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert table chunks
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -442,7 +409,7 @@ fn test_fk_fanout_includes_related_fk_chunks() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -455,8 +422,8 @@ fn test_fk_fanout_includes_related_fk_chunks() {
     .expect("search should succeed");
 
     // Both users and orders should appear (orders is FK-related to users)
-    let has_users = results.iter().any(|r| r.table_name == "users");
-    let has_orders = results.iter().any(|r| r.table_name == "orders");
+    let has_users = results.iter().any(|result| result.table_name == "users");
+    let has_orders = results.iter().any(|result| result.table_name == "orders");
     assert!(has_users, "users should be in results");
     assert!(has_orders, "orders should be included via FK edge fan-out");
 }
@@ -465,26 +432,26 @@ fn test_fk_fanout_includes_related_fk_chunks() {
 
 #[test]
 fn test_fk_fanout_is_capped() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert one table chunk (close to query)
     insert_default_table_chunk(&conn, "users", unit_vec(0));
 
     // Insert 3 related table chunks (far from query) and FK edges pointing to users
-    for i in 0..3 {
-        let tbl_name = format!("related_table_{i}");
+    for index in 0..3 {
+        let tbl_name = format!("related_table_{index}");
         insert_default_table_chunk(&conn, &tbl_name, unit_vec(3));
         insert_fk_edge(
             &conn,
             FkEdgeFixture {
-                connection_id: "conn-1",
-                src_db: "testdb",
+                connection_id: DEFAULT_CONNECTION_ID,
+                src_db: DEFAULT_DATABASE,
                 src_tbl: &tbl_name,
                 src_col: "user_id",
-                dst_db: "testdb",
+                dst_db: DEFAULT_DATABASE,
                 dst_tbl: "users",
                 dst_col: "id",
-                constraint_name: &format!("fk_constraint_{i}"),
+                constraint_name: &format!("fk_constraint_{index}"),
             },
         );
     }
@@ -508,7 +475,7 @@ fn test_fk_fanout_is_capped() {
     let results = multi_query_search_extended(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -521,8 +488,10 @@ fn test_fk_fanout_is_capped() {
     assert_eq!(results[0].table_name, "users");
 
     // Graph expansion with budget=1 should add at most 1 related table
-    let fanout_chunks: Vec<&SearchResult> =
-        results.iter().filter(|r| r.table_name != "users").collect();
+    let fanout_chunks: Vec<&SearchResult> = results
+        .iter()
+        .filter(|result| result.table_name != "users")
+        .collect();
     assert_eq!(
         fanout_chunks.len(),
         1,
@@ -535,7 +504,7 @@ fn test_fk_fanout_is_capped() {
 
 #[test]
 fn test_result_ordering() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert table chunks
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -545,11 +514,11 @@ fn test_result_ordering() {
     insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             constraint_name: "fk_user_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "users",
             embedding: unit_vec(3), // far from query
         },
@@ -559,7 +528,7 @@ fn test_result_ordering() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -573,8 +542,8 @@ fn test_result_ordering() {
 
     // Find the boundary between table and FK chunks
     let mut saw_fk = false;
-    for r in &results {
-        if r.chunk_type == "fk" {
+    for result in &results {
+        if result.chunk_type == "fk" {
             saw_fk = true;
         } else if saw_fk {
             panic!("Table chunk found after FK chunk — ordering violated");
@@ -582,8 +551,10 @@ fn test_result_ordering() {
     }
 
     // Table chunks should be sorted by score descending
-    let table_chunks: Vec<&SearchResult> =
-        results.iter().filter(|r| r.chunk_type == "table").collect();
+    let table_chunks: Vec<&SearchResult> = results
+        .iter()
+        .filter(|result| result.chunk_type == "table")
+        .collect();
     for window in table_chunks.windows(2) {
         assert!(
             window[0].score >= window[1].score,
@@ -598,9 +569,10 @@ fn test_result_ordering() {
 
 #[test]
 fn test_connection_isolation() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     // Also create vec table for conn-2
-    storage::create_vec_table(&conn, "conn-2", DIM).expect("create vec table for conn-2");
+    storage::create_vec_table(&conn, "conn-2", TEST_VECTOR_DIMENSION)
+        .expect("create vec table for conn-2");
 
     // Insert chunks for two different connections with similar embeddings
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -608,7 +580,7 @@ fn test_connection_isolation() {
         &conn,
         TestTableChunk {
             connection_id: "conn-2",
-            db_name: "testdb",
+            db_name: DEFAULT_DATABASE,
             table_name: "secret_table",
             embedding: unit_vec(0),
         },
@@ -619,7 +591,7 @@ fn test_connection_isolation() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -632,14 +604,16 @@ fn test_connection_isolation() {
     .expect("search should succeed");
 
     // Should NOT contain conn-2's table
-    let has_secret = results.iter().any(|r| r.table_name == "secret_table");
+    let has_secret = results
+        .iter()
+        .any(|result| result.table_name == "secret_table");
     assert!(
         !has_secret,
         "should not return chunks from other connections"
     );
 
     // Should contain conn-1's table
-    let has_users = results.iter().any(|r| r.table_name == "users");
+    let has_users = results.iter().any(|result| result.table_name == "users");
     assert!(has_users, "should return chunks for the queried connection");
 }
 
@@ -647,7 +621,7 @@ fn test_connection_isolation() {
 
 #[test]
 fn test_fk_in_top_n_not_duplicated_by_fanout() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert a table chunk
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -656,11 +630,11 @@ fn test_fk_in_top_n_not_duplicated_by_fanout() {
     let fk_id = insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             constraint_name: "fk_user_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "users",
             embedding: unit_vec(0), // same direction as query — will be in KNN results
         },
@@ -670,7 +644,7 @@ fn test_fk_in_top_n_not_duplicated_by_fanout() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -683,7 +657,10 @@ fn test_fk_in_top_n_not_duplicated_by_fanout() {
     .expect("search should succeed");
 
     // The FK chunk should appear exactly once
-    let fk_count = results.iter().filter(|r| r.chunk_id == fk_id).count();
+    let fk_count = results
+        .iter()
+        .filter(|result| result.chunk_id == fk_id)
+        .count();
     assert_eq!(
         fk_count, 1,
         "FK chunk in top-N should not be duplicated by fan-out"
@@ -694,7 +671,7 @@ fn test_fk_in_top_n_not_duplicated_by_fanout() {
 
 #[test]
 fn test_fk_fanout_includes_fk_for_referenced_table() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // "orders" table is in top-N
     insert_default_table_chunk(&conn, "orders", unit_vec(0));
@@ -704,11 +681,11 @@ fn test_fk_fanout_includes_fk_for_referenced_table() {
     let fk_id = insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             constraint_name: "fk_user_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "users",
             embedding: unit_vec(3), // far from query
         },
@@ -718,7 +695,7 @@ fn test_fk_fanout_includes_fk_for_referenced_table() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -730,7 +707,7 @@ fn test_fk_fanout_includes_fk_for_referenced_table() {
     )
     .expect("search should succeed");
 
-    let has_fk = results.iter().any(|r| r.chunk_id == fk_id);
+    let has_fk = results.iter().any(|result| result.chunk_id == fk_id);
     assert!(
         has_fk,
         "FK chunk should be included when its source table is in top-N"
@@ -741,7 +718,7 @@ fn test_fk_fanout_includes_fk_for_referenced_table() {
 
 #[test]
 fn test_score_is_distance_based_similarity() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert a chunk with a known unit vector
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -751,7 +728,7 @@ fn test_score_is_distance_based_similarity() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -779,7 +756,7 @@ fn test_score_is_distance_based_similarity() {
     let results_ortho = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query_ortho,
         },
@@ -813,7 +790,7 @@ fn test_score_is_distance_based_similarity() {
 
 #[test]
 fn test_search_result_fields() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     let chunk_id = insert_conn1_table_chunk(&conn, "mydb.accounts", unit_vec(0));
 
@@ -821,7 +798,7 @@ fn test_search_result_fields() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -834,19 +811,19 @@ fn test_search_result_fields() {
     .expect("search should succeed");
 
     assert_eq!(results.len(), 1);
-    let r = &results[0];
-    assert_eq!(r.chunk_id, chunk_id);
-    assert_eq!(r.chunk_key, "table:mydb.accounts");
-    assert_eq!(r.db_name, "mydb");
-    assert_eq!(r.table_name, "accounts");
-    assert_eq!(r.chunk_type, "table");
+    let result = &results[0];
+    assert_eq!(result.chunk_id, chunk_id);
+    assert_eq!(result.chunk_key, "table:mydb.accounts");
+    assert_eq!(result.db_name, "mydb");
+    assert_eq!(result.table_name, "accounts");
+    assert_eq!(result.chunk_type, "table");
     assert_eq!(
-        r.ddl_text,
+        result.ddl_text,
         "CREATE TABLE `mydb`.`accounts` (id INT PRIMARY KEY)"
     );
-    assert_eq!(r.ref_db_name, None);
-    assert_eq!(r.ref_table_name, None);
-    assert!(r.score > 0.0);
+    assert_eq!(result.ref_db_name, None);
+    assert_eq!(result.ref_table_name, None);
+    assert!(result.score > 0.0);
 }
 
 // ── SearchResult serde round-trip ───────────────────────────────────────
@@ -926,7 +903,7 @@ fn test_search_result_debug_and_clone() {
 
 #[test]
 fn test_fk_fanout_dedup_within_fanout() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert two table chunks that will both be in top-N
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -936,11 +913,11 @@ fn test_fk_fanout_dedup_within_fanout() {
     let fk_id = insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             constraint_name: "fk_user_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "users",
             embedding: unit_vec(3), // far from query, won't be in KNN
         },
@@ -950,7 +927,7 @@ fn test_fk_fanout_dedup_within_fanout() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -963,7 +940,10 @@ fn test_fk_fanout_dedup_within_fanout() {
     .expect("search should succeed");
 
     // The FK chunk should appear exactly once even though both tables trigger fan-out
-    let fk_count = results.iter().filter(|r| r.chunk_id == fk_id).count();
+    let fk_count = results
+        .iter()
+        .filter(|result| result.chunk_id == fk_id)
+        .count();
     assert_eq!(
         fk_count, 1,
         "FK chunk should appear exactly once despite being reachable from two tables in top-N"
@@ -974,7 +954,7 @@ fn test_fk_fanout_dedup_within_fanout() {
 
 #[test]
 fn test_fk_chunks_in_top_n_sorted_after_table_chunks() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert a table chunk
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -983,11 +963,11 @@ fn test_fk_chunks_in_top_n_sorted_after_table_chunks() {
     insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             constraint_name: "fk_user_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "users",
             embedding: blend_vec(0, 1, 0.9), // close to query → in KNN top-N
         },
@@ -997,7 +977,7 @@ fn test_fk_chunks_in_top_n_sorted_after_table_chunks() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1012,8 +992,10 @@ fn test_fk_chunks_in_top_n_sorted_after_table_chunks() {
     assert!(results.len() >= 2, "should have at least 2 results");
 
     // Table chunks should come before FK chunks (even if FK scored higher)
-    let first_fk_idx = results.iter().position(|r| r.chunk_type == "fk");
-    let last_table_idx = results.iter().rposition(|r| r.chunk_type == "table");
+    let first_fk_idx = results.iter().position(|result| result.chunk_type == "fk");
+    let last_table_idx = results
+        .iter()
+        .rposition(|result| result.chunk_type == "table");
 
     if let (Some(fk_idx), Some(tbl_idx)) = (first_fk_idx, last_table_idx) {
         assert!(
@@ -1027,7 +1009,7 @@ fn test_fk_chunks_in_top_n_sorted_after_table_chunks() {
 
 #[test]
 fn test_multi_query_multiple_axes() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert chunks along different axes
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -1040,7 +1022,7 @@ fn test_multi_query_multiple_axes() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &queries,
         },
@@ -1053,15 +1035,15 @@ fn test_multi_query_multiple_axes() {
     .expect("search should succeed");
 
     // Should have results from both query vectors
-    let has_users = results.iter().any(|r| r.table_name == "users");
-    let has_products = results.iter().any(|r| r.table_name == "products");
+    let has_users = results.iter().any(|result| result.table_name == "users");
+    let has_products = results.iter().any(|result| result.table_name == "products");
     assert!(has_users, "should find 'users' near query axis 0");
     assert!(has_products, "should find 'products' near query axis 2");
 }
 
 #[test]
 fn test_query_text_boosts_exact_table_name_matches() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Both tables have similar cosine scores (both along axis 0)
     // so the lexical boost should differentiate them
@@ -1082,7 +1064,7 @@ fn test_query_text_boosts_exact_table_name_matches() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vectors,
         },
@@ -1096,12 +1078,14 @@ fn test_query_text_boosts_exact_table_name_matches() {
 
     let itinerary_index = results
         .iter()
-        .position(|r| r.table_name == "itinerary" && r.chunk_type == "table")
+        .position(|result| result.table_name == "itinerary" && result.chunk_type == "table")
         .expect("itinerary should be present via lexical boost");
 
     let history_index = results
         .iter()
-        .position(|r| r.table_name == "itinerary_date_history" && r.chunk_type == "table")
+        .position(|result| {
+            result.table_name == "itinerary_date_history" && result.chunk_type == "table"
+        })
         .expect("itinerary_date_history should be present");
 
     assert!(
@@ -1112,7 +1096,7 @@ fn test_query_text_boosts_exact_table_name_matches() {
 
 #[test]
 fn test_query_text_boost_prefers_schema_qualified_exact_match() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Both tables have similar cosine scores so lexical boost differentiates
     insert_conn1_table_chunk(&conn, "sales.orders", blend_vec(0, 1, 0.5));
@@ -1124,7 +1108,7 @@ fn test_query_text_boost_prefers_schema_qualified_exact_match() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vectors,
         },
@@ -1138,11 +1122,11 @@ fn test_query_text_boost_prefers_schema_qualified_exact_match() {
 
     let sales_index = results
         .iter()
-        .position(|r| r.db_name == "sales" && r.table_name == "orders")
+        .position(|result| result.db_name == "sales" && result.table_name == "orders")
         .expect("sales.orders should be present");
     let support_index = results
         .iter()
-        .position(|r| r.db_name == "support" && r.table_name == "orders")
+        .position(|result| result.db_name == "support" && result.table_name == "orders")
         .expect("support.orders should be present");
 
     assert!(
@@ -1153,7 +1137,7 @@ fn test_query_text_boost_prefers_schema_qualified_exact_match() {
 
 #[test]
 fn test_query_text_boosts_segment_matches_for_related_table_names() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(
         &conn,
@@ -1168,7 +1152,7 @@ fn test_query_text_boosts_segment_matches_for_related_table_names() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vectors,
         },
@@ -1183,7 +1167,8 @@ fn test_query_text_boosts_segment_matches_for_related_table_names() {
     assert!(
         results
             .iter()
-            .any(|r| r.table_name == "itinerary_date_history" && r.chunk_type == "table"),
+            .any(|result| result.table_name == "itinerary_date_history"
+                && result.chunk_type == "table"),
         "segment match should surface related itinerary table names"
     );
 }
@@ -1192,7 +1177,7 @@ fn test_query_text_boosts_segment_matches_for_related_table_names() {
 
 #[test]
 fn test_top_n_with_fk_only_knn_results() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert related table chunks but make FK chunks the only KNN winners.
     insert_default_table_chunk(&conn, "orders", unit_vec(3));
@@ -1201,11 +1186,11 @@ fn test_top_n_with_fk_only_knn_results() {
     insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             constraint_name: "fk_user_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "users",
             embedding: unit_vec(0),
         },
@@ -1213,11 +1198,11 @@ fn test_top_n_with_fk_only_knn_results() {
     insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "items",
             constraint_name: "fk_order_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "orders",
             embedding: unit_vec(1),
         },
@@ -1227,7 +1212,7 @@ fn test_top_n_with_fk_only_knn_results() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1247,14 +1232,14 @@ fn test_top_n_with_fk_only_knn_results() {
         "without enrichment, FK chunk should be first when it's the best KNN hit"
     );
     assert!(
-        results.iter().any(|r| r.chunk_type == "fk"),
+        results.iter().any(|result| result.chunk_type == "fk"),
         "FK chunks should be in results"
     );
 }
 
 #[test]
 fn test_query_text_boost_prefers_schema_qualified_tokens_without_sql_keywords() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Both tables have similar cosine so lexical differentiates
     insert_conn1_table_chunk(&conn, "sales.orders", blend_vec(0, 1, 0.5));
@@ -1266,7 +1251,7 @@ fn test_query_text_boost_prefers_schema_qualified_tokens_without_sql_keywords() 
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vectors,
         },
@@ -1280,11 +1265,11 @@ fn test_query_text_boost_prefers_schema_qualified_tokens_without_sql_keywords() 
 
     let sales_index = results
         .iter()
-        .position(|r| r.db_name == "sales" && r.table_name == "orders")
+        .position(|result| result.db_name == "sales" && result.table_name == "orders")
         .expect("sales.orders should be present");
     let support_index = results
         .iter()
-        .position(|r| r.db_name == "support" && r.table_name == "orders")
+        .position(|result| result.db_name == "support" && result.table_name == "orders")
         .expect("support.orders should be present");
 
     assert!(
@@ -1297,7 +1282,7 @@ fn test_query_text_boost_prefers_schema_qualified_tokens_without_sql_keywords() 
 
 #[test]
 fn test_single_chunk_single_query() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_default_table_chunk(&conn, "solo", unit_vec(0));
 
@@ -1305,7 +1290,7 @@ fn test_single_chunk_single_query() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1333,7 +1318,7 @@ fn test_single_chunk_single_query() {
 
 #[test]
 fn test_fk_fanout_cap_zero() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert enough table chunks to fill the top-N entirely with table results
     insert_default_table_chunk(&conn, "users", unit_vec(0));
@@ -1341,15 +1326,15 @@ fn test_fk_fanout_cap_zero() {
     insert_default_table_chunk(&conn, "products", blend_vec(0, 2, 0.7));
 
     // Insert many FK chunks far from query, so they don't appear in KNN
-    for i in 0..5 {
+    for index in 0..5 {
         insert_fk_chunk(
             &conn,
             FkChunkFixture {
-                connection_id: "conn-1",
-                db_name: "testdb",
-                table_name: &format!("related_{i}"),
-                constraint_name: &format!("fk_{i}"),
-                ref_db_name: "testdb",
+                connection_id: DEFAULT_CONNECTION_ID,
+                db_name: DEFAULT_DATABASE,
+                table_name: &format!("related_{index}"),
+                constraint_name: &format!("fk_{index}"),
+                ref_db_name: DEFAULT_DATABASE,
                 ref_table_name: "users",
                 embedding: unit_vec(3), // orthogonal to query
             },
@@ -1361,7 +1346,7 @@ fn test_fk_fanout_cap_zero() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1376,7 +1361,7 @@ fn test_fk_fanout_cap_zero() {
     // FK chunks from fan-out have score 0.0 — with cap=0, none should appear from fan-out
     let fk_fanout: Vec<&SearchResult> = results
         .iter()
-        .filter(|r| r.chunk_type == "fk" && r.score == 0.0)
+        .filter(|result| result.chunk_type == "fk" && result.score == 0.0)
         .collect();
     assert!(
         fk_fanout.is_empty(),
@@ -1389,7 +1374,7 @@ fn test_fk_fanout_cap_zero() {
 
 #[test]
 fn test_multiple_fk_chunks_same_table_pair() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_default_table_chunk(&conn, "users", unit_vec(0));
 
@@ -1397,11 +1382,11 @@ fn test_multiple_fk_chunks_same_table_pair() {
     insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             constraint_name: "fk_user_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "users",
             embedding: unit_vec(3),
         },
@@ -1409,11 +1394,11 @@ fn test_multiple_fk_chunks_same_table_pair() {
     insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             constraint_name: "fk_manager_id",
-            ref_db_name: "testdb",
+            ref_db_name: DEFAULT_DATABASE,
             ref_table_name: "users",
             embedding: unit_vec(3),
         },
@@ -1423,7 +1408,7 @@ fn test_multiple_fk_chunks_same_table_pair() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1436,7 +1421,10 @@ fn test_multiple_fk_chunks_same_table_pair() {
     .expect("search should succeed");
 
     // Both FK chunks should be included
-    let fk_chunks: Vec<&SearchResult> = results.iter().filter(|r| r.chunk_type == "fk").collect();
+    let fk_chunks: Vec<&SearchResult> = results
+        .iter()
+        .filter(|result| result.chunk_type == "fk")
+        .collect();
     assert_eq!(
         fk_chunks.len(),
         2,
@@ -1448,16 +1436,17 @@ fn test_multiple_fk_chunks_same_table_pair() {
 
 #[test]
 fn test_knn_returns_results_but_connection_filter_removes_them() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     // Create vec table for conn-2
-    storage::create_vec_table(&conn, "conn-2", DIM).expect("create vec table for conn-2");
+    storage::create_vec_table(&conn, "conn-2", TEST_VECTOR_DIMENSION)
+        .expect("create vec table for conn-2");
 
     // Only insert data for conn-2 (not conn-1)
     insert_table_chunk(
         &conn,
         TestTableChunk {
             connection_id: "conn-2",
-            db_name: "testdb",
+            db_name: DEFAULT_DATABASE,
             table_name: "users",
             embedding: unit_vec(0),
         },
@@ -1469,7 +1458,7 @@ fn test_knn_returns_results_but_connection_filter_removes_them() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1488,7 +1477,7 @@ fn test_knn_returns_results_but_connection_filter_removes_them() {
 
 #[test]
 fn test_top_k_per_query_limit() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert many chunks
     insert_default_table_chunk(&conn, "t0", unit_vec(0));
@@ -1501,7 +1490,7 @@ fn test_top_k_per_query_limit() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1525,7 +1514,7 @@ fn test_top_k_per_query_limit() {
 
 #[test]
 fn extended_search_applies_hint_boost_to_reorder_results() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Two tables with similar embeddings — users slightly closer to query
     insert_conn1_table_chunk(&conn, "db1.users", unit_vec(0));
@@ -1555,7 +1544,7 @@ fn extended_search_applies_hint_boost_to_reorder_results() {
     let results = multi_query_search_extended(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1570,7 +1559,7 @@ fn extended_search_applies_hint_boost_to_reorder_results() {
 
 #[test]
 fn extended_search_graph_walk_adds_related_tables() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // A -> B edge, only A is close to query
     insert_conn1_table_chunk(&conn, "db1.A", unit_vec(0));
@@ -1601,7 +1590,7 @@ fn extended_search_graph_walk_adds_related_tables() {
     let results = multi_query_search_extended(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1610,22 +1599,31 @@ fn extended_search_graph_walk_adds_related_tables() {
     .expect("extended search with graph walk");
 
     // Should include both A (from KNN) and B (from graph walk)
-    let names: Vec<&str> = results.iter().map(|r| r.table_name.as_str()).collect();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     assert!(names.contains(&"A"), "A should be in results");
     assert!(names.contains(&"B"), "B should be added by graph walk");
 
     // B should have decayed score
-    let b = results.iter().find(|r| r.table_name == "B").unwrap();
-    let a = results.iter().find(|r| r.table_name == "A").unwrap();
+    let result_b = results
+        .iter()
+        .find(|result| result.table_name == "B")
+        .unwrap();
+    let result_a = results
+        .iter()
+        .find(|result| result.table_name == "A")
+        .unwrap();
     assert!(
-        b.score < a.score,
+        result_b.score < result_a.score,
         "B's graph-walk score should be less than A's direct score"
     );
 }
 
 #[test]
 fn extended_search_editor_tables_become_graph_seeds() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Three tables: X (close to query), Y (far), Z (far)
     // Y -> Z edge exists. Y is an "editor table" hint.
@@ -1665,7 +1663,7 @@ fn extended_search_editor_tables_become_graph_seeds() {
     let results = multi_query_search_extended(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1673,7 +1671,10 @@ fn extended_search_editor_tables_become_graph_seeds() {
     )
     .expect("extended search with editor tables as seeds");
 
-    let names: Vec<&str> = results.iter().map(|r| r.table_name.as_str()).collect();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     // Z should be found via graph walk from editor table Y
     assert!(
         names.contains(&"Z"),
@@ -1683,12 +1684,12 @@ fn extended_search_editor_tables_become_graph_seeds() {
 
 #[test]
 fn extended_search_empty_vectors_returns_empty() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let config = SearchConfigExt::default();
     let results = multi_query_search_extended(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &[],
         },
@@ -1700,7 +1701,7 @@ fn extended_search_empty_vectors_returns_empty() {
 
 #[test]
 fn extended_search_with_accepted_tables_boost() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.alpha", unit_vec(0));
     insert_conn1_table_chunk(&conn, "db1.beta", blend_vec(0, 1, 0.95));
@@ -1729,7 +1730,7 @@ fn extended_search_with_accepted_tables_boost() {
     let results = multi_query_search_extended(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -1745,7 +1746,7 @@ fn extended_search_with_accepted_tables_boost() {
 
 #[test]
 fn lexical_direct_table_match_boosts_score() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert two table chunks with similar embeddings
     insert_conn1_table_chunk(&conn, "db1.users", unit_vec(0));
@@ -1757,7 +1758,7 @@ fn lexical_direct_table_match_boosts_score() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -1770,13 +1771,15 @@ fn lexical_direct_table_match_boosts_score() {
     .unwrap();
 
     // "orders" should appear and get a lexical boost from the direct table match
-    let order_pos = results.iter().position(|r| r.table_name == "orders");
+    let order_pos = results
+        .iter()
+        .position(|result| result.table_name == "orders");
     assert!(order_pos.is_some(), "orders should appear in results");
 }
 
 #[test]
 fn lexical_qualified_identifier_match() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.customers", unit_vec(0));
     insert_conn1_table_chunk(&conn, "db1.products", blend_vec(0, 1, 0.8));
@@ -1787,7 +1790,7 @@ fn lexical_qualified_identifier_match() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -1800,14 +1803,17 @@ fn lexical_qualified_identifier_match() {
     .unwrap();
 
     // Both tables should appear since both are mentioned in the query
-    let names: Vec<&str> = results.iter().map(|r| r.table_name.as_str()).collect();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     assert!(names.contains(&"customers"), "customers should appear");
     assert!(names.contains(&"products"), "products should appear");
 }
 
 #[test]
 fn lexical_identifier_token_segment_match() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.user_profiles", unit_vec(0));
     insert_conn1_table_chunk(&conn, "db1.order_items", unit_vec(1));
@@ -1819,7 +1825,7 @@ fn lexical_identifier_token_segment_match() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -1832,7 +1838,9 @@ fn lexical_identifier_token_segment_match() {
     .unwrap();
 
     // user_profiles should get a segment match boost from "profiles"
-    let profile_pos = results.iter().position(|r| r.table_name == "user_profiles");
+    let profile_pos = results
+        .iter()
+        .position(|result| result.table_name == "user_profiles");
     assert!(
         profile_pos.is_some(),
         "user_profiles should appear via segment match"
@@ -1841,14 +1849,14 @@ fn lexical_identifier_token_segment_match() {
 
 #[test]
 fn lexical_boost_with_fk_enrichment() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.orders", unit_vec(0));
     insert_conn1_table_chunk(&conn, "db1.customers", unit_vec(1));
     insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db1",
             table_name: "orders",
             constraint_name: "fk_orders_customers",
@@ -1872,7 +1880,7 @@ fn lexical_boost_with_fk_enrichment() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -1885,7 +1893,10 @@ fn lexical_boost_with_fk_enrichment() {
     .unwrap();
 
     // Should have orders table + customers via FK fan-out
-    let names: Vec<&str> = results.iter().map(|r| r.table_name.as_str()).collect();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     assert!(names.contains(&"orders"), "orders should appear");
     assert!(
         names.contains(&"customers"),
@@ -1895,7 +1906,7 @@ fn lexical_boost_with_fk_enrichment() {
 
 #[test]
 fn lexical_dotted_identifier_in_natural_text() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "mydb.accounts", unit_vec(0));
     insert_conn1_table_chunk(&conn, "mydb.transactions", unit_vec(1));
@@ -1907,7 +1918,7 @@ fn lexical_dotted_identifier_in_natural_text() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -1920,7 +1931,7 @@ fn lexical_dotted_identifier_in_natural_text() {
     .unwrap();
 
     // accounts should appear despite vector pointing at transactions
-    let has_accounts = results.iter().any(|r| r.table_name == "accounts");
+    let has_accounts = results.iter().any(|result| result.table_name == "accounts");
     assert!(
         has_accounts,
         "accounts should appear via lexical dotted identifier match"
@@ -1929,7 +1940,7 @@ fn lexical_dotted_identifier_in_natural_text() {
 
 #[test]
 fn extended_search_graph_walk_with_lexical_and_hints() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Create a chain: A -> B -> C
     insert_conn1_table_chunk(&conn, "db1.A", unit_vec(0));
@@ -1979,7 +1990,7 @@ fn extended_search_graph_walk_with_lexical_and_hints() {
     let results = multi_query_search_extended(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -1987,7 +1998,10 @@ fn extended_search_graph_walk_with_lexical_and_hints() {
     )
     .unwrap();
 
-    let names: Vec<&str> = results.iter().map(|r| r.table_name.as_str()).collect();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     assert!(names.contains(&"A"), "A should appear as direct match");
     // B and C should appear via graph walk
     assert!(
@@ -2000,7 +2014,7 @@ fn extended_search_graph_walk_with_lexical_and_hints() {
 fn fk_chunk_in_knn_triggers_enrichment_with_referenced_table() {
     // When an FK chunk appears in KNN results, enrich_with_related_table_chunks
     // should add the referenced table chunk automatically.
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.orders", unit_vec(1));
     insert_conn1_table_chunk(&conn, "db1.customers", unit_vec(2));
@@ -2008,7 +2022,7 @@ fn fk_chunk_in_knn_triggers_enrichment_with_referenced_table() {
     insert_fk_chunk(
         &conn,
         FkChunkFixture {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db1",
             table_name: "orders",
             constraint_name: "fk_orders_customers",
@@ -2023,7 +2037,7 @@ fn fk_chunk_in_knn_triggers_enrichment_with_referenced_table() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query_vecs,
         },
@@ -2035,7 +2049,10 @@ fn fk_chunk_in_knn_triggers_enrichment_with_referenced_table() {
     )
     .unwrap();
 
-    let names: Vec<&str> = results.iter().map(|r| r.table_name.as_str()).collect();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     // The FK chunk references both orders and customers; both table chunks should be enriched
     assert!(
         names.contains(&"orders"),
@@ -2049,7 +2066,7 @@ fn fk_chunk_in_knn_triggers_enrichment_with_referenced_table() {
 
 #[test]
 fn lexical_boost_backtick_qualified_identifier() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "sales.invoices", unit_vec(0));
     insert_conn1_table_chunk(&conn, "sales.payments", unit_vec(1));
@@ -2060,7 +2077,7 @@ fn lexical_boost_backtick_qualified_identifier() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -2073,7 +2090,7 @@ fn lexical_boost_backtick_qualified_identifier() {
     .unwrap();
 
     // invoices should get a direct qualified table match boost
-    let has_invoices = results.iter().any(|r| r.table_name == "invoices");
+    let has_invoices = results.iter().any(|result| result.table_name == "invoices");
     assert!(
         has_invoices,
         "invoices should appear via backtick-qualified lexical match"
@@ -2082,7 +2099,7 @@ fn lexical_boost_backtick_qualified_identifier() {
 
 #[test]
 fn search_with_multiple_query_texts_and_vectors() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.users", unit_vec(0));
     insert_conn1_table_chunk(&conn, "db1.orders", unit_vec(1));
@@ -2098,7 +2115,7 @@ fn search_with_multiple_query_texts_and_vectors() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -2110,14 +2127,17 @@ fn search_with_multiple_query_texts_and_vectors() {
     )
     .unwrap();
 
-    let names: Vec<&str> = results.iter().map(|r| r.table_name.as_str()).collect();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     assert!(names.contains(&"users"), "users should appear");
     assert!(names.contains(&"products"), "products should appear");
 }
 
 #[test]
 fn configured_search_with_zero_lexical_weight() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.items", unit_vec(0));
 
@@ -2134,7 +2154,7 @@ fn configured_search_with_zero_lexical_weight() {
     let results = multi_query_search_configured(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vecs,
         },
@@ -2153,7 +2173,7 @@ fn configured_search_with_zero_lexical_weight() {
 
 #[test]
 fn with_hints_applies_feedback_boost() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.users", unit_vec(0));
     insert_conn1_table_chunk(&conn, "db1.orders", unit_vec(1));
@@ -2184,7 +2204,7 @@ fn with_hints_applies_feedback_boost() {
     let results = multi_query_search_with_hints(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query,
         },
@@ -2199,13 +2219,13 @@ fn with_hints_applies_feedback_boost() {
 
 #[test]
 fn with_hints_empty_results() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     let config = SearchConfigExt::default();
     let results = multi_query_search_with_hints(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &[],
         },
@@ -2219,7 +2239,7 @@ fn with_hints_empty_results() {
 
 #[test]
 fn apply_graph_expansion_adds_related_tables() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     insert_conn1_table_chunk(&conn, "db1.users", unit_vec(0));
     insert_conn1_table_chunk(&conn, "db1.orders", unit_vec(1));
@@ -2228,9 +2248,9 @@ fn apply_graph_expansion_adds_related_tables() {
     // FK: orders → users
     storage::replace_fk_edges_for_connection(
         &conn,
-        "conn-1",
+        DEFAULT_CONNECTION_ID,
         &[FkEdge {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             src_db: "db1".to_string(),
             src_tbl: "orders".to_string(),
             src_col: "user_id".to_string(),
@@ -2261,7 +2281,7 @@ fn apply_graph_expansion_adds_related_tables() {
         &conn,
         initial,
         &sqllumen_lib::schema_index::search::GraphExpansion {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             graph_depth: 2,
             max_foreign_key_chunks: 30,
         },
@@ -2269,17 +2289,23 @@ fn apply_graph_expansion_adds_related_tables() {
     .unwrap();
 
     // Should have added orders via FK edge
-    let names: Vec<&str> = results.iter().map(|r| r.table_name.as_str()).collect();
+    let names: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     assert!(names.contains(&"users"));
     assert!(names.contains(&"orders"));
     // Score of orders should be 0.9 * 0.5 = 0.45 (1 hop decay)
-    let orders_result = results.iter().find(|r| r.table_name == "orders").unwrap();
+    let orders_result = results
+        .iter()
+        .find(|result| result.table_name == "orders")
+        .unwrap();
     assert!((orders_result.score - 0.45).abs() < 0.01);
 }
 
 #[test]
 fn apply_graph_expansion_zero_depth_noop() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     insert_conn1_table_chunk(&conn, "db1.users", unit_vec(0));
 
     let initial = vec![SearchResult {
@@ -2298,7 +2324,7 @@ fn apply_graph_expansion_zero_depth_noop() {
         &conn,
         initial.clone(),
         &sqllumen_lib::schema_index::search::GraphExpansion {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             graph_depth: 0,
             max_foreign_key_chunks: 30,
         },
@@ -2309,12 +2335,12 @@ fn apply_graph_expansion_zero_depth_noop() {
 
 #[test]
 fn apply_graph_expansion_empty_results() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let results = apply_graph_expansion(
         &conn,
         vec![],
         &sqllumen_lib::schema_index::search::GraphExpansion {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             graph_depth: 2,
             max_foreign_key_chunks: 30,
         },

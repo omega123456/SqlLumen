@@ -1,6 +1,7 @@
 //! Command-layer favorites `_impl` functions (`commands/favorites.rs`).
 
 use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
 
 use sqllumen_lib::commands::favorites::{
     create_favorite_impl, delete_favorite_impl, list_favorites_impl, update_favorite_impl,
@@ -13,7 +14,7 @@ fn sample_create_input(connection_id: Option<&str>, name: &str) -> CreateFavorit
         sql_text: format!("SELECT * FROM {name}"),
         description: Some(format!("Description for {name}")),
         category: None,
-        connection_id: connection_id.map(|s| s.to_string()),
+        connection_id: connection_id.map(|id| id.to_string()),
     }
 }
 
@@ -337,7 +338,7 @@ fn test_create_favorite_input_deserialize_from_json() {
         "sqlText": "SELECT * FROM users",
         "description": "Fetches all users",
         "category": "reports",
-        "connectionId": "conn-1"
+        "connectionId": DEFAULT_CONNECTION_ID
     });
 
     let input: CreateFavoriteInput =
@@ -346,7 +347,7 @@ fn test_create_favorite_input_deserialize_from_json() {
     assert_eq!(input.sql_text, "SELECT * FROM users");
     assert_eq!(input.description.as_deref(), Some("Fetches all users"));
     assert_eq!(input.category.as_deref(), Some("reports"));
-    assert_eq!(input.connection_id.as_deref(), Some("conn-1"));
+    assert_eq!(input.connection_id.as_deref(), Some(DEFAULT_CONNECTION_ID));
 }
 
 #[test]
@@ -372,7 +373,7 @@ fn test_update_favorite_input_deserialize_from_json() {
         "sqlText": "SELECT 42",
         "description": "Updated desc",
         "category": "misc",
-        "connectionId": "conn-1"
+        "connectionId": DEFAULT_CONNECTION_ID
     });
 
     let input: UpdateFavoriteInput =
@@ -381,7 +382,7 @@ fn test_update_favorite_input_deserialize_from_json() {
     assert_eq!(input.sql_text, "SELECT 42");
     assert_eq!(input.description.as_deref(), Some("Updated desc"));
     assert_eq!(input.category.as_deref(), Some("misc"));
-    assert_eq!(input.connection_id.as_deref(), Some("conn-1"));
+    assert_eq!(input.connection_id.as_deref(), Some(DEFAULT_CONNECTION_ID));
 }
 
 #[test]

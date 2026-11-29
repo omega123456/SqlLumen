@@ -1,19 +1,11 @@
 //! Integration tests for chunk type variants and new ChunkInsert fields
 //! (text_for_embedding, row_count_approx) and the FkEdge CRUD.
 
-use rusqlite::Connection;
-use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::storage;
 use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType, FkEdge};
 
-use crate::common;
-
-fn setup_db() -> Connection {
-    init_sqlite_vec();
-    let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", 4).expect("create vec table");
-    conn
-}
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::schema_index_chunks::{TEST_VECTOR_DIMENSION, setup_vec_db};
 
 fn test_embedding() -> Vec<f32> {
     vec![0.1, 0.2, 0.3, 0.4]
@@ -49,10 +41,10 @@ fn chunk_type_function_roundtrip() {
 
 #[test]
 fn chunk_insert_with_text_for_embedding_and_row_count() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     let chunk = ChunkInsert {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "table:mydb.users".to_string(),
         db_name: "mydb".to_string(),
         table_name: "users".to_string(),
@@ -70,7 +62,7 @@ fn chunk_insert_with_text_for_embedding_and_row_count() {
     };
     storage::insert_chunk(&conn, &chunk).expect("insert");
 
-    let meta = storage::get_chunk_by_key(&conn, "conn-1", "table:mydb.users")
+    let meta = storage::get_chunk_by_key(&conn, DEFAULT_CONNECTION_ID, "table:mydb.users")
         .expect("get")
         .expect("should exist");
     assert_eq!(
@@ -82,10 +74,10 @@ fn chunk_insert_with_text_for_embedding_and_row_count() {
 
 #[test]
 fn chunk_insert_without_text_for_embedding() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     let chunk = ChunkInsert {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "table:mydb.orders".to_string(),
         db_name: "mydb".to_string(),
         table_name: "orders".to_string(),
@@ -101,7 +93,7 @@ fn chunk_insert_without_text_for_embedding() {
     };
     storage::insert_chunk(&conn, &chunk).expect("insert");
 
-    let meta = storage::get_chunk_by_key(&conn, "conn-1", "table:mydb.orders")
+    let meta = storage::get_chunk_by_key(&conn, DEFAULT_CONNECTION_ID, "table:mydb.orders")
         .expect("get")
         .expect("should exist");
     assert!(meta.text_for_embedding.is_none());
@@ -112,9 +104,9 @@ fn chunk_insert_without_text_for_embedding() {
 
 #[test]
 fn insert_view_chunk() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let chunk = ChunkInsert {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "view:mydb.active_users".to_string(),
         db_name: "mydb".to_string(),
         table_name: "active_users".to_string(),
@@ -130,7 +122,7 @@ fn insert_view_chunk() {
     };
     storage::insert_chunk(&conn, &chunk).expect("insert view");
 
-    let meta = storage::get_chunk_by_key(&conn, "conn-1", "view:mydb.active_users")
+    let meta = storage::get_chunk_by_key(&conn, DEFAULT_CONNECTION_ID, "view:mydb.active_users")
         .expect("get")
         .expect("should exist");
     assert_eq!(meta.chunk_type, ChunkType::View);
@@ -138,9 +130,9 @@ fn insert_view_chunk() {
 
 #[test]
 fn insert_procedure_chunk() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let chunk = ChunkInsert {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "procedure:mydb.process_orders".to_string(),
         db_name: "mydb".to_string(),
         table_name: "process_orders".to_string(),
@@ -156,17 +148,21 @@ fn insert_procedure_chunk() {
     };
     storage::insert_chunk(&conn, &chunk).expect("insert procedure");
 
-    let meta = storage::get_chunk_by_key(&conn, "conn-1", "procedure:mydb.process_orders")
-        .expect("get")
-        .expect("should exist");
+    let meta = storage::get_chunk_by_key(
+        &conn,
+        DEFAULT_CONNECTION_ID,
+        "procedure:mydb.process_orders",
+    )
+    .expect("get")
+    .expect("should exist");
     assert_eq!(meta.chunk_type, ChunkType::Procedure);
 }
 
 #[test]
 fn insert_function_chunk() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let chunk = ChunkInsert {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "function:mydb.calc_tax".to_string(),
         db_name: "mydb".to_string(),
         table_name: "calc_tax".to_string(),
@@ -182,7 +178,7 @@ fn insert_function_chunk() {
     };
     storage::insert_chunk(&conn, &chunk).expect("insert function");
 
-    let meta = storage::get_chunk_by_key(&conn, "conn-1", "function:mydb.calc_tax")
+    let meta = storage::get_chunk_by_key(&conn, DEFAULT_CONNECTION_ID, "function:mydb.calc_tax")
         .expect("get")
         .expect("should exist");
     assert_eq!(meta.chunk_type, ChunkType::Function);
@@ -192,11 +188,11 @@ fn insert_function_chunk() {
 
 #[test]
 fn fk_edges_replace_and_get() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     let edges = vec![
         FkEdge {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             src_db: "mydb".to_string(),
             src_tbl: "orders".to_string(),
             src_col: "user_id".to_string(),
@@ -208,7 +204,7 @@ fn fk_edges_replace_and_get() {
             on_update: Some("RESTRICT".to_string()),
         },
         FkEdge {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             src_db: "mydb".to_string(),
             src_tbl: "orders".to_string(),
             src_col: "product_id".to_string(),
@@ -224,7 +220,7 @@ fn fk_edges_replace_and_get() {
     storage::replace_fk_edges_for_table(
         &conn,
         &sqllumen_lib::schema_index::storage::IndexedTableRef {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "mydb",
             table_name: "orders",
         },
@@ -232,18 +228,25 @@ fn fk_edges_replace_and_get() {
     )
     .expect("replace edges");
 
-    let all = storage::get_fk_edges_for_connection(&conn, "conn-1").expect("get edges");
+    let all =
+        storage::get_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("get edges");
     assert_eq!(all.len(), 2);
-    assert!(all.iter().any(|e| e.constraint_name == "fk_user_id"));
-    assert!(all.iter().any(|e| e.constraint_name == "fk_product_id"));
+    assert!(
+        all.iter()
+            .any(|entry| entry.constraint_name == "fk_user_id")
+    );
+    assert!(
+        all.iter()
+            .any(|entry| entry.constraint_name == "fk_product_id")
+    );
 }
 
 #[test]
 fn fk_edges_replace_overwrites_existing() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     let edges_v1 = vec![FkEdge {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         src_db: "db".to_string(),
         src_tbl: "t".to_string(),
         src_col: "a".to_string(),
@@ -257,7 +260,7 @@ fn fk_edges_replace_overwrites_existing() {
     storage::replace_fk_edges_for_table(
         &conn,
         &sqllumen_lib::schema_index::storage::IndexedTableRef {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db",
             table_name: "t",
         },
@@ -266,7 +269,7 @@ fn fk_edges_replace_overwrites_existing() {
     .expect("v1");
 
     let edges_v2 = vec![FkEdge {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         src_db: "db".to_string(),
         src_tbl: "t".to_string(),
         src_col: "b".to_string(),
@@ -280,7 +283,7 @@ fn fk_edges_replace_overwrites_existing() {
     storage::replace_fk_edges_for_table(
         &conn,
         &sqllumen_lib::schema_index::storage::IndexedTableRef {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db",
             table_name: "t",
         },
@@ -288,17 +291,17 @@ fn fk_edges_replace_overwrites_existing() {
     )
     .expect("v2");
 
-    let all = storage::get_fk_edges_for_connection(&conn, "conn-1").expect("get");
+    let all = storage::get_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("get");
     assert_eq!(all.len(), 1, "old edges should be replaced");
     assert_eq!(all[0].constraint_name, "fk2");
 }
 
 #[test]
 fn delete_fk_edges_for_connection() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     let edges = vec![FkEdge {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         src_db: "db".to_string(),
         src_tbl: "t".to_string(),
         src_col: "a".to_string(),
@@ -312,7 +315,7 @@ fn delete_fk_edges_for_connection() {
     storage::replace_fk_edges_for_table(
         &conn,
         &sqllumen_lib::schema_index::storage::IndexedTableRef {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db",
             table_name: "t",
         },
@@ -320,19 +323,20 @@ fn delete_fk_edges_for_connection() {
     )
     .expect("insert");
 
-    storage::delete_fk_edges_for_connection(&conn, "conn-1").expect("delete");
+    storage::delete_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("delete");
 
-    let remaining = storage::get_fk_edges_for_connection(&conn, "conn-1").expect("get");
+    let remaining =
+        storage::get_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("get");
     assert!(remaining.is_empty());
 }
 
 #[test]
 fn delete_all_chunks_also_wipes_fk_edges() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert a chunk and FK edges
     let chunk = ChunkInsert {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "table:db.t".to_string(),
         db_name: "db".to_string(),
         table_name: "t".to_string(),
@@ -349,7 +353,7 @@ fn delete_all_chunks_also_wipes_fk_edges() {
     storage::insert_chunk(&conn, &chunk).expect("insert chunk");
 
     let edges = vec![FkEdge {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         src_db: "db".to_string(),
         src_tbl: "t".to_string(),
         src_col: "a".to_string(),
@@ -363,7 +367,7 @@ fn delete_all_chunks_also_wipes_fk_edges() {
     storage::replace_fk_edges_for_table(
         &conn,
         &sqllumen_lib::schema_index::storage::IndexedTableRef {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db",
             table_name: "t",
         },
@@ -371,11 +375,12 @@ fn delete_all_chunks_also_wipes_fk_edges() {
     )
     .expect("insert edges");
 
-    storage::delete_all_chunks(&conn, "conn-1").expect("wipe");
+    storage::delete_all_chunks(&conn, DEFAULT_CONNECTION_ID).expect("wipe");
 
-    let chunks = storage::list_chunks(&conn, "conn-1").expect("list");
+    let chunks = storage::list_chunks(&conn, DEFAULT_CONNECTION_ID).expect("list");
     assert!(chunks.is_empty());
-    let remaining_edges = storage::get_fk_edges_for_connection(&conn, "conn-1").expect("get edges");
+    let remaining_edges =
+        storage::get_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("get edges");
     assert!(remaining_edges.is_empty(), "FK edges should also be wiped");
 }
 
@@ -529,7 +534,7 @@ fn conn1_db_edge(source_column: &str, target_column: &str, constraint_name: &str
         .split_once('.')
         .expect("target is table.column");
     FkEdge {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         src_db: "db".to_string(),
         src_tbl: src_tbl.to_string(),
         src_col: src_col.to_string(),
@@ -544,14 +549,14 @@ fn conn1_db_edge(source_column: &str, target_column: &str, constraint_name: &str
 
 #[test]
 fn replace_fk_edges_for_connection_replaces_all() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert edges for two different tables
     let edges1 = vec![conn1_db_edge("a.x", "b.id", "fk1")];
     storage::replace_fk_edges_for_table(
         &conn,
         &sqllumen_lib::schema_index::storage::IndexedTableRef {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db",
             table_name: "a",
         },
@@ -563,7 +568,7 @@ fn replace_fk_edges_for_connection_replaces_all() {
     storage::replace_fk_edges_for_table(
         &conn,
         &sqllumen_lib::schema_index::storage::IndexedTableRef {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db",
             table_name: "c",
         },
@@ -573,9 +578,10 @@ fn replace_fk_edges_for_connection_replaces_all() {
 
     // Now replace all edges for the connection at once
     let new_edges = vec![conn1_db_edge("e.z", "f.id", "fk3")];
-    storage::replace_fk_edges_for_connection(&conn, "conn-1", &new_edges).expect("replace all");
+    storage::replace_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID, &new_edges)
+        .expect("replace all");
 
-    let all = storage::get_fk_edges_for_connection(&conn, "conn-1").expect("get");
+    let all = storage::get_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("get");
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].constraint_name, "fk3");
 }

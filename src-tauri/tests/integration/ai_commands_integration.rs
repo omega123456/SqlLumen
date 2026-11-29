@@ -2,70 +2,25 @@
 
 use crate::common;
 
-use sqllumen_lib::ai::types::{AiChatRequest, AiQueryExpandRequest, IpcMessage};
+use crate::common::ai_fixtures::sample_request;
+use crate::common::mock_http::{
+    API_BASE_PATH, CHAT_COMPLETIONS_PATH, MODELS_PATH, get_route, json_response, mount_json,
+    post_route, server_endpoint, unreachable_endpoint,
+};
+use sqllumen_lib::ai::types::AiQueryExpandRequest;
 use sqllumen_lib::commands::ai::{
     ai_cancel_impl, ai_chat_impl, ai_query_expand_impl, categorise_model, list_ai_models_impl,
 };
 use sqllumen_lib::state::AppState;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
-
-fn test_state() -> AppState {
-    common::ensure_fake_backend_once();
-    let conn = common::test_db();
-    AppState {
-        db: Arc::new(Mutex::new(conn)),
-        logs_db: Arc::new(Mutex::new(common::test_db())),
-        registry: sqllumen_lib::mysql::registry::ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: std::sync::Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                1800,
-                std::env::temp_dir().join("sqllumen-test-ai-results"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: Arc::new(std::sync::RwLock::new(HashMap::new())),
-        import_jobs: Arc::new(std::sync::RwLock::new(HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: Arc::new(std::sync::RwLock::new(HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    }
-}
-
-fn sample_request(stream_id: &str, endpoint: &str) -> AiChatRequest {
-    AiChatRequest {
-        messages: vec![IpcMessage {
-            role: "user".to_string(),
-            content: "Hello".to_string(),
-        }],
-        endpoint: endpoint.to_string(),
-        model: "test-model".to_string(),
-        temperature: 0.7,
-        max_tokens: 100,
-        stream_id: stream_id.to_string(),
-        previous_response_id: None,
-        prefer_responses_api: true,
-        enable_reasoning: true,
-    }
-}
+use wiremock::matchers::body_partial_json;
+use wiremock::{MockServer, ResponseTemplate};
 
 // ── ai_cancel_impl ────────────────────────────────────────────────────────
 
 #[test]
 fn cancel_impl_removes_token_and_cancels() {
-    let state = test_state();
+    let state = common::test_app_state();
     let token = CancellationToken::new();
     let stream_id = "stream-cancel-1".to_string();
 
@@ -91,7 +46,7 @@ fn cancel_impl_removes_token_and_cancels() {
 
 #[test]
 fn cancel_impl_nonexistent_stream_is_ok() {
-    let state = test_state();
+    let state = common::test_app_state();
     let result = ai_cancel_impl(&state, "nonexistent-stream".to_string());
     assert!(
         result.is_ok(),
@@ -101,13 +56,9 @@ fn cancel_impl_nonexistent_stream_is_ok() {
 
 #[test]
 fn cancel_impl_returns_error_when_request_map_lock_is_poisoned() {
-    let state = test_state();
+    let state = common::test_app_state();
 
-    let ai_requests = Arc::clone(&state.ai_requests);
-    let _ = std::panic::catch_unwind(move || {
-        let _guard = ai_requests.lock().unwrap();
-        panic!("poison ai_requests mutex");
-    });
+    common::poison_mutex(&state.ai_requests);
 
     let result = ai_cancel_impl(&state, "stream-poisoned".to_string());
     assert!(result.is_err());
@@ -116,7 +67,7 @@ fn cancel_impl_returns_error_when_request_map_lock_is_poisoned() {
 
 #[test]
 fn cancel_impl_only_cancels_target_stream() {
-    let state = test_state();
+    let state = common::test_app_state();
     let token_a = CancellationToken::new();
     let token_b = CancellationToken::new();
 
@@ -151,11 +102,11 @@ async fn chat_impl_stores_cancellation_token() {
         .build(mock_context(noop_assets()))
         .expect("should build mock app");
 
-    let state = test_state();
+    let state = common::test_app_state();
     let stream_id = "stream-chat-1";
 
     // Use a port that is guaranteed unreachable so the task fails quickly.
-    let request = sample_request(stream_id, "http://127.0.0.1:1/v1");
+    let request = sample_request(stream_id, &unreachable_endpoint(API_BASE_PATH));
 
     let result = ai_chat_impl(&state, app.handle().clone(), request).await;
     assert!(result.is_ok(), "ai_chat_impl should return Ok immediately");
@@ -176,14 +127,10 @@ async fn chat_impl_returns_error_when_request_map_lock_is_poisoned() {
         .build(mock_context(noop_assets()))
         .expect("should build mock app");
 
-    let state = test_state();
-    let ai_requests = Arc::clone(&state.ai_requests);
-    let _ = std::panic::catch_unwind(move || {
-        let _guard = ai_requests.lock().unwrap();
-        panic!("poison ai_requests mutex");
-    });
+    let state = common::test_app_state();
+    common::poison_mutex(&state.ai_requests);
 
-    let request = sample_request("stream-poisoned-chat", "http://127.0.0.1:1/v1");
+    let request = sample_request("stream-poisoned-chat", &unreachable_endpoint(API_BASE_PATH));
     let result = ai_chat_impl(&state, app.handle().clone(), request).await;
 
     assert!(result.is_err());
@@ -198,18 +145,15 @@ async fn chat_impl_cancel_stops_stream() {
         .build(mock_context(noop_assets()))
         .expect("should build mock app");
 
-    let state = test_state();
+    let state = common::test_app_state();
     let stream_id = "stream-cancel-flow";
 
     // Use wiremock to set up a server that takes a long time
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     let server = MockServer::start().await;
 
     // Respond with a delayed SSE stream (the delay ensures our cancel can fire first)
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
+    post_route(CHAT_COMPLETIONS_PATH)
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_string("data: {\"choices\":[{\"delta\":{\"content\":\"tok\"}}]}\n\n")
@@ -226,7 +170,7 @@ async fn chat_impl_cancel_stops_stream() {
         .mount(&server)
         .await;
 
-    let endpoint = format!("{}/v1", server.uri());
+    let endpoint = server_endpoint(&server, API_BASE_PATH);
     let request = sample_request(stream_id, &endpoint);
 
     let result = ai_chat_impl(&state, app.handle().clone(), request).await;
@@ -250,14 +194,12 @@ async fn chat_impl_cancel_stops_stream() {
 #[tokio::test]
 async fn chat_impl_cleans_up_token_after_successful_stream() {
     use tauri::test::{mock_builder, mock_context, noop_assets};
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     let app = mock_builder()
         .build(mock_context(noop_assets()))
         .expect("should build mock app");
 
-    let state = test_state();
+    let state = common::test_app_state();
     let stream_id = "stream-success-flow";
 
     let server = MockServer::start().await;
@@ -268,8 +210,7 @@ async fn chat_impl_cleans_up_token_after_successful_stream() {
     ]
     .join("");
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
+    post_route(CHAT_COMPLETIONS_PATH)
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_string(sse_body)
@@ -278,7 +219,7 @@ async fn chat_impl_cleans_up_token_after_successful_stream() {
         .mount(&server)
         .await;
 
-    let endpoint = format!("{}/v1", server.uri());
+    let endpoint = server_endpoint(&server, API_BASE_PATH);
     let request = sample_request(stream_id, &endpoint);
 
     let result = ai_chat_impl(&state, app.handle().clone(), request).await;
@@ -315,9 +256,9 @@ fn find_active_users_request(endpoint: String) -> AiQueryExpandRequest {
 
 #[test]
 fn multiple_tokens_can_coexist() {
-    let state = test_state();
+    let state = common::test_app_state();
 
-    let ids: Vec<String> = (0..5).map(|i| format!("stream-{i}")).collect();
+    let ids: Vec<String> = (0..5).map(|index| format!("stream-{index}")).collect();
     let tokens: Vec<CancellationToken> = ids.iter().map(|_| CancellationToken::new()).collect();
 
     {
@@ -331,9 +272,13 @@ fn multiple_tokens_can_coexist() {
     ai_cancel_impl(&state, ids[2].clone()).unwrap();
 
     assert!(tokens[2].is_cancelled());
-    for (i, token) in tokens.iter().enumerate() {
-        if i != 2 {
-            assert!(!token.is_cancelled(), "token {} should not be cancelled", i);
+    for (index, token) in tokens.iter().enumerate() {
+        if index != 2 {
+            assert!(
+                !token.is_cancelled(),
+                "token {} should not be cancelled",
+                index
+            );
         }
     }
 
@@ -346,14 +291,10 @@ fn multiple_tokens_can_coexist() {
 
 #[tokio::test]
 async fn list_models_returns_models_from_openai_format() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    get_route(MODELS_PATH)
+        .respond_with(json_response(serde_json::json!({
             "object": "list",
             "data": [
                 { "id": "codellama", "object": "model" },
@@ -363,7 +304,7 @@ async fn list_models_returns_models_from_openai_format() {
         .mount(&server)
         .await;
 
-    let endpoint = format!("{}/v1", server.uri());
+    let endpoint = server_endpoint(&server, API_BASE_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_ok(), "should succeed: {:?}", result);
@@ -376,14 +317,10 @@ async fn list_models_returns_models_from_openai_format() {
 
 #[tokio::test]
 async fn list_models_strips_chat_completions_suffix() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    get_route(MODELS_PATH)
+        .respond_with(json_response(serde_json::json!({
             "data": [
                 { "id": "test-model" }
             ]
@@ -392,7 +329,7 @@ async fn list_models_strips_chat_completions_suffix() {
         .await;
 
     // Pass endpoint with /chat/completions suffix
-    let endpoint = format!("{}/v1/chat/completions", server.uri());
+    let endpoint = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_ok(), "should succeed: {:?}", result);
@@ -401,14 +338,10 @@ async fn list_models_strips_chat_completions_suffix() {
 
 #[tokio::test]
 async fn list_models_handles_bare_v1_endpoint() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    get_route(MODELS_PATH)
+        .respond_with(json_response(serde_json::json!({
             "data": [
                 { "id": "bare-model" }
             ]
@@ -417,7 +350,7 @@ async fn list_models_handles_bare_v1_endpoint() {
         .await;
 
     // Pass just /v1 without /chat/completions
-    let endpoint = format!("{}/v1", server.uri());
+    let endpoint = server_endpoint(&server, API_BASE_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_ok(), "should succeed: {:?}", result);
@@ -426,18 +359,14 @@ async fn list_models_handles_bare_v1_endpoint() {
 
 #[tokio::test]
 async fn list_models_returns_error_on_non_200() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
+    get_route(MODELS_PATH)
         .respond_with(ResponseTemplate::new(500).set_body_string("Internal Server Error"))
         .mount(&server)
         .await;
 
-    let endpoint = format!("{}/v1/chat/completions", server.uri());
+    let endpoint = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_err());
@@ -447,25 +376,21 @@ async fn list_models_returns_error_on_non_200() {
 #[tokio::test]
 async fn list_models_returns_error_on_connection_refused() {
     // Use an unreachable port
-    let result = list_ai_models_impl("http://127.0.0.1:1/v1".to_string()).await;
+    let result = list_ai_models_impl(unreachable_endpoint(API_BASE_PATH)).await;
     assert!(result.is_err());
     assert!(result.unwrap_err().contains("Failed to connect"));
 }
 
 #[tokio::test]
 async fn list_models_returns_error_on_invalid_json() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
+    get_route(MODELS_PATH)
         .respond_with(ResponseTemplate::new(200).set_body_string("this is not json"))
         .mount(&server)
         .await;
 
-    let endpoint = format!("{}/v1/chat/completions", server.uri());
+    let endpoint = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_err());
@@ -474,18 +399,14 @@ async fn list_models_returns_error_on_invalid_json() {
 
 #[tokio::test]
 async fn list_models_empty_data_returns_empty_models() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": [] })))
+    get_route(MODELS_PATH)
+        .respond_with(json_response(serde_json::json!({ "data": [] })))
         .mount(&server)
         .await;
 
-    let endpoint = format!("{}/v1/chat/completions", server.uri());
+    let endpoint = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_ok());
@@ -670,14 +591,10 @@ fn categorise_type_field_takes_precedence_over_heuristic() {
 
 #[tokio::test]
 async fn list_models_populates_category_from_heuristic() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/v1/models"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    get_route(MODELS_PATH)
+        .respond_with(json_response(serde_json::json!({
             "data": [
                 { "id": "llama3", "object": "model" },
                 { "id": "nomic-embed-text", "object": "model" },
@@ -687,7 +604,7 @@ async fn list_models_populates_category_from_heuristic() {
         .mount(&server)
         .await;
 
-    let endpoint = format!("{}/v1/chat/completions", server.uri());
+    let endpoint = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_ok());
@@ -705,27 +622,25 @@ async fn list_models_populates_category_from_heuristic() {
 
 #[tokio::test]
 async fn query_expand_returns_text() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        CHAT_COMPLETIONS_PATH,
+        serde_json::json!({
             "choices": [{
                 "message": {
                     "role": "assistant",
                     "content": "SELECT * FROM users WHERE active = 1"
                 }
             }]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
-    let state = test_state();
+    let state = common::test_app_state();
     let req = AiQueryExpandRequest {
-        endpoint: format!("{}/v1", server.uri()),
+        endpoint: server_endpoint(&server, API_BASE_PATH),
         model: "test-model".to_string(),
         system_prompt: "You are a SQL assistant.".to_string(),
         user_message: "Find active users".to_string(),
@@ -740,20 +655,16 @@ async fn query_expand_returns_text() {
 
 #[tokio::test]
 async fn query_expand_disables_reasoning_on_request() {
-    use wiremock::matchers::{body_partial_json, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
+    post_route(CHAT_COMPLETIONS_PATH)
         .and(body_partial_json(serde_json::json!({
             "reasoning_effort": "none",
             "enable_thinking": false,
             "chat_template_kwargs": { "enable_thinking": false },
             "stream": false
         })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        .respond_with(json_response(serde_json::json!({
             "choices": [{
                 "message": {
                     "role": "assistant",
@@ -765,8 +676,8 @@ async fn query_expand_disables_reasoning_on_request() {
         .mount(&server)
         .await;
 
-    let state = test_state();
-    let req = find_active_users_request(format!("{}/v1", server.uri()));
+    let state = common::test_app_state();
+    let req = find_active_users_request(server_endpoint(&server, API_BASE_PATH));
 
     let result = ai_query_expand_impl(&state, req).await;
     assert!(
@@ -779,18 +690,17 @@ async fn query_expand_disables_reasoning_on_request() {
     // but NOT in the system prompt. We replay via a second request to a capturing mock.
     let server2 = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "choices": [{ "message": { "role": "assistant", "content": "ok2" } }]
-            })),
-        )
-        .mount(&server2)
-        .await;
+    mount_json(
+        &server2,
+        CHAT_COMPLETIONS_PATH,
+        serde_json::json!({
+            "choices": [{ "message": { "role": "assistant", "content": "ok2" } }]
+        }),
+    )
+    .await;
 
-    let state2 = test_state();
-    let req2 = find_active_users_request(format!("{}/v1", server2.uri()));
+    let state2 = common::test_app_state();
+    let req2 = find_active_users_request(server_endpoint(&server2, API_BASE_PATH));
 
     let _ = ai_query_expand_impl(&state2, req2).await;
 
@@ -820,13 +730,9 @@ async fn query_expand_disables_reasoning_on_request() {
 
 #[tokio::test]
 async fn query_expand_prepends_non_empty_conversation_context() {
-    use wiremock::matchers::{body_partial_json, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
+    post_route(CHAT_COMPLETIONS_PATH)
         .and(body_partial_json(serde_json::json!({
             "messages": [
                 { "role": "system", "content": "system" },
@@ -836,7 +742,7 @@ async fn query_expand_prepends_non_empty_conversation_context() {
                 }
             ]
         })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        .respond_with(json_response(serde_json::json!({
             "choices": [{
                 "message": {
                     "role": "assistant",
@@ -847,9 +753,9 @@ async fn query_expand_prepends_non_empty_conversation_context() {
         .mount(&server)
         .await;
 
-    let state = test_state();
+    let state = common::test_app_state();
     let req = AiQueryExpandRequest {
-        endpoint: format!("{}/v1", server.uri()),
+        endpoint: server_endpoint(&server, API_BASE_PATH),
         model: "test-model".to_string(),
         system_prompt: "system".to_string(),
         user_message: "current question".to_string(),
@@ -866,20 +772,16 @@ async fn query_expand_prepends_non_empty_conversation_context() {
 
 #[tokio::test]
 async fn query_expand_ignores_empty_conversation_context() {
-    use wiremock::matchers::{body_partial_json, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
+    post_route(CHAT_COMPLETIONS_PATH)
         .and(body_partial_json(serde_json::json!({
             "messages": [
                 { "role": "system", "content": "system" },
                 { "role": "user", "content": "just the question\n\n/no_think" }
             ]
         })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        .respond_with(json_response(serde_json::json!({
             "choices": [{
                 "message": {
                     "role": "assistant",
@@ -890,9 +792,9 @@ async fn query_expand_ignores_empty_conversation_context() {
         .mount(&server)
         .await;
 
-    let state = test_state();
+    let state = common::test_app_state();
     let req = AiQueryExpandRequest {
-        endpoint: format!("{}/v1", server.uri()),
+        endpoint: server_endpoint(&server, API_BASE_PATH),
         model: "test-model".to_string(),
         system_prompt: "system".to_string(),
         user_message: "just the question".to_string(),
@@ -947,7 +849,7 @@ async fn query_expand_retries_with_fresh_client_after_transport_error() {
         second_socket.shutdown().await.unwrap();
     });
 
-    let state = test_state();
+    let state = common::test_app_state();
     let req = AiQueryExpandRequest {
         endpoint: format!("http://{addr}/v1"),
         model: "test-model".to_string(),
@@ -968,22 +870,20 @@ async fn query_expand_retries_with_fresh_client_after_transport_error() {
 
 #[tokio::test]
 async fn query_expand_handles_empty_choices() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        CHAT_COMPLETIONS_PATH,
+        serde_json::json!({
             "choices": []
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
-    let state = test_state();
+    let state = common::test_app_state();
     let req = AiQueryExpandRequest {
-        endpoint: format!("{}/v1", server.uri()),
+        endpoint: server_endpoint(&server, API_BASE_PATH),
         model: "test-model".to_string(),
         system_prompt: "system".to_string(),
         user_message: "user".to_string(),
@@ -998,20 +898,16 @@ async fn query_expand_handles_empty_choices() {
 
 #[tokio::test]
 async fn query_expand_returns_error_on_http_500() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
+    post_route(CHAT_COMPLETIONS_PATH)
         .respond_with(ResponseTemplate::new(500).set_body_string("Internal Server Error"))
         .mount(&server)
         .await;
 
-    let state = test_state();
+    let state = common::test_app_state();
     let req = AiQueryExpandRequest {
-        endpoint: format!("{}/v1", server.uri()),
+        endpoint: server_endpoint(&server, API_BASE_PATH),
         model: "test-model".to_string(),
         system_prompt: "system".to_string(),
         user_message: "user".to_string(),
@@ -1025,9 +921,9 @@ async fn query_expand_returns_error_on_http_500() {
 
 #[tokio::test]
 async fn query_expand_returns_error_on_connection_refused() {
-    let state = test_state();
+    let state = common::test_app_state();
     let req = AiQueryExpandRequest {
-        endpoint: "http://127.0.0.1:1/v1".to_string(),
+        endpoint: unreachable_endpoint(API_BASE_PATH),
         model: "test-model".to_string(),
         system_prompt: "system".to_string(),
         user_message: "user".to_string(),
@@ -1041,20 +937,16 @@ async fn query_expand_returns_error_on_connection_refused() {
 
 #[tokio::test]
 async fn query_expand_returns_error_on_invalid_json() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
+    post_route(CHAT_COMPLETIONS_PATH)
         .respond_with(ResponseTemplate::new(200).set_body_string("not json"))
         .mount(&server)
         .await;
 
-    let state = test_state();
+    let state = common::test_app_state();
     let req = AiQueryExpandRequest {
-        endpoint: format!("{}/v1", server.uri()),
+        endpoint: server_endpoint(&server, API_BASE_PATH),
         model: "test-model".to_string(),
         system_prompt: "system".to_string(),
         user_message: "user".to_string(),

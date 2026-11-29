@@ -5,49 +5,26 @@
 //! read-only guard, identifier validation, name mismatch) run without MySQL.
 
 use crate::common;
-use sqllumen_lib::mysql::pool::SslSettings;
+#[cfg(not(coverage))]
+use crate::common::mock_session::register_session_pool;
+use crate::common::mock_session::{MockSession, register_unreachable_session};
 
 use sqllumen_lib::commands::object_editor::{
     ParsedDdlName, SaveObjectRequest, drop_object_impl, get_object_body_impl,
     get_routine_parameters_impl, get_routine_parameters_with_return_type_impl, parse_ddl_name,
     save_object_impl, validate_view_ddl_prefix,
 };
-use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
 use sqllumen_lib::state::AppState;
-use tokio_util::sync::CancellationToken;
-
-fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::unreachable_pool()
-}
-
-fn dummy_stored_params() -> StoredConnectionParams {
-    StoredConnectionParams {
-        profile_id: "profile-oe-test".to_string(),
-        host: "127.0.0.1".to_string(),
-        port: 13306,
-        username: "dummy".to_string(),
-        has_password: true,
-        keychain_ref: Some("dummy".to_string()),
-        default_database: None,
-        ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 60,
-        session_password: None,
-    }
-}
 
 fn register_lazy_pool(state: &AppState, connection_id: &str, read_only: bool) {
-    let entry = RegistryEntry {
-        pool: dummy_lazy_pool(),
-        session_id: connection_id.to_string(),
-        profile_id: "profile-oe-test".to_string(),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
-        cancellation_token: CancellationToken::new(),
-        connection_params: dummy_stored_params(),
-        read_only,
-    };
-    state.registry.insert(connection_id.to_string(), entry);
+    register_unreachable_session(
+        state,
+        MockSession {
+            profile_id: "profile-oe-test",
+            read_only,
+            ..MockSession::new(connection_id)
+        },
+    );
 }
 
 struct RequestFields<'a> {
@@ -799,17 +776,15 @@ mod mock_success_paths {
         let server = MockMySqlServer::start_script(steps).await;
         let pool = crate::common::mock_session::mock_pool(server.port);
 
-        let entry = RegistryEntry {
+        register_session_pool(
+            state,
+            MockSession {
+                profile_id: "profile-oe-mock",
+                port: server.port,
+                ..MockSession::new(connection_id)
+            },
             pool,
-            session_id: connection_id.to_string(),
-            profile_id: "profile-oe-mock".to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.36-mock".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(),
-            read_only: false,
-        };
-        state.registry.insert(connection_id.to_string(), entry);
+        );
         server
     }
 
@@ -1093,29 +1068,15 @@ mod mock_success_paths {
         let _server = setup_mock_pool_with_steps(
             &state,
             "mock-conn",
-            vec![MockQueryStep {
-                query: "SHOW CREATE VIEW `mydb`.`v1`",
-                columns: vec![
-                    MockColumnDef {
-                        name: "View",
-                        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                        colflags: ColumnFlags::NOT_NULL_FLAG,
-                    },
-                    MockColumnDef {
-                        name: "Create View",
-                        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                        colflags: ColumnFlags::NOT_NULL_FLAG,
-                    },
-                ],
-                rows: vec![vec![
+            vec![MockQueryStep::with_rows("SHOW CREATE VIEW `mydb`.`v1`", vec![
+                    MockColumnDef::new("View", ColumnType::MYSQL_TYPE_VAR_STRING, ColumnFlags::NOT_NULL_FLAG),
+                    MockColumnDef::new("Create View", ColumnType::MYSQL_TYPE_VAR_STRING, ColumnFlags::NOT_NULL_FLAG),
+                ], vec![vec![
                     MockCell::Bytes(b"v1"),
                     MockCell::Bytes(
                         b"CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v1` AS SELECT 1",
                     ),
-                ]],
-                error: None,
-                affected_rows: None,
-            }],
+                ]])],
         )
         .await;
 
@@ -1142,12 +1103,12 @@ mod mock_success_paths {
 mod ipc_paths {
     use super::*;
     use crate::common::mock_mysql_server::MockMySqlServer;
-    use serde::de::DeserializeOwned;
+    use crate::common::mock_session::mock_connection_input;
+    use crate::common::tauri_ipc::{self, TestApp, invoke_tauri_command};
     use serde_json::json;
     use sqllumen_lib::mysql::pool::{ConnectionParams, create_pool};
-    use tauri::ipc::{CallbackFn, InvokeBody};
-    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
-    use tauri::webview::InvokeRequest;
+
+    const IPC_CONNECT_TIMEOUT_SECS: u64 = 2;
 
     #[derive(Debug, serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -1158,48 +1119,24 @@ mod ipc_paths {
         saved_object_name: Option<String>,
     }
 
-    async fn build_app_with_mock_connection(
-        server: &MockMySqlServer,
-    ) -> (
-        tauri::App<tauri::test::MockRuntime>,
-        tauri::WebviewWindow<tauri::test::MockRuntime>,
-    ) {
+    async fn build_app_with_mock_connection(server: &MockMySqlServer) -> TestApp {
         let state = common::test_app_state();
         let pool = create_pool(&ConnectionParams {
-            host: "127.0.0.1".to_string(),
-            port: server.port,
-            username: "root".to_string(),
-            password: String::new(),
-            default_database: None,
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 2,
+            connect_timeout_secs: IPC_CONNECT_TIMEOUT_SECS,
+            ..mock_connection_input(server.port)
         })
         .await
         .expect("should connect to mock mysql server");
-
-        state.registry.insert(
-            "mock-conn".to_string(),
-            RegistryEntry {
-                pool,
-                session_id: "mock-conn".to_string(),
-                profile_id: "profile-oe-mock".to_string(),
-                status: ConnectionStatus::Connected,
-                server_version: "8.0.36-mock".to_string(),
-                cancellation_token: CancellationToken::new(),
-                connection_params: dummy_stored_params(),
-                read_only: false,
+        register_session_pool(
+            &state,
+            MockSession {
+                profile_id: "profile-oe-mock",
+                port: server.port,
+                ..MockSession::new("mock-conn")
             },
+            pool,
         );
-
-        let app = mock_builder()
-            .manage(state)
-            .invoke_handler(tauri::generate_handler![save_object])
-            .build(mock_context(noop_assets()))
-            .expect("should build test app");
-        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .expect("should build test webview");
-        (app, webview)
+        tauri_ipc::build_app(state, tauri::generate_handler![save_object])
     }
 
     #[tauri::command]
@@ -1210,36 +1147,6 @@ mod ipc_paths {
         save_object_impl(request, &state).await
     }
 
-    fn invoke_tauri_command<T: DeserializeOwned>(
-        webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-        cmd: &str,
-        body: serde_json::Value,
-    ) -> Result<T, serde_json::Value> {
-        let url = if cfg!(any(windows, target_os = "android")) {
-            "http://tauri.localhost"
-        } else {
-            "tauri://localhost"
-        };
-
-        get_ipc_response(
-            webview,
-            InvokeRequest {
-                cmd: cmd.into(),
-                callback: CallbackFn(0),
-                error: CallbackFn(1),
-                url: url.parse().expect("test URL should parse"),
-                body: InvokeBody::Json(body),
-                headers: Default::default(),
-                invoke_key: INVOKE_KEY.to_string(),
-            },
-        )
-        .map(|response| {
-            response
-                .deserialize::<T>()
-                .expect("IPC response should deserialize")
-        })
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn save_object_ipc_saves_procedure_without_prepared_statement_protocol() {
         let server = MockMySqlServer::start_script_with_unsupported_prepared_prefixes(
@@ -1247,7 +1154,7 @@ mod ipc_paths {
             vec!["USE ", "CREATE PROCEDURE"],
         )
         .await;
-        let (_app, webview) = build_app_with_mock_connection(&server).await;
+        let TestApp { app: _app, webview } = build_app_with_mock_connection(&server).await;
 
         let response: SaveObjectResponseDto = invoke_tauri_command(
             &webview,

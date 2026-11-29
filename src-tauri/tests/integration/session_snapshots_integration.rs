@@ -84,9 +84,9 @@ fn test_list_newest_first_and_omits_state() {
     assert_eq!(summaries[0].connections[0].tab_count, 9);
 
     // Confirms ordering across all rows.
-    let ids: Vec<i64> = summaries.iter().map(|s| s.id).collect();
+    let ids: Vec<i64> = summaries.iter().map(|summary| summary.id).collect();
     let mut sorted = ids.clone();
-    sorted.sort_by(|a, b| b.cmp(a));
+    sorted.sort_by(|left, right| right.cmp(left));
     assert_eq!(ids, sorted, "summaries should be newest (highest id) first");
 }
 
@@ -132,8 +132,8 @@ fn test_prune_keeps_exactly_keep_newest() {
     let conn = test_conn();
     let keep = 3;
     let mut ids = Vec::new();
-    for i in 0..7 {
-        ids.push(insert_and_prune(&conn, &sample("manual", i, i), keep).expect("insert"));
+    for index in 0..7 {
+        ids.push(insert_and_prune(&conn, &sample("manual", index, index), keep).expect("insert"));
     }
 
     let summaries = list_summaries(&conn).expect("list");
@@ -144,7 +144,7 @@ fn test_prune_keeps_exactly_keep_newest() {
     );
 
     // The newest 3 inserted ids must be the survivors.
-    let surviving: Vec<i64> = summaries.iter().map(|s| s.id).collect();
+    let surviving: Vec<i64> = summaries.iter().map(|summary| summary.id).collect();
     let expected_newest = vec![ids[6], ids[5], ids[4]];
     assert_eq!(
         surviving, expected_newest,
@@ -155,8 +155,8 @@ fn test_prune_keeps_exactly_keep_newest() {
 #[test]
 fn test_prune_keep_larger_than_count_keeps_all() {
     let conn = test_conn();
-    for i in 0..4 {
-        insert_and_prune(&conn, &sample("manual", i, i), 50).expect("insert");
+    for index in 0..4 {
+        insert_and_prune(&conn, &sample("manual", index, index), 50).expect("insert");
     }
     assert_eq!(list_summaries(&conn).expect("list").len(), 4);
 }
@@ -165,8 +165,8 @@ fn test_prune_keep_larger_than_count_keeps_all() {
 fn test_prune_keep_one_keeps_only_newest() {
     let conn = test_conn();
     let mut last_id = 0;
-    for i in 0..5 {
-        last_id = insert_and_prune(&conn, &sample("manual", i, i), 1).expect("insert");
+    for index in 0..5 {
+        last_id = insert_and_prune(&conn, &sample("manual", index, index), 1).expect("insert");
     }
     let summaries = list_summaries(&conn).expect("list");
     assert_eq!(summaries.len(), 1, "keep = 1 should leave only the newest");
@@ -177,8 +177,8 @@ fn test_prune_keep_one_keeps_only_newest() {
 fn test_inserting_exactly_at_the_limit_keeps_all() {
     let conn = test_conn();
     let keep = 5;
-    for i in 0..keep {
-        insert_and_prune(&conn, &sample("manual", i, i), keep).expect("insert");
+    for index in 0..keep {
+        insert_and_prune(&conn, &sample("manual", index, index), keep).expect("insert");
     }
     // Exactly `keep` inserts at the limit -> none pruned.
     assert_eq!(list_summaries(&conn).expect("list").len() as i64, keep);

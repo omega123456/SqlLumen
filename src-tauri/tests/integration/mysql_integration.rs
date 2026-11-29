@@ -571,9 +571,12 @@ async fn insert_table_row_impl_refetches_unsigned_bigint_autoincrement_pk() {
 
     let row_vec =
         insert_outcome.expect("insert should succeed for BIGINT UNSIGNED AUTO_INCREMENT PK");
-    let id_cell = row_vec.iter().find(|(c, _)| c == "id").map(|(_, v)| v);
+    let id_cell = row_vec
+        .iter()
+        .find(|(column, _)| column == "id")
+        .map(|(_, value)| value);
     assert!(
-        id_cell.is_some_and(|v| v.as_u64().is_some_and(|n| n >= 1)),
+        id_cell.is_some_and(|value| value.as_u64().is_some_and(|id| id >= 1)),
         "expected positive numeric id in returned row, got {:?}",
         id_cell
     );
@@ -643,40 +646,33 @@ mod pool_lifecycle {
     use sqllumen_lib::state::AppState;
     use std::time::{Duration, Instant};
 
+    use crate::common::mock_mysql_server::MOCK_SERVER_VERSION;
+    use crate::common::polling::wait_until;
+    use crate::common::tauri_ipc::save_input;
+
     const REJECTED_USERNAME: &str = "intruder";
     const TIMEOUT_DEADLINE: Duration = Duration::from_millis(1500);
     const DISCONNECT_DEADLINE: Duration = Duration::from_secs(1);
-    const POLL_INTERVAL: Duration = Duration::from_millis(10);
-    const MOCK_SERVER_VERSION: &str = "8.0.36-mock";
+    const LIFECYCLE_CONNECT_TIMEOUT_SECS: i64 = 1;
+    const LIFECYCLE_KEEPALIVE_INTERVAL_SECS: i64 = 60;
 
     struct ProfileTarget<'a> {
         port: u16,
         username: &'a str,
     }
 
-    fn save_input(target: ProfileTarget<'_>) -> SaveConnectionInput {
+    fn lifecycle_profile_input(target: ProfileTarget<'_>) -> SaveConnectionInput {
         SaveConnectionInput {
-            name: "Lifecycle DB".to_string(),
-            host: "127.0.0.1".to_string(),
-            port: target.port.into(),
             username: target.username.to_string(),
-            password: None,
-            default_database: None,
-            ssl_mode: sqllumen_lib::db::ssl_mode::SslMode::Disabled,
-            ssl_ca_path: None,
-            ssl_cert_path: None,
-            ssl_key_path: None,
-            color: None,
-            group_id: None,
-            read_only: false,
-            sort_order: 0,
-            connect_timeout_secs: Some(1),
-            keepalive_interval_secs: Some(60),
+            connect_timeout_secs: Some(LIFECYCLE_CONNECT_TIMEOUT_SECS),
+            keepalive_interval_secs: Some(LIFECYCLE_KEEPALIVE_INTERVAL_SECS),
+            ..save_input(target.port)
         }
     }
 
     async fn open(state: &AppState, target: ProfileTarget<'_>) -> Result<String, String> {
-        let profile_id = save_connection_impl(state, save_input(target)).expect("profile saves");
+        let profile_id =
+            save_connection_impl(state, lifecycle_profile_input(target)).expect("profile saves");
         open_connection_impl(state, crate::common::open_payload(&profile_id))
             .await
             .map_err(|error| error.message)
@@ -695,7 +691,8 @@ mod pool_lifecycle {
             port: server.port,
             username: REJECTED_USERNAME,
         };
-        let profile_id = save_connection_impl(&state, save_input(target)).expect("profile saves");
+        let profile_id =
+            save_connection_impl(&state, lifecycle_profile_input(target)).expect("profile saves");
 
         let error = open_connection_impl(&state, crate::common::open_payload(&profile_id))
             .await
@@ -722,7 +719,8 @@ mod pool_lifecycle {
             port: server.port,
             username: "root",
         };
-        let profile_id = save_connection_impl(&state, save_input(target)).expect("profile saves");
+        let profile_id =
+            save_connection_impl(&state, lifecycle_profile_input(target)).expect("profile saves");
         let payload = OpenConnectionPayload {
             profile_id,
             password: Some("typed-once".to_string()),
@@ -801,10 +799,9 @@ mod pool_lifecycle {
     }
 
     async fn wait_until_no_live_connections(server: &MockMySqlServer) {
-        let deadline = Instant::now() + DISCONNECT_DEADLINE;
-        while server.live_connection_count() > 0 && Instant::now() < deadline {
-            tokio::time::sleep(POLL_INTERVAL).await;
-        }
+        let disconnected =
+            wait_until(DISCONNECT_DEADLINE, || server.live_connection_count() == 0).await;
+        assert!(disconnected, "the mock server still has live connections");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -835,7 +832,8 @@ mod pool_lifecycle {
             port: server.port,
             username: "root",
         };
-        let profile_id = save_connection_impl(&state, save_input(target)).expect("profile saves");
+        let profile_id =
+            save_connection_impl(&state, lifecycle_profile_input(target)).expect("profile saves");
 
         let opened = open_connection_impl(&state, crate::common::open_payload(&profile_id))
             .await

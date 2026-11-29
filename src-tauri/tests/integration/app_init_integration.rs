@@ -13,7 +13,7 @@ fn test_init_sqlite_vec_is_idempotent() {
 
 #[test]
 fn test_initialize_database_succeeds() {
-    let (app_data_dir, _) = common::unique_temp_dir("test_init_db");
+    let app_data_dir = common::unique_temp_dir("test_init_db");
 
     let result = initialize_database(&app_data_dir);
     assert!(result.is_ok(), "initialize_database should succeed");
@@ -34,7 +34,7 @@ fn test_initialize_database_succeeds() {
 
 #[test]
 fn test_initialize_database_runs_all_migrations() {
-    let (app_data_dir, _) = common::unique_temp_dir("test_init_mig");
+    let app_data_dir = common::unique_temp_dir("test_init_mig");
 
     let conn = initialize_database(&app_data_dir).expect("should initialize");
 
@@ -60,7 +60,7 @@ fn test_initialize_database_runs_all_migrations() {
 
 #[test]
 fn test_initialize_database_enables_wal_mode() {
-    let (app_data_dir, _) = common::unique_temp_dir("test_init_wal");
+    let app_data_dir = common::unique_temp_dir("test_init_wal");
 
     let conn = initialize_database(&app_data_dir).expect("should initialize");
 
@@ -75,7 +75,7 @@ fn test_initialize_database_enables_wal_mode() {
 
 #[test]
 fn test_initialize_database_converts_to_incremental_auto_vacuum() {
-    let (app_data_dir, _) = common::unique_temp_dir("test_init_autovacuum");
+    let app_data_dir = common::unique_temp_dir("test_init_autovacuum");
 
     let conn = initialize_database(&app_data_dir).expect("should initialize");
 
@@ -102,7 +102,7 @@ fn test_initialize_database_converts_to_incremental_auto_vacuum() {
 
 #[test]
 fn test_initialize_database_is_idempotent() {
-    let (app_data_dir, _) = common::unique_temp_dir("test_init_idem");
+    let app_data_dir = common::unique_temp_dir("test_init_idem");
 
     let conn1 = initialize_database(&app_data_dir).expect("first init should succeed");
     conn1
@@ -129,7 +129,7 @@ fn test_initialize_database_is_idempotent() {
 
 #[test]
 fn test_initialize_database_surfaces_open_database_errors() {
-    let (app_data_dir, _) = common::unique_temp_dir("test_init_open_err");
+    let app_data_dir = common::unique_temp_dir("test_init_open_err");
     std::fs::create_dir_all(&app_data_dir).expect("should create parent dir");
     let blocker = app_data_dir.join("blocked");
     std::fs::write(&blocker, "not a directory").expect("should create blocker file");
@@ -142,7 +142,7 @@ fn test_initialize_database_surfaces_open_database_errors() {
 
 #[test]
 fn test_initialize_database_surfaces_migration_errors() {
-    let (app_data_dir, _) = common::unique_temp_dir("test_init_migration_err");
+    let app_data_dir = common::unique_temp_dir("test_init_migration_err");
     std::fs::create_dir_all(&app_data_dir).expect("should create app data dir");
     let db_path = app_data_dir.join("sqllumen.db");
     let conn = Connection::open(&db_path).expect("should create database file");

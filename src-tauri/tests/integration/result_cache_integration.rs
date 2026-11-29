@@ -11,15 +11,7 @@ use crate::common::result_cache_expiry::wait_for_ttl_expiry;
 
 /// Helper: build a minimal `StoredResult` for testing.
 fn stub_result(query_id: &str) -> StoredResult {
-    StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-        query_id: query_id.to_string(),
-        columns: vec![],
-        rows: std::sync::Arc::new(vec![]),
-        execution_time_ms: 0,
-        total_time_ms: 0,
-        affected_rows: 0,
-        auto_limit_applied: false,
-    })
+    crate::common::stored_result(query_id, vec![], vec![])
 }
 
 #[test]

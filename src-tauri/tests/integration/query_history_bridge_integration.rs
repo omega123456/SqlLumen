@@ -6,34 +6,14 @@
 //! functions require async MySQL execution which is not available in unit tests.
 
 use crate::common;
-use sqllumen_lib::mysql::pool::SslSettings;
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::DEFAULT_DATABASE;
+use crate::common::mock_session::{MockSession, register_unreachable_session};
 
 use sqllumen_lib::commands::history::list_history_impl;
 use sqllumen_lib::commands::query_history_bridge::invalidate_metadata_cache_for_executed_sql;
 use sqllumen_lib::db::history::{self, NewHistoryEntry};
-use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
 use sqllumen_lib::state::AppState;
-use tokio_util::sync::CancellationToken;
-
-fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::unreachable_pool()
-}
-
-fn dummy_stored_params(profile_id: &str) -> StoredConnectionParams {
-    StoredConnectionParams {
-        profile_id: profile_id.to_string(),
-        host: "127.0.0.1".to_string(),
-        port: 13306,
-        username: "dummy".to_string(),
-        has_password: false,
-        keychain_ref: None,
-        default_database: Some("test_db".to_string()),
-        ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 0,
-        session_password: None,
-    }
-}
 
 /// Insert a parent `connections` row so history entries referencing `connection_id`
 /// satisfy the `query_history -> connections` foreign key (enforced by the bundled
@@ -49,32 +29,26 @@ fn seed_connection(state: &AppState, connection_id: &str) {
 }
 
 fn register_lazy_pool(state: &AppState, session_id: &str, profile_id: &str) {
-    // The bridge resolves session -> profile_id and writes history under profile_id,
-    // which must exist in `connections` to satisfy the foreign key.
-    seed_connection(state, profile_id);
-    let entry = RegistryEntry {
-        pool: dummy_lazy_pool(),
-        session_id: session_id.to_string(),
-        profile_id: profile_id.to_string(),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
-        cancellation_token: CancellationToken::new(),
-        connection_params: dummy_stored_params(profile_id),
-        read_only: false,
-    };
-    state.registry.insert(session_id.to_string(), entry);
+    register_unreachable_session(
+        state,
+        MockSession {
+            profile_id,
+            default_database: Some("test_db"),
+            ..MockSession::new(session_id)
+        },
+    );
 }
 
 /// Verify that history entries with the new schema fields can be inserted and listed.
 #[test]
 fn test_history_new_schema_fields() {
     let state = common::test_app_state();
-    seed_connection(&state, "conn-1");
+    seed_connection(&state, DEFAULT_CONNECTION_ID);
     let conn = state.db.lock().expect("db lock");
 
     let entry = NewHistoryEntry {
-        connection_id: "conn-1".to_string(),
-        database_name: Some("testdb".to_string()),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
+        database_name: Some(DEFAULT_DATABASE.to_string()),
         sql_text: "SELECT 42".to_string(),
         duration_ms: Some(15),
         row_count: Some(1),
@@ -90,7 +64,7 @@ fn test_history_new_schema_fields() {
     let page = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             page: 1,
             page_size: 50,
             search: None,
@@ -114,7 +88,7 @@ fn test_history_error_entry() {
 
     let entry = NewHistoryEntry {
         connection_id: "conn-err".to_string(),
-        database_name: Some("testdb".to_string()),
+        database_name: Some(DEFAULT_DATABASE.to_string()),
         sql_text: "SELECT * FROM nonexistent".to_string(),
         duration_ms: Some(5),
         row_count: Some(0),
@@ -153,12 +127,12 @@ fn test_history_batch_insert() {
     let conn = state.db.lock().expect("db lock");
 
     let entries: Vec<NewHistoryEntry> = (0..5)
-        .map(|i| NewHistoryEntry {
+        .map(|index| NewHistoryEntry {
             connection_id: "conn-batch".to_string(),
-            database_name: Some("testdb".to_string()),
-            sql_text: format!("SELECT {i}"),
-            duration_ms: Some(i * 10),
-            row_count: Some(i),
+            database_name: Some(DEFAULT_DATABASE.to_string()),
+            sql_text: format!("SELECT {index}"),
+            duration_ms: Some(index * 10),
+            row_count: Some(index),
             affected_rows: Some(0),
             success: true,
             error_message: None,
@@ -191,12 +165,12 @@ fn test_history_pruning() {
     let conn = state.db.lock().expect("db lock");
 
     // Insert a few entries
-    for i in 0..3 {
+    for index in 0..3 {
         let entry = NewHistoryEntry {
             connection_id: "conn-prune".to_string(),
             database_name: None,
-            sql_text: format!("SELECT {i}"),
-            duration_ms: Some(i * 10),
+            sql_text: format!("SELECT {index}"),
+            duration_ms: Some(index * 10),
             row_count: Some(0),
             affected_rows: Some(0),
             success: true,
@@ -335,6 +309,7 @@ async fn invalidate_metadata_cache_for_executed_sql_evicts_all_rename_targets() 
 #[cfg(coverage)]
 mod coverage_bridge_tests {
     use super::{common, register_lazy_pool};
+    use crate::common::editor_session_fixtures::EDITOR_TAB;
     use crate::common::history_polling::wait_for_logged_history;
     use sqllumen_lib::commands::history::list_history_impl;
     use sqllumen_lib::commands::query_history_bridge::{
@@ -352,7 +327,7 @@ mod coverage_bridge_tests {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "sess-1".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT * FROM users".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -397,7 +372,7 @@ mod coverage_bridge_tests {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "missing-sess".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 1".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -609,7 +584,7 @@ mod coverage_bridge_tests {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "missing".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 statements,
                 row_limit: Some(100),
                 run_export: None,
@@ -689,7 +664,7 @@ mod coverage_bridge_tests {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteCallQueryRequest {
                 connection_id: "missing".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "CALL bad()".to_string(),
                 row_limit: Some(100),
             },
@@ -729,7 +704,7 @@ mod coverage_bridge_tests {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "session-abc".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 42".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -786,7 +761,7 @@ mod coverage_bridge_tests {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "session-unknown".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 42".to_string(),
                 row_limit: Some(100),
                 view_spec: None,

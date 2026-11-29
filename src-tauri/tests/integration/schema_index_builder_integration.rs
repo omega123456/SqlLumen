@@ -6,6 +6,7 @@ use sqllumen_lib::schema_index::builder::SignatureDecision;
 use sqllumen_lib::schema_index::types::{FkInput, TableDdlInput};
 
 use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
 
 // ── compact_ddl ──────────────────────────────────────────────────────────
 
@@ -169,7 +170,7 @@ fn test_compute_hash_is_sha256_hex() {
         hash.len()
     );
     assert!(
-        hash.chars().all(|c| c.is_ascii_hexdigit()),
+        hash.chars().all(|chunk| chunk.is_ascii_hexdigit()),
         "Should be hex digits only, got: {hash}"
     );
     // Known SHA-256 of "test"
@@ -704,13 +705,13 @@ fn test_incremental_build_with_table_removal() {
 fn test_build_progress_serde() {
     use sqllumen_lib::schema_index::types::{BuildPhase, BuildProgress};
     let progress = BuildProgress {
-        profile_id: "conn-1".to_string(),
+        profile_id: DEFAULT_CONNECTION_ID.to_string(),
         phase: BuildPhase::Embedding,
         tables_done: 5,
         tables_total: 10,
     };
     let json = serde_json::to_value(&progress).expect("serialize");
-    assert_eq!(json["profileId"], "conn-1");
+    assert_eq!(json["profileId"], DEFAULT_CONNECTION_ID);
     assert_eq!(json["phase"], "embedding");
     assert_eq!(json["tablesDone"], 5);
     assert_eq!(json["tablesTotal"], 10);
@@ -720,7 +721,7 @@ fn test_build_progress_serde() {
 fn test_build_progress_loading_schema_serde() {
     use sqllumen_lib::schema_index::types::{BuildPhase, BuildProgress};
     let progress = BuildProgress {
-        profile_id: "conn-1".to_string(),
+        profile_id: DEFAULT_CONNECTION_ID.to_string(),
         phase: BuildPhase::LoadingSchema,
         tables_done: 7,
         tables_total: 0,
@@ -735,7 +736,7 @@ fn test_build_progress_loading_schema_serde() {
 fn test_build_progress_finalizing_serde() {
     use sqllumen_lib::schema_index::types::{BuildPhase, BuildProgress};
     let progress = BuildProgress {
-        profile_id: "conn-1".to_string(),
+        profile_id: DEFAULT_CONNECTION_ID.to_string(),
         phase: BuildPhase::Finalizing,
         tables_done: 10,
         tables_total: 10,
@@ -758,12 +759,12 @@ fn test_build_phase_as_str() {
 fn test_build_result_serde() {
     use sqllumen_lib::schema_index::types::BuildResult;
     let result = BuildResult {
-        profile_id: "conn-1".to_string(),
+        profile_id: DEFAULT_CONNECTION_ID.to_string(),
         tables_indexed: 42,
         duration_ms: 1234,
     };
     let json = serde_json::to_value(&result).expect("serialize");
-    assert_eq!(json["profileId"], "conn-1");
+    assert_eq!(json["profileId"], DEFAULT_CONNECTION_ID);
     assert_eq!(json["tablesIndexed"], 42);
     assert_eq!(json["durationMs"], 1234);
 }
@@ -891,11 +892,11 @@ fn test_signature_short_circuit_reuses_stored_ddl_without_refetch() {
 
     init_sqlite_vec();
     let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", 4).expect("vec table");
+    storage::create_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).expect("vec table");
 
     // Pre-seed a chunk and a matching signature for one table.
     let chunk = ChunkInsert {
-        connection_id: "conn-1".to_string(),
+        connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: builder::table_chunk_key("db", "users"),
         db_name: "db".to_string(),
         table_name: "users".to_string(),
@@ -912,22 +913,26 @@ fn test_signature_short_circuit_reuses_stored_ddl_without_refetch() {
     storage::insert_chunk(&conn, &chunk).expect("insert chunk");
     storage::upsert_signatures(
         &conn,
-        "conn-1",
+        DEFAULT_CONNECTION_ID,
         &[("db".to_string(), "users".to_string(), "sig-v1".to_string())],
     )
     .expect("upsert sig");
 
     // Simulate the builder's decision path for this table on the next run:
     // current signature == stored signature AND the chunk exists.
-    let stored_sigs = storage::get_signatures_for_connection(&conn, "conn-1").expect("read sigs");
+    let stored_sigs =
+        storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read sigs");
     let stored = stored_sigs
         .get(&("db".to_string(), "users".to_string()))
-        .map(|s| s.as_str());
+        .map(|text| text.as_str());
     let current = Some("sig-v1");
-    let chunk_exists =
-        storage::get_chunk_by_key(&conn, "conn-1", &builder::table_chunk_key("db", "users"))
-            .expect("lookup")
-            .is_some();
+    let chunk_exists = storage::get_chunk_by_key(
+        &conn,
+        DEFAULT_CONNECTION_ID,
+        &builder::table_chunk_key("db", "users"),
+    )
+    .expect("lookup")
+    .is_some();
 
     assert!(chunk_exists, "seed must produce a chunk");
     assert_eq!(
@@ -944,22 +949,23 @@ fn test_signature_change_forces_refetch_after_column_mutation() {
 
     init_sqlite_vec();
     let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", 4).expect("vec table");
+    storage::create_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).expect("vec table");
 
     // Stored signature represents yesterday's schema.
     storage::upsert_signatures(
         &conn,
-        "conn-1",
+        DEFAULT_CONNECTION_ID,
         &[("db".to_string(), "users".to_string(), "old-sig".to_string())],
     )
     .expect("upsert");
 
     // Today's bulk query returns a different signature (e.g. because the
     // `email` column's COLUMN_TYPE changed from varchar(255) to varchar(512)).
-    let stored_sigs = storage::get_signatures_for_connection(&conn, "conn-1").expect("read sigs");
+    let stored_sigs =
+        storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read sigs");
     let stored = stored_sigs
         .get(&("db".to_string(), "users".to_string()))
-        .map(|s| s.as_str());
+        .map(|text| text.as_str());
     let current = Some("new-sig");
 
     assert_eq!(
@@ -976,13 +982,14 @@ fn test_new_table_without_prior_signature_is_refetched() {
 
     init_sqlite_vec();
     let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", 4).expect("vec table");
+    storage::create_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).expect("vec table");
 
     // No signature ever stored for this table (first time we see it).
-    let stored_sigs = storage::get_signatures_for_connection(&conn, "conn-1").expect("read sigs");
+    let stored_sigs =
+        storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read sigs");
     let stored = stored_sigs
         .get(&("db".to_string(), "products".to_string()))
-        .map(|s| s.as_str());
+        .map(|text| text.as_str());
     assert!(stored.is_none(), "precondition: no stored signature");
 
     assert_eq!(
@@ -1074,7 +1081,7 @@ fn test_diff_chunks_skips_reembedding_when_only_row_count_fluctuates() {
     } = builder::generate_all_chunks_with_row_counts(std::slice::from_ref(&input), &rc1);
     let stored_hashes: Vec<(String, String)> = chunks1
         .iter()
-        .map(|c| (c.chunk_key.clone(), c.ddl_hash.clone()))
+        .map(|chunk| (chunk.chunk_key.clone(), chunk.ddl_hash.clone()))
         .collect();
 
     // Second build: TABLE_ROWS = 5123 (InnoDB estimate fluctuation)
@@ -1086,7 +1093,13 @@ fn test_diff_chunks_skips_reembedding_when_only_row_count_fluctuates() {
     } = builder::generate_all_chunks_with_row_counts(std::slice::from_ref(&input), &rc2);
     let new_chunks: Vec<(String, String, String)> = chunks2
         .iter()
-        .map(|c| (c.chunk_key.clone(), c.ddl_text.clone(), c.ddl_hash.clone()))
+        .map(|chunk| {
+            (
+                chunk.chunk_key.clone(),
+                chunk.ddl_text.clone(),
+                chunk.ddl_hash.clone(),
+            )
+        })
         .collect();
 
     let builder::ChunkDiff {

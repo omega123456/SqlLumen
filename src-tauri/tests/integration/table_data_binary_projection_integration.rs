@@ -9,110 +9,27 @@ mod binary_projection_integration {
     use crate::common::table_page_steps::{
         info_schema_columns_step, nullable_column_row, primary_key_step,
     };
+    use crate::common::tauri_ipc::{self, TestApp, invoke_tauri_command, open_mock_session};
     use opensrv_mysql::{ColumnFlags, ColumnType};
-    use rusqlite::Connection;
-    use serde::de::DeserializeOwned;
     use serde_json::json;
-    use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
-    use sqllumen_lib::commands::mysql::{OpenConnectionResult, open_connection_impl};
     use sqllumen_lib::commands::table_data as table_data_commands;
-    use sqllumen_lib::db::ssl_mode::SslMode;
     use sqllumen_lib::mysql::metadata_cache::MetadataCache;
     use sqllumen_lib::mysql::pool::set_test_pool_factory;
-    use sqllumen_lib::mysql::registry::ConnectionRegistry;
     use sqllumen_lib::mysql::table_data::{
         PrimaryKeyInfo, TableDataResponse, insert_table_row_impl,
     };
     use sqllumen_lib::state::AppState;
     use std::collections::HashMap;
-    use std::sync::{Arc, Mutex};
-    use tauri::ipc::{CallbackFn, InvokeBody};
-    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
-    use tauri::webview::InvokeRequest;
 
-    fn test_state() -> AppState {
-        crate::common::ensure_fake_backend_once();
-        let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-        sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-        AppState {
-            db: Arc::new(Mutex::new(conn)),
-            logs_db: Arc::new(Mutex::new(
-                Connection::open_in_memory().expect("should open in-memory logs db"),
-            )),
-            registry: ConnectionRegistry::new(),
-            app_handle: None,
-            result_cache: std::sync::Arc::new(
-                sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                    1800,
-                    std::env::temp_dir().join("sqllumen-test-binary-projection-results"),
-                ),
-            ),
-            metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-            log_filter_reload: Mutex::new(None),
-            running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-            editor_sessions: Default::default(),
-            dump_jobs: std::sync::Arc::new(
-                std::sync::RwLock::new(std::collections::HashMap::new()),
-            ),
-            import_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
-            result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
-            copy_jobs: std::sync::Arc::new(
-                std::sync::RwLock::new(std::collections::HashMap::new()),
-            ),
-            ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            http_client: sqllumen_lib::http_client(),
-            embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-        }
-    }
-
-    fn build_app() -> (
-        tauri::App<tauri::test::MockRuntime>,
-        tauri::WebviewWindow<tauri::test::MockRuntime>,
-    ) {
-        let app = mock_builder()
-            .manage(test_state())
-            .invoke_handler(tauri::generate_handler![
-                save_connection,
-                open_connection,
+    fn build_app() -> TestApp {
+        tauri_ipc::build_app(
+            crate::common::test_app_state(),
+            tauri::generate_handler![
+                tauri_ipc::save_connection,
+                tauri_ipc::open_connection,
                 fetch_table_data
-            ])
-            .build(mock_context(noop_assets()))
-            .expect("should build test app");
-        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .expect("should build test webview");
-        (app, webview)
-    }
-
-    #[tauri::command]
-    fn save_connection(
-        data: SaveConnectionInput,
-        state: tauri::State<'_, AppState>,
-    ) -> Result<String, String> {
-        save_connection_impl(&state, data)
-    }
-
-    #[derive(Debug, serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct OpenConnectionPayloadDto {
-        profile_id: String,
-    }
-
-    #[tauri::command]
-    async fn open_connection(
-        payload: OpenConnectionPayloadDto,
-        state: tauri::State<'_, AppState>,
-    ) -> Result<OpenConnectionResult, String> {
-        open_connection_impl(&state, crate::common::open_payload(&payload.profile_id))
-            .await
-            .map_err(|error| error.message)
+            ],
+        )
     }
 
     #[tauri::command]
@@ -123,112 +40,20 @@ mod binary_projection_integration {
         table_data_commands::fetch_table_data(state, payload).await
     }
 
-    fn invoke_tauri_command<T: DeserializeOwned>(
-        webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-        cmd: &str,
-        body: serde_json::Value,
-    ) -> Result<T, serde_json::Value> {
-        let url = if cfg!(any(windows, target_os = "android")) {
-            "http://tauri.localhost"
-        } else {
-            "tauri://localhost"
-        };
-
-        get_ipc_response(
-            webview,
-            InvokeRequest {
-                cmd: cmd.into(),
-                callback: CallbackFn(0),
-                error: CallbackFn(1),
-                url: url.parse().expect("test URL should parse"),
-                body: InvokeBody::Json(body),
-                headers: Default::default(),
-                invoke_key: INVOKE_KEY.to_string(),
-            },
-        )
-        .map(|response| {
-            response
-                .deserialize::<T>()
-                .expect("IPC response should deserialize")
-        })
-    }
-
-    fn save_input_json(port: u16) -> serde_json::Value {
-        let input = SaveConnectionInput {
-            name: "Mock Binary Projection DB".to_string(),
-            host: "127.0.0.1".to_string(),
-            port: i64::from(port),
-            username: "root".to_string(),
-            password: None,
-            default_database: None,
-            ssl_mode: SslMode::Disabled,
-            ssl_ca_path: None,
-            ssl_cert_path: None,
-            ssl_key_path: None,
-            color: None,
-            group_id: None,
-            read_only: false,
-            sort_order: 0,
-            connect_timeout_secs: Some(2),
-            keepalive_interval_secs: Some(0),
-        };
-
-        json!({
-            "name": input.name,
-            "host": input.host,
-            "port": input.port,
-            "username": input.username,
-            "password": input.password,
-            "defaultDatabase": input.default_database,
-            "sslMode": input.ssl_mode,
-            "sslCaPath": input.ssl_ca_path,
-            "sslCertPath": input.ssl_cert_path,
-            "sslKeyPath": input.ssl_key_path,
-            "color": input.color,
-            "groupId": input.group_id,
-            "readOnly": input.read_only,
-            "sortOrder": input.sort_order,
-            "connectTimeoutSecs": input.connect_timeout_secs,
-            "keepaliveIntervalSecs": input.keepalive_interval_secs,
-        })
-    }
-
-    #[derive(Debug, serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct OpenConnectionResultDto {
-        session_id: String,
-    }
-
     async fn fetch_table_data_response(steps: Vec<MockQueryStep>) -> TableDataResponse {
         let server = MockMySqlServer::start_script(steps).await;
         set_test_pool_factory(None);
 
-        let (_app, webview) = build_app();
+        let TestApp { app: _app, webview } = build_app();
 
-        let profile_id: String = invoke_tauri_command(
-            &webview,
-            "save_connection",
-            json!({ "data": save_input_json(server.port) }),
-        )
-        .expect("save_connection IPC should succeed");
-
-        let open_result: OpenConnectionResultDto = invoke_tauri_command(
-            &webview,
-            "open_connection",
-            json!({
-                "payload": {
-                    "profileId": profile_id,
-                }
-            }),
-        )
-        .expect("open_connection IPC should succeed");
+        let session_id = open_mock_session(&webview, server.port);
 
         let response = invoke_tauri_command::<TableDataResponse>(
             &webview,
             "fetch_table_data",
             json!({
                 "payload": {
-                    "connectionId": open_result.session_id,
+                    "connectionId": session_id,
                     "tabId": "binary-projection-tab",
                     "database": "app_db",
                     "table": "assets",
@@ -262,24 +87,10 @@ mod binary_projection_integration {
                 nullable_column_row(b"data", b"blob", b"blob"),
             ]),
             primary_key_step(b"id"),
-            MockQueryStep {
-                query: "SELECT `id`, OCTET_LENGTH(`data`) AS `data` FROM `app_db`.`assets` LIMIT 50 OFFSET 0",
-                columns: vec![
-                    MockColumnDef {
-                        name: "id",
-                        coltype: ColumnType::MYSQL_TYPE_LONG,
-                        colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                    },
-                    MockColumnDef {
-                        name: "data",
-                        coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                        colflags: ColumnFlags::UNSIGNED_FLAG,
-                    },
-                ],
-                rows: vec![vec![MockCell::U32(7), MockCell::U64(4096)]],
-                error: None,
-                affected_rows: None,
-            },
+            MockQueryStep::with_rows("SELECT `id`, OCTET_LENGTH(`data`) AS `data` FROM `app_db`.`assets` LIMIT 50 OFFSET 0", vec![
+                    MockColumnDef::new("id", ColumnType::MYSQL_TYPE_LONG, ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG),
+                    MockColumnDef::new("data", ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::UNSIGNED_FLAG),
+                ], vec![vec![MockCell::U32(7), MockCell::U64(4096)]]),
         ])
         .await;
 
@@ -313,30 +124,28 @@ mod binary_projection_integration {
                 ],
             ]),
             primary_key_step(b"uuid"),
-            MockQueryStep {
-                query: "SELECT `uuid`, `name` FROM `app_db`.`assets` LIMIT 50 OFFSET 0",
-                columns: vec![
-                    MockColumnDef {
-                        name: "uuid",
-                        coltype: ColumnType::MYSQL_TYPE_BLOB,
-                        colflags: ColumnFlags::BINARY_FLAG | ColumnFlags::PRI_KEY_FLAG,
-                    },
-                    MockColumnDef {
-                        name: "name",
-                        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                        colflags: ColumnFlags::NOT_NULL_FLAG,
-                    },
+            MockQueryStep::with_rows(
+                "SELECT `uuid`, `name` FROM `app_db`.`assets` LIMIT 50 OFFSET 0",
+                vec![
+                    MockColumnDef::new(
+                        "uuid",
+                        ColumnType::MYSQL_TYPE_BLOB,
+                        ColumnFlags::BINARY_FLAG | ColumnFlags::PRI_KEY_FLAG,
+                    ),
+                    MockColumnDef::new(
+                        "name",
+                        ColumnType::MYSQL_TYPE_VAR_STRING,
+                        ColumnFlags::NOT_NULL_FLAG,
+                    ),
                 ],
-                rows: vec![vec![
+                vec![vec![
                     MockCell::Bytes(&[
                         0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x09,
                         0x87, 0x65, 0x43, 0x21,
                     ]),
                     MockCell::Bytes(b"binary key row"),
                 ]],
-                error: None,
-                affected_rows: None,
-            },
+            ),
         ])
         .await;
 
@@ -365,24 +174,10 @@ mod binary_projection_integration {
                 nullable_column_row(b"data", b"blob", b"blob"),
             ]),
             primary_key_step(b"id"),
-            MockQueryStep {
-                query: "SELECT `id`, OCTET_LENGTH(`data`) AS `data` FROM `app_db`.`assets` LIMIT 50 OFFSET 0",
-                columns: vec![
-                    MockColumnDef {
-                        name: "id",
-                        coltype: ColumnType::MYSQL_TYPE_LONG,
-                        colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                    },
-                    MockColumnDef {
-                        name: "data",
-                        coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                        colflags: ColumnFlags::UNSIGNED_FLAG,
-                    },
-                ],
-                rows: vec![vec![MockCell::U32(8), MockCell::Null]],
-                error: None,
-                affected_rows: None,
-            },
+            MockQueryStep::with_rows("SELECT `id`, OCTET_LENGTH(`data`) AS `data` FROM `app_db`.`assets` LIMIT 50 OFFSET 0", vec![
+                    MockColumnDef::new("id", ColumnType::MYSQL_TYPE_LONG, ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG),
+                    MockColumnDef::new("data", ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::UNSIGNED_FLAG),
+                ], vec![vec![MockCell::U32(8), MockCell::Null]]),
         ])
         .await;
 
@@ -408,24 +203,10 @@ mod binary_projection_integration {
                 nullable_column_row(b"data", b"blob", b"blob"),
             ]),
             primary_key_step(b"id"),
-            MockQueryStep {
-                query: "SELECT `id`, OCTET_LENGTH(`data`) AS `data` FROM `app_db`.`assets` LIMIT 50 OFFSET 0",
-                columns: vec![
-                    MockColumnDef {
-                        name: "id",
-                        coltype: ColumnType::MYSQL_TYPE_LONG,
-                        colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                    },
-                    MockColumnDef {
-                        name: "data",
-                        coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                        colflags: ColumnFlags::empty(),
-                    },
-                ],
-                rows: vec![vec![MockCell::U32(9), MockCell::I64(14)]],
-                error: None,
-                affected_rows: None,
-            },
+            MockQueryStep::with_rows("SELECT `id`, OCTET_LENGTH(`data`) AS `data` FROM `app_db`.`assets` LIMIT 50 OFFSET 0", vec![
+                    MockColumnDef::new("id", ColumnType::MYSQL_TYPE_LONG, ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG),
+                    MockColumnDef::new("data", ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty()),
+                ], vec![vec![MockCell::U32(9), MockCell::I64(14)]]),
         ])
         .await;
 
@@ -464,26 +245,22 @@ mod binary_projection_integration {
         MockQueryStep::with_rows(
             "SELECT `id`, `name`, OCTET_LENGTH(`avatar`) AS `avatar`, `bio` FROM `app_db`.`assets` LIMIT 50 OFFSET 0",
             vec![
-                MockColumnDef {
-                    name: "id",
-                    coltype: ColumnType::MYSQL_TYPE_LONG,
-                    colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "name",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::NOT_NULL_FLAG,
-                },
-                MockColumnDef {
-                    name: "avatar",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "bio",
-                    coltype: ColumnType::MYSQL_TYPE_BLOB,
-                    colflags: ColumnFlags::empty(),
-                },
+                MockColumnDef::new(
+                    "id",
+                    ColumnType::MYSQL_TYPE_LONG,
+                    ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new(
+                    "name",
+                    ColumnType::MYSQL_TYPE_VAR_STRING,
+                    ColumnFlags::NOT_NULL_FLAG,
+                ),
+                MockColumnDef::new(
+                    "avatar",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new("bio", ColumnType::MYSQL_TYPE_BLOB, ColumnFlags::empty()),
             ],
             vec![vec![
                 MockCell::U32(3),
@@ -538,41 +315,41 @@ mod binary_projection_integration {
         MockQueryStep::with_rows(
             "SELECT `id`, OCTET_LENGTH(`blob_col`) AS `blob_col`, OCTET_LENGTH(`tinyblob_col`) AS `tinyblob_col`, OCTET_LENGTH(`mediumblob_col`) AS `mediumblob_col`, OCTET_LENGTH(`longblob_col`) AS `longblob_col`, OCTET_LENGTH(`binary_col`) AS `binary_col`, OCTET_LENGTH(`varbinary_col`) AS `varbinary_col` FROM `app_db`.`assets` LIMIT 50 OFFSET 0",
             vec![
-                MockColumnDef {
-                    name: "id",
-                    coltype: ColumnType::MYSQL_TYPE_LONG,
-                    colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "blob_col",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "tinyblob_col",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "mediumblob_col",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "longblob_col",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "binary_col",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "varbinary_col",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
+                MockColumnDef::new(
+                    "id",
+                    ColumnType::MYSQL_TYPE_LONG,
+                    ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new(
+                    "blob_col",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new(
+                    "tinyblob_col",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new(
+                    "mediumblob_col",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new(
+                    "longblob_col",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new(
+                    "binary_col",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new(
+                    "varbinary_col",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
             ],
             vec![vec![
                 MockCell::U32(5),
@@ -636,16 +413,16 @@ mod binary_projection_integration {
         MockQueryStep::with_rows(
             "SELECT `uuid`, `name` FROM `app_db`.`assets` WHERE `uuid` = ?",
             vec![
-                MockColumnDef {
-                    name: "uuid",
-                    coltype: ColumnType::MYSQL_TYPE_BLOB,
-                    colflags: ColumnFlags::BINARY_FLAG | ColumnFlags::PRI_KEY_FLAG,
-                },
-                MockColumnDef {
-                    name: "name",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::NOT_NULL_FLAG,
-                },
+                MockColumnDef::new(
+                    "uuid",
+                    ColumnType::MYSQL_TYPE_BLOB,
+                    ColumnFlags::BINARY_FLAG | ColumnFlags::PRI_KEY_FLAG,
+                ),
+                MockColumnDef::new(
+                    "name",
+                    ColumnType::MYSQL_TYPE_VAR_STRING,
+                    ColumnFlags::NOT_NULL_FLAG,
+                ),
             ],
             vec![vec![
                 MockCell::Bytes(&[
@@ -735,23 +512,23 @@ mod binary_projection_integration {
         MockQueryStep::with_rows(
             "SELECT `id`, OCTET_LENGTH(`payload`) AS `payload`, `name` FROM `app_db`.`assets` WHERE `id` = ?",
             vec![
-                MockColumnDef {
-                    name: "id",
-                    coltype: ColumnType::MYSQL_TYPE_LONG,
-                    colflags: ColumnFlags::NOT_NULL_FLAG
+                MockColumnDef::new(
+                    "id",
+                    ColumnType::MYSQL_TYPE_LONG,
+                    ColumnFlags::NOT_NULL_FLAG
                         | ColumnFlags::PRI_KEY_FLAG
                         | ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "payload",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
-                MockColumnDef {
-                    name: "name",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::NOT_NULL_FLAG,
-                },
+                ),
+                MockColumnDef::new(
+                    "payload",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
+                MockColumnDef::new(
+                    "name",
+                    ColumnType::MYSQL_TYPE_VAR_STRING,
+                    ColumnFlags::NOT_NULL_FLAG,
+                ),
             ],
             vec![vec![
                 MockCell::U32(42),

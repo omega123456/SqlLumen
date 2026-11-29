@@ -1,7 +1,7 @@
 //! Integration tests for `ResultCache` disk spill, re-warm, RAM pressure,
 //! and cleanup behavior.
 
-use sqllumen_lib::mysql::query_executor::{ColumnMeta, StoredResult};
+use sqllumen_lib::mysql::query_executor::StoredResult;
 use sqllumen_lib::mysql::result_cache::{MemorySnapshot, ResultCache, ResultCacheGet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
@@ -11,45 +11,24 @@ use crate::common::result_cache_expiry::wait_for_ttl_expiry;
 
 /// Helper: build a minimal `StoredResult` for testing.
 fn stub_result(query_id: &str) -> StoredResult {
-    StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-        query_id: query_id.to_string(),
-        columns: vec![],
-        rows: std::sync::Arc::new(vec![]),
-        execution_time_ms: 0,
-        total_time_ms: 0,
-        affected_rows: 0,
-        auto_limit_applied: false,
-    })
+    crate::common::stored_result(query_id, vec![], vec![])
 }
 
 /// Helper: build a `StoredResult` with typed Number values for round-trip testing.
 fn stub_result_with_numbers(query_id: &str) -> StoredResult {
-    StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-        query_id: query_id.to_string(),
-        columns: vec![
-            ColumnMeta {
-                name: "u64_col".to_string(),
-                data_type: "BIGINT UNSIGNED".to_string(),
-            },
-            ColumnMeta {
-                name: "i64_col".to_string(),
-                data_type: "BIGINT".to_string(),
-            },
-            ColumnMeta {
-                name: "f64_col".to_string(),
-                data_type: "DOUBLE".to_string(),
-            },
+    crate::common::stored_result(
+        query_id,
+        vec![
+            crate::common::column_meta("u64_col", "BIGINT UNSIGNED"),
+            crate::common::column_meta("i64_col", "BIGINT"),
+            crate::common::column_meta("f64_col", "DOUBLE"),
         ],
-        rows: crate::common::shared_rows(vec![vec![
+        vec![vec![
             serde_json::Value::Number(serde_json::Number::from(42u64)),
             serde_json::Value::Number(serde_json::Number::from(-99i64)),
             serde_json::Value::Number(serde_json::Number::from_f64(1.25).unwrap()),
-        ]]),
-        execution_time_ms: 123,
-        total_time_ms: 123,
-        affected_rows: 0,
-        auto_limit_applied: false,
-    })
+        ]],
+    )
 }
 
 /// Test memory snapshot with controllable values.

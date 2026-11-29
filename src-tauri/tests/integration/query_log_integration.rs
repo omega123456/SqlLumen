@@ -23,11 +23,7 @@ async fn query_log_simple_emitters_run() {
 
 #[cfg(not(coverage))]
 fn plain_column(name: &'static str, coltype: ColumnType) -> MockColumnDef {
-    MockColumnDef {
-        name,
-        coltype,
-        colflags: ColumnFlags::empty(),
-    }
+    MockColumnDef::new(name, coltype, ColumnFlags::empty())
 }
 
 #[cfg(not(coverage))]
@@ -81,11 +77,11 @@ async fn query_log_formats_timestamp_columns_without_decode_errors() {
     let response = MockQueryResponse {
         query: "SELECT temporal_probe",
         columns: vec![
-            MockColumnDef {
-                name: "created_at",
-                coltype: ColumnType::MYSQL_TYPE_TIMESTAMP,
-                colflags: ColumnFlags::NOT_NULL_FLAG,
-            },
+            MockColumnDef::new(
+                "created_at",
+                ColumnType::MYSQL_TYPE_TIMESTAMP,
+                ColumnFlags::NOT_NULL_FLAG,
+            ),
             plain_column("updated_at", ColumnType::MYSQL_TYPE_TIMESTAMP),
             plain_column("is_admin", ColumnType::MYSQL_TYPE_VAR_STRING),
         ],
@@ -121,16 +117,16 @@ async fn query_log_formats_decimal_columns_without_decode_errors() {
     let response = MockQueryResponse {
         query: "SELECT decimal_probe",
         columns: vec![
-            MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "type",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::NOT_NULL_FLAG,
-            },
+            MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "type",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::NOT_NULL_FLAG,
+            ),
             plain_column("consumption", ColumnType::MYSQL_TYPE_NEWDECIMAL),
             plain_column("cost", ColumnType::MYSQL_TYPE_NEWDECIMAL),
             plain_column("created_at", ColumnType::MYSQL_TYPE_TIMESTAMP),

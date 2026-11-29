@@ -56,7 +56,7 @@ impl tracing::field::Visit for MessageVisitor {
     }
 }
 
-fn with_capture<F>(f: F) -> Vec<Captured>
+fn with_capture<F>(action: F) -> Vec<Captured>
 where
     F: FnOnce(),
 {
@@ -65,7 +65,7 @@ where
         .with(LevelFilter::TRACE)
         .with(CaptureLayer::new(events.clone()));
     let _guard = subscriber.set_default();
-    f();
+    action();
     events.lock().unwrap().clone()
 }
 

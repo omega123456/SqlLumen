@@ -1,21 +1,19 @@
 //! Mock-server steps and editor requests shared by the editor-session suites.
 
-use opensrv_mysql::{ColumnFlags, ColumnType};
 use sqllumen_lib::mysql::query_executor::{ExecuteCallQueryRequest, ExecuteQueryRequest};
+use sqllumen_lib::state::AppState;
 
 use crate::common::mock_mysql_server::{
     MockCell, MockColumnDef, MockQueryStep, MockStreamRows, MockStreamStep,
 };
+use crate::common::mock_session::{integer_column, text_column};
+use crate::common::polling::{BACKGROUND_WORK_DEADLINE, wait_until_async};
 
 pub const EDITOR_TAB: &str = "tab-1";
 pub const EDITOR_ROW_LIMIT: usize = 500;
 
 pub fn n_column() -> Vec<MockColumnDef> {
-    vec![MockColumnDef {
-        name: "n",
-        coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-        colflags: ColumnFlags::empty(),
-    }]
+    vec![integer_column("n")]
 }
 
 pub fn n_row(index: usize) -> Vec<MockCell> {
@@ -39,11 +37,7 @@ pub const KILL_FIRST_EDITOR_SESSION: &str = "KILL QUERY 2";
 pub fn database_step(database: Option<&'static [u8]>) -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT DATABASE()",
-        vec![MockColumnDef {
-            name: "DATABASE()",
-            coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-            colflags: ColumnFlags::empty(),
-        }],
+        vec![text_column("DATABASE()")],
         vec![vec![database.map_or(MockCell::Null, MockCell::Bytes)]],
     )
 }
@@ -69,4 +63,17 @@ pub fn call_query(connection_id: &str, sql: &str) -> ExecuteCallQueryRequest {
         sql: sql.to_string(),
         row_limit: Some(EDITOR_ROW_LIMIT),
     }
+}
+
+pub async fn wait_until_query_runs(state: &AppState, connection_id: &str) {
+    let running_key = (connection_id.to_string(), EDITOR_TAB.to_string());
+    let started = wait_until_async(BACKGROUND_WORK_DEADLINE, || async {
+        state
+            .running_queries
+            .read()
+            .await
+            .contains_key(&running_key)
+    })
+    .await;
+    assert!(started, "query never started");
 }

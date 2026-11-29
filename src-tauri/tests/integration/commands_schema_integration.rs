@@ -4,46 +4,21 @@
 //! touching the network (missing connection, read-only guard) run without MySQL.
 
 use crate::common;
-use sqllumen_lib::mysql::pool::SslSettings;
+use crate::common::mock_session::{MockSession, register_unreachable_session};
 
 use sqllumen_lib::commands::schema::{create_database_impl, list_databases_impl};
-use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
 use sqllumen_lib::mysql::schema_queries::safe_identifier;
 use sqllumen_lib::state::AppState;
-use tokio_util::sync::CancellationToken;
-
-fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::unreachable_pool()
-}
-
-fn dummy_stored_params() -> StoredConnectionParams {
-    StoredConnectionParams {
-        profile_id: "profile-schema-test".to_string(),
-        host: "127.0.0.1".to_string(),
-        port: 13306,
-        username: "dummy".to_string(),
-        has_password: true,
-        keychain_ref: Some("dummy".to_string()),
-        default_database: None,
-        ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 60,
-        session_password: None,
-    }
-}
 
 fn register_lazy_pool(state: &AppState, connection_id: &str, read_only: bool) {
-    let entry = RegistryEntry {
-        pool: dummy_lazy_pool(),
-        session_id: connection_id.to_string(),
-        profile_id: "profile-schema-test".to_string(),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
-        cancellation_token: CancellationToken::new(),
-        connection_params: dummy_stored_params(),
-        read_only,
-    };
-    state.registry.insert(connection_id.to_string(), entry);
+    register_unreachable_session(
+        state,
+        MockSession {
+            profile_id: "profile-schema-test",
+            read_only,
+            ..MockSession::new(connection_id)
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------

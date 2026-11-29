@@ -1,11 +1,15 @@
 //! Integration tests for the schema_index embeddings HTTP client.
 
+use crate::common::mock_http::{
+    API_BASE_PATH, CHAT_COMPLETIONS_PATH, EMBEDDINGS_PATH, json_response, mount_json, post_route,
+    server_endpoint,
+};
 use sqllumen_lib::ai::types::EmbeddingApiRequest;
 use sqllumen_lib::schema_index::embeddings::{
     detect_embedding_dimension, embed_texts, embed_texts_with_timeout,
 };
-use wiremock::matchers::{body_partial_json, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::matchers::body_partial_json;
+use wiremock::{MockServer, ResponseTemplate};
 
 fn test_client() -> reqwest::Client {
     sqllumen_lib::http_client()
@@ -17,19 +21,20 @@ fn test_client() -> reqwest::Client {
 async fn embed_texts_returns_vectors() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [
                 { "embedding": [0.1, 0.2, 0.3], "index": 0 },
                 { "embedding": [0.4, 0.5, 0.6], "index": 1 },
             ]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1/chat/completions", server.uri());
+    let base_url = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
 
     let result = embed_texts(
         &client,
@@ -77,17 +82,18 @@ async fn embed_texts_empty_input_returns_empty() {
 async fn embed_texts_normalises_chat_completions_url() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [{ "embedding": [1.0], "index": 0 }]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
     // Pass a /v1/chat/completions URL — should be normalised to /v1/embeddings
-    let base_url = format!("{}/v1/chat/completions", server.uri());
+    let base_url = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
 
     let result = embed_texts_with_timeout(
         &client,
@@ -112,16 +118,17 @@ async fn embed_texts_normalises_chat_completions_url() {
 async fn embed_texts_normalises_bare_v1_url() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [{ "embedding": [2.0], "index": 0 }]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -146,27 +153,27 @@ async fn embed_texts_retries_on_http_400() {
     let server = MockServer::start().await;
 
     // First call returns 400, subsequent calls succeed
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(400).set_body_string("Payload too large"))
         .up_to_n_times(1)
         .expect(1)
         .mount(&server)
         .await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [
                 { "embedding": [1.0, 2.0], "index": 0 },
                 { "embedding": [3.0, 4.0], "index": 1 },
             ]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -196,26 +203,26 @@ async fn embed_texts_retries_on_http_413() {
     let server = MockServer::start().await;
 
     // First call returns 413, subsequent calls succeed
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(413).set_body_string("Request Entity Too Large"))
         .up_to_n_times(1)
         .expect(1)
         .mount(&server)
         .await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [
                 { "embedding": [1.0], "index": 0 },
             ]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -239,14 +246,13 @@ async fn embed_texts_retries_on_http_413() {
 async fn embed_texts_returns_error_on_malformed_json() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(200).set_body_string("this is not json"))
         .mount(&server)
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -276,8 +282,7 @@ async fn embed_texts_returns_error_on_timeout() {
     let server = MockServer::start().await;
 
     // Respond with a delay that exceeds the short test-only timeout.
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(serde_json::json!({
@@ -289,7 +294,7 @@ async fn embed_texts_returns_error_on_timeout() {
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts_with_timeout(
         &client,
@@ -321,14 +326,13 @@ async fn embed_texts_returns_error_on_timeout() {
 async fn embed_texts_returns_error_on_http_500() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(500).set_body_string("Internal Server Error"))
         .mount(&server)
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -412,16 +416,17 @@ async fn embed_texts_empty_base_url_returns_clear_error() {
 async fn detect_dimension_returns_correct_length() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [{ "embedding": [0.1, 0.2, 0.3, 0.4, 0.5], "index": 0 }]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = detect_embedding_dimension(&client, &base_url, "test-model").await;
     assert!(result.is_ok(), "should succeed: {:?}", result);
@@ -433,18 +438,19 @@ async fn detect_dimension_1536() {
     let server = MockServer::start().await;
 
     // Simulate a 1536-dimension model
-    let embedding: Vec<f32> = (0..1536).map(|i| i as f32 * 0.001).collect();
+    let embedding: Vec<f32> = (0..1536).map(|index| index as f32 * 0.001).collect();
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": [{ "embedding": embedding, "index": 0 }]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = detect_embedding_dimension(&client, &base_url, "ada-002").await;
     assert!(result.is_ok());
@@ -455,16 +461,17 @@ async fn detect_dimension_1536() {
 async fn detect_dimension_returns_error_on_empty_response() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        serde_json::json!({
             "data": []
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = detect_embedding_dimension(&client, &base_url, "empty-model").await;
     assert!(result.is_err());
@@ -483,14 +490,13 @@ async fn embed_texts_returns_error_when_retries_exhausted() {
     let server = MockServer::start().await;
 
     // Always return 400 — retries will be exhausted
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(400).set_body_string("Always fails"))
         .mount(&server)
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -532,10 +538,9 @@ fn embedding_request_serializes_truncate_true() {
 async fn embed_texts_sends_truncate_true_in_request_body() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .and(body_partial_json(serde_json::json!({ "truncate": true })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        .respond_with(json_response(serde_json::json!({
             "data": [{ "embedding": [0.1, 0.2], "index": 0 }]
         })))
         .expect(1)
@@ -543,7 +548,7 @@ async fn embed_texts_sends_truncate_true_in_request_body() {
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,
@@ -590,12 +595,11 @@ fn test_embedding_api_request_lacks_encoding_format() {
 async fn embed_texts_sends_encoding_format_float_in_request_body() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .and(body_partial_json(
             serde_json::json!({ "encoding_format": "float" }),
         ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        .respond_with(json_response(serde_json::json!({
             "data": [{ "embedding": [0.1, 0.2], "index": 0 }]
         })))
         .expect(1)
@@ -603,7 +607,7 @@ async fn embed_texts_sends_encoding_format_float_in_request_body() {
         .await;
 
     let client = test_client();
-    let base_url = format!("{}/v1", server.uri());
+    let base_url = server_endpoint(&server, API_BASE_PATH);
 
     let result = embed_texts(
         &client,

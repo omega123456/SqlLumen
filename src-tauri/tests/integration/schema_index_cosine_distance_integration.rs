@@ -5,32 +5,14 @@
 //! similarity. Using L2 distance produces incorrect KNN rankings because vectors
 //! with smaller L2 norms are preferred over semantically similar vectors.
 
-use rusqlite::Connection;
-use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::search::multi_query_search;
 use sqllumen_lib::schema_index::storage;
 
-use crate::common;
-use crate::common::schema_index_chunks::{TestTableChunk, insert_table_chunk};
-
-const DIM: usize = 4;
-
-/// Helper: set up in-memory DB with sqlite-vec, migrations, and vec table.
-fn setup_db() -> Connection {
-    init_sqlite_vec();
-    let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", DIM).expect("create vec table");
-    conn
-}
-
-/// Create a normalized vector along a single axis.
-fn unit_vec(axis: usize) -> Vec<f32> {
-    let mut v = vec![0.0f32; DIM];
-    if axis < DIM {
-        v[axis] = 1.0;
-    }
-    v
-}
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::DEFAULT_DATABASE;
+use crate::common::schema_index_chunks::{
+    TEST_VECTOR_DIMENSION, TestTableChunk, insert_table_chunk, setup_vec_db, unit_vec,
+};
 
 // ── Test 1: vec0 table SQL should include distance_metric=cosine ────────
 //
@@ -40,8 +22,8 @@ fn unit_vec(axis: usize) -> Vec<f32> {
 
 #[test]
 fn test_vec_table_uses_cosine_distance_metric() {
-    let conn = setup_db();
-    let table_name = storage::vec_table_name("conn-1");
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
+    let table_name = storage::vec_table_name(DEFAULT_CONNECTION_ID);
 
     // Query sqlite_master for the virtual table's SQL definition
     let sql: String = conn
@@ -77,14 +59,14 @@ fn test_vec_table_uses_cosine_distance_metric() {
 
 #[test]
 fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // Insert a chunk with unit vector along axis 0
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "users",
             embedding: unit_vec(0),
         },
@@ -95,7 +77,7 @@ fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -138,12 +120,12 @@ fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
 
 #[test]
 fn test_cosine_ranks_by_direction_not_magnitude() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // vec_a: 45° angle from query but unit length
     let vec_a = {
-        let s = 1.0_f32 / 2.0_f32.sqrt();
-        vec![s, s, 0.0, 0.0]
+        let component = 1.0_f32 / 2.0_f32.sqrt();
+        vec![component, component, 0.0, 0.0]
     };
 
     // vec_b: same direction as query but small magnitude (not normalized)
@@ -152,8 +134,8 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "table_a",
             embedding: vec_a.clone(),
         },
@@ -161,8 +143,8 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "table_b",
             embedding: vec_b.clone(),
         },
@@ -173,7 +155,7 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
     let results = multi_query_search(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query,
         },
@@ -199,13 +181,13 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
         results[0].table_name,
         results
             .iter()
-            .find(|r| r.table_name == "table_a")
-            .map(|r| r.score)
+            .find(|result| result.table_name == "table_a")
+            .map(|result| result.score)
             .unwrap_or(f64::NAN),
         results
             .iter()
-            .find(|r| r.table_name == "table_b")
-            .map(|r| r.score)
+            .find(|result| result.table_name == "table_b")
+            .map(|result| result.score)
             .unwrap_or(f64::NAN),
     );
 }

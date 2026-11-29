@@ -6,56 +6,24 @@
 //! - IDF down-weights universal segments
 //! - Direct `FROM table` still wins via lexical boost
 
-use rusqlite::Connection;
-use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::search::{SearchConfig, multi_query_search_configured};
-use sqllumen_lib::schema_index::storage;
 
-use crate::common;
-use crate::common::schema_index_chunks::{TestTableChunk, insert_table_chunk};
-
-const DIM: usize = 4;
-
-fn setup_db() -> Connection {
-    init_sqlite_vec();
-    let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", DIM).expect("create vec table");
-    conn
-}
-
-fn unit_vec(axis: usize) -> Vec<f32> {
-    let mut v = vec![0.0f32; DIM];
-    if axis < DIM {
-        v[axis] = 1.0;
-    }
-    v
-}
-
-fn blend_vec(axis_a: usize, axis_b: usize, weight_a: f32) -> Vec<f32> {
-    let mut v = vec![0.0f32; DIM];
-    if axis_a < DIM {
-        v[axis_a] = weight_a;
-    }
-    if axis_b < DIM {
-        v[axis_b] = 1.0 - weight_a;
-    }
-    let len: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if len > 0.0 {
-        v.iter_mut().for_each(|x| *x /= len);
-    }
-    v
-}
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::DEFAULT_DATABASE;
+use crate::common::schema_index_chunks::{
+    TEST_VECTOR_DIMENSION, TestTableChunk, blend_vec, insert_table_chunk, setup_vec_db, unit_vec,
+};
 
 #[test]
 fn test_cosine_beats_low_lexical_on_nl_queries() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // "users" is far from the query vector, but its name matches a query token
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "users",
             embedding: unit_vec(3),
         },
@@ -64,8 +32,8 @@ fn test_cosine_beats_low_lexical_on_nl_queries() {
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "accounts",
             embedding: unit_vec(0),
         },
@@ -85,7 +53,7 @@ fn test_cosine_beats_low_lexical_on_nl_queries() {
     let results = multi_query_search_configured(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vectors,
         },
@@ -101,14 +69,14 @@ fn test_cosine_beats_low_lexical_on_nl_queries() {
 
 #[test]
 fn test_direct_from_table_still_wins_with_moderate_lexical_weight() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // "orders" matches the FROM clause
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             embedding: unit_vec(3),
         },
@@ -117,8 +85,8 @@ fn test_direct_from_table_still_wins_with_moderate_lexical_weight() {
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "products",
             embedding: blend_vec(0, 1, 0.3),
         },
@@ -137,7 +105,7 @@ fn test_direct_from_table_still_wins_with_moderate_lexical_weight() {
     let results = multi_query_search_configured(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vectors,
         },
@@ -150,7 +118,9 @@ fn test_direct_from_table_still_wins_with_moderate_lexical_weight() {
     // Its cosine score is ~0 (orthogonal), so total ~1.0.
     // "products" cosine is moderate, ~0.6, no lexical boost.
     // So "orders" should beat "products" with high λ.
-    let orders_idx = results.iter().position(|r| r.table_name == "orders");
+    let orders_idx = results
+        .iter()
+        .position(|result| result.table_name == "orders");
     assert!(orders_idx.is_some(), "orders should be in results");
     assert_eq!(
         results[0].table_name, "orders",
@@ -160,14 +130,14 @@ fn test_direct_from_table_still_wins_with_moderate_lexical_weight() {
 
 #[test]
 fn test_blended_score_is_additive_not_overwriting() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // "users" has high cosine AND high lexical
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "users",
             embedding: unit_vec(0),
         },
@@ -176,8 +146,8 @@ fn test_blended_score_is_additive_not_overwriting() {
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "orders",
             embedding: blend_vec(0, 1, 0.95),
         },
@@ -196,7 +166,7 @@ fn test_blended_score_is_additive_not_overwriting() {
     let results = multi_query_search_configured(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vectors,
         },
@@ -214,14 +184,14 @@ fn test_blended_score_is_additive_not_overwriting() {
 
 #[test]
 fn test_lexical_weight_zero_means_pure_cosine() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // "users" has poor cosine but perfect lexical match
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "users",
             embedding: unit_vec(3),
         },
@@ -230,8 +200,8 @@ fn test_lexical_weight_zero_means_pure_cosine() {
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
-            db_name: "testdb",
+            connection_id: DEFAULT_CONNECTION_ID,
+            db_name: DEFAULT_DATABASE,
             table_name: "accounts",
             embedding: unit_vec(0),
         },
@@ -250,7 +220,7 @@ fn test_lexical_weight_zero_means_pure_cosine() {
     let results = multi_query_search_configured(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &query_texts,
             query_vectors: &query_vectors,
         },

@@ -4,6 +4,7 @@
 //! INSERT batching, value escaping) and the command-level progress tracking.
 
 use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
 
 use sqllumen_lib::export::sql_dump::{self, DumpOptions, INSERT_BATCH_SIZE, SqlDumpValue};
 use sqllumen_lib::state::{DumpJobProgress, DumpJobStatus};
@@ -40,13 +41,10 @@ fn test_write_footer_restores_settings() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_dump_whose_connection_fails_ends_failed() {
+    use crate::common::job_polling::wait_for_dump;
     use sqllumen_lib::commands::sql_dump::{
-        DumpObjectType, DumpTableEntry, StartDumpInput, get_dump_progress_impl, start_sql_dump_impl,
+        DumpObjectType, DumpTableEntry, StartDumpInput, start_sql_dump_impl,
     };
-    use std::time::{Duration, Instant};
-
-    const JOB_DEADLINE: Duration = Duration::from_secs(1);
-    const JOB_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
     let state = common::test_app_state();
     let dir = tempfile::tempdir().expect("temp dir");
@@ -72,12 +70,7 @@ async fn a_dump_whose_connection_fails_ends_failed() {
     let job_id = start_sql_dump_impl(&state, input, pool)
         .await
         .expect("the job id is returned before any connection is made");
-    let deadline = Instant::now() + JOB_DEADLINE;
-    let mut progress = get_dump_progress_impl(&state, &job_id).expect("job exists");
-    while progress.status == DumpJobStatus::Running && Instant::now() < deadline {
-        tokio::time::sleep(JOB_POLL_INTERVAL).await;
-        progress = get_dump_progress_impl(&state, &job_id).expect("job exists");
-    }
+    let progress = wait_for_dump(&state, &job_id).await;
 
     assert_eq!(progress.status, DumpJobStatus::Failed);
     assert!(progress.error_message.is_some());
@@ -279,7 +272,7 @@ fn test_write_data_inserts_batching() {
     // Create more than INSERT_BATCH_SIZE rows
     let row_count = INSERT_BATCH_SIZE + 5;
     let rows: Vec<Vec<SqlDumpValue>> = (0..row_count)
-        .map(|i| vec![SqlDumpValue::Int(i as i64)])
+        .map(|index| vec![SqlDumpValue::Int(index as i64)])
         .collect();
 
     let count = sql_dump::write_data_inserts(
@@ -585,7 +578,7 @@ fn test_exportable_database_serde() {
 #[test]
 fn test_start_dump_input_serde_with_object_entries() {
     let input_json = serde_json::json!({
-        "connectionId": "conn-1",
+        "connectionId": DEFAULT_CONNECTION_ID,
         "filePath": "/tmp/dump.sql",
         "databases": ["db1"],
         "tables": {
@@ -606,7 +599,7 @@ fn test_start_dump_input_serde_with_object_entries() {
     let input: sqllumen_lib::commands::sql_dump::StartDumpInput =
         serde_json::from_value(input_json).expect("deserialize StartDumpInput");
 
-    assert_eq!(input.connection_id, "conn-1");
+    assert_eq!(input.connection_id, DEFAULT_CONNECTION_ID);
     assert_eq!(input.file_path, "/tmp/dump.sql");
     assert_eq!(input.databases, vec!["db1"]);
 
@@ -628,7 +621,7 @@ fn test_start_dump_input_serde_with_object_entries() {
 #[test]
 fn test_start_dump_input_invalid_object_type_rejected() {
     let input_json = serde_json::json!({
-        "connectionId": "conn-1",
+        "connectionId": DEFAULT_CONNECTION_ID,
         "filePath": "/tmp/dump.sql",
         "databases": ["db1"],
         "tables": {
@@ -1187,7 +1180,7 @@ fn test_dump_job_progress_with_error() {
 #[test]
 fn test_start_dump_input_empty_tables_is_no_work() {
     let input_json = serde_json::json!({
-        "connectionId": "conn-1",
+        "connectionId": DEFAULT_CONNECTION_ID,
         "filePath": "/tmp/dump.sql",
         "databases": ["db1", "db2"],
         "tables": {},
@@ -1212,7 +1205,7 @@ fn test_start_dump_input_empty_tables_is_no_work() {
     let total_objects: usize = input
         .databases
         .iter()
-        .map(|db| input.tables.get(db).map(|t| t.len()).unwrap_or(0))
+        .map(|db| input.tables.get(db).map(|tables| tables.len()).unwrap_or(0))
         .sum();
     assert_eq!(total_objects, 0);
 }

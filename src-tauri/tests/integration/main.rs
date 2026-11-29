@@ -1,3 +1,5 @@
+#![warn(clippy::min_ident_chars)]
+
 #[path = "../common/mod.rs"]
 mod common;
 

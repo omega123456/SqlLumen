@@ -6,8 +6,6 @@
 //! Everything here is pure cache logic, so it runs (and counts) in coverage
 //! builds. The live-MySQL ceiling cases live in `result_row_ceiling_integration`.
 
-#[cfg(coverage)]
-use sqllumen_lib::mysql::pool::SslSettings;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -32,32 +30,18 @@ use sqllumen_lib::mysql::result_view::{
 use sqllumen_lib::state::AppState;
 
 use crate::common;
+use crate::common::column_meta;
 
 const CONN: &str = "c1";
 const TAB: &str = "t1";
 const QID: &str = "q1";
-
-fn col(name: &str, data_type: &str) -> ColumnMeta {
-    ColumnMeta {
-        name: name.to_string(),
-        data_type: data_type.to_string(),
-    }
-}
 
 fn spec(value: Value) -> ResultViewSpec {
     serde_json::from_value(value).expect("valid view spec")
 }
 
 fn stored(columns: Vec<ColumnMeta>, rows: Vec<Vec<Value>>) -> StoredResult {
-    StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-        query_id: QID.to_string(),
-        columns,
-        rows: common::shared_rows(rows),
-        execution_time_ms: 1,
-        total_time_ms: 1,
-        affected_rows: 0,
-        auto_limit_applied: false,
-    })
+    crate::common::stored_result(QID, columns, rows)
 }
 
 fn insert_slot(state: &AppState, result: StoredResult) {
@@ -120,9 +104,9 @@ fn noop_slot_write(
 fn people_result() -> StoredResult {
     stored(
         vec![
-            col("id", "INT"),
-            col("name", "VARCHAR"),
-            col("score", "INT"),
+            column_meta("id", "INT"),
+            column_meta("name", "VARCHAR"),
+            column_meta("score", "INT"),
         ],
         vec![
             vec![json!(1), json!("Charlie"), json!(30)],
@@ -152,7 +136,7 @@ fn set_view(state: &AppState, base: u64, value: Value) -> Result<Vec<u32>, Strin
             view_spec: spec(value),
         },
     )
-    .map(|r| r.first_window.base_indices)
+    .map(|result| result.first_window.base_indices)
 }
 
 fn slot(state: &AppState) -> StoredResult {
@@ -254,7 +238,7 @@ fn sort_mixed_types_and_empty_results() {
     let state = common::test_app_state();
     insert(
         &state,
-        vec![col("v", "VARCHAR")],
+        vec![column_meta("v", "VARCHAR")],
         vec![vec![json!("b")], vec![json!(1)], vec![json!("a")]],
     );
     let order = set_view(
@@ -266,7 +250,7 @@ fn sort_mixed_types_and_empty_results() {
     assert_eq!(order.len(), 3);
 
     let empty = common::test_app_state();
-    insert(&empty, vec![col("v", "INT")], vec![]);
+    insert(&empty, vec![column_meta("v", "INT")], vec![]);
     let order = set_view(
         &empty,
         1,
@@ -414,7 +398,7 @@ fn filter_like_is_case_insensitive_escapes_literals_and_crosses_newlines() {
     let state = common::test_app_state();
     insert(
         &state,
-        vec![col("note", "TEXT")],
+        vec![column_meta("note", "TEXT")],
         vec![
             vec![json!("line one\nline two")],
             vec![json!("a.c")],
@@ -476,7 +460,10 @@ fn filter_normalizes_tinyint_columns_to_zero_and_one() {
     let state = common::test_app_state();
     insert(
         &state,
-        vec![col("flag", "TINYINT"), col("raw", "VARCHAR")],
+        vec![
+            column_meta("flag", "TINYINT"),
+            column_meta("raw", "VARCHAR"),
+        ],
         vec![
             vec![json!(true), json!(true)],
             vec![json!("\u{1}"), json!("\u{1}")],
@@ -564,7 +551,7 @@ fn comparison_filters_follow_js_coercion_for_cells_and_conditions() {
     let state = common::test_app_state();
     insert(
         &state,
-        vec![col("v", "JSON")],
+        vec![column_meta("v", "JSON")],
         vec![
             vec![json!("0x10")],
             vec![json!([5])],
@@ -601,7 +588,7 @@ fn string_comparisons_use_utf16_code_unit_order_like_javascript() {
     let state = common::test_app_state();
     insert(
         &state,
-        vec![col("s", "VARCHAR")],
+        vec![column_meta("s", "VARCHAR")],
         vec![vec![json!("\u{FF61}")], vec![json!("\u{1F600}")]],
     );
     // In UTF-16, U+FF61 (0xFF61) sorts after the surrogate pair (0xD83D …),
@@ -621,8 +608,8 @@ fn numbered(count: usize) -> AppState {
     let state = common::test_app_state();
     insert(
         &state,
-        vec![col("n", "INT")],
-        (0..count).map(|i| vec![json!(i)]).collect(),
+        vec![column_meta("n", "INT")],
+        (0..count).map(|index| vec![json!(index)]).collect(),
     );
     state
 }
@@ -1139,7 +1126,7 @@ fn slot_modifier_reports_every_refusal_and_leaves_the_cache_unchanged_on_error()
 #[tokio::test]
 async fn initial_view_spec_presorts_prefilters_and_drops_unknown_columns() {
     let base = stored(
-        vec![col("id", "INT"), col("name", "VARCHAR")],
+        vec![column_meta("id", "INT"), column_meta("name", "VARCHAR")],
         vec![
             vec![json!(1), json!("a")],
             vec![json!(2), json!("b")],
@@ -1186,7 +1173,7 @@ async fn initial_view_spec_presorts_prefilters_and_drops_unknown_columns() {
 
 #[test]
 fn strict_spec_resolution_reports_unknown_operators() {
-    let columns = vec![col("id", "INT")];
+    let columns = vec![column_meta("id", "INT")];
     let err = resolve_spec(
         &spec(json!({ "filters": [{ "column": "id", "operator": "<>", "value": "1" }] })),
         &columns,
@@ -1208,8 +1195,8 @@ fn strict_spec_resolution_reports_unknown_operators() {
 #[test]
 fn result_items_carry_window_metadata_and_never_the_full_result() {
     let mut result = stored(
-        vec![col("id", "INT")],
-        (0..1_500).map(|i| vec![json!(i)]).collect(),
+        vec![column_meta("id", "INT")],
+        (0..1_500).map(|index| vec![json!(index)]).collect(),
     );
     result.truncated = true;
     result.row_ceiling = 1_500;
@@ -1262,7 +1249,9 @@ fn first_window_payload_for_100k_by_10_is_under_200_kb() {
         json!("GB"),
     ]);
     let rows: Vec<SharedRow> = (0..100_000).map(|_| Arc::clone(&row)).collect();
-    let columns = (0..10).map(|i| col(&format!("c{i}"), "VARCHAR")).collect();
+    let columns = (0..10)
+        .map(|index| column_meta(&format!("c{index}"), "VARCHAR"))
+        .collect();
     let result = StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
         query_id: QID.to_string(),
         columns,
@@ -1289,8 +1278,8 @@ fn first_window_payload_for_100k_by_10_is_under_200_kb() {
 #[test]
 fn spill_serialization_round_trips_the_view_and_rerun_context() {
     let mut result = stored(
-        vec![col("id", "INT")],
-        (0..5).map(|i| vec![json!(i)]).collect(),
+        vec![column_meta("id", "INT")],
+        (0..5).map(|index| vec![json!(index)]).collect(),
     );
     result.view = Some(Arc::new(vec![4, 2, 0]));
     result.view_spec = spec(json!({
@@ -1428,38 +1417,18 @@ fn startup_helper_reads_clamps_and_defaults_results_max_rows() {
 #[cfg(coverage)]
 mod coverage_stubs {
     use super::*;
+    use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::mysql::query_executor::{
         execute_call_query_impl, execute_multi_query_impl, execute_query_impl,
         reexecute_single_result_impl,
     };
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-    use tokio_util::sync::CancellationToken;
 
     fn register(state: &AppState) {
-        let pool = crate::common::mock_session::unreachable_pool();
-        state.registry.insert(
-            CONN.to_string(),
-            RegistryEntry {
-                pool,
-                session_id: CONN.to_string(),
-                profile_id: "p".to_string(),
-                status: ConnectionStatus::Connected,
-                server_version: "8.0".to_string(),
-                cancellation_token: CancellationToken::new(),
-                connection_params: StoredConnectionParams {
-                    profile_id: "p".to_string(),
-                    host: "127.0.0.1".to_string(),
-                    port: 13306,
-                    username: "dummy".to_string(),
-                    has_password: false,
-                    keychain_ref: None,
-                    default_database: None,
-                    ssl: SslSettings::default(),
-                    connect_timeout_secs: 10,
-                    keepalive_interval_secs: 0,
-                    session_password: None,
-                },
-                read_only: false,
+        register_unreachable_session(
+            state,
+            MockSession {
+                profile_id: "p",
+                ..MockSession::new(CONN)
             },
         );
     }
@@ -1532,7 +1501,7 @@ mod coverage_stubs {
         register(&state);
         insert(
             &state,
-            vec![col("id", "INT")],
+            vec![column_meta("id", "INT")],
             (0..5).map(|i| vec![json!(i)]).collect(),
         );
 

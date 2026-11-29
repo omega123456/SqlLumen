@@ -1,5 +1,7 @@
 //! Health monitor helpers: backoff schedule, cancellation token behavior, status payload JSON.
 
+#[cfg(coverage)]
+use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::test_app_state;
 #[cfg(any(test, feature = "test-utils"))]
 use sqllumen_lib::mysql::health::attempt_reconnect_once_for_test;
@@ -158,7 +160,7 @@ fn test_spawn_health_monitor_coverage_stub_returns_live_token() {
         .build(mock_context(noop_assets()))
         .expect("should build mock app");
 
-    let token = spawn_health_monitor("conn-1".to_string(), 15, app.handle().clone());
+    let token = spawn_health_monitor(DEFAULT_CONNECTION_ID.to_string(), 15, app.handle().clone());
     assert!(!token.is_cancelled(), "stub should return a live token");
 
     token.cancel();

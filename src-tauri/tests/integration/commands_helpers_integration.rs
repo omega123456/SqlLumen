@@ -1,38 +1,12 @@
 use crate::common;
-use sqllumen_lib::mysql::pool::SslSettings;
+use crate::common::mock_session::{MockSession, register_unreachable_session};
 
 use sqllumen_lib::commands::helpers::resolve_session_profile;
-use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-use tokio_util::sync::CancellationToken;
-
-fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::unreachable_pool()
-}
-
-fn dummy_stored_params() -> StoredConnectionParams {
-    StoredConnectionParams {
-        profile_id: "profile-registry".to_string(),
-        host: "127.0.0.1".to_string(),
-        port: 13306,
-        username: "dummy".to_string(),
-        has_password: false,
-        keychain_ref: None,
-        default_database: None,
-        ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 60,
-        session_password: None,
-    }
-}
 
 #[test]
 fn resolve_session_profile_returns_mapping_from_session_profile_map() {
     let state = common::test_app_state();
-    state
-        .session_profile_map
-        .lock()
-        .expect("session_profile_map lock")
-        .insert("sess-1".to_string(), "profile-1".to_string());
+    common::map_session(&state, "sess-1", "profile-1");
 
     let resolved = resolve_session_profile(&state, "sess-1").expect("profile should resolve");
     assert_eq!(resolved, "profile-1");
@@ -51,17 +25,11 @@ fn resolve_session_profile_returns_not_found_when_session_missing() {
 #[tokio::test]
 async fn resolve_session_profile_falls_back_to_registry_profile_id() {
     let state = common::test_app_state();
-    state.registry.insert(
-        "sess-2".to_string(),
-        RegistryEntry {
-            pool: dummy_lazy_pool(),
-            session_id: "sess-2".to_string(),
-            profile_id: "profile-from-registry".to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(),
-            read_only: false,
+    register_unreachable_session(
+        &state,
+        MockSession {
+            profile_id: "profile-from-registry",
+            ..MockSession::new("sess-2")
         },
     );
 
@@ -72,36 +40,16 @@ async fn resolve_session_profile_falls_back_to_registry_profile_id() {
 #[tokio::test]
 async fn resolve_session_profile_ignores_poisoned_map_and_falls_back_to_registry() {
     let state = common::test_app_state();
-    state.registry.insert(
-        "sess-3".to_string(),
-        RegistryEntry {
-            pool: dummy_lazy_pool(),
-            session_id: "sess-3".to_string(),
-            profile_id: "profile-after-poison".to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(),
-            read_only: false,
+    register_unreachable_session(
+        &state,
+        MockSession {
+            profile_id: "profile-after-poison",
+            ..MockSession::new("sess-3")
         },
     );
 
-    poison_session_profile_map(&state);
+    common::poison_mutex(&state.session_profile_map);
 
     let resolved = resolve_session_profile(&state, "sess-3").expect("profile should resolve");
     assert_eq!(resolved, "profile-after-poison");
-}
-
-fn poison_session_profile_map(state: &sqllumen_lib::state::AppState) {
-    std::thread::scope(|scope| {
-        let map = &state.session_profile_map;
-        let handle = scope.spawn(move || {
-            let _guard = map.lock().expect("poison lock should succeed");
-            panic!("poison session_profile_map");
-        });
-        assert!(
-            handle.join().is_err(),
-            "thread should panic to poison mutex"
-        );
-    });
 }

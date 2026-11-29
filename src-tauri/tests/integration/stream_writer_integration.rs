@@ -360,7 +360,7 @@ fn sheet_cells(path: &Path) -> BTreeMap<String, (String, String, String)> {
             regex::Regex::new(r"(?s)<si><t[^>]*>(.*?)</t></si>")
                 .expect("regex")
                 .captures_iter(&xml)
-                .map(|c| c[1].to_string())
+                .map(|captures| captures[1].to_string())
                 .collect()
         })
         .unwrap_or_default();
@@ -374,15 +374,15 @@ fn sheet_cells(path: &Path) -> BTreeMap<String, (String, String, String)> {
     let xml = sheet_xml(path);
     cell_re
         .captures_iter(&xml)
-        .map(|c| {
-            let attrs = &c[2];
-            let body = &c[3];
+        .map(|captures| {
+            let attrs = &captures[2];
+            let body = &captures[3];
             let kind = type_re
                 .captures(attrs)
-                .map_or("n".to_string(), |t| t[1].to_string());
+                .map_or("n".to_string(), |captures| captures[1].to_string());
             let style = style_re
                 .captures(attrs)
-                .map_or(String::new(), |s| s[1].to_string());
+                .map_or(String::new(), |captures| captures[1].to_string());
             let (kind, value) = match kind.as_str() {
                 "s" => {
                     let index: usize = value_re.captures(body).expect("v")[1].parse().expect("idx");
@@ -397,7 +397,7 @@ fn sheet_cells(path: &Path) -> BTreeMap<String, (String, String, String)> {
                     value_re.captures(body).expect("v")[1].to_string(),
                 ),
             };
-            (c[1].to_string(), (kind, value, style))
+            (captures[1].to_string(), (kind, value, style))
         })
         .collect()
 }
@@ -411,17 +411,17 @@ fn cols_section(path: &Path) -> String {
 
 fn flat_rows(count: usize) -> Vec<Vec<Value>> {
     (0..count)
-        .map(|i| {
+        .map(|index| {
             vec![
-                json!(i),
-                json!(format!("name-{i}")),
-                json!(i % 2 == 0),
-                if i % 3 == 0 {
+                json!(index),
+                json!(format!("name-{index}")),
+                json!(index % 2 == 0),
+                if index % 3 == 0 {
                     Value::Null
                 } else {
-                    json!(i as f64 / 4.0)
+                    json!(index as f64 / 4.0)
                 },
-                json!({"i": i}),
+                json!({"i": index}),
             ]
         })
         .collect()
@@ -457,7 +457,9 @@ fn xlsx_stream_has_the_slice_writers_cells_bold_header_and_freeze_pane() {
     let strip_style = |cells: &BTreeMap<String, (String, String, String)>| {
         cells
             .iter()
-            .map(|(r, (k, v, _))| (r.clone(), (k.clone(), v.clone())))
+            .map(|(cell_reference, (key, value, _))| {
+                (cell_reference.clone(), (key.clone(), value.clone()))
+            })
             .collect::<BTreeMap<_, _>>()
     };
     assert_eq!(strip_style(&stream_cells), strip_style(&slice_cells));
@@ -611,8 +613,9 @@ fn xlsx_stream_stops_at_the_sheet_row_limit_and_reports_it() {
         let cells = sheet_cells(&path);
         let max_row = cells
             .keys()
-            .map(|r| {
-                r.trim_start_matches(char::is_alphabetic)
+            .map(|cell_reference| {
+                cell_reference
+                    .trim_start_matches(char::is_alphabetic)
                     .parse::<u32>()
                     .expect("row")
             })

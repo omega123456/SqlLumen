@@ -8,6 +8,7 @@
 //! helpers cannot observe cascade.
 
 use crate::common;
+use crate::common::table_exists;
 use sqllumen_lib::db::ssl_mode::SslMode;
 
 use rusqlite::{Connection, params};
@@ -118,7 +119,7 @@ fn child_row_count(conn: &Connection, table: &str, id: &str) -> i64 {
         params![id],
         |row| row.get(0),
     )
-    .unwrap_or_else(|e| panic!("count {table}: {e}"))
+    .unwrap_or_else(|error| panic!("count {table}: {error}"))
 }
 
 /// All eight cascade-managed table names.
@@ -132,17 +133,6 @@ const CASCADE_TABLES: &[&str] = &[
     "query_history",
     "favorites",
 ];
-
-/// Whether a table with `name` currently exists in the schema.
-fn table_exists(conn: &Connection, name: &str) -> bool {
-    conn.query_row(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table','virtual') AND name = ?1",
-        params![name],
-        |row| row.get::<_, i64>(0),
-    )
-    .map(|count| count > 0)
-    .unwrap_or(false)
-}
 
 #[test]
 fn test_delete_connection_cascades_all_eight_tables() {

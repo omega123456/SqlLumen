@@ -2,14 +2,18 @@
 //!
 //! Tests the parsing and reordering logic without a real LLM endpoint.
 
+use crate::common::DEFAULT_DATABASE;
+use crate::common::mock_http::{json_response, post_route};
 use sqllumen_lib::schema_index::rerank::{parse_rerank_response, reorder_by_ids};
 use sqllumen_lib::schema_index::search::SearchResult;
+use wiremock::MockServer;
+use wiremock::matchers::body_partial_json;
 
 fn make_result(chunk_id: i64, table_name: &str, score: f64) -> SearchResult {
     SearchResult {
         chunk_id,
         chunk_key: format!("table:testdb.{table_name}"),
-        db_name: "testdb".to_string(),
+        db_name: DEFAULT_DATABASE.to_string(),
         table_name: table_name.to_string(),
         chunk_type: "table".to_string(),
         ddl_text: format!("CREATE TABLE `{table_name}` (id INT)"),
@@ -94,19 +98,15 @@ async fn test_rerank_invalid_endpoint_fallback() {
 
 #[tokio::test]
 async fn test_rerank_disables_reasoning_on_request() {
-    use wiremock::matchers::{body_partial_json, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/chat/completions"))
+    post_route("/chat/completions")
         .and(body_partial_json(serde_json::json!({
             "reasoning_effort": "none",
             "enable_thinking": false,
             "chat_template_kwargs": { "enable_thinking": false }
         })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        .respond_with(json_response(serde_json::json!({
             "choices": [{
                 "message": {
                     "content": "{\"ranked\":[2,1]}"
@@ -141,7 +141,11 @@ async fn test_rerank_disables_reasoning_on_request() {
     assert!(!requests.is_empty());
     let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
     let messages = body["messages"].as_array().unwrap();
-    let last_user = messages.iter().rev().find(|m| m["role"] == "user").unwrap();
+    let last_user = messages
+        .iter()
+        .rev()
+        .find(|message| message["role"] == "user")
+        .unwrap();
     let user_content = last_user["content"].as_str().unwrap();
     assert!(
         user_content.ends_with("/no_think"),
@@ -151,8 +155,8 @@ async fn test_rerank_disables_reasoning_on_request() {
 
 #[test]
 fn test_search_result_clone_and_fields() {
-    let r = make_result(42, "users", 0.95);
-    let cloned = r.clone();
+    let result = make_result(42, "users", 0.95);
+    let cloned = result.clone();
     assert_eq!(cloned.chunk_id, 42);
     assert_eq!(cloned.table_name, "users");
     assert_eq!(cloned.score, 0.95);
@@ -272,10 +276,10 @@ async fn test_rerank_with_long_ddl_truncation() {
         .build()
         .unwrap();
 
-    let mut r = make_result(1, "users", 0.9);
-    r.ddl_text = "x".repeat(500); // longer than 200 chars
+    let mut result = make_result(1, "users", 0.9);
+    result.ddl_text = "x".repeat(500); // longer than 200 chars
 
-    let candidates = vec![r, make_result(2, "orders", 0.8)];
+    let candidates = vec![result, make_result(2, "orders", 0.8)];
 
     let results = sqllumen_lib::schema_index::rerank::rerank_with_llm(
         &client,

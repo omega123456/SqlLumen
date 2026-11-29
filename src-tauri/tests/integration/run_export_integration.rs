@@ -19,17 +19,11 @@ use sqllumen_lib::mysql::query_executor::{
 use sqllumen_lib::mysql::session::TabRun;
 use sqllumen_lib::state::AppState;
 
+use crate::common::column_meta;
 use crate::common::test_app_state;
 
 const CONNECTION: &str = "run-conn";
 const TAB: &str = "run-tab";
-
-fn column(name: &str, data_type: &str) -> ColumnMeta {
-    ColumnMeta {
-        name: name.to_string(),
-        data_type: data_type.to_string(),
-    }
-}
 
 fn start_request(statements: &[&str]) -> StartRunExportRequest {
     StartRunExportRequest {
@@ -135,9 +129,9 @@ fn a_complete_run_writes_every_row_names_call_sets_and_reports_file_row_counts()
         .expect("a run");
     let session = claim.session();
     let user_columns = vec![
-        column("id", "INT"),
-        column("note", "VARCHAR"),
-        column("token", "VARBINARY"),
+        column_meta("id", "INT"),
+        column_meta("note", "VARCHAR"),
+        column_meta("token", "VARBINARY"),
     ];
 
     session.begin_statement(0);
@@ -156,12 +150,12 @@ fn a_complete_run_writes_every_row_names_call_sets_and_reports_file_row_counts()
     session.close_result(true);
     session.begin_statement(1);
     session
-        .open_result(Some(1), &[column("a", "INT")])
+        .open_result(Some(1), &[column_meta("a", "INT")])
         .expect("open set 1");
     session.write_row(&[json!(1)]).expect("write");
     session.close_result(true);
     session
-        .open_result(Some(2), &[column("b", "INT")])
+        .open_result(Some(2), &[column_meta("b", "INT")])
         .expect("open set 2");
     session.close_result(true);
     let progress = get_run_export_progress_impl(&state, &started.run_id).expect("progress");
@@ -169,8 +163,8 @@ fn a_complete_run_writes_every_row_names_call_sets_and_reports_file_row_counts()
     assert!(progress.bytes_written > 0);
     let results = vec![
         executed(0, user_columns.clone()),
-        executed(1, vec![column("a", "INT")]),
-        executed(1, vec![column("b", "INT")]),
+        executed(1, vec![column_meta("a", "INT")]),
+        executed(1, vec![column_meta("b", "INT")]),
     ];
 
     let summary = claim.finish(&RunFinish {
@@ -221,7 +215,7 @@ fn a_cancelled_run_keeps_the_partial_file_and_says_where_it_stopped() {
     let session = claim.session();
     session.begin_statement(0);
     session
-        .open_result(None, &[column("n", "BIGINT")])
+        .open_result(None, &[column_meta("n", "BIGINT")])
         .expect("open");
     session.write_row(&[json!(1)]).expect("write");
     session.write_row(&[json!(2)]).expect("write");
@@ -340,7 +334,7 @@ fn a_write_failure_names_the_file_and_an_unwritable_run_file_fails_the_run() {
     };
 
     let error = files
-        .open_result(key, &[column("n", "INT")])
+        .open_result(key, &[column_meta("n", "INT")])
         .expect_err("folder is missing");
 
     assert!(
@@ -365,7 +359,7 @@ fn a_write_failure_names_the_file_and_an_unwritable_run_file_fails_the_run() {
     claim.session().begin_statement(0);
     let open_error = claim
         .session()
-        .open_result(None, &[column("n", "INT")])
+        .open_result(None, &[column_meta("n", "INT")])
         .expect_err("run folder is gone");
     assert!(open_error.starts_with("Couldn't write result-1.csv"));
 
@@ -477,27 +471,13 @@ async fn execute_owned(
 }
 
 #[cfg(not(coverage))]
-async fn wait_until_query_runs(state: &AppState, connection_id: &str) {
-    use std::time::{Duration, Instant};
-    let key = (
-        connection_id.to_string(),
-        crate::common::editor_session_fixtures::EDITOR_TAB.to_string(),
-    );
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while !state.running_queries.read().await.contains_key(&key) {
-        assert!(Instant::now() < deadline, "query never started");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-}
-
-#[cfg(not(coverage))]
 mod against_mock_server {
+    use crate::common::tauri_ipc::{open_profile_session, save_input};
     use std::sync::Arc;
     use std::time::Duration;
 
     use opensrv_mysql::ErrorKind;
-    use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
-    use sqllumen_lib::commands::mysql::open_connection_impl;
+    use sqllumen_lib::commands::connections::SaveConnectionInput;
     use sqllumen_lib::commands::requests::ConnectionTabRequest;
     use sqllumen_lib::export::run_export::{
         RunExportOptions, RunExportStart, RunOutcome, StartRunExportRequest, start_run_export_impl,
@@ -507,7 +487,8 @@ mod against_mock_server {
     };
     use sqllumen_lib::state::AppState;
 
-    use super::{execute_owned, read, run_folder, wait_until_query_runs};
+    use super::{execute_owned, read, run_folder};
+    use crate::common::editor_session_fixtures::wait_until_query_runs;
     use crate::common::editor_session_fixtures::{
         EDITOR_TAB, database_step, n_column, n_row, n_stream, single_row_step,
     };
@@ -523,32 +504,11 @@ mod against_mock_server {
     const CEILING: usize = 5;
 
     async fn open_mock_connection(state: &AppState, port: u16) -> String {
-        let profile_id = save_connection_impl(
-            state,
-            SaveConnectionInput {
-                name: "Run export mock".to_string(),
-                host: "127.0.0.1".to_string(),
-                port: i64::from(port),
-                username: "root".to_string(),
-                password: None,
-                default_database: Some("shop".to_string()),
-                ssl_mode: sqllumen_lib::db::ssl_mode::SslMode::Disabled,
-                ssl_ca_path: None,
-                ssl_cert_path: None,
-                ssl_key_path: None,
-                color: None,
-                group_id: None,
-                read_only: false,
-                sort_order: 0,
-                connect_timeout_secs: Some(2),
-                keepalive_interval_secs: Some(0),
-            },
-        )
-        .expect("save connection");
-        open_connection_impl(state, crate::common::open_payload(&profile_id))
-            .await
-            .expect("open connection")
-            .session_id
+        let input = SaveConnectionInput {
+            default_database: Some("shop".to_string()),
+            ..save_input(port)
+        };
+        open_profile_session(state, input).await
     }
 
     struct MockRun {

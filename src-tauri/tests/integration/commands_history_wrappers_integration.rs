@@ -1,4 +1,6 @@
 use crate::common;
+use crate::common::editor_session_fixtures::EDITOR_TAB;
+use crate::common::mock_session::{MockSession, register_unreachable_session};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use sqllumen_lib::commands::ai_memory::{reembed_all_scopes, search_session_memories};
@@ -9,49 +11,23 @@ use sqllumen_lib::commands::table_data::{
     delete_table_row_with_history, export_table_data_with_history, fetch_blob_value_on_connection,
     fetch_table_rows, insert_table_row_with_history, update_table_row_with_history,
 };
-use sqllumen_lib::mysql::pool::SslSettings;
-use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
 use sqllumen_lib::state::AppState;
 use std::sync::{Arc, Mutex};
-use tokio_util::sync::CancellationToken;
 
 const SESSION_ID: &str = "history-session";
 const PROFILE_ID: &str = "history-profile";
 const MISSING_SESSION_ID: &str = "missing";
-const UNREACHABLE_MYSQL_PORT: u16 = 13306;
-
-fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::unreachable_pool()
-}
-
-fn dummy_stored_params() -> StoredConnectionParams {
-    StoredConnectionParams {
-        profile_id: PROFILE_ID.to_string(),
-        host: "127.0.0.1".to_string(),
-        port: UNREACHABLE_MYSQL_PORT,
-        username: "dummy".to_string(),
-        has_password: true,
-        keychain_ref: Some("dummy".to_string()),
-        default_database: Some("app".to_string()),
-        ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 60,
-        session_password: None,
-    }
-}
 
 fn register_session(state: &AppState, read_only: bool) {
-    let entry = RegistryEntry {
-        pool: dummy_lazy_pool(),
-        session_id: SESSION_ID.to_string(),
-        profile_id: PROFILE_ID.to_string(),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
-        cancellation_token: CancellationToken::new(),
-        connection_params: dummy_stored_params(),
-        read_only,
-    };
-    state.registry.insert(SESSION_ID.to_string(), entry);
+    register_unreachable_session(
+        state,
+        MockSession {
+            profile_id: PROFILE_ID,
+            default_database: Some("app"),
+            read_only,
+            ..MockSession::new(SESSION_ID)
+        },
+    );
 }
 
 fn read_only_state() -> AppState {
@@ -102,7 +78,7 @@ fn delete_row_request(session_id: &str) -> serde_json::Value {
 fn fetch_page_request(session_id: &str, page_size: u32) -> serde_json::Value {
     json!({
         "connectionId": session_id,
-        "tabId": "tab-1",
+        "tabId": EDITOR_TAB,
         "database": "app",
         "table": "users",
         "page": 1,
@@ -255,6 +231,7 @@ async fn reembed_all_scopes_reports_progress_for_an_empty_store() {
 #[cfg(coverage)]
 mod coverage_stubs {
     use super::*;
+    use crate::common::polling::{BACKGROUND_WORK_DEADLINE, wait_until};
     use sqllumen_lib::commands::object_editor::{
         drop_object_with_history, get_object_body_with_history, save_object_with_history,
     };
@@ -266,10 +243,6 @@ mod coverage_stubs {
     use sqllumen_lib::commands::table_designer::{
         apply_table_ddl_with_history, load_table_for_designer_with_history,
     };
-    use std::time::Duration;
-
-    const HISTORY_POLL_ATTEMPTS: usize = 100;
-    const HISTORY_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
     fn writable_state() -> AppState {
         let state = common::test_app_state();
@@ -284,13 +257,11 @@ mod coverage_stubs {
     }
 
     async fn wait_for_history_rows(state: &AppState, expected_rows: i64) {
-        for _ in 0..HISTORY_POLL_ATTEMPTS {
-            if logged_history_count(state) >= expected_rows {
-                return;
-            }
-            tokio::time::sleep(HISTORY_POLL_INTERVAL).await;
-        }
-        panic!("expected {expected_rows} history rows");
+        let logged = wait_until(BACKGROUND_WORK_DEADLINE, || {
+            logged_history_count(state) >= expected_rows
+        })
+        .await;
+        assert!(logged, "expected {expected_rows} history rows");
     }
 
     #[tokio::test]

@@ -21,9 +21,7 @@ use sqllumen_lib::export::result_export::{
     wait_for_cancel_kills,
 };
 use sqllumen_lib::export::stream_writer::RowWrite;
-use sqllumen_lib::mysql::query_executor::{
-    ColumnMeta, FullExportBlockedReason, RunDatabase, StoredResult,
-};
+use sqllumen_lib::mysql::query_executor::{FullExportBlockedReason, RunDatabase, StoredResult};
 use sqllumen_lib::mysql::result_view::{RESULTS_EXPIRED_MESSAGE, STALE_QUERY_MESSAGE};
 use sqllumen_lib::state::{AppState, ResultExportStatus};
 
@@ -35,18 +33,11 @@ const TAB: &str = "tab-export";
 const QID: &str = "query-export";
 
 fn truncated_result() -> StoredResult {
-    let mut stored = StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-        query_id: QID.to_string(),
-        columns: vec![ColumnMeta {
-            name: "n".to_string(),
-            data_type: "BIGINT".to_string(),
-        }],
-        rows: common::shared_rows(vec![vec![json!(1)], vec![json!(2)]]),
-        execution_time_ms: 1,
-        total_time_ms: 2,
-        affected_rows: 0,
-        auto_limit_applied: false,
-    });
+    let mut stored = crate::common::stored_result(
+        QID,
+        vec![crate::common::column_meta("n", "BIGINT")],
+        vec![vec![json!(1)], vec![json!(2)]],
+    );
     stored.truncated = true;
     stored.row_ceiling = 2;
     stored.source_sql = "SELECT n FROM big".to_string();
@@ -89,7 +80,7 @@ fn status(state: &AppState, job_id: &str) -> ResultExportStatus {
 }
 
 fn rows(count: usize) -> Vec<Vec<Value>> {
-    (0..count).map(|i| vec![json!(i)]).collect()
+    (0..count).map(|index| vec![json!(index)]).collect()
 }
 
 // ── Validation ────────────────────────────────────────────────────────────────
@@ -507,17 +498,17 @@ fn a_completed_export_renames_the_temp_file_onto_the_target() {
     );
 
     let total = PROGRESS_REPORT_EVERY_ROWS as usize + 10;
-    for (i, row) in rows(total).iter().enumerate() {
+    for (index, row) in rows(total).iter().enumerate() {
         assert_eq!(pipeline.accept_row(row).expect("row"), RowWrite::Written);
         let reported = get_result_export_progress_impl(&state, &prepared.job_id)
             .expect("progress")
             .rows_written;
-        let expected = if i + 1 >= PROGRESS_REPORT_EVERY_ROWS as usize {
+        let expected = if index + 1 >= PROGRESS_REPORT_EVERY_ROWS as usize {
             PROGRESS_REPORT_EVERY_ROWS
         } else {
             1
         };
-        assert_eq!(reported, expected, "after row {}", i + 1);
+        assert_eq!(reported, expected, "after row {}", index + 1);
     }
 
     assert_eq!(

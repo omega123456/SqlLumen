@@ -5,22 +5,12 @@
 //! - A chunk hit by 3 queries at rank 5 beats a chunk hit once at rank 1
 //! - Single-query degenerates to rank-based ordering consistent with cosine
 
-use rusqlite::Connection;
-use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::search::{SearchConfig, multi_query_search_configured};
-use sqllumen_lib::schema_index::storage;
 
-use crate::common;
-use crate::common::schema_index_chunks::insert_default_table_chunk;
-
-const DIM: usize = 4;
-
-fn setup_db() -> Connection {
-    init_sqlite_vec();
-    let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", DIM).expect("create vec table");
-    conn
-}
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::schema_index_chunks::{
+    TEST_VECTOR_DIMENSION, blend_vec, insert_default_table_chunk, setup_vec_db, unit_vec,
+};
 
 #[test]
 fn test_search_config_default_uses_updated_retrieval_limits() {
@@ -29,32 +19,9 @@ fn test_search_config_default_uses_updated_retrieval_limits() {
     assert_eq!(config.top_n_results, 20);
 }
 
-fn unit_vec(axis: usize) -> Vec<f32> {
-    let mut v = vec![0.0f32; DIM];
-    if axis < DIM {
-        v[axis] = 1.0;
-    }
-    v
-}
-
-fn blend_vec(axis_a: usize, axis_b: usize, weight_a: f32) -> Vec<f32> {
-    let mut v = vec![0.0f32; DIM];
-    if axis_a < DIM {
-        v[axis_a] = weight_a;
-    }
-    if axis_b < DIM {
-        v[axis_b] = 1.0 - weight_a;
-    }
-    let len: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if len > 0.0 {
-        v.iter_mut().for_each(|x| *x /= len);
-    }
-    v
-}
-
 #[test]
 fn test_rrf_multi_query_hit_beats_single_query_top_rank() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // "users" is close to query vectors 0, 1, 2 (moderate match on each)
     // "orders" is a perfect match for query 0 only
@@ -80,7 +47,7 @@ fn test_rrf_multi_query_hit_beats_single_query_top_rank() {
     let results = multi_query_search_configured(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query_vectors,
         },
@@ -94,8 +61,12 @@ fn test_rrf_multi_query_hit_beats_single_query_top_rank() {
     // RRF(users) = 1/(60+1) + 1/(60+1) + 1/(60+2) ≈ higher
     // RRF(orders) = 1/(60+1) + 1/(60+2) ≈ lower
     // The exact ranking depends on the cosine distances, but the multi-hit advantage should dominate
-    let users_idx = results.iter().position(|r| r.table_name == "users");
-    let orders_idx = results.iter().position(|r| r.table_name == "orders");
+    let users_idx = results
+        .iter()
+        .position(|result| result.table_name == "users");
+    let orders_idx = results
+        .iter()
+        .position(|result| result.table_name == "orders");
     assert!(users_idx.is_some(), "users should be in results");
     assert!(orders_idx.is_some(), "orders should be in results");
 
@@ -111,7 +82,7 @@ fn test_rrf_multi_query_hit_beats_single_query_top_rank() {
 
 #[test]
 fn test_rrf_single_query_preserves_cosine_order() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     // With a single query, RRF degenerates to rank-based ordering which should
     // match cosine distance ordering.
@@ -131,7 +102,7 @@ fn test_rrf_single_query_preserves_cosine_order() {
     let results = multi_query_search_configured(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &query_vectors,
         },
@@ -148,7 +119,7 @@ fn test_rrf_single_query_preserves_cosine_order() {
 
 #[test]
 fn test_rrf_empty_queries_returns_empty() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     insert_default_table_chunk(&conn, "users", unit_vec(0));
 
     let config = SearchConfig {
@@ -161,7 +132,7 @@ fn test_rrf_empty_queries_returns_empty() {
     let results = multi_query_search_configured(
         &conn,
         &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             query_texts: &[],
             query_vectors: &[],
         },

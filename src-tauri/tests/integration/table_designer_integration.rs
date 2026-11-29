@@ -1,8 +1,6 @@
 use sqllumen_lib::commands::table_designer::{
     generate_table_ddl_impl, invalidate_metadata_cache_for_applied_table_ddl, parse_column_type,
 };
-#[cfg(coverage)]
-use sqllumen_lib::mysql::pool::SslSettings;
 use sqllumen_lib::mysql::table_designer::{
     DefaultValueModel, DesignerColumnDef, DesignerForeignKeyDef, DesignerIndexDef,
     DesignerTableProperties, DesignerTableSchema, GenerateDdlRequest, GenerateDdlResponse,
@@ -11,6 +9,7 @@ use sqllumen_lib::mysql::table_designer::{
 };
 
 use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
 
 fn column(name: &str) -> DesignerColumnDef {
     DesignerColumnDef {
@@ -630,14 +629,22 @@ fn invalidate_metadata_cache_for_applied_table_ddl_evicts_detected_tables() {
     let state = common::test_app_state();
 
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "appdb", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "appdb",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: None,
             columns: Vec::new(),
         },
     );
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "otherdb", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "otherdb",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: None,
             columns: Vec::new(),
@@ -647,7 +654,7 @@ fn invalidate_metadata_cache_for_applied_table_ddl_evicts_detected_tables() {
     invalidate_metadata_cache_for_applied_table_ddl(
         &state,
         &sqllumen_lib::commands::table_designer::ApplyTableDdlRequest {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             database: "appdb".to_string(),
             ddl: "ALTER TABLE users ADD COLUMN email VARCHAR(255)".to_string(),
         },
@@ -657,7 +664,9 @@ fn invalidate_metadata_cache_for_applied_table_ddl_evicts_detected_tables() {
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "appdb", "users"
+                DEFAULT_CONNECTION_ID,
+                "appdb",
+                "users"
             ))
             .is_none()
     );
@@ -665,7 +674,9 @@ fn invalidate_metadata_cache_for_applied_table_ddl_evicts_detected_tables() {
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "otherdb", "users"
+                DEFAULT_CONNECTION_ID,
+                "otherdb",
+                "users"
             ))
             .is_some()
     );
@@ -676,14 +687,22 @@ fn invalidate_metadata_cache_for_applied_table_ddl_falls_back_to_connection_on_p
     let state = common::test_app_state();
 
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "appdb", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "appdb",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: None,
             columns: Vec::new(),
         },
     );
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "appdb", "orders"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "appdb",
+            "orders",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: None,
             columns: Vec::new(),
@@ -693,7 +712,7 @@ fn invalidate_metadata_cache_for_applied_table_ddl_falls_back_to_connection_on_p
     invalidate_metadata_cache_for_applied_table_ddl(
         &state,
         &sqllumen_lib::commands::table_designer::ApplyTableDdlRequest {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             database: "appdb".to_string(),
             ddl: "ALTER".to_string(),
         },
@@ -703,7 +722,9 @@ fn invalidate_metadata_cache_for_applied_table_ddl_falls_back_to_connection_on_p
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "appdb", "users"
+                DEFAULT_CONNECTION_ID,
+                "appdb",
+                "users"
             ))
             .is_none()
     );
@@ -711,7 +732,9 @@ fn invalidate_metadata_cache_for_applied_table_ddl_falls_back_to_connection_on_p
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "appdb", "orders"
+                DEFAULT_CONNECTION_ID,
+                "appdb",
+                "orders"
             ))
             .is_none()
     );
@@ -1400,104 +1423,22 @@ mod command_wrapper_integration {
     use crate::common::mock_mysql_server::{
         MockCell, MockColumnDef, MockMySqlServer, MockQueryStep,
     };
+    use crate::common::mock_session::{required_text_column, text_column};
+    use crate::common::tauri_ipc::{self, TestApp, invoke_tauri_command, open_mock_session};
     use opensrv_mysql::{ColumnFlags, ColumnType};
-    use rusqlite::Connection;
-    use serde::de::DeserializeOwned;
     use serde_json::json;
-    use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
-    use sqllumen_lib::commands::mysql::{OpenConnectionResult, open_connection_impl};
     use sqllumen_lib::commands::table_designer::load_table_for_designer_impl;
-    use sqllumen_lib::db::ssl_mode::SslMode;
-    use sqllumen_lib::mysql::registry::ConnectionRegistry;
     use sqllumen_lib::state::AppState;
-    use std::sync::{Arc, Mutex};
-    use tauri::ipc::{CallbackFn, InvokeBody};
-    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
-    use tauri::webview::InvokeRequest;
 
-    fn test_state() -> AppState {
-        common::ensure_fake_backend_once();
-        let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-        sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-        AppState {
-            db: Arc::new(Mutex::new(conn)),
-            logs_db: Arc::new(Mutex::new(
-                Connection::open_in_memory().expect("should open in-memory logs db"),
-            )),
-            registry: ConnectionRegistry::new(),
-            app_handle: None,
-            result_cache: std::sync::Arc::new(
-                sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                    1800,
-                    std::env::temp_dir().join("sqllumen-test-tbldesign-results"),
-                ),
-            ),
-            metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-            log_filter_reload: Mutex::new(None),
-            running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-            editor_sessions: Default::default(),
-            dump_jobs: std::sync::Arc::new(
-                std::sync::RwLock::new(std::collections::HashMap::new()),
-            ),
-            import_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
-            result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
-            copy_jobs: std::sync::Arc::new(
-                std::sync::RwLock::new(std::collections::HashMap::new()),
-            ),
-            ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            http_client: sqllumen_lib::http_client(),
-            embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-        }
-    }
-
-    fn build_app() -> (
-        tauri::App<tauri::test::MockRuntime>,
-        tauri::WebviewWindow<tauri::test::MockRuntime>,
-    ) {
-        let app = mock_builder()
-            .manage(test_state())
-            .invoke_handler(tauri::generate_handler![
-                save_connection,
-                open_connection,
+    fn build_app() -> TestApp {
+        tauri_ipc::build_app(
+            crate::common::test_app_state(),
+            tauri::generate_handler![
+                tauri_ipc::save_connection,
+                tauri_ipc::open_connection,
                 load_table_for_designer
-            ])
-            .build(mock_context(noop_assets()))
-            .expect("should build test app");
-        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .expect("should build test webview");
-        (app, webview)
-    }
-
-    #[tauri::command]
-    fn save_connection(
-        data: SaveConnectionInput,
-        state: tauri::State<'_, AppState>,
-    ) -> Result<String, String> {
-        save_connection_impl(&state, data)
-    }
-
-    #[derive(Debug, serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct OpenConnectionPayloadDto {
-        profile_id: String,
-    }
-
-    #[tauri::command]
-    async fn open_connection(
-        payload: OpenConnectionPayloadDto,
-        state: tauri::State<'_, AppState>,
-    ) -> Result<OpenConnectionResult, String> {
-        open_connection_impl(&state, crate::common::open_payload(&payload.profile_id))
-            .await
-            .map_err(|error| error.message)
+            ],
+        )
     }
 
     #[tauri::command]
@@ -1508,119 +1449,11 @@ mod command_wrapper_integration {
         load_table_for_designer_impl(&state, &payload).await
     }
 
-    fn invoke_tauri_command<T: DeserializeOwned>(
-        webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-        cmd: &str,
-        body: serde_json::Value,
-    ) -> Result<T, serde_json::Value> {
-        let url = if cfg!(any(windows, target_os = "android")) {
-            "http://tauri.localhost"
-        } else {
-            "tauri://localhost"
-        };
-
-        get_ipc_response(
-            webview,
-            InvokeRequest {
-                cmd: cmd.into(),
-                callback: CallbackFn(0),
-                error: CallbackFn(1),
-                url: url.parse().expect("test URL should parse"),
-                body: InvokeBody::Json(body),
-                headers: Default::default(),
-                invoke_key: INVOKE_KEY.to_string(),
-            },
-        )
-        .map(|response| {
-            response
-                .deserialize::<T>()
-                .expect("IPC response should deserialize")
-        })
-    }
-
-    fn save_input_json(port: u16) -> serde_json::Value {
-        let input = SaveConnectionInput {
-            name: "Mock Table Designer DB".to_string(),
-            host: "127.0.0.1".to_string(),
-            port: i64::from(port),
-            username: "root".to_string(),
-            password: None,
-            default_database: None,
-            ssl_mode: SslMode::Disabled,
-            ssl_ca_path: None,
-            ssl_cert_path: None,
-            ssl_key_path: None,
-            color: None,
-            group_id: None,
-            read_only: false,
-            sort_order: 0,
-            connect_timeout_secs: Some(2),
-            keepalive_interval_secs: Some(0),
-        };
-
-        json!({
-            "name": input.name,
-            "host": input.host,
-            "port": input.port,
-            "username": input.username,
-            "password": input.password,
-            "defaultDatabase": input.default_database,
-            "sslMode": input.ssl_mode,
-            "sslCaPath": input.ssl_ca_path,
-            "sslCertPath": input.ssl_cert_path,
-            "sslKeyPath": input.ssl_key_path,
-            "color": input.color,
-            "groupId": input.group_id,
-            "readOnly": input.read_only,
-            "sortOrder": input.sort_order,
-            "connectTimeoutSecs": input.connect_timeout_secs,
-            "keepaliveIntervalSecs": input.keepalive_interval_secs,
-        })
-    }
-
-    #[derive(Debug, serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct OpenConnectionResultDto {
-        session_id: String,
-    }
-
-    fn column_def(name: &'static str, coltype: ColumnType, colflags: ColumnFlags) -> MockColumnDef {
-        MockColumnDef {
-            name,
-            coltype,
-            colflags,
-        }
-    }
-
-    fn required_text_column(name: &'static str) -> MockColumnDef {
-        column_def(
-            name,
-            ColumnType::MYSQL_TYPE_VAR_STRING,
-            ColumnFlags::NOT_NULL_FLAG,
-        )
-    }
-
-    fn optional_text_column(name: &'static str) -> MockColumnDef {
-        column_def(
-            name,
-            ColumnType::MYSQL_TYPE_VAR_STRING,
-            ColumnFlags::empty(),
-        )
-    }
-
     fn required_integer_column(name: &'static str) -> MockColumnDef {
-        column_def(
+        MockColumnDef::new(
             name,
             ColumnType::MYSQL_TYPE_LONGLONG,
             ColumnFlags::NOT_NULL_FLAG,
-        )
-    }
-
-    fn version_step() -> MockQueryStep {
-        MockQueryStep::with_rows(
-            "SELECT VERSION()",
-            vec![required_text_column("VERSION()")],
-            vec![vec![MockCell::Bytes(b"8.0.36-mock")]],
         )
     }
 
@@ -1629,16 +1462,16 @@ mod command_wrapper_integration {
             sqllumen_lib::mysql::table_designer::load_columns_query(),
             vec![
                 required_text_column("COLUMN_NAME"),
-                column_def(
+                MockColumnDef::new(
                     "COLUMN_TYPE",
                     ColumnType::MYSQL_TYPE_BLOB,
                     ColumnFlags::NOT_NULL_FLAG | ColumnFlags::BINARY_FLAG,
                 ),
                 required_text_column("IS_NULLABLE"),
                 required_text_column("COLUMN_KEY"),
-                optional_text_column("COLUMN_DEFAULT"),
+                text_column("COLUMN_DEFAULT"),
                 required_text_column("EXTRA"),
-                optional_text_column("COLUMN_COMMENT"),
+                text_column("COLUMN_COMMENT"),
             ],
             vec![
                 vec![
@@ -1679,15 +1512,15 @@ mod command_wrapper_integration {
         MockQueryStep::with_rows(
             sqllumen_lib::mysql::table_designer::load_table_metadata_query(),
             vec![
-                optional_text_column("ENGINE"),
-                optional_text_column("TABLE_COLLATION"),
-                column_def(
+                text_column("ENGINE"),
+                text_column("TABLE_COLLATION"),
+                MockColumnDef::new(
                     "AUTO_INCREMENT",
                     ColumnType::MYSQL_TYPE_LONGLONG,
                     ColumnFlags::UNSIGNED_FLAG,
                 ),
-                optional_text_column("ROW_FORMAT"),
-                optional_text_column("TABLE_COMMENT"),
+                text_column("ROW_FORMAT"),
+                text_column("TABLE_COMMENT"),
             ],
             vec![vec![
                 MockCell::Bytes(b"InnoDB"),
@@ -1736,32 +1569,16 @@ mod command_wrapper_integration {
     }
 
     fn load_users_schema_via_ipc(port: u16) -> DesignerTableSchema {
-        let (_app, webview) = build_app();
+        let TestApp { app: _app, webview } = build_app();
 
-        let profile_id: String = invoke_tauri_command(
-            &webview,
-            "save_connection",
-            json!({ "data": save_input_json(port) }),
-        )
-        .expect("save_connection IPC should succeed");
-
-        let open_result: OpenConnectionResultDto = invoke_tauri_command(
-            &webview,
-            "open_connection",
-            json!({
-                "payload": {
-                    "profileId": profile_id,
-                }
-            }),
-        )
-        .expect("open_connection IPC should succeed");
+        let session_id = open_mock_session(&webview, port);
 
         invoke_tauri_command(
             &webview,
             "load_table_for_designer",
             json!({
                 "payload": {
-                    "connectionId": open_result.session_id,
+                    "connectionId": session_id,
                     "database": "app_db",
                     "tableName": "users",
                 }
@@ -1824,7 +1641,6 @@ mod command_wrapper_integration {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn load_table_for_designer_decodes_unsigned_auto_increment_metadata_via_ipc() {
         let server = MockMySqlServer::start_script(vec![
-            version_step(),
             designer_columns_step(),
             designer_metadata_step(NEXT_USER_ID),
             designer_indexes_step(),
@@ -1852,7 +1668,6 @@ mod command_wrapper_integration {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn load_table_for_designer_reads_an_auto_increment_above_the_signed_range() {
         let server = MockMySqlServer::start_script(vec![
-            version_step(),
             designer_columns_step(),
             designer_metadata_step(NEXT_ID_ABOVE_SIGNED_RANGE),
             designer_indexes_step(),
@@ -1872,42 +1687,20 @@ mod command_wrapper_integration {
 #[cfg(coverage)]
 mod coverage_stubs {
     use super::*;
+    use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::commands::table_designer::{
         apply_table_ddl_impl, generate_table_ddl_impl,
         invalidate_metadata_cache_for_applied_table_ddl, load_table_for_designer_impl,
     };
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
     use sqllumen_lib::state::AppState;
-    use tokio_util::sync::CancellationToken;
-
-    fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-        crate::common::mock_session::unreachable_pool()
-    }
 
     fn register_lazy_pool(state: &AppState, connection_id: &str, read_only: bool) {
-        state.registry.insert(
-            connection_id.to_string(),
-            RegistryEntry {
-                pool: dummy_lazy_pool(),
-                session_id: connection_id.to_string(),
-                profile_id: connection_id.to_string(),
-                status: ConnectionStatus::Connected,
-                server_version: "8.0.0".to_string(),
-                cancellation_token: CancellationToken::new(),
-                connection_params: StoredConnectionParams {
-                    profile_id: connection_id.to_string(),
-                    host: "127.0.0.1".to_string(),
-                    port: 13306,
-                    username: "dummy".to_string(),
-                    has_password: false,
-                    keychain_ref: None,
-                    default_database: Some("appdb".to_string()),
-                    ssl: SslSettings::default(),
-                    connect_timeout_secs: 10,
-                    keepalive_interval_secs: 0,
-                    session_password: None,
-                },
+        register_unreachable_session(
+            state,
+            MockSession {
+                default_database: Some("appdb"),
                 read_only,
+                ..MockSession::new(connection_id)
             },
         );
     }
@@ -1933,12 +1726,12 @@ mod coverage_stubs {
     #[tokio::test]
     async fn load_table_for_designer_stub_returns_empty_schema_for_registered_connection() {
         let state = common::test_app_state();
-        register_lazy_pool(&state, "conn-1", false);
+        register_lazy_pool(&state, DEFAULT_CONNECTION_ID, false);
 
         let result = load_table_for_designer_impl(
             &state,
             &sqllumen_lib::commands::table_designer::LoadTableForDesignerRequest {
-                connection_id: "conn-1".to_string(),
+                connection_id: DEFAULT_CONNECTION_ID.to_string(),
                 database: "appdb".to_string(),
                 table_name: "users".to_string(),
             },
@@ -2037,11 +1830,11 @@ mod coverage_stubs {
         assert!(missing_connection.is_err());
         assert!(missing_connection.unwrap_err().contains("not open"));
 
-        register_lazy_pool(&state, "conn-1", false);
+        register_lazy_pool(&state, DEFAULT_CONNECTION_ID, false);
         let empty_ddl = apply_table_ddl_impl(
             &state,
             &sqllumen_lib::commands::table_designer::ApplyTableDdlRequest {
-                connection_id: "conn-1".to_string(),
+                connection_id: DEFAULT_CONNECTION_ID.to_string(),
                 database: "appdb".to_string(),
                 ddl: "   ".to_string(),
             },
@@ -2053,7 +1846,7 @@ mod coverage_stubs {
         let success = apply_table_ddl_impl(
             &state,
             &sqllumen_lib::commands::table_designer::ApplyTableDdlRequest {
-                connection_id: "conn-1".to_string(),
+                connection_id: DEFAULT_CONNECTION_ID.to_string(),
                 database: "appdb".to_string(),
                 ddl: "ALTER TABLE `users` ADD COLUMN `x` INT".to_string(),
             },
@@ -2067,7 +1860,11 @@ mod coverage_stubs {
         let state = common::test_app_state();
 
         state.metadata_cache.insert(
-            sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "appdb", "users"),
+            sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+                DEFAULT_CONNECTION_ID,
+                "appdb",
+                "users",
+            ),
             sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
                 primary_key: None,
                 columns: Vec::new(),
@@ -2075,7 +1872,9 @@ mod coverage_stubs {
         );
         state.metadata_cache.insert(
             sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "otherdb", "users",
+                DEFAULT_CONNECTION_ID,
+                "otherdb",
+                "users",
             ),
             sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
                 primary_key: None,
@@ -2086,7 +1885,7 @@ mod coverage_stubs {
         invalidate_metadata_cache_for_applied_table_ddl(
             &state,
             &sqllumen_lib::commands::table_designer::ApplyTableDdlRequest {
-                connection_id: "conn-1".to_string(),
+                connection_id: DEFAULT_CONNECTION_ID.to_string(),
                 database: "appdb".to_string(),
                 ddl: "ALTER TABLE users ADD COLUMN email VARCHAR(255)".to_string(),
             },
@@ -2096,7 +1895,9 @@ mod coverage_stubs {
             state
                 .metadata_cache
                 .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                    "conn-1", "appdb", "users"
+                    DEFAULT_CONNECTION_ID,
+                    "appdb",
+                    "users"
                 ))
                 .is_none()
         );
@@ -2104,7 +1905,9 @@ mod coverage_stubs {
             state
                 .metadata_cache
                 .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                    "conn-1", "otherdb", "users"
+                    DEFAULT_CONNECTION_ID,
+                    "otherdb",
+                    "users"
                 ))
                 .is_some()
         );
@@ -2115,14 +1918,22 @@ mod coverage_stubs {
         let state = common::test_app_state();
 
         state.metadata_cache.insert(
-            sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "appdb", "users"),
+            sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+                DEFAULT_CONNECTION_ID,
+                "appdb",
+                "users",
+            ),
             sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
                 primary_key: None,
                 columns: Vec::new(),
             },
         );
         state.metadata_cache.insert(
-            sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "appdb", "orders"),
+            sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+                DEFAULT_CONNECTION_ID,
+                "appdb",
+                "orders",
+            ),
             sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
                 primary_key: None,
                 columns: Vec::new(),
@@ -2132,7 +1943,7 @@ mod coverage_stubs {
         invalidate_metadata_cache_for_applied_table_ddl(
             &state,
             &sqllumen_lib::commands::table_designer::ApplyTableDdlRequest {
-                connection_id: "conn-1".to_string(),
+                connection_id: DEFAULT_CONNECTION_ID.to_string(),
                 database: "appdb".to_string(),
                 ddl: "ALTER".to_string(),
             },
@@ -2142,7 +1953,9 @@ mod coverage_stubs {
             state
                 .metadata_cache
                 .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                    "conn-1", "appdb", "users"
+                    DEFAULT_CONNECTION_ID,
+                    "appdb",
+                    "users"
                 ))
                 .is_none()
         );
@@ -2150,7 +1963,9 @@ mod coverage_stubs {
             state
                 .metadata_cache
                 .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                    "conn-1", "appdb", "orders"
+                    DEFAULT_CONNECTION_ID,
+                    "appdb",
+                    "orders"
                 ))
                 .is_none()
         );

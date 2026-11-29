@@ -156,8 +156,8 @@ mod blob_file_bytes_integration {
     };
 
     fn temp_path(name: &str) -> std::path::PathBuf {
-        let mut p = std::env::temp_dir();
-        p.push(format!(
+        let mut path = std::env::temp_dir();
+        path.push(format!(
             "sqllumen-blob-bytes-{}-{}-{name}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -165,7 +165,7 @@ mod blob_file_bytes_integration {
                 .unwrap()
                 .as_nanos()
         ));
-        p
+        path
     }
 
     #[test]

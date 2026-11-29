@@ -1,6 +1,9 @@
 use rusqlite::Connection;
+use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::storage;
 use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType};
+
+use crate::common::{DEFAULT_CONNECTION_ID, DEFAULT_DATABASE};
 
 pub struct TestTableChunk<'a> {
     pub connection_id: &'a str,
@@ -34,8 +37,56 @@ pub fn insert_table_chunk(conn: &Connection, chunk: TestTableChunk<'_>) -> i64 {
     storage::insert_chunk(conn, &insert).expect("insert table chunk")
 }
 
-pub const DEFAULT_CONNECTION_ID: &str = "conn-1";
-pub const DEFAULT_DATABASE: &str = "testdb";
+pub const TEST_VECTOR_DIMENSION: usize = 4;
+const TEST_EMBEDDING_STEP: f32 = 0.1;
+
+pub fn setup_vec_db_for(connection_id: &str, dimension: usize) -> Connection {
+    init_sqlite_vec();
+    let conn = crate::common::test_db();
+    storage::create_vec_table(&conn, connection_id, dimension).expect("create vec table");
+    conn
+}
+
+pub fn setup_vec_db(dimension: usize) -> Connection {
+    setup_vec_db_for(DEFAULT_CONNECTION_ID, dimension)
+}
+
+pub fn unit_vec(axis: usize) -> Vec<f32> {
+    let mut vector = vec![0.0f32; TEST_VECTOR_DIMENSION];
+    if let Some(component) = vector.get_mut(axis) {
+        *component = 1.0;
+    }
+    vector
+}
+
+pub fn blend_vec(first_axis: usize, second_axis: usize, first_axis_weight: f32) -> Vec<f32> {
+    let mut vector = vec![0.0f32; TEST_VECTOR_DIMENSION];
+    if let Some(component) = vector.get_mut(first_axis) {
+        *component = first_axis_weight;
+    }
+    if let Some(component) = vector.get_mut(second_axis) {
+        *component = 1.0 - first_axis_weight;
+    }
+    normalized(vector)
+}
+
+fn normalized(mut vector: Vec<f32>) -> Vec<f32> {
+    let length: f32 = vector
+        .iter()
+        .map(|component| component * component)
+        .sum::<f32>()
+        .sqrt();
+    if length > 0.0 {
+        vector.iter_mut().for_each(|component| *component /= length);
+    }
+    vector
+}
+
+pub fn test_embedding(dimension: usize, seed: f32) -> Vec<f32> {
+    (0..dimension)
+        .map(|index| seed + index as f32 * TEST_EMBEDDING_STEP)
+        .collect()
+}
 
 pub fn insert_default_table_chunk(conn: &Connection, table_name: &str, embedding: Vec<f32>) -> i64 {
     insert_table_chunk(

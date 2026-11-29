@@ -96,19 +96,18 @@ mod against_the_mock_server {
 
     use opensrv_mysql::{ColumnFlags, ColumnType, ErrorKind};
     use sqllumen_lib::commands::sql_dump::{
-        DumpObjectType, DumpTableEntry, StartDumpInput, get_dump_progress_impl, start_sql_dump_impl,
+        DumpObjectType, DumpTableEntry, StartDumpInput, start_sql_dump_impl,
     };
     use sqllumen_lib::export::sql_dump::DumpOptions;
-    use sqllumen_lib::state::{AppState, DumpJobProgress, DumpJobStatus};
+    use sqllumen_lib::state::{DumpJobProgress, DumpJobStatus};
 
     use crate::common;
+    use crate::common::job_polling::wait_for_dump;
     use crate::common::mock_mysql_server::{
         MockCell, MockColumnDef, MockDateTimeValue, MockMySqlServer, MockQueryStep, MockTimeValue,
     };
     use crate::common::mock_session::{mock_pool, text_column};
 
-    const JOB_DEADLINE: Duration = Duration::from_secs(5);
-    const JOB_POLL_INTERVAL: Duration = Duration::from_millis(10);
     const TIMEOUT_DEADLINE: Duration = Duration::from_millis(1500);
 
     fn table_entry(name: &str, object_type: DumpObjectType) -> DumpTableEntry {
@@ -131,20 +130,6 @@ mod against_the_mock_server {
                 use_transaction: true,
             },
         }
-    }
-
-    fn is_still_running_before(progress: &DumpJobProgress, deadline: Instant) -> bool {
-        progress.status == DumpJobStatus::Running && Instant::now() < deadline
-    }
-
-    async fn wait_for_dump(state: &AppState, job_id: &str) -> DumpJobProgress {
-        let deadline = Instant::now() + JOB_DEADLINE;
-        let mut progress = get_dump_progress_impl(state, job_id).expect("job exists");
-        while is_still_running_before(&progress, deadline) {
-            tokio::time::sleep(JOB_POLL_INTERVAL).await;
-            progress = get_dump_progress_impl(state, job_id).expect("job exists");
-        }
-        progress
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -178,11 +163,7 @@ mod against_the_mock_server {
         coltype: ColumnType,
         colflags: ColumnFlags,
     ) -> MockColumnDef {
-        MockColumnDef {
-            name,
-            coltype,
-            colflags,
-        }
+        MockColumnDef::new(name, coltype, colflags)
     }
 
     fn show_create_step(query: &'static str, create_sql: &'static [u8]) -> MockQueryStep {

@@ -1,58 +1,16 @@
 //! Integration tests for the export module — CSV, JSON, SQL, and XLSX writers.
 
-use rusqlite::Connection;
 use sqllumen_lib::commands::export::{export_results_impl, export_with_data};
 use sqllumen_lib::export::csv_writer::write_csv;
 use sqllumen_lib::export::json_writer::write_json;
 use sqllumen_lib::export::sql_writer::write_sql;
 use sqllumen_lib::export::xlsx_writer::write_xlsx;
 use sqllumen_lib::export::{ExportFormat, ExportOptions};
-use sqllumen_lib::mysql::query_executor::{ColumnMeta, StoredResult};
-use sqllumen_lib::mysql::registry::ConnectionRegistry;
 use sqllumen_lib::mysql::result_view::{
     ResultViewSpec, remove_result_rows_impl, set_result_view_impl,
 };
 use sqllumen_lib::state::AppState;
 use std::io::{self, Write};
-use std::sync::{Arc, Mutex};
-
-use crate::common;
-
-fn test_state() -> AppState {
-    common::ensure_fake_backend_once();
-    let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-    sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-    AppState {
-        db: Arc::new(Mutex::new(conn)),
-        logs_db: Arc::new(Mutex::new(
-            Connection::open_in_memory().expect("should open in-memory logs db"),
-        )),
-        registry: ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: std::sync::Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                1800,
-                std::env::temp_dir().join("sqllumen-test-export-results"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    }
-}
 
 fn sample_columns() -> Vec<String> {
     vec!["id".to_string(), "name".to_string(), "email".to_string()]
@@ -995,7 +953,7 @@ fn test_export_options_clone() {
 
 #[test]
 fn test_export_results_impl_missing_tab() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
     let options = ExportOptions {
         format: ExportFormat::Csv,
         file_path: "unused.csv".to_string(),
@@ -1020,7 +978,7 @@ fn test_export_results_impl_missing_tab() {
 
 #[test]
 fn test_export_results_impl_with_query_id() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
     let dir = std::env::temp_dir();
     let path = dir.join(format!("test_impl_qid_{}.csv", std::process::id()));
     let path_str = path.to_string_lossy().to_string();
@@ -1029,30 +987,16 @@ fn test_export_results_impl_with_query_id() {
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn-m", "tab-m"),
         vec![
-            StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "first-q".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "a".to_string(),
-                    data_type: "INT".to_string(),
-                }],
-                rows: crate::common::shared_rows(vec![vec![serde_json::json!(10)]]),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            }),
-            StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "second-q".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "b".to_string(),
-                    data_type: "INT".to_string(),
-                }],
-                rows: crate::common::shared_rows(vec![vec![serde_json::json!(20)]]),
-                execution_time_ms: 2,
-                total_time_ms: 2,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            }),
+            crate::common::stored_result(
+                "first-q",
+                vec![crate::common::column_meta("a", "INT")],
+                vec![vec![serde_json::json!(10)]],
+            ),
+            crate::common::stored_result(
+                "second-q",
+                vec![crate::common::column_meta("b", "INT")],
+                vec![vec![serde_json::json!(20)]],
+            ),
         ],
     );
 
@@ -1087,23 +1031,14 @@ fn test_export_results_impl_with_query_id() {
 
 #[test]
 fn test_export_results_impl_invalid_query_id() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
 
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("cx", "tx"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "real-q".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "id".to_string(),
-                    data_type: "INT".to_string(),
-                }],
-                rows: crate::common::shared_rows(vec![vec![serde_json::json!(1)]]),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        vec![crate::common::stored_result(
+            "real-q",
+            vec![crate::common::column_meta("id", "INT")],
+            vec![vec![serde_json::json!(1)]],
         )],
     );
 
@@ -1219,26 +1154,17 @@ fn test_sql_with_array_and_object_values() {
 
 #[test]
 fn test_export_results_impl_sql_default_table_name() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
     let dir = std::env::temp_dir();
     let path = dir.join(format!("test_impl_sql_{}.sql", std::process::id()));
     let path_str = path.to_string_lossy().to_string();
 
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("c1", "t1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "q1".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "id".to_string(),
-                    data_type: "INT".to_string(),
-                }],
-                rows: crate::common::shared_rows(vec![vec![serde_json::json!(42)]]),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        vec![crate::common::stored_result(
+            "q1",
+            vec![crate::common::column_meta("id", "INT")],
+            vec![vec![serde_json::json!(42)]],
         )],
     );
 
@@ -1272,31 +1198,22 @@ fn test_export_results_impl_sql_default_table_name() {
 fn insert_names(state: &AppState) {
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("cx", "tx"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "q1".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "name".to_string(),
-                    data_type: "VARCHAR".to_string(),
-                }],
-                rows: crate::common::shared_rows(vec![
-                    vec![serde_json::json!("Alice")],
-                    vec![serde_json::json!("Bob")],
-                    vec![serde_json::json!("Charlie")],
-                    vec![serde_json::json!("Diana")],
-                ]),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        vec![crate::common::stored_result(
+            "q1",
+            vec![crate::common::column_meta("name", "VARCHAR")],
+            vec![
+                vec![serde_json::json!("Alice")],
+                vec![serde_json::json!("Bob")],
+                vec![serde_json::json!("Charlie")],
+                vec![serde_json::json!("Diana")],
+            ],
         )],
     );
 }
 
 #[test]
 fn test_export_results_impl_exports_the_sorted_filtered_view() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
     let path = std::env::temp_dir().join(format!("test_impl_view_{}.csv", std::process::id()));
     insert_names(&state);
     let spec: ResultViewSpec = serde_json::from_value(serde_json::json!({
@@ -1346,7 +1263,7 @@ fn test_export_results_impl_exports_the_sorted_filtered_view() {
 
 #[test]
 fn test_export_results_impl_excludes_tombstoned_rows() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
     let path = std::env::temp_dir().join(format!("test_impl_tomb_{}.csv", std::process::id()));
     insert_names(&state);
     remove_result_rows_impl(

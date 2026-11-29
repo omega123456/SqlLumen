@@ -6,10 +6,10 @@
 //! - `KILL QUERY` is issued when a running query exists (non-coverage, mock MySQL)
 
 use crate::common;
-use sqllumen_lib::mysql::pool::SslSettings;
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::editor_session_fixtures::EDITOR_TAB;
 
 use sqllumen_lib::mysql::query_executor::cancel_query_impl;
-use sqllumen_lib::state::AppState;
 
 // ── No-op cancel (no running query) ──────────────────────────────────────────
 
@@ -20,8 +20,8 @@ async fn cancel_query_returns_false_when_no_running_query() {
     let result = cancel_query_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
         },
     )
     .await;
@@ -41,13 +41,13 @@ async fn cancel_query_returns_false_for_wrong_connection_id() {
         .running_queries
         .write()
         .await
-        .insert(("conn-other".to_string(), "tab-1".to_string()), 42u64);
+        .insert(("conn-other".to_string(), EDITOR_TAB.to_string()), 42u64);
 
     let result = cancel_query_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
         },
     )
     .await;
@@ -63,17 +63,16 @@ async fn cancel_query_returns_false_for_wrong_tab_id() {
     let state = common::test_app_state();
 
     // Insert a thread ID for a different tab
-    state
-        .running_queries
-        .write()
-        .await
-        .insert(("conn-1".to_string(), "tab-other".to_string()), 42u64);
+    state.running_queries.write().await.insert(
+        (DEFAULT_CONNECTION_ID.to_string(), "tab-other".to_string()),
+        42u64,
+    );
 
     let result = cancel_query_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
         },
     )
     .await;
@@ -85,7 +84,7 @@ async fn cancel_query_returns_false_for_wrong_tab_id() {
 #[tokio::test]
 async fn running_queries_insert_and_remove() {
     let state = common::test_app_state();
-    let key = ("conn-1".to_string(), "tab-1".to_string());
+    let key = (DEFAULT_CONNECTION_ID.to_string(), EDITOR_TAB.to_string());
 
     // Initially empty
     assert!(state.running_queries.read().await.is_empty());
@@ -112,42 +111,12 @@ async fn running_queries_insert_and_remove() {
 #[cfg(coverage)]
 mod coverage_cancel {
     use super::*;
+    use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::mysql::query_executor::execute_query_impl;
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-    use tokio_util::sync::CancellationToken;
-
-    fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-        crate::common::mock_session::unreachable_pool()
-    }
-
-    fn dummy_stored_params(profile_id: &str) -> StoredConnectionParams {
-        StoredConnectionParams {
-            profile_id: profile_id.to_string(),
-            host: "127.0.0.1".to_string(),
-            port: 13306,
-            username: "dummy".to_string(),
-            has_password: false,
-            keychain_ref: None,
-            default_database: None,
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 10,
-            keepalive_interval_secs: 0,
-            session_password: None,
-        }
-    }
+    use sqllumen_lib::state::AppState;
 
     fn register_lazy_pool(state: &AppState, connection_id: &str) {
-        let entry = RegistryEntry {
-            pool: dummy_lazy_pool(),
-            session_id: connection_id.to_string(),
-            profile_id: connection_id.to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(connection_id),
-            read_only: false,
-        };
-        state.registry.insert(connection_id.to_string(), entry);
+        register_unreachable_session(state, MockSession::new(connection_id));
     }
 
     #[tokio::test]
@@ -163,7 +132,7 @@ mod coverage_cancel {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "conn-cov".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 1".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -186,8 +155,8 @@ mod coverage_cancel {
         let result = cancel_query_impl(
             &state,
             &sqllumen_lib::commands::requests::ConnectionTabRequest {
-                connection_id: "conn-1".to_string(),
-                tab_id: "tab-1".to_string(),
+                connection_id: DEFAULT_CONNECTION_ID.to_string(),
+                tab_id: EDITOR_TAB.to_string(),
             },
         )
         .await;
@@ -204,14 +173,14 @@ mod coverage_cancel {
             .running_queries
             .write()
             .await
-            .insert(("conn-cancel".to_string(), "tab-1".to_string()), 999u64);
+            .insert(("conn-cancel".to_string(), EDITOR_TAB.to_string()), 999u64);
 
         // Coverage stub: thread ID found + connection exists → Ok(true)
         let result = cancel_query_impl(
             &state,
             &sqllumen_lib::commands::requests::ConnectionTabRequest {
                 connection_id: "conn-cancel".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
             },
         )
         .await;
@@ -231,14 +200,14 @@ mod coverage_cancel {
             .running_queries
             .write()
             .await
-            .insert(("no-conn".to_string(), "tab-1".to_string()), 123u64);
+            .insert(("no-conn".to_string(), EDITOR_TAB.to_string()), 123u64);
 
         // Coverage stub: thread ID found but connection not in registry → Err
         let result = cancel_query_impl(
             &state,
             &sqllumen_lib::commands::requests::ConnectionTabRequest {
                 connection_id: "no-conn".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
             },
         )
         .await;
@@ -256,42 +225,6 @@ mod coverage_cancel {
 mod mock_cancel {
     use super::*;
     use crate::common::mock_mysql_server::MockMySqlServer;
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-    use tokio_util::sync::CancellationToken;
-
-    fn dummy_stored_params(profile_id: &str) -> StoredConnectionParams {
-        StoredConnectionParams {
-            profile_id: profile_id.to_string(),
-            host: "127.0.0.1".to_string(),
-            port: 13306,
-            username: "dummy".to_string(),
-            has_password: false,
-            keychain_ref: None,
-            default_database: None,
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 10,
-            keepalive_interval_secs: 0,
-            session_password: None,
-        }
-    }
-
-    fn register_pool(
-        state: &AppState,
-        connection_id: &str,
-        pool: sqllumen_lib::mysql::pool::BackgroundPool,
-    ) {
-        let entry = RegistryEntry {
-            pool,
-            session_id: connection_id.to_string(),
-            profile_id: connection_id.to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(connection_id),
-            read_only: false,
-        };
-        state.registry.insert(connection_id.to_string(), entry);
-    }
 
     async fn start_mock_accepting_kill()
     -> (MockMySqlServer, sqllumen_lib::mysql::pool::BackgroundPool) {
@@ -308,22 +241,21 @@ mod mock_cancel {
         let state = common::test_app_state();
 
         // Register the mock pool in the state registry so cancel_query_impl can find it
-        register_pool(&state, "conn-1", pool);
+        crate::common::mock_session::register_mock_pool(&state, DEFAULT_CONNECTION_ID, pool);
 
         // Simulate a running query by inserting a thread ID
-        state
-            .running_queries
-            .write()
-            .await
-            .insert(("conn-1".to_string(), "tab-1".to_string()), 12345u64);
+        state.running_queries.write().await.insert(
+            (DEFAULT_CONNECTION_ID.to_string(), EDITOR_TAB.to_string()),
+            12345u64,
+        );
 
         // cancel_query_impl should find the thread ID and issue KILL QUERY 12345
         // The mock server returns OK for unmatched queries (like KILL QUERY 12345)
         let result = cancel_query_impl(
             &state,
             &sqllumen_lib::commands::requests::ConnectionTabRequest {
-                connection_id: "conn-1".to_string(),
-                tab_id: "tab-1".to_string(),
+                connection_id: DEFAULT_CONNECTION_ID.to_string(),
+                tab_id: EDITOR_TAB.to_string(),
             },
         )
         .await;

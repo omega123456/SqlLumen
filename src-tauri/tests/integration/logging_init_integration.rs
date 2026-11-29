@@ -68,7 +68,7 @@ fn init_logging_and_reload_helpers() {
 
     let second = sqllumen_lib::logging::init_logging(&log_db_path, None);
     let err = match second {
-        Err(e) => e,
+        Err(error) => error,
         Ok(_) => panic!("second init should fail"),
     };
     assert!(

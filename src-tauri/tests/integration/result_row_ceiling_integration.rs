@@ -8,13 +8,10 @@
 
 #![cfg(not(coverage))]
 
-use sqllumen_lib::db::ssl_mode::SslMode;
 use std::time::{Duration, Instant};
 
 use opensrv_mysql::ErrorKind;
 use serde_json::json;
-use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
-use sqllumen_lib::commands::mysql::open_connection_impl;
 use sqllumen_lib::commands::settings::{load_results_max_rows, set_setting_impl};
 use sqllumen_lib::mysql::query_executor::{
     FullExportBlockedReason, RunDatabase, StoredResult, cancel_query_impl, execute_call_query_impl,
@@ -26,12 +23,13 @@ use sqllumen_lib::state::AppState;
 use crate::common;
 use crate::common::editor_session_fixtures::{
     EDITOR_TAB, KILL_FIRST_EDITOR_SESSION, call_query, database_step, editor_query, n_column,
-    n_row, n_stream, single_row_step,
+    n_row, n_stream, single_row_step, wait_until_query_runs,
 };
 use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{
     MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
 };
+use crate::common::tauri_ipc::{open_profile_session, save_input};
 
 /// A stream of `rows` rows, paused 5 ms per row and stopped by `KILL QUERY`.
 fn killable_stream(query: &'static str, rows: usize) -> MockStreamStep {
@@ -61,33 +59,9 @@ fn script(steps: Vec<MockQueryStep>, stream_steps: Vec<MockStreamStep>) -> MockS
 async fn open(script: MockScript, ceiling: usize) -> (MockMySqlServer, AppState, String) {
     let server = MockMySqlServer::start_with(script).await;
     let state = common::test_app_state();
-    let profile_id = save_connection_impl(
-        &state,
-        SaveConnectionInput {
-            name: "Ceiling mock".to_string(),
-            host: "127.0.0.1".to_string(),
-            port: i64::from(server.port),
-            username: "root".to_string(),
-            password: None,
-            default_database: None,
-            ssl_mode: SslMode::Disabled,
-            ssl_ca_path: None,
-            ssl_cert_path: None,
-            ssl_key_path: None,
-            color: None,
-            group_id: None,
-            read_only: false,
-            sort_order: 0,
-            connect_timeout_secs: Some(2),
-            keepalive_interval_secs: Some(0),
-        },
-    )
-    .expect("save connection");
-    let opened = open_connection_impl(&state, crate::common::open_payload(&profile_id))
-        .await
-        .expect("open connection");
+    let session_id = open_profile_session(&state, save_input(server.port)).await;
     state.result_cache.set_row_ceiling(ceiling);
-    (server, state, opened.session_id)
+    (server, state, session_id)
 }
 
 fn stored(state: &AppState, conn: &str, index: usize) -> StoredResult {
@@ -101,7 +75,11 @@ fn stored(state: &AppState, conn: &str, index: usize) -> StoredResult {
 }
 
 fn count(server: &MockMySqlServer, sql: &str) -> usize {
-    server.text_queries().iter().filter(|q| *q == sql).count()
+    server
+        .text_queries()
+        .iter()
+        .filter(|query| *query == sql)
+        .count()
 }
 
 fn sort_desc() -> Option<ResultViewSpec> {
@@ -517,12 +495,7 @@ async fn a_user_cancel_during_a_run_is_still_query_cancelled() {
     let state = std::sync::Arc::new(state);
 
     let runner = tokio::spawn(run_big_select(std::sync::Arc::clone(&state), conn.clone()));
-    let key = (conn.clone(), EDITOR_TAB.to_string());
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while !state.running_queries.read().await.contains_key(&key) {
-        assert!(Instant::now() < deadline, "query never started");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    wait_until_query_runs(&state, &conn).await;
     tokio::time::sleep(Duration::from_millis(30)).await;
     assert_eq!(
         cancel_query_impl(

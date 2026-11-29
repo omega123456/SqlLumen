@@ -40,12 +40,12 @@ fn row_stream(
 }
 
 /// Helper: generate N rows with two columns (an Int id and a QuotedString name).
-fn generate_rows(n: usize) -> Vec<Vec<SqlDumpValue>> {
-    (0..n)
-        .map(|i| {
+fn generate_rows(count: usize) -> Vec<Vec<SqlDumpValue>> {
+    (0..count)
+        .map(|index| {
             vec![
-                SqlDumpValue::Int(i as i64),
-                SqlDumpValue::QuotedString(format!("row_{i}")),
+                SqlDumpValue::Int(index as i64),
+                SqlDumpValue::QuotedString(format!("row_{index}")),
             ]
         })
         .collect()
@@ -155,7 +155,9 @@ async fn single_batch_fewer_than_limit() {
     let jobs = make_progress(job_id);
     let mut cursor = Cursor::new(Vec::new());
     let columns = vec!["val".to_string()];
-    let rows: Vec<Vec<SqlDumpValue>> = (0..50).map(|i| vec![SqlDumpValue::Int(i)]).collect();
+    let rows: Vec<Vec<SqlDumpValue>> = (0..50)
+        .map(|index| vec![SqlDumpValue::Int(index)])
+        .collect();
 
     let stream = row_stream(rows);
     stream_to_dump(
@@ -359,10 +361,10 @@ async fn mid_stream_error_propagates() {
 
     // 1500 Ok rows followed by one Err — guarantees at least one full batch is flushed
     let mut items: Vec<Result<Vec<SqlDumpValue>, mysql_async::Error>> = (0..1500)
-        .map(|i| {
+        .map(|index| {
             Ok(vec![
-                SqlDumpValue::Int(i),
-                SqlDumpValue::QuotedString(format!("row_{i}")),
+                SqlDumpValue::Int(index),
+                SqlDumpValue::QuotedString(format!("row_{index}")),
             ])
         })
         .collect();

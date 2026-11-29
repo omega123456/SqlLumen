@@ -11,7 +11,7 @@ use crate::common::mock_mysql_server::{MockCell, MockColumnDef, MockMySqlServer,
 use opensrv_mysql::{ColumnFlags, ColumnType};
 use sqllumen_lib::mysql::pool::{BackgroundPool, set_test_pool_factory};
 
-use crate::common::mock_session::{mock_connection_input, mock_pool_with_params};
+use crate::common::mock_session::{integer_column, mock_connection_input, mock_pool_with_params};
 
 /// Connect a background pool to the mock server with `app_db` as its default
 /// database, clearing any installed test pool factory first.
@@ -24,30 +24,18 @@ pub async fn connect_mock_pool(server: &MockMySqlServer) -> BackgroundPool {
 
 /// Build the `OCTET_LENGTH(...) AS len` query step returning a single cell.
 pub fn len_step(query: &'static str, cell: MockCell) -> MockQueryStep {
-    MockQueryStep {
-        query,
-        columns: vec![MockColumnDef {
-            name: "len",
-            coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-            colflags: ColumnFlags::empty(),
-        }],
-        rows: vec![vec![cell]],
-        error: None,
-        affected_rows: None,
-    }
+    MockQueryStep::with_rows(query, vec![integer_column("len")], vec![vec![cell]])
 }
 
 /// Build the `<col> AS val` blob value query step returning a single cell.
 pub fn val_step(query: &'static str, cell: MockCell) -> MockQueryStep {
-    MockQueryStep {
+    MockQueryStep::with_rows(
         query,
-        columns: vec![MockColumnDef {
-            name: "val",
-            coltype: ColumnType::MYSQL_TYPE_BLOB,
-            colflags: ColumnFlags::BINARY_FLAG,
-        }],
-        rows: vec![vec![cell]],
-        error: None,
-        affected_rows: None,
-    }
+        vec![MockColumnDef::new(
+            "val",
+            ColumnType::MYSQL_TYPE_BLOB,
+            ColumnFlags::BINARY_FLAG,
+        )],
+        vec![vec![cell]],
+    )
 }

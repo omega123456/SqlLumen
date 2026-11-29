@@ -13,6 +13,30 @@ pub const MOCK_CONNECT_TIMEOUT_SECS: u64 = 1;
 pub const MOCK_POOL_MAX_CONNECTIONS: usize = 2;
 pub const MOCK_USERNAME: &str = "root";
 pub const MOCK_HOST: &str = "127.0.0.1";
+pub const UNREACHABLE_MYSQL_PORT: u16 = 13306;
+pub const REGISTERED_SERVER_VERSION: &str = "8.0.0";
+
+/// A registry entry for an already-open session; `port` only lands in the stored params.
+#[derive(Debug, Clone, Copy)]
+pub struct MockSession<'a> {
+    pub session_id: &'a str,
+    pub profile_id: &'a str,
+    pub default_database: Option<&'a str>,
+    pub read_only: bool,
+    pub port: u16,
+}
+
+impl<'a> MockSession<'a> {
+    pub fn new(session_id: &'a str) -> Self {
+        Self {
+            session_id,
+            profile_id: session_id,
+            default_database: None,
+            read_only: false,
+            port: UNREACHABLE_MYSQL_PORT,
+        }
+    }
+}
 
 pub fn mock_connection_input(port: u16) -> ConnectionParams {
     ConnectionParams {
@@ -64,8 +88,7 @@ pub fn mock_connection_params(connection_id: &str, port: u16) -> StoredConnectio
 }
 
 pub fn register_mock_pool(state: &AppState, connection_id: &str, pool: BackgroundPool) {
-    let params = mock_connection_params(connection_id, 13306);
-    register_mock_connection(state, pool, params);
+    register_session_pool(state, MockSession::new(connection_id), pool);
 }
 
 pub fn register_mock_connection(
@@ -74,36 +97,57 @@ pub fn register_mock_connection(
     connection_params: StoredConnectionParams,
 ) {
     let connection_id = connection_params.profile_id.clone();
-    let entry = RegistryEntry {
-        pool,
-        session_id: connection_id.clone(),
-        profile_id: connection_id.clone(),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
-        cancellation_token: tokio_util::sync::CancellationToken::new(),
-        connection_params,
-        read_only: false,
-    };
+    let entry = connected_entry(pool, MockSession::new(&connection_id), connection_params);
     state.registry.insert(connection_id, entry);
 }
 
-pub fn text_column(name: &'static str) -> MockColumnDef {
-    MockColumnDef {
-        name,
-        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-        colflags: ColumnFlags::empty(),
+pub fn register_session_pool(state: &AppState, session: MockSession<'_>, pool: BackgroundPool) {
+    let mut connection_params = mock_connection_params(session.profile_id, session.port);
+    connection_params.default_database = session.default_database.map(str::to_string);
+    let entry = connected_entry(pool, session, connection_params);
+    state.registry.insert(session.session_id.to_string(), entry);
+}
+
+pub fn register_unreachable_session(state: &AppState, session: MockSession<'_>) {
+    register_session_pool(state, session, unreachable_pool());
+}
+
+fn connected_entry(
+    pool: BackgroundPool,
+    session: MockSession<'_>,
+    connection_params: StoredConnectionParams,
+) -> RegistryEntry {
+    RegistryEntry {
+        pool,
+        session_id: session.session_id.to_string(),
+        profile_id: session.profile_id.to_string(),
+        status: ConnectionStatus::Connected,
+        server_version: REGISTERED_SERVER_VERSION.to_string(),
+        cancellation_token: tokio_util::sync::CancellationToken::new(),
+        connection_params,
+        read_only: session.read_only,
     }
+}
+
+pub fn text_column(name: &'static str) -> MockColumnDef {
+    MockColumnDef::new(
+        name,
+        ColumnType::MYSQL_TYPE_VAR_STRING,
+        ColumnFlags::empty(),
+    )
+}
+
+pub fn required_text_column(name: &'static str) -> MockColumnDef {
+    MockColumnDef::new(
+        name,
+        ColumnType::MYSQL_TYPE_VAR_STRING,
+        ColumnFlags::NOT_NULL_FLAG,
+    )
 }
 
 pub fn integer_column(name: &'static str) -> MockColumnDef {
-    MockColumnDef {
-        name,
-        coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-        colflags: ColumnFlags::empty(),
-    }
+    MockColumnDef::new(name, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty())
 }
-
-pub const UNREACHABLE_MYSQL_PORT: u16 = 13306;
 
 /// A lazily connecting pool aimed at a port nothing listens on.
 pub fn unreachable_pool() -> BackgroundPool {

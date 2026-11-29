@@ -1,6 +1,8 @@
 //! Command-layer history `_impl` functions (`commands/history.rs`).
 
 use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::DEFAULT_DATABASE;
 
 use crate::common::utc_timestamps::utc_timestamp;
 use jiff::fmt::temporal::DateTimePrinter;
@@ -11,17 +13,16 @@ use sqllumen_lib::commands::history::{
 };
 use sqllumen_lib::db::history::{self, NewHistoryEntry};
 use sqllumen_lib::timestamps::{days_before, stored_timestamp};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 
 fn insert_sample_entries(state: &sqllumen_lib::state::AppState, connection_id: &str, count: usize) {
     let conn = state.db.lock().expect("db lock");
-    for i in 0..count {
+    for index in 0..count {
         let entry = NewHistoryEntry {
             connection_id: connection_id.to_string(),
-            database_name: Some("testdb".to_string()),
-            sql_text: format!("SELECT {i} FROM t"),
-            duration_ms: Some((i as i64) * 10),
-            row_count: Some(i as i64),
+            database_name: Some(DEFAULT_DATABASE.to_string()),
+            sql_text: format!("SELECT {index} FROM t"),
+            duration_ms: Some((index as i64) * 10),
+            row_count: Some(index as i64),
             affected_rows: Some(0),
             success: true,
             error_message: None,
@@ -375,7 +376,7 @@ fn test_list_history_error_entry_fields() {
         let conn = state.db.lock().expect("db lock");
         let entry = history::NewHistoryEntry {
             connection_id: "p1".to_string(),
-            database_name: Some("testdb".to_string()),
+            database_name: Some(DEFAULT_DATABASE.to_string()),
             sql_text: "DROP TABLE oops".to_string(),
             duration_ms: Some(3),
             row_count: Some(0),
@@ -398,11 +399,11 @@ fn test_list_history_error_entry_fields() {
     )
     .expect("list");
     assert_eq!(page.entries.len(), 1);
-    let e = &page.entries[0];
-    assert!(!e.success);
-    assert_eq!(e.error_message.as_deref(), Some("Table does not exist"));
-    assert_eq!(e.database_name.as_deref(), Some("testdb"));
-    assert_eq!(e.duration_ms, Some(3));
+    let entry = &page.entries[0];
+    assert!(!entry.success);
+    assert_eq!(entry.error_message.as_deref(), Some("Table does not exist"));
+    assert_eq!(entry.database_name.as_deref(), Some(DEFAULT_DATABASE));
+    assert_eq!(entry.duration_ms, Some(3));
 }
 
 // ── Search with no matches ───────────────────────────────────────────────
@@ -502,7 +503,12 @@ fn test_list_history_since_filters_total_and_entries() {
     .expect("recent");
     assert_eq!(recent.total, 2, "total must be scoped to the time window");
     assert_eq!(recent.entries.len(), 2);
-    assert!(recent.entries.iter().all(|e| e.sql_text.contains("recent")));
+    assert!(
+        recent
+            .entries
+            .iter()
+            .all(|entry| entry.sql_text.contains("recent"))
+    );
 }
 
 #[test]
@@ -533,13 +539,13 @@ fn test_list_history_since_combined_with_search() {
 fn test_list_history_since_paginates_within_window() {
     let state = common::test_app_state();
     // Five recent entries (descending timestamps) and one old entry.
-    for i in 0..5 {
+    for index in 0..5 {
         insert_entry_at(
             &state,
             TimedEntry {
                 connection_id: "p1",
-                sql_text: &format!("SELECT recent_{i}"),
-                timestamp: &format!("2025-05-29T1{i}:00:00+00:00"),
+                sql_text: &format!("SELECT recent_{index}"),
+                timestamp: &format!("2025-05-29T1{index}:00:00+00:00"),
             },
         );
     }
@@ -583,12 +589,7 @@ fn test_list_history_since_paginates_within_window() {
 #[test]
 fn test_list_history_returns_error_when_db_lock_is_poisoned() {
     let state = common::test_app_state();
-    let db = state.db.clone();
-
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let _guard = db.lock().expect("db lock should succeed before poisoning");
-        panic!("poison the db mutex");
-    }));
+    common::poison_mutex(&state.db);
 
     let error = list_history_impl(
         &state,
@@ -656,11 +657,11 @@ fn test_insert_history_batch_with_mixed_entries() {
     let has_success = page
         .entries
         .iter()
-        .any(|e| e.success && e.sql_text == "SELECT 1");
+        .any(|entry| entry.success && entry.sql_text == "SELECT 1");
     let has_error = page
         .entries
         .iter()
-        .any(|e| !e.success && e.error_message.as_deref() == Some("syntax error"));
+        .any(|entry| !entry.success && entry.error_message.as_deref() == Some("syntax error"));
     assert!(has_success);
     assert!(has_error);
 }
@@ -735,7 +736,7 @@ fn test_history_entry_deserialize_from_json() {
 
     let json = serde_json::json!({
         "id": 42,
-        "connectionId": "conn-1",
+        "connectionId": DEFAULT_CONNECTION_ID,
         "databaseName": "mydb",
         "sqlText": "SELECT * FROM users",
         "timestamp": "2025-06-01T12:00:00Z",
@@ -749,7 +750,7 @@ fn test_history_entry_deserialize_from_json() {
     let entry: HistoryEntry =
         serde_json::from_value(json).expect("should deserialize HistoryEntry");
     assert_eq!(entry.id, 42);
-    assert_eq!(entry.connection_id, "conn-1");
+    assert_eq!(entry.connection_id, DEFAULT_CONNECTION_ID);
     assert_eq!(entry.database_name.as_deref(), Some("mydb"));
     assert_eq!(entry.sql_text, "SELECT * FROM users");
     assert_eq!(entry.timestamp, "2025-06-01T12:00:00Z");

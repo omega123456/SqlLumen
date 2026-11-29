@@ -93,10 +93,10 @@ fn test_vacuum_drains_freelist_in_incremental_mode() {
             .unchecked_transaction()
             .expect("should begin transaction");
         let payload = "x".repeat(512);
-        for i in 0..2_000 {
+        for index in 0..2_000 {
             tx.execute(
                 "INSERT INTO churn (id, payload) VALUES (?1, ?2)",
-                rusqlite::params![i, payload],
+                rusqlite::params![index, payload],
             )
             .expect("should insert");
         }

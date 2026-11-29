@@ -10,14 +10,13 @@ use sqllumen_lib::commands::sql_dump::{
     StartImportInput, get_import_progress_impl, start_sql_import_impl,
 };
 use sqllumen_lib::export::sql_import::{SqlImportJob, execute_sql_import};
-use sqllumen_lib::state::{AppState, ImportJobProgress, ImportJobStatus};
+use sqllumen_lib::state::{ImportJobProgress, ImportJobStatus};
 
 use crate::common;
+use crate::common::job_polling::wait_for_import;
 use crate::common::mock_mysql_server::{MockMySqlServer, MockQueryStep};
 use crate::common::mock_session::{mock_connection, mock_pool};
 
-const JOB_DEADLINE: Duration = Duration::from_secs(5);
-const JOB_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const TIMEOUT_DEADLINE: Duration = Duration::from_millis(1500);
 const HELD_JOB_ID: &str = "job-held";
 const FAILING_FIRST_SCRIPT: &str = "INSERT INTO broken VALUES (2);\nINSERT INTO t VALUES (3);\n";
@@ -47,18 +46,6 @@ fn import_input(file_path: String, stop_on_error: bool) -> StartImportInput {
         connection_id: "conn-import".to_string(),
         file_path,
         stop_on_error,
-    }
-}
-
-async fn wait_for_import(state: &AppState, job_id: &str) -> ImportJobProgress {
-    let deadline = Instant::now() + JOB_DEADLINE;
-    loop {
-        let progress = get_import_progress_impl(state, job_id).expect("job exists");
-        let is_settled = progress.status != ImportJobStatus::Running || Instant::now() >= deadline;
-        if is_settled {
-            return progress;
-        }
-        tokio::time::sleep(JOB_POLL_INTERVAL).await;
     }
 }
 

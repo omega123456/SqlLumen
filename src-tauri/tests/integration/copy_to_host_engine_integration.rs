@@ -653,85 +653,88 @@ fn test_validate_mysql_identifier_token_rejects_sql_injection_chars() {
 
 #[test]
 fn test_progress_running_to_completed() {
-    let mut p = new_running_progress("job-1".into(), 3);
-    assert_eq!(p.status, CopyJobStatus::Running);
-    assert_eq!(p.objects_total, 3);
-    assert_eq!(p.objects_done, 0);
+    let mut progress = new_running_progress("job-1".into(), 3);
+    assert_eq!(progress.status, CopyJobStatus::Running);
+    assert_eq!(progress.objects_total, 3);
+    assert_eq!(progress.objects_done, 0);
 
     begin_object(
-        &mut p,
+        &mut progress,
         sqllumen_lib::export::copy_to_host::CopyObject {
             object_type: CopyObjectType::Table,
             name: "users",
         },
         Some(50),
     );
-    assert_eq!(p.current_object.as_deref(), Some("users"));
-    assert_eq!(p.current_object_type.as_deref(), Some("table"));
-    assert_eq!(p.rows_total, Some(50));
-    assert_eq!(p.rows_done, Some(0));
-    complete_object(&mut p);
-    assert_eq!(p.objects_done, 1);
-    assert!(p.rows_total.is_none());
+    assert_eq!(progress.current_object.as_deref(), Some("users"));
+    assert_eq!(progress.current_object_type.as_deref(), Some("table"));
+    assert_eq!(progress.rows_total, Some(50));
+    assert_eq!(progress.rows_done, Some(0));
+    complete_object(&mut progress);
+    assert_eq!(progress.objects_done, 1);
+    assert!(progress.rows_total.is_none());
 
-    complete_object(&mut p);
-    complete_object(&mut p);
-    assert_eq!(p.objects_done, 3);
+    complete_object(&mut progress);
+    complete_object(&mut progress);
+    assert_eq!(progress.objects_done, 3);
 
-    p.mark_completed();
-    assert_eq!(p.status, CopyJobStatus::Completed);
-    assert!(p.current_object.is_none());
-    assert!(p.completed_at.is_some());
-    assert!(p.error_message.is_none());
+    progress.mark_completed();
+    assert_eq!(progress.status, CopyJobStatus::Completed);
+    assert!(progress.current_object.is_none());
+    assert!(progress.completed_at.is_some());
+    assert!(progress.error_message.is_none());
 }
 
 #[test]
 fn test_progress_running_to_failed_stops_with_message() {
-    let mut p = new_running_progress("job-2".into(), 5);
+    let mut progress = new_running_progress("job-2".into(), 5);
     begin_object(
-        &mut p,
+        &mut progress,
         sqllumen_lib::export::copy_to_host::CopyObject {
             object_type: CopyObjectType::Trigger,
             name: "trg_audit",
         },
         None,
     );
-    complete_object(&mut p); // 1 of 5 done before failure
-    p.mark_failed("ER_NO_SUCH_TABLE: missing privilege");
-    assert_eq!(p.status, CopyJobStatus::Failed);
-    assert_eq!(p.objects_done, 1, "partial progress preserved on failure");
+    complete_object(&mut progress); // 1 of 5 done before failure
+    progress.mark_failed("ER_NO_SUCH_TABLE: missing privilege");
+    assert_eq!(progress.status, CopyJobStatus::Failed);
     assert_eq!(
-        p.error_message.as_deref(),
+        progress.objects_done, 1,
+        "partial progress preserved on failure"
+    );
+    assert_eq!(
+        progress.error_message.as_deref(),
         Some("ER_NO_SUCH_TABLE: missing privilege")
     );
-    assert!(p.completed_at.is_some());
+    assert!(progress.completed_at.is_some());
 }
 
 #[test]
 fn test_progress_running_to_cancelled() {
-    let mut p = new_running_progress("job-3".into(), 4);
-    assert!(!should_cancel(&p));
-    p.cancel_requested = true;
-    assert!(should_cancel(&p));
-    p.mark_cancelled();
-    assert_eq!(p.status, CopyJobStatus::Cancelled);
-    assert!(p.completed_at.is_some());
+    let mut progress = new_running_progress("job-3".into(), 4);
+    assert!(!should_cancel(&progress));
+    progress.cancel_requested = true;
+    assert!(should_cancel(&progress));
+    progress.mark_cancelled();
+    assert_eq!(progress.status, CopyJobStatus::Cancelled);
+    assert!(progress.completed_at.is_some());
 }
 
 #[test]
 fn test_begin_object_non_table_has_no_row_counters() {
-    let mut p = new_running_progress("job-4".into(), 1);
+    let mut progress = new_running_progress("job-4".into(), 1);
     begin_object(
-        &mut p,
+        &mut progress,
         sqllumen_lib::export::copy_to_host::CopyObject {
             object_type: CopyObjectType::Procedure,
             name: "sp_x",
         },
         None,
     );
-    assert_eq!(p.current_object_type.as_deref(), Some("procedure"));
-    assert!(p.rows_total.is_none());
-    assert!(p.rows_done.is_none());
+    assert_eq!(progress.current_object_type.as_deref(), Some("procedure"));
+    assert!(progress.rows_total.is_none());
+    assert!(progress.rows_done.is_none());
 }
 
 #[cfg(not(coverage))]
@@ -771,11 +774,7 @@ mod copy_run_sessions {
     const PAUSE_AFTER_STREAMED_ROW: Duration = Duration::from_millis(100);
 
     fn flag_column() -> MockColumnDef {
-        MockColumnDef {
-            name: "flag",
-            coltype: ColumnType::MYSQL_TYPE_TINY,
-            colflags: ColumnFlags::empty(),
-        }
+        MockColumnDef::new("flag", ColumnType::MYSQL_TYPE_TINY, ColumnFlags::empty())
     }
 
     fn flag_row(_index: usize) -> Vec<MockCell> {

@@ -1,5 +1,3 @@
-use rusqlite::Connection;
-use serde::de::DeserializeOwned;
 use serde_json::json;
 use sqllumen_lib::commands::connection_groups::{
     create_connection_group_impl, delete_connection_group_impl, list_connection_groups_impl,
@@ -32,18 +30,23 @@ use sqllumen_lib::mysql::registry::{
 use sqllumen_lib::state::AppState;
 #[cfg(coverage)]
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 #[cfg(not(coverage))]
 use std::time::Duration;
 #[cfg(coverage)]
 use tauri::AppHandle;
 use tauri::Manager;
-use tauri::ipc::{CallbackFn, InvokeBody};
-use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
-use tauri::webview::InvokeRequest;
 use tokio_util::sync::CancellationToken;
 
 use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::editor_session_fixtures::EDITOR_TAB;
+use crate::common::mock_session::{
+    MOCK_HOST, MockSession, UNREACHABLE_MYSQL_PORT, register_unreachable_session, unreachable_pool,
+};
+use crate::common::tauri_ipc::{
+    self, TestApp, build_app, invoke_tauri_command, save_input, save_input_json,
+};
 
 static CAPTURED_POOL_OPTIONS: Mutex<Option<mysql_async::Opts>> = Mutex::new(None);
 
@@ -66,97 +69,6 @@ fn install_test_pool_factory(
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     set_test_pool_factory(Some(factory));
     PoolFactoryGuard { _guard: guard }
-}
-
-fn test_state() -> AppState {
-    common::ensure_fake_backend_once();
-    let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-    sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-    AppState {
-        db: Arc::new(Mutex::new(conn)),
-        logs_db: Arc::new(Mutex::new(
-            Connection::open_in_memory().expect("should open in-memory logs db"),
-        )),
-        registry: ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: std::sync::Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                1800,
-                std::env::temp_dir().join("sqllumen-test-creds-results"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    }
-}
-
-fn poisoned_state() -> AppState {
-    common::ensure_fake_backend_once();
-    let mutex = Arc::new(Mutex::new(
-        Connection::open_in_memory().expect("should open in-memory db"),
-    ));
-    let mutex_clone = Arc::clone(&mutex);
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _guard = mutex_clone.lock().expect("mutex lock should succeed");
-        panic!("poison db mutex");
-    }));
-
-    AppState {
-        db: mutex,
-        logs_db: Arc::new(Mutex::new(
-            Connection::open_in_memory().expect("should open in-memory logs db"),
-        )),
-        registry: ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: std::sync::Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                1800,
-                std::env::temp_dir().join("sqllumen-test-creds-results"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    }
-}
-
-fn dummy_pool() -> BackgroundPool {
-    common::mock_session::unreachable_pool()
-}
-
-#[tauri::command]
-fn save_connection(
-    data: SaveConnectionInput,
-    state: tauri::State<'_, AppState>,
-) -> Result<String, String> {
-    save_connection_impl(&state, data)
 }
 
 #[tauri::command]
@@ -192,96 +104,27 @@ async fn open_connection(
         .map_err(|error| error.message)
 }
 
-fn build_connection_commands_app() -> (
-    tauri::App<tauri::test::MockRuntime>,
-    tauri::WebviewWindow<tauri::test::MockRuntime>,
-) {
-    let app = mock_builder()
-        .manage(test_state())
-        .invoke_handler(tauri::generate_handler![
-            save_connection,
-            update_connection,
-            get_connection,
-            open_connection
-        ])
-        .build(mock_context(noop_assets()))
-        .expect("should build test app");
-    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-        .build()
-        .expect("should build test webview");
-    (app, webview)
-}
-
-fn invoke_tauri_command<T: DeserializeOwned>(
-    webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-    cmd: &str,
-    body: serde_json::Value,
-) -> Result<T, serde_json::Value> {
-    let url = if cfg!(any(windows, target_os = "android")) {
-        "http://tauri.localhost"
-    } else {
-        "tauri://localhost"
-    };
-
-    get_ipc_response(
-        webview,
-        InvokeRequest {
-            cmd: cmd.into(),
-            callback: CallbackFn(0),
-            error: CallbackFn(1),
-            url: url.parse().expect("test URL should parse"),
-            body: InvokeBody::Json(body),
-            headers: Default::default(),
-            invoke_key: INVOKE_KEY.to_string(),
-        },
-    )
-    .map(|response| {
-        response
-            .deserialize::<T>()
-            .expect("IPC response should deserialize")
-    })
-}
+const DEFAULT_MYSQL_PORT: u16 = 3306;
 
 fn sample_save_input(password: Option<&str>) -> SaveConnectionInput {
     SaveConnectionInput {
         name: "Saved DB".to_string(),
-        host: "127.0.0.1".to_string(),
-        port: 3306,
-        username: "root".to_string(),
         password: password.map(ToString::to_string),
-        default_database: None,
-        ssl_mode: SslMode::Disabled,
-        ssl_ca_path: None,
-        ssl_cert_path: None,
-        ssl_key_path: None,
-        color: None,
-        group_id: None,
-        read_only: false,
-        sort_order: 0,
         connect_timeout_secs: Some(0),
-        keepalive_interval_secs: Some(0),
+        ..save_input(DEFAULT_MYSQL_PORT)
     }
 }
 
-fn save_input_json(input: SaveConnectionInput) -> serde_json::Value {
-    json!({
-        "name": input.name,
-        "host": input.host,
-        "port": input.port,
-        "username": input.username,
-        "password": input.password,
-        "defaultDatabase": input.default_database,
-        "sslMode": input.ssl_mode,
-        "sslCaPath": input.ssl_ca_path,
-        "sslCertPath": input.ssl_cert_path,
-        "sslKeyPath": input.ssl_key_path,
-        "color": input.color,
-        "groupId": input.group_id,
-        "readOnly": input.read_only,
-        "sortOrder": input.sort_order,
-        "connectTimeoutSecs": input.connect_timeout_secs,
-        "keepaliveIntervalSecs": input.keepalive_interval_secs,
-    })
+fn build_connection_commands_app() -> TestApp {
+    build_app(
+        common::test_app_state(),
+        tauri::generate_handler![
+            tauri_ipc::save_connection,
+            update_connection,
+            get_connection,
+            open_connection
+        ],
+    )
 }
 
 #[derive(serde::Deserialize)]
@@ -294,8 +137,8 @@ struct OpenConnectionResultDto {
 
 fn sample_test_connection_input() -> TestConnectionInput {
     TestConnectionInput {
-        host: "127.0.0.1".to_string(),
-        port: 13306,
+        host: MOCK_HOST.to_string(),
+        port: UNREACHABLE_MYSQL_PORT,
         username: "user".to_string(),
         password: "password".to_string(),
         profile_id: None,
@@ -310,16 +153,16 @@ fn sample_test_connection_input() -> TestConnectionInput {
 
 fn sample_registry_entry(status: ConnectionStatus) -> RegistryEntry {
     RegistryEntry {
-        pool: dummy_pool(),
-        session_id: "conn-1".to_string(),
-        profile_id: "conn-1".to_string(),
+        pool: unreachable_pool(),
+        session_id: DEFAULT_CONNECTION_ID.to_string(),
+        profile_id: DEFAULT_CONNECTION_ID.to_string(),
         status,
         server_version: "8.0.36".to_string(),
         cancellation_token: CancellationToken::new(),
         connection_params: StoredConnectionParams {
-            profile_id: "conn-1".to_string(),
-            host: "127.0.0.1".to_string(),
-            port: 3306,
+            profile_id: DEFAULT_CONNECTION_ID.to_string(),
+            host: MOCK_HOST.to_string(),
+            port: DEFAULT_MYSQL_PORT,
             username: "root".to_string(),
             has_password: false,
             keychain_ref: None,
@@ -333,9 +176,26 @@ fn sample_registry_entry(status: ConnectionStatus) -> RegistryEntry {
     }
 }
 
+#[cfg(not(coverage))]
+fn disconnected_entry_with_stored_password(connection_id: &str) -> RegistryEntry {
+    let base = sample_registry_entry(ConnectionStatus::Disconnected);
+    RegistryEntry {
+        session_id: connection_id.to_string(),
+        profile_id: connection_id.to_string(),
+        server_version: "Unknown".to_string(),
+        connection_params: StoredConnectionParams {
+            profile_id: connection_id.to_string(),
+            has_password: true,
+            keychain_ref: Some(connection_id.to_string()),
+            ..base.connection_params
+        },
+        ..base
+    }
+}
+
 #[tokio::test]
 async fn list_open_connection_sessions_returns_serializable_runtime_metadata() {
-    let state = test_state();
+    let state = common::test_app_state();
     let mut entry = sample_registry_entry(ConnectionStatus::Reconnecting);
     entry.session_id = "session-2".to_string();
     entry.profile_id = "profile-2".to_string();
@@ -360,7 +220,7 @@ fn forced_pool_error(_: &ConnectionParams) -> Result<BackgroundPool, String> {
 }
 
 fn forced_pool_success(_: &ConnectionParams) -> Result<BackgroundPool, String> {
-    Ok(dummy_pool())
+    Ok(unreachable_pool())
 }
 
 fn capture_pool_options_success(params: &ConnectionParams) -> Result<BackgroundPool, String> {
@@ -369,7 +229,7 @@ fn capture_pool_options_success(params: &ConnectionParams) -> Result<BackgroundP
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     *guard = Some(opts);
-    Ok(dummy_pool())
+    Ok(unreachable_pool())
 }
 
 fn reset_captured_pool_options() {
@@ -477,7 +337,7 @@ fn credentials_get_password_returns_none_for_missing_entry() {
 #[test]
 fn save_connection_impl_rolls_back_when_password_storage_fails() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     common::fake_credentials::queue_fake_credential_error("store failed");
     let error = save_connection_impl(&state, sample_save_input(Some("secret")))
         .expect_err("save should fail when keychain storage fails");
@@ -494,7 +354,7 @@ fn save_connection_impl_rolls_back_when_password_storage_fails() {
 #[test]
 fn update_connection_impl_surfaces_password_update_errors() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id =
         save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
     common::fake_credentials::queue_fake_credential_error("update failed");
@@ -529,7 +389,7 @@ fn update_connection_impl_surfaces_password_update_errors() {
 
 #[test]
 fn settings_impls_surface_poisoned_lock_errors() {
-    let state = poisoned_state();
+    let state = common::test_app_state_with_db(common::poisoned_db());
     assert!(get_setting_impl(&state, "theme").is_err());
     assert!(
         set_setting_impl(
@@ -546,7 +406,7 @@ fn settings_impls_surface_poisoned_lock_errors() {
 
 #[test]
 fn settings_impls_surface_database_errors() {
-    let state = test_state();
+    let state = common::test_app_state();
     {
         let conn = state.db.lock().expect("db lock should succeed");
         conn.execute("DROP TABLE settings", [])
@@ -569,7 +429,7 @@ fn settings_impls_surface_database_errors() {
 
 #[test]
 fn connection_group_impls_cover_success_and_missing_errors() {
-    let state = test_state();
+    let state = common::test_app_state();
     let group_id =
         create_connection_group_impl(&state, "Production").expect("create group should succeed");
     assert_eq!(
@@ -614,7 +474,7 @@ fn connection_group_impls_cover_success_and_missing_errors() {
 
 #[test]
 fn connection_group_impls_surface_poisoned_lock_errors() {
-    let state = poisoned_state();
+    let state = common::test_app_state_with_db(common::poisoned_db());
     assert!(create_connection_group_impl(&state, "Group").is_err());
     assert!(list_connection_groups_impl(&state).is_err());
     assert!(
@@ -633,7 +493,7 @@ fn connection_group_impls_surface_poisoned_lock_errors() {
 
 #[test]
 fn connection_impls_cover_missing_row_and_lock_errors() {
-    let state = test_state();
+    let state = common::test_app_state();
     let missing_get = get_connection_impl(&state, "missing").expect("get should not error");
     assert!(missing_get.is_none());
     let missing_update = update_connection_impl(
@@ -649,7 +509,7 @@ fn connection_impls_cover_missing_row_and_lock_errors() {
     assert!(missing_update.contains("Query returned no rows"));
     assert!(missing_delete.contains("Query returned no rows"));
 
-    let poisoned = poisoned_state();
+    let poisoned = common::test_app_state_with_db(common::poisoned_db());
     assert!(save_connection_impl(&poisoned, sample_save_input(None)).is_err());
     assert!(get_connection_impl(&poisoned, "id").is_err());
     assert!(list_connections_impl(&poisoned).is_err());
@@ -665,7 +525,7 @@ fn connection_impls_cover_missing_row_and_lock_errors() {
     );
     assert!(delete_connection_impl(&poisoned, "id").is_err());
 
-    let broken_state = test_state();
+    let broken_state = common::test_app_state();
     {
         let conn = broken_state.db.lock().expect("db lock should succeed");
         conn.execute("DROP TABLE connections", [])
@@ -678,7 +538,7 @@ fn connection_impls_cover_missing_row_and_lock_errors() {
 
 #[test]
 fn update_connection_without_password_preserves_absent_keychain_ref() {
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id =
         save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
 
@@ -700,7 +560,7 @@ fn update_connection_without_password_preserves_absent_keychain_ref() {
 #[test]
 fn update_connection_with_password_sets_keychain_ref() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id =
         save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
 
@@ -722,7 +582,7 @@ fn update_connection_with_password_sets_keychain_ref() {
 #[test]
 fn update_connection_with_password_surfaces_sqlite_write_errors() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id =
         save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
     {
@@ -745,7 +605,7 @@ fn update_connection_with_password_surfaces_sqlite_write_errors() {
 #[test]
 fn update_connection_clear_password_removes_current_credential_and_marker() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id = save_connection_impl(&state, sample_save_input(Some("old-secret")))
         .expect("save should succeed");
 
@@ -784,7 +644,7 @@ fn update_connection_clear_password_removes_current_credential_and_marker() {
 #[tokio::test]
 async fn open_connection_impl_surfaces_keychain_lookup_errors() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let profile_id =
         save_connection_impl(&state, sample_save_input(Some("pw"))).expect("save should succeed");
     common::fake_credentials::queue_fake_credential_error("missing secret");
@@ -799,7 +659,7 @@ async fn open_connection_impl_surfaces_keychain_lookup_errors() {
 #[tokio::test]
 async fn open_connection_impl_coverage_succeeds_with_test_pool_factory() {
     let _guard = install_test_pool_factory(forced_pool_success);
-    let state = test_state();
+    let state = common::test_app_state();
     let profile_id =
         save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
 
@@ -818,11 +678,11 @@ async fn open_connection_impl_coverage_succeeds_with_test_pool_factory() {
 
 #[tokio::test]
 async fn open_connection_ipc_uses_a_one_off_password_for_the_session() {
-    let (_app, webview) = build_connection_commands_app();
+    let TestApp { app: _app, webview } = build_connection_commands_app();
     let connection_id: String = invoke_tauri_command(
         &webview,
         "save_connection",
-        json!({ "data": save_input_json(sample_save_input(None)) }),
+        json!({ "data": save_input_json(&sample_save_input(None)) }),
     )
     .expect("save_connection IPC should succeed");
     reset_captured_pool_options();
@@ -979,13 +839,13 @@ async fn test_connection_impl_surfaces_keychain_errors_for_saved_password() {
 
 #[tokio::test]
 async fn get_connection_status_impl_reads_registry_values() {
-    let state = test_state();
+    let state = common::test_app_state();
     state.registry.insert(
-        "conn-1".to_string(),
+        DEFAULT_CONNECTION_ID.to_string(),
         sample_registry_entry(ConnectionStatus::Reconnecting),
     );
     assert_eq!(
-        get_connection_status_impl(&state, "conn-1"),
+        get_connection_status_impl(&state, DEFAULT_CONNECTION_ID),
         Some(ConnectionStatus::Reconnecting)
     );
     assert_eq!(get_connection_status_impl(&state, "missing"), None);
@@ -993,7 +853,7 @@ async fn get_connection_status_impl_reads_registry_values() {
 
 #[tokio::test]
 async fn close_connection_impl_errors_when_connection_is_missing() {
-    let state = test_state();
+    let state = common::test_app_state();
     let error = close_connection_impl(&state, "missing")
         .await
         .expect_err("missing connection should error");
@@ -1002,19 +862,21 @@ async fn close_connection_impl_errors_when_connection_is_missing() {
 
 #[tokio::test]
 async fn close_connection_impl_removes_registry_entry_and_cancels_token() {
-    let state = test_state();
+    let state = common::test_app_state();
     let token = CancellationToken::new();
     let token_clone = token.clone();
     let mut entry = sample_registry_entry(ConnectionStatus::Connected);
     entry.cancellation_token = token;
-    state.registry.insert("conn-1".to_string(), entry);
-    close_connection_impl(&state, "conn-1")
+    state
+        .registry
+        .insert(DEFAULT_CONNECTION_ID.to_string(), entry);
+    close_connection_impl(&state, DEFAULT_CONNECTION_ID)
         .await
         .expect("close should succeed");
     #[cfg(not(coverage))]
-    assert!(!state.registry.contains("conn-1"));
+    assert!(!state.registry.contains(DEFAULT_CONNECTION_ID));
     #[cfg(coverage)]
-    assert!(state.registry.contains("conn-1"));
+    assert!(state.registry.contains(DEFAULT_CONNECTION_ID));
     #[cfg(not(coverage))]
     assert!(token_clone.is_cancelled());
     #[cfg(coverage)]
@@ -1023,23 +885,28 @@ async fn close_connection_impl_removes_registry_entry_and_cancels_token() {
 
 #[tokio::test]
 async fn close_connection_impl_removes_only_matching_running_queries() {
-    let state = test_state();
+    let state = common::test_app_state();
     let mut entry = sample_registry_entry(ConnectionStatus::Connected);
-    entry.session_id = "conn-1".to_string();
-    state.registry.insert("conn-1".to_string(), entry);
+    entry.session_id = DEFAULT_CONNECTION_ID.to_string();
+    state
+        .registry
+        .insert(DEFAULT_CONNECTION_ID.to_string(), entry);
 
     {
         let mut running = state.running_queries.write().await;
-        running.insert(("conn-1".to_string(), "tab-1".to_string()), 101);
+        running.insert(
+            (DEFAULT_CONNECTION_ID.to_string(), EDITOR_TAB.to_string()),
+            101,
+        );
         running.insert(("conn-2".to_string(), "tab-2".to_string()), 202);
     }
 
-    close_connection_impl(&state, "conn-1")
+    close_connection_impl(&state, DEFAULT_CONNECTION_ID)
         .await
         .expect("close should succeed");
 
     let running = state.running_queries.read().await;
-    assert!(!running.contains_key(&("conn-1".to_string(), "tab-1".to_string())));
+    assert!(!running.contains_key(&(DEFAULT_CONNECTION_ID.to_string(), EDITOR_TAB.to_string())));
     assert_eq!(
         running.get(&("conn-2".to_string(), "tab-2".to_string())),
         Some(&202)
@@ -1048,32 +915,21 @@ async fn close_connection_impl_removes_only_matching_running_queries() {
 
 #[tokio::test]
 async fn close_connection_impl_evicts_metadata_cache_for_closed_connection() {
-    let state = test_state();
-    let entry = RegistryEntry {
-        pool: dummy_pool(),
-        session_id: "conn-1".to_string(),
-        profile_id: "profile-1".to_string(),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0".to_string(),
-        cancellation_token: CancellationToken::new(),
-        connection_params: StoredConnectionParams {
-            profile_id: "profile-1".to_string(),
-            host: "127.0.0.1".to_string(),
-            port: 13306,
-            username: "dummy".to_string(),
-            has_password: false,
-            keychain_ref: None,
-            default_database: Some("test_db".to_string()),
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 10,
-            keepalive_interval_secs: 0,
-            session_password: None,
+    let state = common::test_app_state();
+    register_unreachable_session(
+        &state,
+        MockSession {
+            profile_id: "profile-1",
+            default_database: Some("test_db"),
+            ..MockSession::new(DEFAULT_CONNECTION_ID)
         },
-        read_only: false,
-    };
-    state.registry.insert("conn-1".to_string(), entry);
+    );
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "test_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "test_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: None,
             columns: Vec::new(),
@@ -1087,7 +943,7 @@ async fn close_connection_impl_evicts_metadata_cache_for_closed_connection() {
         },
     );
 
-    close_connection_impl(&state, "conn-1")
+    close_connection_impl(&state, DEFAULT_CONNECTION_ID)
         .await
         .expect("close should succeed");
 
@@ -1095,7 +951,9 @@ async fn close_connection_impl_evicts_metadata_cache_for_closed_connection() {
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "test_db", "users"
+                DEFAULT_CONNECTION_ID,
+                "test_db",
+                "users"
             ))
             .is_none()
     );
@@ -1111,19 +969,15 @@ async fn close_connection_impl_evicts_metadata_cache_for_closed_connection() {
 
 #[tokio::test]
 async fn close_connection_impl_decrements_schema_index_ref_count_without_cancelling_when_shared() {
-    let state = test_state();
+    let state = common::test_app_state();
     let mut entry = sample_registry_entry(ConnectionStatus::Connected);
-    entry.session_id = "conn-1".to_string();
-    state.registry.insert("conn-1".to_string(), entry);
+    entry.session_id = DEFAULT_CONNECTION_ID.to_string();
+    state
+        .registry
+        .insert(DEFAULT_CONNECTION_ID.to_string(), entry);
 
     let build_token = CancellationToken::new();
-    {
-        let mut session_map = state
-            .session_profile_map
-            .lock()
-            .expect("session_profile_map lock should succeed");
-        session_map.insert("conn-1".to_string(), "profile-1".to_string());
-    }
+    common::map_session(&state, DEFAULT_CONNECTION_ID, "profile-1");
     {
         let mut ref_counts = state
             .session_ref_counts
@@ -1139,7 +993,7 @@ async fn close_connection_impl_decrements_schema_index_ref_count_without_cancell
         build_tokens.insert("profile-1".to_string(), build_token.clone());
     }
 
-    close_connection_impl(&state, "conn-1")
+    close_connection_impl(&state, DEFAULT_CONNECTION_ID)
         .await
         .expect("close should succeed");
 
@@ -1152,7 +1006,7 @@ async fn close_connection_impl_decrements_schema_index_ref_count_without_cancell
             .session_profile_map
             .lock()
             .expect("session_profile_map lock should succeed")
-            .contains_key("conn-1")
+            .contains_key(DEFAULT_CONNECTION_ID)
     );
     assert_eq!(
         state
@@ -1174,19 +1028,15 @@ async fn close_connection_impl_decrements_schema_index_ref_count_without_cancell
 
 #[tokio::test]
 async fn close_connection_impl_cleans_schema_index_tracking_when_last_session_closes() {
-    let state = test_state();
+    let state = common::test_app_state();
     let mut entry = sample_registry_entry(ConnectionStatus::Connected);
-    entry.session_id = "conn-1".to_string();
-    state.registry.insert("conn-1".to_string(), entry);
+    entry.session_id = DEFAULT_CONNECTION_ID.to_string();
+    state
+        .registry
+        .insert(DEFAULT_CONNECTION_ID.to_string(), entry);
 
     let build_token = CancellationToken::new();
-    {
-        let mut session_map = state
-            .session_profile_map
-            .lock()
-            .expect("session_profile_map lock should succeed");
-        session_map.insert("conn-1".to_string(), "profile-1".to_string());
-    }
+    common::map_session(&state, DEFAULT_CONNECTION_ID, "profile-1");
     {
         let mut ref_counts = state
             .session_ref_counts
@@ -1202,7 +1052,7 @@ async fn close_connection_impl_cleans_schema_index_tracking_when_last_session_cl
         build_tokens.insert("profile-1".to_string(), build_token.clone());
     }
 
-    close_connection_impl(&state, "conn-1")
+    close_connection_impl(&state, DEFAULT_CONNECTION_ID)
         .await
         .expect("close should succeed");
 
@@ -1215,7 +1065,7 @@ async fn close_connection_impl_cleans_schema_index_tracking_when_last_session_cl
             .session_profile_map
             .lock()
             .expect("session_profile_map lock should succeed")
-            .contains_key("conn-1")
+            .contains_key(DEFAULT_CONNECTION_ID)
     );
     assert!(
         !state
@@ -1235,20 +1085,16 @@ async fn close_connection_impl_cleans_schema_index_tracking_when_last_session_cl
 
 #[tokio::test]
 async fn close_connection_impl_removes_session_mapping_even_without_ref_count_entry() {
-    let state = test_state();
+    let state = common::test_app_state();
     let mut entry = sample_registry_entry(ConnectionStatus::Connected);
-    entry.session_id = "conn-1".to_string();
-    state.registry.insert("conn-1".to_string(), entry);
+    entry.session_id = DEFAULT_CONNECTION_ID.to_string();
+    state
+        .registry
+        .insert(DEFAULT_CONNECTION_ID.to_string(), entry);
 
-    {
-        let mut session_map = state
-            .session_profile_map
-            .lock()
-            .expect("session_profile_map lock should succeed");
-        session_map.insert("conn-1".to_string(), "profile-1".to_string());
-    }
+    common::map_session(&state, DEFAULT_CONNECTION_ID, "profile-1");
 
-    close_connection_impl(&state, "conn-1")
+    close_connection_impl(&state, DEFAULT_CONNECTION_ID)
         .await
         .expect("close should succeed");
 
@@ -1257,13 +1103,13 @@ async fn close_connection_impl_removes_session_mapping_even_without_ref_count_en
             .session_profile_map
             .lock()
             .expect("session_profile_map lock should succeed")
-            .contains_key("conn-1")
+            .contains_key(DEFAULT_CONNECTION_ID)
     );
 }
 
 #[tokio::test]
 async fn open_connection_impl_errors_for_missing_saved_connection() {
-    let state = test_state();
+    let state = common::test_app_state();
     let error = open_connection_impl(&state, crate::common::open_payload("missing"))
         .await
         .map_err(|error| error.message)
@@ -1275,7 +1121,7 @@ async fn open_connection_impl_errors_for_missing_saved_connection() {
 #[cfg(not(coverage))]
 async fn open_connection_impl_surfaces_keychain_errors() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id =
         save_connection_impl(&state, sample_save_input(Some("pw"))).expect("save should succeed");
     common::fake_credentials::queue_fake_credential_error(
@@ -1291,13 +1137,13 @@ async fn open_connection_impl_surfaces_keychain_errors() {
 #[tokio::test]
 async fn open_connection_ipc_uses_profile_id_credential_key() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let (_app, webview) = build_connection_commands_app();
+    let TestApp { app: _app, webview } = build_connection_commands_app();
 
     let connection_id: String = invoke_tauri_command(
         &webview,
         "save_connection",
         json!({
-            "data": save_input_json(sample_save_input(Some("super-secret"))),
+            "data": save_input_json(&sample_save_input(Some("super-secret"))),
         }),
     )
     .expect("save_connection IPC should succeed");
@@ -1320,13 +1166,13 @@ async fn open_connection_ipc_uses_profile_id_credential_key() {
 
 #[tokio::test]
 async fn open_connection_ipc_omits_password_for_passwordless_profiles() {
-    let (_app, webview) = build_connection_commands_app();
+    let TestApp { app: _app, webview } = build_connection_commands_app();
 
     let connection_id: String = invoke_tauri_command(
         &webview,
         "save_connection",
         json!({
-            "data": save_input_json(sample_save_input(None)),
+            "data": save_input_json(&sample_save_input(None)),
         }),
     )
     .expect("save_connection IPC should succeed");
@@ -1356,13 +1202,13 @@ async fn open_connection_ipc_omits_password_for_passwordless_profiles() {
 
 #[tokio::test]
 async fn open_connection_ipc_does_not_set_password_option_for_passwordless_profiles() {
-    let (_app, webview) = build_connection_commands_app();
+    let TestApp { app: _app, webview } = build_connection_commands_app();
 
     let connection_id: String = invoke_tauri_command(
         &webview,
         "save_connection",
         json!({
-            "data": save_input_json(sample_save_input(None)),
+            "data": save_input_json(&sample_save_input(None)),
         }),
     )
     .expect("save_connection IPC should succeed");
@@ -1395,13 +1241,13 @@ async fn open_connection_ipc_does_not_set_password_option_for_passwordless_profi
 #[tokio::test]
 async fn open_connection_ipc_preserves_saved_password_after_blank_update() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let (_app, webview) = build_connection_commands_app();
+    let TestApp { app: _app, webview } = build_connection_commands_app();
 
     let connection_id: String = invoke_tauri_command(
         &webview,
         "save_connection",
         json!({
-            "data": save_input_json(sample_save_input(Some("super-secret"))),
+            "data": save_input_json(&sample_save_input(Some("super-secret"))),
         }),
     )
     .expect("save_connection IPC should succeed");
@@ -1461,13 +1307,13 @@ struct ConnectionRecordDto {
 #[tokio::test]
 async fn update_connection_ipc_clear_password_clears_saved_password_state() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let (_app, webview) = build_connection_commands_app();
+    let TestApp { app: _app, webview } = build_connection_commands_app();
 
     let connection_id: String = invoke_tauri_command(
         &webview,
         "save_connection",
         json!({
-            "data": save_input_json(sample_save_input(Some("super-secret"))),
+            "data": save_input_json(&sample_save_input(Some("super-secret"))),
         }),
     )
     .expect("save_connection IPC should succeed");
@@ -1522,7 +1368,7 @@ async fn update_connection_ipc_clear_password_clears_saved_password_state() {
 #[tokio::test]
 async fn open_connection_impl_surfaces_pool_creation_errors() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id =
         save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
     let _pool_guard = install_test_pool_factory(forced_pool_error);
@@ -1535,7 +1381,7 @@ async fn open_connection_impl_surfaces_pool_creation_errors() {
 
 #[tokio::test]
 async fn open_connection_impl_surfaces_database_read_errors() {
-    let state = test_state();
+    let state = common::test_app_state();
     {
         let conn = state.db.lock().expect("db lock should succeed");
         conn.execute("DROP TABLE connections", [])
@@ -1575,34 +1421,13 @@ async fn status_once_reconnected_or_window_ends(
 #[cfg(not(coverage))]
 async fn health_reconnect_uses_profile_id_credential_key() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id = "conn-health".to_string();
     credentials::store_password(&connection_id, "secret").expect("should store password");
 
     state.registry.insert(
         connection_id.clone(),
-        RegistryEntry {
-            pool: dummy_pool(),
-            session_id: connection_id.clone(),
-            profile_id: connection_id.clone(),
-            status: ConnectionStatus::Disconnected,
-            server_version: "Unknown".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: StoredConnectionParams {
-                profile_id: connection_id.clone(),
-                host: "127.0.0.1".to_string(),
-                port: 3306,
-                username: "root".to_string(),
-                has_password: true,
-                keychain_ref: Some(connection_id.clone()),
-                default_database: None,
-                ssl: SslSettings::default(),
-                connect_timeout_secs: 10,
-                keepalive_interval_secs: 0,
-                session_password: None,
-            },
-            read_only: false,
-        },
+        disconnected_entry_with_stored_password(&connection_id),
     );
 
     let _pool_guard = install_test_pool_factory(forced_pool_success);
@@ -1627,34 +1452,13 @@ async fn health_reconnect_uses_profile_id_credential_key() {
 #[cfg(not(coverage))]
 async fn health_reconnect_surfaces_secure_storage_wording_for_credential_failures() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id = "conn-health-error".to_string();
     credentials::store_password(&connection_id, "secret").expect("should store password");
 
     state.registry.insert(
         connection_id.clone(),
-        RegistryEntry {
-            pool: dummy_pool(),
-            session_id: connection_id.clone(),
-            profile_id: connection_id.clone(),
-            status: ConnectionStatus::Disconnected,
-            server_version: "Unknown".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: StoredConnectionParams {
-                profile_id: connection_id.clone(),
-                host: "127.0.0.1".to_string(),
-                port: 3306,
-                username: "root".to_string(),
-                has_password: true,
-                keychain_ref: Some(connection_id.clone()),
-                default_database: None,
-                ssl: SslSettings::default(),
-                connect_timeout_secs: 10,
-                keepalive_interval_secs: 0,
-                session_password: None,
-            },
-            read_only: false,
-        },
+        disconnected_entry_with_stored_password(&connection_id),
     );
 
     common::fake_credentials::queue_fake_credential_error("backend unavailable");
@@ -1670,7 +1474,7 @@ async fn health_reconnect_surfaces_secure_storage_wording_for_credential_failure
 #[tokio::test]
 #[cfg(coverage)]
 async fn open_connection_impl_registers_connection_without_health_monitor() {
-    let state = test_state();
+    let state = common::test_app_state();
     let connection_id =
         save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
     let _pool_guard = install_test_pool_factory(forced_pool_success);
@@ -1685,7 +1489,7 @@ async fn open_connection_impl_registers_connection_without_health_monitor() {
 #[tokio::test]
 #[cfg(coverage)]
 async fn open_connection_impl_creates_uncancelled_token_when_keepalive_enabled_without_handle() {
-    let state = test_state();
+    let state = common::test_app_state();
     let mut input = sample_save_input(None);
     input.keepalive_interval_secs = Some(5);
     let connection_id = save_connection_impl(&state, input).expect("save should succeed");
@@ -1699,7 +1503,7 @@ async fn open_connection_impl_creates_uncancelled_token_when_keepalive_enabled_w
 #[tokio::test]
 #[cfg(coverage)]
 async fn open_connection_impl_distinct_session_per_open() {
-    let state = test_state();
+    let state = common::test_app_state();
     let profile_id =
         save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
     let _pool_guard = install_test_pool_factory(forced_pool_success);
@@ -1719,7 +1523,7 @@ async fn open_connection_impl_distinct_session_per_open() {
 #[test]
 fn mock_app_manages_state_for_tauri_commands() {
     let app = tauri::test::mock_builder()
-        .manage(test_state())
+        .manage(common::test_app_state())
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .expect("should build app");
     let state = app.state::<AppState>();
@@ -1738,10 +1542,14 @@ fn mock_app_manages_state_for_tauri_commands() {
 #[test]
 fn health_monitor_coverage_stub_returns_token() {
     let app = tauri::test::mock_builder()
-        .manage(test_state())
+        .manage(common::test_app_state())
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .expect("should build app");
-    let token = spawn_health_monitor("conn-1".to_string(), 1, AppHandle::clone(app.handle()));
+    let token = spawn_health_monitor(
+        DEFAULT_CONNECTION_ID.to_string(),
+        1,
+        AppHandle::clone(app.handle()),
+    );
     assert!(!token.is_cancelled());
     token.cancel();
     assert!(token.is_cancelled());
@@ -1749,7 +1557,7 @@ fn health_monitor_coverage_stub_returns_token() {
 
 #[test]
 fn settings_command_wrappers_work_via_ipc() {
-    let state = test_state();
+    let state = common::test_app_state();
     sqllumen_lib::commands::settings::set_setting_impl(
         &state,
         &sqllumen_lib::commands::settings::SetSettingRequest {
@@ -1767,7 +1575,7 @@ fn settings_command_wrappers_work_via_ipc() {
 
 #[test]
 fn connection_group_command_wrappers_work_via_ipc() {
-    let state = test_state();
+    let state = common::test_app_state();
     let id = sqllumen_lib::commands::connection_groups::create_connection_group_impl(
         &state,
         "Production",
@@ -1789,7 +1597,7 @@ fn connection_group_command_wrappers_work_via_ipc() {
 
 #[test]
 fn connection_command_wrappers_work_via_ipc() {
-    let state = test_state();
+    let state = common::test_app_state();
     let id = save_connection_impl(&state, sample_save_input(None)).expect("save should succeed");
     let record = sqllumen_lib::commands::connections::get_connection_impl(&state, &id)
         .expect("get should succeed")
@@ -1799,7 +1607,7 @@ fn connection_command_wrappers_work_via_ipc() {
 
 #[test]
 fn mysql_command_wrappers_respond_via_mock_ipc() {
-    let state = test_state();
+    let state = common::test_app_state();
     assert_eq!(get_connection_status_impl(&state, "missing"), None);
 }
 

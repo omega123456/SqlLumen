@@ -1,4 +1,5 @@
 use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
 
 use sqllumen_lib::mysql::metadata_cache::MetadataCache;
 use sqllumen_lib::mysql::metadata_cache::{
@@ -42,7 +43,11 @@ fn insert_then_get_returns_cached_metadata() {
     let columns = sample_columns();
 
     cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(primary_key.clone()),
             columns: columns.clone(),
@@ -51,7 +56,9 @@ fn insert_then_get_returns_cached_metadata() {
 
     assert_eq!(
         cache.get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-            "conn-1", "app_db", "users"
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users"
         )),
         Some(sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(primary_key),
@@ -66,7 +73,9 @@ fn get_returns_none_on_cache_miss() {
 
     assert_eq!(
         cache.get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-            "conn-1", "app_db", "users"
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users"
         )),
         None
     );
@@ -78,7 +87,9 @@ fn default_is_empty_like_new() {
 
     assert_eq!(
         cache.get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-            "conn-1", "app_db", "users"
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users"
         )),
         None
     );
@@ -88,14 +99,22 @@ fn default_is_empty_like_new() {
 fn evict_table_removes_only_requested_entry() {
     let cache = MetadataCache::new();
     cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
         },
     );
     cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "orders"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "orders",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
@@ -104,19 +123,25 @@ fn evict_table_removes_only_requested_entry() {
 
     assert!(
         cache.evict_table(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-            "conn-1", "app_db", "users"
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users"
         ))
     );
     assert_eq!(
         cache.get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-            "conn-1", "app_db", "users"
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users"
         )),
         None
     );
     assert!(
         cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "app_db", "orders"
+                DEFAULT_CONNECTION_ID,
+                "app_db",
+                "orders"
             ))
             .is_some()
     );
@@ -126,14 +151,22 @@ fn evict_table_removes_only_requested_entry() {
 fn evict_connection_removes_all_entries_for_that_connection() {
     let cache = MetadataCache::new();
     cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
         },
     );
     cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "orders"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "orders",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
@@ -147,16 +180,20 @@ fn evict_connection_removes_all_entries_for_that_connection() {
         },
     );
 
-    assert_eq!(cache.evict_connection("conn-1"), 2);
+    assert_eq!(cache.evict_connection(DEFAULT_CONNECTION_ID), 2);
     assert_eq!(
         cache.get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-            "conn-1", "app_db", "users"
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users"
         )),
         None
     );
     assert_eq!(
         cache.get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-            "conn-1", "app_db", "orders"
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "orders"
         )),
         None
     );
@@ -173,7 +210,11 @@ fn evict_connection_removes_all_entries_for_that_connection() {
 fn evict_all_clears_entire_cache() {
     let cache = MetadataCache::new();
     cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
@@ -190,7 +231,9 @@ fn evict_all_clears_entire_cache() {
     assert_eq!(cache.evict_all(), 2);
     assert_eq!(
         cache.get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-            "conn-1", "app_db", "users"
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users"
         )),
         None
     );
@@ -215,7 +258,7 @@ fn concurrent_access_is_safe() {
             let table_name = format!("users_{index}");
             cache.insert(
                 sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                    "conn-1",
+                    DEFAULT_CONNECTION_ID,
                     "app_db",
                     &table_name,
                 ),
@@ -228,7 +271,7 @@ fn concurrent_access_is_safe() {
             assert!(
                 cache
                     .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                        "conn-1",
+                        DEFAULT_CONNECTION_ID,
                         "app_db",
                         &table_name
                     ))
@@ -245,7 +288,7 @@ fn concurrent_access_is_safe() {
         assert!(
             cache
                 .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                    "conn-1",
+                    DEFAULT_CONNECTION_ID,
                     "app_db",
                     &format!("users_{index}")
                 ))
@@ -258,14 +301,22 @@ fn concurrent_access_is_safe() {
 fn evict_metadata_cache_for_tables_uses_default_database_for_unqualified_names() {
     let state = common::test_app_state();
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
         },
     );
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "other_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "other_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
@@ -275,7 +326,7 @@ fn evict_metadata_cache_for_tables_uses_default_database_for_unqualified_names()
     let payload = evict_metadata_cache_for_tables(
         &state,
         &sqllumen_lib::mysql::metadata_cache::TableEviction {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             affected_tables: &[(None, "users".to_string())],
             default_database: Some("app_db"),
         },
@@ -284,7 +335,7 @@ fn evict_metadata_cache_for_tables_uses_default_database_for_unqualified_names()
     assert_eq!(
         payload,
         MetadataCacheInvalidatedPayload {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             scope: "tables".to_string(),
             tables: vec!["app_db.users".to_string()],
         }
@@ -293,7 +344,9 @@ fn evict_metadata_cache_for_tables_uses_default_database_for_unqualified_names()
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "app_db", "users"
+                DEFAULT_CONNECTION_ID,
+                "app_db",
+                "users"
             ))
             .is_none()
     );
@@ -301,7 +354,9 @@ fn evict_metadata_cache_for_tables_uses_default_database_for_unqualified_names()
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "other_db", "users"
+                DEFAULT_CONNECTION_ID,
+                "other_db",
+                "users"
             ))
             .is_some()
     );
@@ -311,14 +366,22 @@ fn evict_metadata_cache_for_tables_uses_default_database_for_unqualified_names()
 fn evict_metadata_cache_for_tables_falls_back_to_connection_when_database_is_unknown() {
     let state = common::test_app_state();
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
         },
     );
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "analytics", "events"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "analytics",
+            "events",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
@@ -328,7 +391,7 @@ fn evict_metadata_cache_for_tables_falls_back_to_connection_when_database_is_unk
     let payload = evict_metadata_cache_for_tables(
         &state,
         &sqllumen_lib::mysql::metadata_cache::TableEviction {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             affected_tables: &[(None, "users".to_string())],
             default_database: None,
         },
@@ -337,7 +400,7 @@ fn evict_metadata_cache_for_tables_falls_back_to_connection_when_database_is_unk
     assert_eq!(
         payload,
         MetadataCacheInvalidatedPayload {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             scope: "connection".to_string(),
             tables: vec![],
         }
@@ -346,7 +409,9 @@ fn evict_metadata_cache_for_tables_falls_back_to_connection_when_database_is_unk
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "app_db", "users"
+                DEFAULT_CONNECTION_ID,
+                "app_db",
+                "users"
             ))
             .is_none()
     );
@@ -354,7 +419,7 @@ fn evict_metadata_cache_for_tables_falls_back_to_connection_when_database_is_unk
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1",
+                DEFAULT_CONNECTION_ID,
                 "analytics",
                 "events"
             ))
@@ -366,26 +431,34 @@ fn evict_metadata_cache_for_tables_falls_back_to_connection_when_database_is_unk
 fn evict_metadata_cache_for_database_removes_only_matching_database() {
     let state = common::test_app_state();
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
         },
     );
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "analytics", "events"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "analytics",
+            "events",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
         },
     );
 
-    let payload = evict_metadata_cache_for_database(&state, "conn-1", "app_db");
+    let payload = evict_metadata_cache_for_database(&state, DEFAULT_CONNECTION_ID, "app_db");
 
     assert_eq!(
         payload,
         MetadataCacheInvalidatedPayload {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             scope: "tables".to_string(),
             tables: vec!["app_db.users".to_string()],
         }
@@ -394,7 +467,9 @@ fn evict_metadata_cache_for_database_removes_only_matching_database() {
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "app_db", "users"
+                DEFAULT_CONNECTION_ID,
+                "app_db",
+                "users"
             ))
             .is_none()
     );
@@ -402,7 +477,7 @@ fn evict_metadata_cache_for_database_removes_only_matching_database() {
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1",
+                DEFAULT_CONNECTION_ID,
                 "analytics",
                 "events"
             ))
@@ -414,7 +489,11 @@ fn evict_metadata_cache_for_database_removes_only_matching_database() {
 fn evict_metadata_cache_for_connection_removes_all_entries_for_connection() {
     let state = common::test_app_state();
     state.metadata_cache.insert(
-        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new("conn-1", "app_db", "users"),
+        sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
+            DEFAULT_CONNECTION_ID,
+            "app_db",
+            "users",
+        ),
         sqllumen_lib::mysql::metadata_cache::TableKeyMetadata {
             primary_key: Some(sample_primary_key()),
             columns: sample_columns(),
@@ -428,12 +507,12 @@ fn evict_metadata_cache_for_connection_removes_all_entries_for_connection() {
         },
     );
 
-    let payload = evict_metadata_cache_for_connection(&state, "conn-1");
+    let payload = evict_metadata_cache_for_connection(&state, DEFAULT_CONNECTION_ID);
 
     assert_eq!(
         payload,
         MetadataCacheInvalidatedPayload {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             scope: "connection".to_string(),
             tables: vec![],
         }
@@ -442,7 +521,9 @@ fn evict_metadata_cache_for_connection_removes_all_entries_for_connection() {
         state
             .metadata_cache
             .get(&sqllumen_lib::mysql::metadata_cache::MetadataTableKey::new(
-                "conn-1", "app_db", "users"
+                DEFAULT_CONNECTION_ID,
+                "app_db",
+                "users"
             ))
             .is_none()
     );

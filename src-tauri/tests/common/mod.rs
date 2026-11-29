@@ -2,13 +2,16 @@
 // Coverage builds skip the mock-server suites, so the helpers only they use are unused there.
 #![cfg_attr(coverage, allow(dead_code))]
 
+pub mod ai_fixtures;
 pub mod blob_step_helpers;
 pub mod column_definition_patch;
 pub mod editor_session_fixtures;
 pub mod fake_credentials;
 pub mod first_packet_reader;
 pub mod history_polling;
+pub mod job_polling;
 pub mod log_capture;
+pub mod mock_http;
 pub mod mock_mysql_server;
 pub mod mock_session;
 pub mod polling;
@@ -16,6 +19,7 @@ pub mod result_cache_expiry;
 pub mod schema_index_chunks;
 pub mod silent_listener;
 pub mod table_page_steps;
+pub mod tauri_ipc;
 pub mod tls_fixtures;
 pub mod utc_timestamps;
 
@@ -23,13 +27,23 @@ use rusqlite::Connection;
 use sqllumen_lib::commands::connections::SaveConnectionInput;
 use sqllumen_lib::commands::mysql::OpenConnectionPayload;
 use sqllumen_lib::db::migrations;
+use sqllumen_lib::db::settings::set_setting;
 use sqllumen_lib::db::ssl_mode::SslMode;
-use sqllumen_lib::mysql::query_executor::{SharedRow, SharedRows};
+use sqllumen_lib::mysql::query_executor::{
+    ColumnMeta, SharedRow, SharedRows, StoredResult, StoredResultParts,
+};
 use sqllumen_lib::mysql::registry::ConnectionRegistry;
 use sqllumen_lib::mysql::result_cache::ResultCache;
 use sqllumen_lib::state::AppState;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+
+pub const DEFAULT_CONNECTION_ID: &str = "conn-1";
+pub const DEFAULT_DATABASE: &str = "testdb";
+pub const RESULT_CACHE_TTL_SECS: u64 = 1800;
+const STORED_RESULT_ELAPSED_MS: u64 = 1;
 
 /// Builds a cached `SharedRows` value from plain row vectors.
 pub fn shared_rows(rows: Vec<Vec<serde_json::Value>>) -> SharedRows {
@@ -64,6 +78,11 @@ pub fn test_db_fk_enabled() -> Connection {
     conn.execute_batch("PRAGMA foreign_keys = ON;")
         .expect("should enable foreign keys for cascade test db");
     conn
+}
+
+pub fn test_db_with_vec() -> Connection {
+    sqllumen_lib::init_sqlite_vec();
+    test_db_fk_enabled()
 }
 
 /// Raw in-memory SQLite connection WITHOUT running migrations. Used by the
@@ -121,6 +140,80 @@ pub fn test_app_state() -> AppState {
     app_state_with_db(test_db())
 }
 
+pub fn test_app_state_with_result_ttl(ttl_seconds: u64) -> AppState {
+    AppState {
+        result_cache: Arc::new(test_result_cache(ttl_seconds)),
+        ..test_app_state()
+    }
+}
+
+pub fn test_result_cache(ttl_seconds: u64) -> ResultCache {
+    ResultCache::new_for_test(ttl_seconds, unique_temp_dir("sqllumen-test-results"))
+}
+
+pub fn poison_mutex<T>(mutex: &Mutex<T>) {
+    let poisoning = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        let _guard = mutex.lock().expect("mutex should not be poisoned yet");
+        panic!("poison mutex");
+    }));
+    assert!(poisoning.is_err(), "the poisoning closure should panic");
+}
+
+pub fn poisoned_db() -> Arc<Mutex<Connection>> {
+    let db = Arc::new(Mutex::new(test_conn()));
+    poison_mutex(&db);
+    db
+}
+
+pub fn map_session(state: &AppState, session_id: &str, profile_id: &str) {
+    state
+        .session_profile_map
+        .lock()
+        .expect("session profile map lock")
+        .insert(session_id.to_string(), profile_id.to_string());
+}
+
+pub struct EmbeddingSettings<'a> {
+    pub endpoint: &'a str,
+    pub model: &'a str,
+}
+
+pub fn configure_embedding(conn: &Connection, settings: EmbeddingSettings<'_>) {
+    set_setting(conn, "ai.endpoint", settings.endpoint).expect("set ai.endpoint");
+    set_setting(conn, "ai.embeddingModel", settings.model).expect("set ai.embeddingModel");
+}
+
+pub fn column_meta(name: &str, data_type: &str) -> ColumnMeta {
+    ColumnMeta {
+        name: name.to_string(),
+        data_type: data_type.to_string(),
+    }
+}
+
+pub fn stored_result_parts(
+    query_id: &str,
+    columns: Vec<ColumnMeta>,
+    rows: Vec<Vec<serde_json::Value>>,
+) -> StoredResultParts {
+    StoredResultParts {
+        query_id: query_id.to_string(),
+        columns,
+        rows: shared_rows(rows),
+        execution_time_ms: STORED_RESULT_ELAPSED_MS,
+        total_time_ms: STORED_RESULT_ELAPSED_MS,
+        affected_rows: 0,
+        auto_limit_applied: false,
+    }
+}
+
+pub fn stored_result(
+    query_id: &str,
+    columns: Vec<ColumnMeta>,
+    rows: Vec<Vec<serde_json::Value>>,
+) -> StoredResult {
+    StoredResult::new(stored_result_parts(query_id, columns, rows))
+}
+
 /// `AppState` backed by an in-memory migrated DB with foreign-key enforcement
 /// ON (for cascade-deletion `_impl` tests). Leaves the default FK-off helpers
 /// unchanged.
@@ -128,12 +221,17 @@ pub fn test_app_state_fk_enabled() -> AppState {
     app_state_with_db(test_db_fk_enabled())
 }
 
+pub fn test_app_state_with_db(db: Arc<Mutex<Connection>>) -> AppState {
+    AppState {
+        db,
+        ..test_app_state()
+    }
+}
+
 /// Build an [`AppState`] around the provided in-memory connection. Shared by the
 /// FK-off and FK-enabled state builders so the two only differ in their DB.
 fn app_state_with_db(conn: Connection) -> AppState {
     ensure_fake_backend_once();
-    let (spill_dir, _) = unique_temp_dir("sqllumen-test-spill");
-    let result_spill_dir = spill_dir.join("results");
     AppState {
         db: Arc::new(Mutex::new(conn)),
         logs_db: Arc::new(Mutex::new(
@@ -141,39 +239,38 @@ fn app_state_with_db(conn: Connection) -> AppState {
         )),
         registry: ConnectionRegistry::new(),
         app_handle: None,
-        result_cache: Arc::new(ResultCache::new_for_test(1800, result_spill_dir)),
+        result_cache: Arc::new(test_result_cache(RESULT_CACHE_TTL_SECS)),
         metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
         log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
+        running_queries: Default::default(),
         editor_sessions: Default::default(),
-        dump_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
+        dump_jobs: Default::default(),
+        import_jobs: Default::default(),
+        result_export_jobs: Default::default(),
+        copy_jobs: Default::default(),
+        ai_requests: Default::default(),
+        index_build_tokens: Default::default(),
+        session_profile_map: Default::default(),
+        session_ref_counts: Default::default(),
         http_client: sqllumen_lib::http_client(),
         embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
     }
 }
 
 /// Unique directory under the system temp dir (for filesystem-backed DB tests).
-pub fn unique_temp_dir(prefix: &str) -> (PathBuf, String) {
-    let dir = std::env::temp_dir();
+pub fn unique_temp_dir(prefix: &str) -> PathBuf {
+    static NEXT_DIRECTORY_NUMBER: AtomicUsize = AtomicUsize::new(0);
     let unique = format!(
-        "{}_{}_{}",
+        "{}_{}_{}_{}",
         prefix,
         std::process::id(),
+        NEXT_DIRECTORY_NUMBER.fetch_add(1, Ordering::Relaxed),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos()
     );
-    (dir.join(&unique), unique)
+    std::env::temp_dir().join(unique)
 }
 
 /// Sample `SaveConnectionInput` without a password (no keychain required).

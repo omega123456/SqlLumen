@@ -26,13 +26,24 @@ use tokio::io::{AsyncWrite, BufWriter};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 
-const MOCK_SERVER_VERSION: &str = "8.0.36-mock";
+pub const MOCK_SERVER_VERSION: &str = "8.0.36-mock";
+const VERSION_QUERY: &str = "SELECT VERSION()";
 
 #[derive(Debug, Clone)]
 pub struct MockColumnDef {
     pub name: &'static str,
     pub coltype: ColumnType,
     pub colflags: ColumnFlags,
+}
+
+impl MockColumnDef {
+    pub fn new(name: &'static str, coltype: ColumnType, colflags: ColumnFlags) -> Self {
+        Self {
+            name,
+            coltype,
+            colflags,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +61,9 @@ pub enum MockCell {
 
 const BINARY_DATETIME_LENGTH: u8 = 7;
 const BINARY_DATETIME_WITH_MICROS_LENGTH: u8 = 11;
+const BINARY_TIME_LENGTH: u8 = 8;
+const BINARY_TIME_WITH_MICROS_LENGTH: u8 = 12;
+const HOURS_PER_DAY: u32 = 24;
 const TEXT_DATETIME_SEPARATOR: u8 = b' ';
 const TEXT_DATETIME_MICROSECOND_DIGITS: u8 = 6;
 
@@ -93,20 +107,20 @@ fn datetime_byte(part: i8) -> io::Result<u8> {
 }
 
 impl ToMysqlValue for MockDateTimeValue {
-    fn to_mysql_text<W: Write>(&self, w: &mut W) -> io::Result<()> {
+    fn to_mysql_text<W: Write>(&self, writer: &mut W) -> io::Result<()> {
         let text = self.text_printer()?.datetime_to_string(&self.0);
-        write_lenenc_str(w, text.as_bytes())
+        write_lenenc_str(writer, text.as_bytes())
     }
 
-    fn to_mysql_bin<W: Write>(&self, w: &mut W, c: &Column) -> io::Result<()> {
+    fn to_mysql_bin<W: Write>(&self, writer: &mut W, column: &Column) -> io::Result<()> {
         let is_datetime_column = matches!(
-            c.coltype,
+            column.coltype,
             ColumnType::MYSQL_TYPE_DATETIME | ColumnType::MYSQL_TYPE_TIMESTAMP
         );
         if !is_datetime_column {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("tried to use {:?} as {:?}", self, c.coltype),
+                format!("tried to use {:?} as {:?}", self, column.coltype),
             ));
         }
 
@@ -114,9 +128,9 @@ impl ToMysqlValue for MockDateTimeValue {
         let has_fraction = microseconds != 0;
         let year = u16::try_from(self.0.year()).map_err(invalid_datetime_part)?;
 
-        w.write_all(&[binary_datetime_length(has_fraction)])?;
-        w.write_all(&year.to_le_bytes())?;
-        w.write_all(&[
+        writer.write_all(&[binary_datetime_length(has_fraction)])?;
+        writer.write_all(&year.to_le_bytes())?;
+        writer.write_all(&[
             datetime_byte(self.0.month())?,
             datetime_byte(self.0.day())?,
             datetime_byte(self.0.hour())?,
@@ -125,7 +139,7 @@ impl ToMysqlValue for MockDateTimeValue {
         ])?;
 
         if has_fraction {
-            w.write_all(&microseconds.to_le_bytes())?;
+            writer.write_all(&microseconds.to_le_bytes())?;
         }
 
         Ok(())
@@ -141,76 +155,105 @@ pub struct MockTimeValue {
     pub microseconds: u32,
 }
 
+struct MockTimeDayParts {
+    days: u32,
+    hours: u8,
+}
+
 impl MockTimeValue {
-    fn format_text(self) -> String {
-        let sign = if self.negative { "-" } else { "" };
-        if self.microseconds == 0 {
-            format!(
-                "{sign}{:02}:{:02}:{:02}",
-                self.hours, self.minutes, self.seconds
-            )
-        } else {
-            format!(
-                "{sign}{:02}:{:02}:{:02}.{:06}",
-                self.hours, self.minutes, self.seconds, self.microseconds
-            )
-        }
+    fn has_fraction(self) -> bool {
+        self.microseconds != 0
     }
 
-    fn day_hour_parts(self) -> (u32, u8) {
-        ((self.hours / 24), (self.hours % 24) as u8)
+    fn sign_text(self) -> &'static str {
+        if self.negative {
+            return "-";
+        }
+        ""
+    }
+
+    fn fraction_text(self) -> String {
+        if !self.has_fraction() {
+            return String::new();
+        }
+        format!(".{:06}", self.microseconds)
+    }
+
+    fn binary_length(self) -> u8 {
+        if self.has_fraction() {
+            return BINARY_TIME_WITH_MICROS_LENGTH;
+        }
+        BINARY_TIME_LENGTH
+    }
+
+    fn format_text(self) -> String {
+        format!(
+            "{}{:02}:{:02}:{:02}{}",
+            self.sign_text(),
+            self.hours,
+            self.minutes,
+            self.seconds,
+            self.fraction_text()
+        )
+    }
+
+    fn day_parts(self) -> io::Result<MockTimeDayParts> {
+        let hours = u8::try_from(self.hours % HOURS_PER_DAY).map_err(invalid_datetime_part)?;
+        Ok(MockTimeDayParts {
+            days: self.hours / HOURS_PER_DAY,
+            hours,
+        })
     }
 }
 
 impl ToMysqlValue for MockTimeValue {
-    fn to_mysql_text<W: Write>(&self, w: &mut W) -> io::Result<()> {
-        write_lenenc_str(w, self.format_text().as_bytes())
+    fn to_mysql_text<W: Write>(&self, writer: &mut W) -> io::Result<()> {
+        write_lenenc_str(writer, self.format_text().as_bytes())
     }
 
-    fn to_mysql_bin<W: Write>(&self, w: &mut W, c: &Column) -> io::Result<()> {
-        if c.coltype != ColumnType::MYSQL_TYPE_TIME {
+    fn to_mysql_bin<W: Write>(&self, writer: &mut W, column: &Column) -> io::Result<()> {
+        if column.coltype != ColumnType::MYSQL_TYPE_TIME {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("tried to use {:?} as {:?}", self, c.coltype),
+                format!("tried to use {:?} as {:?}", self, column.coltype),
             ));
         }
 
-        let (days, hours) = self.day_hour_parts();
-        let has_fraction = self.microseconds != 0;
+        let MockTimeDayParts { days, hours } = self.day_parts()?;
 
-        w.write_all(&[if has_fraction { 12 } else { 8 }])?;
-        w.write_all(&[u8::from(self.negative)])?;
-        w.write_all(&days.to_le_bytes())?;
-        w.write_all(&[hours, self.minutes, self.seconds])?;
+        writer.write_all(&[self.binary_length()])?;
+        writer.write_all(&[u8::from(self.negative)])?;
+        writer.write_all(&days.to_le_bytes())?;
+        writer.write_all(&[hours, self.minutes, self.seconds])?;
 
-        if has_fraction {
-            w.write_all(&self.microseconds.to_le_bytes())?;
+        if self.has_fraction() {
+            writer.write_all(&self.microseconds.to_le_bytes())?;
         }
 
         Ok(())
     }
 }
 
-fn write_lenenc_str<W: Write>(w: &mut W, bytes: &[u8]) -> io::Result<()> {
-    write_lenenc_int(w, bytes.len() as u64)?;
-    w.write_all(bytes)
+fn write_lenenc_str<W: Write>(writer: &mut W, bytes: &[u8]) -> io::Result<()> {
+    write_lenenc_int(writer, bytes.len() as u64)?;
+    writer.write_all(bytes)
 }
 
-fn write_lenenc_int<W: Write>(w: &mut W, value: u64) -> io::Result<()> {
+fn write_lenenc_int<W: Write>(writer: &mut W, value: u64) -> io::Result<()> {
     match value {
-        0..=250 => w.write_all(&[value as u8]),
+        0..=250 => writer.write_all(&[value as u8]),
         251..=65_535 => {
-            w.write_all(&[0xFC])?;
-            w.write_all(&(value as u16).to_le_bytes())
+            writer.write_all(&[0xFC])?;
+            writer.write_all(&(value as u16).to_le_bytes())
         }
         65_536..=16_777_215 => {
-            w.write_all(&[0xFD])?;
+            writer.write_all(&[0xFD])?;
             let bytes = value.to_le_bytes();
-            w.write_all(&bytes[..3])
+            writer.write_all(&bytes[..3])
         }
         _ => {
-            w.write_all(&[0xFE])?;
-            w.write_all(&value.to_le_bytes())
+            writer.write_all(&[0xFE])?;
+            writer.write_all(&value.to_le_bytes())
         }
     }
 }
@@ -236,13 +279,7 @@ pub struct MockQueryStep {
 
 impl From<MockQueryResponse> for MockQueryStep {
     fn from(response: MockQueryResponse) -> Self {
-        Self {
-            query: response.query,
-            columns: response.columns,
-            rows: vec![response.row],
-            error: None,
-            affected_rows: None,
-        }
+        Self::with_rows(response.query, response.columns, vec![response.row])
     }
 }
 
@@ -257,6 +294,16 @@ impl MockQueryStep {
             columns,
             rows,
             error: None,
+            affected_rows: None,
+        }
+    }
+
+    pub fn error(query: &'static str, kind: ErrorKind, message: &'static [u8]) -> Self {
+        Self {
+            query,
+            columns: Vec::new(),
+            rows: Vec::new(),
+            error: Some((kind, message)),
             affected_rows: None,
         }
     }
@@ -378,6 +425,11 @@ struct MockKillState {
 }
 
 impl MockKillState {
+    fn take_pending_kill_hit(&self) -> bool {
+        self.hits_next_statement.load(Ordering::SeqCst)
+            && self.pending.swap(false, Ordering::SeqCst)
+    }
+
     fn record_kill(&self, kill_sql: &str) {
         self.received.fetch_add(1, Ordering::SeqCst);
         self.pending.store(true, Ordering::SeqCst);
@@ -482,10 +534,7 @@ impl MockMySqlBackend {
     }
 
     fn find_stream_step(&self, query: &str) -> Option<&(MockStreamStep, Vec<Column>)> {
-        let normalized = Self::normalize_query(query);
-        self.stream_steps
-            .iter()
-            .find(|(step, _)| Self::normalize_query(step.query).eq_ignore_ascii_case(&normalized))
+        find_by_query(&self.stream_steps, query, |(step, _)| step.query)
     }
 
     async fn write_stream_step<'a, W: AsyncWrite + Send + Unpin>(
@@ -494,15 +543,7 @@ impl MockMySqlBackend {
         mut results: QueryResultWriter<'a, W>,
     ) -> io::Result<()> {
         let (step, columns) = prepared;
-        for &affected_rows in &step.leading_ok_affected {
-            results = results
-                .complete_one(OkResponse {
-                    affected_rows,
-                    status_flags: StatusFlags::SERVER_MORE_RESULTS_EXISTS,
-                    ..Default::default()
-                })
-                .await?;
-        }
+        results = write_leading_ok_packets(results, &step.leading_ok_affected).await?;
         if step.stops_on_kill {
             // A KILL left over from an earlier statement must not end this one.
             kill.pending.store(false, Ordering::SeqCst);
@@ -569,18 +610,11 @@ impl MockMySqlBackend {
     }
 
     fn find_step(&self, query: &str) -> Option<MockQueryStep> {
-        let normalized = Self::normalize_query(query);
-        self.steps
-            .iter()
-            .find(|step| Self::normalize_query(step.query).eq_ignore_ascii_case(&normalized))
-            .cloned()
+        find_by_query(&self.steps, query, |step| step.query).cloned()
     }
 
     fn find_multi_result_step(&self, query: &str) -> Option<&(MockMultiResultStep, Vec<Column>)> {
-        let normalized = Self::normalize_query(query);
-        self.multi_result_steps
-            .iter()
-            .find(|(step, _)| Self::normalize_query(step.query).eq_ignore_ascii_case(&normalized))
+        find_by_query(&self.multi_result_steps, query, |(step, _)| step.query)
     }
 
     fn rejects_prepared_statement(&self, query: &str) -> bool {
@@ -597,11 +631,11 @@ impl MockMySqlBackend {
     fn mock_columns(columns: &[MockColumnDef]) -> Vec<Column> {
         columns
             .iter()
-            .map(|col| Column {
+            .map(|column| Column {
                 table: String::new(),
-                column: col.name.to_string(),
-                coltype: col.coltype,
-                colflags: col.colflags,
+                column: column.name.to_string(),
+                coltype: column.coltype,
+                colflags: column.colflags,
             })
             .collect()
     }
@@ -664,21 +698,78 @@ impl MockMySqlBackend {
     async fn write_multi_result_step<'a, W: AsyncWrite + Send + Unpin>(
         step: &'a MockMultiResultStep,
         columns: &'a [Column],
-        mut results: QueryResultWriter<'a, W>,
+        results: QueryResultWriter<'a, W>,
     ) -> io::Result<()> {
-        for &affected_rows in &step.leading_ok_affected {
-            results = results
-                .complete_one(OkResponse {
-                    affected_rows,
-                    status_flags: StatusFlags::SERVER_MORE_RESULTS_EXISTS,
-                    ..Default::default()
-                })
-                .await?;
-        }
+        let results = write_leading_ok_packets(results, &step.leading_ok_affected).await?;
         let mut writer = results.start(columns).await?;
         Self::write_rows(&mut writer, &step.rows).await?;
         writer.finish().await
     }
+}
+
+fn find_by_query<'items, T>(
+    items: &'items [T],
+    query: &str,
+    query_of: impl Fn(&T) -> &str,
+) -> Option<&'items T> {
+    let normalized = MockMySqlBackend::normalize_query(query);
+    items.iter().find(|item| {
+        MockMySqlBackend::normalize_query(query_of(item)).eq_ignore_ascii_case(&normalized)
+    })
+}
+
+async fn write_leading_ok_packets<'a, W: AsyncWrite + Send + Unpin>(
+    mut results: QueryResultWriter<'a, W>,
+    affected_row_counts: &[u64],
+) -> io::Result<QueryResultWriter<'a, W>> {
+    for &affected_rows in affected_row_counts {
+        results = results
+            .complete_one(OkResponse {
+                affected_rows,
+                status_flags: StatusFlags::SERVER_MORE_RESULTS_EXISTS,
+                ..Default::default()
+            })
+            .await?;
+    }
+    Ok(results)
+}
+
+fn is_version_query(normalized_query: &str) -> bool {
+    normalized_query.eq_ignore_ascii_case(VERSION_QUERY)
+}
+
+fn version_columns() -> [Column; 1] {
+    [Column {
+        table: String::new(),
+        column: "VERSION()".to_string(),
+        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
+        colflags: ColumnFlags::empty(),
+    }]
+}
+
+async fn write_version_row<W: AsyncWrite + Send + Unpin, V: ToMysqlValue + Send>(
+    results: QueryResultWriter<'_, W>,
+    version: V,
+) -> io::Result<()> {
+    let columns = version_columns();
+    let mut writer = results.start(&columns).await?;
+    writer.write_col(version)?;
+    writer.finish().await
+}
+
+fn with_opensrv_columns<S>(
+    steps: Vec<S>,
+    columns_of: impl Fn(&S) -> &[MockColumnDef],
+) -> Arc<Vec<(S, Vec<Column>)>> {
+    Arc::new(
+        steps
+            .into_iter()
+            .map(|step| {
+                let columns = MockMySqlBackend::mock_columns(columns_of(&step));
+                (step, columns)
+            })
+            .collect(),
+    )
 }
 
 #[async_trait]
@@ -712,14 +803,10 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
         let normalized = Self::normalize_query(query);
         self.record(MockQueryKind::Prepared, &normalized);
 
-        if normalized.eq_ignore_ascii_case("SELECT VERSION()") {
-            let columns = vec![Column {
-                table: String::new(),
-                column: "VERSION()".to_string(),
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            }];
-            return info.reply(VERSION_STATEMENT_ID, &[], &columns).await;
+        if is_version_query(&normalized) {
+            return info
+                .reply(VERSION_STATEMENT_ID, &[], &version_columns())
+                .await;
         }
 
         if self.rejects_prepared_statement(query) {
@@ -755,27 +842,19 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
 
     async fn on_execute<'a>(
         &'a mut self,
-        id: u32,
+        statement_id: u32,
         _params: ParamParser<'a>,
         results: QueryResultWriter<'a, W>,
     ) -> Result<(), Self::Error> {
-        if id == VERSION_STATEMENT_ID {
-            let cols = [Column {
-                table: String::new(),
-                column: "VERSION()".to_string(),
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            }];
-            let mut writer = results.start(&cols).await?;
-            writer.write_col(MOCK_SERVER_VERSION.as_bytes())?;
-            return writer.finish().await;
+        if statement_id == VERSION_STATEMENT_ID {
+            return write_version_row(results, MOCK_SERVER_VERSION.as_bytes()).await;
         }
 
-        if let Some(step) = self.prepared_steps.get(&id) {
+        if let Some(step) = self.prepared_steps.get(&statement_id) {
             return Self::write_step(step, results).await;
         }
 
-        if self.kill_statement_ids.contains(&id) {
+        if self.kill_statement_ids.contains(&statement_id) {
             self.kill.record_kill(KILL_QUERY_PREFIX);
         }
 
@@ -808,16 +887,8 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
         self.record_text(&normalized);
         self.record(MockQueryKind::Text, &normalized);
 
-        if normalized.eq_ignore_ascii_case("SELECT VERSION()") {
-            let cols = [Column {
-                table: String::new(),
-                column: "VERSION()".to_string(),
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            }];
-            let mut writer = results.start(&cols).await?;
-            writer.write_col(MOCK_SERVER_VERSION)?;
-            return writer.finish().await;
+        if is_version_query(&normalized) {
+            return write_version_row(results, MOCK_SERVER_VERSION).await;
         }
 
         if is_kill_query(&normalized) {
@@ -828,9 +899,7 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
             return results.completed(OkResponse::default()).await;
         }
 
-        if self.kill.hits_next_statement.load(Ordering::SeqCst)
-            && self.kill.pending.swap(false, Ordering::SeqCst)
-        {
+        if self.kill.take_pending_kill_hit() {
             return results
                 .error(ErrorKind::ER_QUERY_INTERRUPTED, QUERY_INTERRUPTED_MESSAGE)
                 .await;
@@ -878,17 +947,12 @@ impl MockMySqlServer {
         steps: Vec<MockQueryStep>,
         multi_result_steps: Vec<MockMultiResultStep>,
     ) -> Self {
-        let mut backend = MockMySqlBackend::with_steps(steps);
-        backend.multi_result_steps = Arc::new(
-            multi_result_steps
-                .into_iter()
-                .map(|step| {
-                    let columns = MockMySqlBackend::mock_columns(&step.columns);
-                    (step, columns)
-                })
-                .collect(),
-        );
-        Self::start_backend(backend).await
+        Self::start_with(MockScript {
+            steps,
+            multi_result_steps,
+            ..MockScript::default()
+        })
+        .await
     }
 
     /// Start a server from a full [`MockScript`] (row streams, kill hook, …).
@@ -903,26 +967,9 @@ impl MockMySqlServer {
 
     fn script_backend(script: MockScript) -> MockMySqlBackend {
         let mut backend = MockMySqlBackend::with_steps(script.steps);
-        backend.multi_result_steps = Arc::new(
-            script
-                .multi_result_steps
-                .into_iter()
-                .map(|step| {
-                    let columns = MockMySqlBackend::mock_columns(&step.columns);
-                    (step, columns)
-                })
-                .collect(),
-        );
-        backend.stream_steps = Arc::new(
-            script
-                .stream_steps
-                .into_iter()
-                .map(|step| {
-                    let columns = MockMySqlBackend::mock_columns(&step.columns);
-                    (step, columns)
-                })
-                .collect(),
-        );
+        backend.multi_result_steps =
+            with_opensrv_columns(script.multi_result_steps, |step| &step.columns);
+        backend.stream_steps = with_opensrv_columns(script.stream_steps, |step| &step.columns);
         backend
             .kill
             .hits_next_statement

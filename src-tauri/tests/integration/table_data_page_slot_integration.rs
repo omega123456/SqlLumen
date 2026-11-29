@@ -296,16 +296,16 @@ mod page_fetch {
         MockQueryStep::with_rows(
             query,
             vec![
-                MockColumnDef {
-                    name: "uuid",
-                    coltype: ColumnType::MYSQL_TYPE_BLOB,
-                    colflags: ColumnFlags::BINARY_FLAG | ColumnFlags::PRI_KEY_FLAG,
-                },
-                MockColumnDef {
-                    name: "avatar",
-                    coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                    colflags: ColumnFlags::UNSIGNED_FLAG,
-                },
+                MockColumnDef::new(
+                    "uuid",
+                    ColumnType::MYSQL_TYPE_BLOB,
+                    ColumnFlags::BINARY_FLAG | ColumnFlags::PRI_KEY_FLAG,
+                ),
+                MockColumnDef::new(
+                    "avatar",
+                    ColumnType::MYSQL_TYPE_LONGLONG,
+                    ColumnFlags::UNSIGNED_FLAG,
+                ),
             ],
             vec![vec![MockCell::Bytes(BINARY_KEY), MockCell::U64(4096)]],
         )

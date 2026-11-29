@@ -1,8 +1,10 @@
 //! Integration tests for table data operations — filter translation and coverage stubs.
 
+#[cfg(not(coverage))]
+use crate::common::DEFAULT_CONNECTION_ID;
+#[cfg(not(coverage))]
+use crate::common::editor_session_fixtures::EDITOR_TAB;
 use sqllumen_lib::commands::table_data::interpolate_sql_params;
-#[cfg(coverage)]
-use sqllumen_lib::mysql::pool::SslSettings;
 #[cfg(not(coverage))]
 use sqllumen_lib::mysql::table_data::fetch_table_pk_cached;
 use sqllumen_lib::mysql::table_data::{
@@ -12,8 +14,6 @@ use sqllumen_lib::mysql::table_data::{
 use sqllumen_lib::mysql::table_data::{
     format_bytes, is_generated_column_extra, parse_enum_values, parse_set_values,
 };
-
-use crate::common;
 
 use sqllumen_lib::mysql::metadata_cache::MetadataCache;
 
@@ -92,110 +92,30 @@ async fn fetch_table_pk_cached_returns_cached_metadata_without_querying_mysql() 
 
 #[cfg(not(coverage))]
 mod type_aware_filter_integration {
-    use super::*;
     use crate::common::mock_mysql_server::{
         MockCell, MockColumnDef, MockDateTimeValue, MockMySqlServer, MockQueryStep,
     };
+    use crate::common::mock_session::text_column;
+    use crate::common::table_page_steps::{
+        auto_increment_id_row, info_schema_columns_step, primary_key_step,
+    };
+    use crate::common::tauri_ipc::{self, TestApp, invoke_tauri_command, open_mock_session};
     use jiff::civil;
     use opensrv_mysql::{ColumnFlags, ColumnType};
-    use rusqlite::Connection;
-    use serde::de::DeserializeOwned;
     use serde_json::json;
-    use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
-    use sqllumen_lib::commands::mysql::{OpenConnectionResult, open_connection_impl};
     use sqllumen_lib::commands::table_data as table_data_commands;
-    use sqllumen_lib::db::ssl_mode::SslMode;
     use sqllumen_lib::mysql::pool::set_test_pool_factory;
-    use sqllumen_lib::mysql::registry::ConnectionRegistry;
     use sqllumen_lib::state::AppState;
-    use std::sync::{Arc, Mutex};
-    use tauri::ipc::{CallbackFn, InvokeBody};
-    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
-    use tauri::webview::InvokeRequest;
 
-    fn test_state() -> AppState {
-        common::ensure_fake_backend_once();
-        let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-        sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-        AppState {
-            db: Arc::new(Mutex::new(conn)),
-            logs_db: Arc::new(Mutex::new(
-                Connection::open_in_memory().expect("should open in-memory logs db"),
-            )),
-            registry: ConnectionRegistry::new(),
-            app_handle: None,
-            result_cache: std::sync::Arc::new(
-                sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                    1800,
-                    std::env::temp_dir().join("sqllumen-test-tbldata-results"),
-                ),
-            ),
-            metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-            log_filter_reload: Mutex::new(None),
-            running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-            editor_sessions: Default::default(),
-            dump_jobs: std::sync::Arc::new(
-                std::sync::RwLock::new(std::collections::HashMap::new()),
-            ),
-            import_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
-            result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
-            copy_jobs: std::sync::Arc::new(
-                std::sync::RwLock::new(std::collections::HashMap::new()),
-            ),
-            ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            http_client: sqllumen_lib::http_client(),
-            embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-        }
-    }
-
-    fn build_app() -> (
-        tauri::App<tauri::test::MockRuntime>,
-        tauri::WebviewWindow<tauri::test::MockRuntime>,
-    ) {
-        let app = mock_builder()
-            .manage(test_state())
-            .invoke_handler(tauri::generate_handler![
-                save_connection,
-                open_connection,
+    fn build_app() -> TestApp {
+        tauri_ipc::build_app(
+            crate::common::test_app_state(),
+            tauri::generate_handler![
+                tauri_ipc::save_connection,
+                tauri_ipc::open_connection,
                 fetch_table_data
-            ])
-            .build(mock_context(noop_assets()))
-            .expect("should build test app");
-        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .expect("should build test webview");
-        (app, webview)
-    }
-
-    #[tauri::command]
-    fn save_connection(
-        data: SaveConnectionInput,
-        state: tauri::State<'_, AppState>,
-    ) -> Result<String, String> {
-        save_connection_impl(&state, data)
-    }
-
-    #[derive(Debug, serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct OpenConnectionPayloadDto {
-        profile_id: String,
-    }
-
-    #[tauri::command]
-    async fn open_connection(
-        payload: OpenConnectionPayloadDto,
-        state: tauri::State<'_, AppState>,
-    ) -> Result<OpenConnectionResult, String> {
-        open_connection_impl(&state, crate::common::open_payload(&payload.profile_id))
-            .await
-            .map_err(|error| error.message)
+            ],
+        )
     }
 
     #[tauri::command]
@@ -204,141 +124,6 @@ mod type_aware_filter_integration {
         payload: sqllumen_lib::mysql::table_data::FetchTableDataRequest,
     ) -> Result<sqllumen_lib::mysql::table_data::TableDataResponse, String> {
         table_data_commands::fetch_table_data(state, payload).await
-    }
-
-    fn invoke_tauri_command<T: DeserializeOwned>(
-        webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-        cmd: &str,
-        body: serde_json::Value,
-    ) -> Result<T, serde_json::Value> {
-        let url = if cfg!(any(windows, target_os = "android")) {
-            "http://tauri.localhost"
-        } else {
-            "tauri://localhost"
-        };
-
-        get_ipc_response(
-            webview,
-            InvokeRequest {
-                cmd: cmd.into(),
-                callback: CallbackFn(0),
-                error: CallbackFn(1),
-                url: url.parse().expect("test URL should parse"),
-                body: InvokeBody::Json(body),
-                headers: Default::default(),
-                invoke_key: INVOKE_KEY.to_string(),
-            },
-        )
-        .map(|response| {
-            response
-                .deserialize::<T>()
-                .expect("IPC response should deserialize")
-        })
-    }
-
-    fn save_input_json(port: u16) -> serde_json::Value {
-        let input = SaveConnectionInput {
-            name: "Mock Table Data DB".to_string(),
-            host: "127.0.0.1".to_string(),
-            port: i64::from(port),
-            username: "root".to_string(),
-            password: None,
-            default_database: None,
-            ssl_mode: SslMode::Disabled,
-            ssl_ca_path: None,
-            ssl_cert_path: None,
-            ssl_key_path: None,
-            color: None,
-            group_id: None,
-            read_only: false,
-            sort_order: 0,
-            connect_timeout_secs: Some(2),
-            keepalive_interval_secs: Some(0),
-        };
-
-        json!({
-            "name": input.name,
-            "host": input.host,
-            "port": input.port,
-            "username": input.username,
-            "password": input.password,
-            "defaultDatabase": input.default_database,
-            "sslMode": input.ssl_mode,
-            "sslCaPath": input.ssl_ca_path,
-            "sslCertPath": input.ssl_cert_path,
-            "sslKeyPath": input.ssl_key_path,
-            "color": input.color,
-            "groupId": input.group_id,
-            "readOnly": input.read_only,
-            "sortOrder": input.sort_order,
-            "connectTimeoutSecs": input.connect_timeout_secs,
-            "keepaliveIntervalSecs": input.keepalive_interval_secs,
-        })
-    }
-
-    #[derive(Debug, serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct OpenConnectionResultDto {
-        session_id: String,
-    }
-
-    const COLUMN_METADATA_QUERY: &str = "SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, COLUMN_DEFAULT, EXTRA FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION";
-    const PRIMARY_KEY_QUERY: &str = "SELECT kcu.COLUMN_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc ON kcu.CONSTRAINT_NAME = tc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = tc.TABLE_SCHEMA AND kcu.TABLE_NAME = tc.TABLE_NAME WHERE kcu.TABLE_SCHEMA = ? AND kcu.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'PRIMARY KEY' ORDER BY kcu.ORDINAL_POSITION";
-
-    fn column_metadata_step(rows: Vec<Vec<MockCell>>) -> MockQueryStep {
-        MockQueryStep::with_rows(
-            COLUMN_METADATA_QUERY,
-            vec![
-                MockColumnDef {
-                    name: "COLUMN_NAME",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::NOT_NULL_FLAG,
-                },
-                MockColumnDef {
-                    name: "DATA_TYPE",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::NOT_NULL_FLAG,
-                },
-                MockColumnDef {
-                    name: "COLUMN_TYPE",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::NOT_NULL_FLAG,
-                },
-                MockColumnDef {
-                    name: "IS_NULLABLE",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::NOT_NULL_FLAG,
-                },
-                MockColumnDef {
-                    name: "COLUMN_KEY",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::empty(),
-                },
-                MockColumnDef {
-                    name: "COLUMN_DEFAULT",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::empty(),
-                },
-                MockColumnDef {
-                    name: "EXTRA",
-                    coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                    colflags: ColumnFlags::NOT_NULL_FLAG,
-                },
-            ],
-            rows,
-        )
-    }
-
-    fn auto_increment_id_row() -> Vec<MockCell> {
-        vec![
-            MockCell::Bytes(b"id"),
-            MockCell::Bytes(b"int"),
-            MockCell::Bytes(b"int(11)"),
-            MockCell::Bytes(b"NO"),
-            MockCell::Bytes(b"PRI"),
-            MockCell::Null,
-            MockCell::Bytes(b"auto_increment"),
-        ]
     }
 
     fn timestamp_column_row(name: &'static [u8], nullable: &'static [u8]) -> Vec<MockCell> {
@@ -362,42 +147,6 @@ mod type_aware_filter_integration {
         ))
     }
 
-    fn primary_key_step() -> MockQueryStep {
-        MockQueryStep::with_rows(
-            PRIMARY_KEY_QUERY,
-            vec![MockColumnDef {
-                name: "COLUMN_NAME",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::NOT_NULL_FLAG,
-            }],
-            vec![vec![MockCell::Bytes(b"id")]],
-        )
-    }
-
-    fn open_mock_session(
-        webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-        port: u16,
-    ) -> String {
-        let profile_id: String = invoke_tauri_command(
-            webview,
-            "save_connection",
-            json!({ "data": save_input_json(port) }),
-        )
-        .expect("save_connection IPC should succeed");
-
-        let open_result: OpenConnectionResultDto = invoke_tauri_command(
-            webview,
-            "open_connection",
-            json!({
-                "payload": {
-                    "profileId": profile_id,
-                }
-            }),
-        )
-        .expect("open_connection IPC should succeed");
-        open_result.session_id
-    }
-
     fn users_page_payload(session_id: &str, filter_model: serde_json::Value) -> serde_json::Value {
         json!({
             "payload": {
@@ -417,7 +166,7 @@ mod type_aware_filter_integration {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn fetch_table_data_avoids_empty_string_comparison_for_timestamp_not_blank_filter() {
         let server = MockMySqlServer::start_script(vec![
-            column_metadata_step(vec![
+            info_schema_columns_step(vec![
                 vec![
                     MockCell::Bytes(b"id"),
                     MockCell::Bytes(b"int"),
@@ -429,12 +178,12 @@ mod type_aware_filter_integration {
                 ],
                 timestamp_column_row(b"email_verified_at", b"YES"),
             ]),
-            primary_key_step(),
+            primary_key_step(b"id"),
             MockQueryStep::with_rows(
                 "SELECT `id`, `email_verified_at` FROM `pi_management`.`users` WHERE `email_verified_at` IS NOT NULL LIMIT 50 OFFSET 0",
                 vec![
-                    MockColumnDef { name: "id", coltype: ColumnType::MYSQL_TYPE_LONG, colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG },
-                    MockColumnDef { name: "email_verified_at", coltype: ColumnType::MYSQL_TYPE_TIMESTAMP, colflags: ColumnFlags::empty() },
+                    MockColumnDef::new("id", ColumnType::MYSQL_TYPE_LONG, ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG),
+                    MockColumnDef::new("email_verified_at", ColumnType::MYSQL_TYPE_TIMESTAMP, ColumnFlags::empty()),
                 ],
                 vec![vec![
                     MockCell::U32(1),
@@ -446,7 +195,7 @@ mod type_aware_filter_integration {
 
         set_test_pool_factory(None);
 
-        let (_app, webview) = build_app();
+        let TestApp { app: _app, webview } = build_app();
 
         let session_id = open_mock_session(&webview, server.port);
 
@@ -474,18 +223,18 @@ mod type_aware_filter_integration {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn fetch_table_data_serializes_timestamp_columns_as_strings() {
         let server = MockMySqlServer::start_script(vec![
-            column_metadata_step(vec![
+            info_schema_columns_step(vec![
                 auto_increment_id_row(),
                 timestamp_column_row(b"created_at", b"NO"),
                 timestamp_column_row(b"updated_at", b"YES"),
             ]),
-            primary_key_step(),
+            primary_key_step(b"id"),
             MockQueryStep::with_rows(
                 "SELECT `id`, `created_at`, `updated_at` FROM `pi_management`.`users` LIMIT 50 OFFSET 0",
                 vec![
-                    MockColumnDef { name: "id", coltype: ColumnType::MYSQL_TYPE_LONG, colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG },
-                    MockColumnDef { name: "created_at", coltype: ColumnType::MYSQL_TYPE_TIMESTAMP, colflags: ColumnFlags::NOT_NULL_FLAG },
-                    MockColumnDef { name: "updated_at", coltype: ColumnType::MYSQL_TYPE_TIMESTAMP, colflags: ColumnFlags::empty() },
+                    MockColumnDef::new("id", ColumnType::MYSQL_TYPE_LONG, ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG),
+                    MockColumnDef::new("created_at", ColumnType::MYSQL_TYPE_TIMESTAMP, ColumnFlags::NOT_NULL_FLAG),
+                    MockColumnDef::new("updated_at", ColumnType::MYSQL_TYPE_TIMESTAMP, ColumnFlags::empty()),
                 ],
                 vec![vec![
                     MockCell::U32(1),
@@ -498,7 +247,7 @@ mod type_aware_filter_integration {
 
         set_test_pool_factory(None);
 
-        let (_app, webview) = build_app();
+        let TestApp { app: _app, webview } = build_app();
 
         let session_id = open_mock_session(&webview, server.port);
 
@@ -525,7 +274,7 @@ mod type_aware_filter_integration {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn fetch_table_data_returns_enum_values_for_enum_columns() {
         let server = MockMySqlServer::start_script(vec![
-            column_metadata_step(vec![
+            info_schema_columns_step(vec![
                 auto_increment_id_row(),
                 vec![
                     MockCell::Bytes(b"status"),
@@ -537,20 +286,16 @@ mod type_aware_filter_integration {
                     MockCell::Bytes(b""),
                 ],
             ]),
-            primary_key_step(),
+            primary_key_step(b"id"),
             MockQueryStep::with_rows(
                 "SELECT `id`, `status` FROM `pi_management`.`users` LIMIT 50 OFFSET 0",
                 vec![
-                    MockColumnDef {
-                        name: "id",
-                        coltype: ColumnType::MYSQL_TYPE_LONG,
-                        colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                    },
-                    MockColumnDef {
-                        name: "status",
-                        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                        colflags: ColumnFlags::empty(),
-                    },
+                    MockColumnDef::new(
+                        "id",
+                        ColumnType::MYSQL_TYPE_LONG,
+                        ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
+                    ),
+                    text_column("status"),
                 ],
                 vec![vec![MockCell::U32(1), MockCell::Bytes(b"active")]],
             ),
@@ -559,7 +304,7 @@ mod type_aware_filter_integration {
 
         set_test_pool_factory(None);
 
-        let (_app, webview) = build_app();
+        let TestApp { app: _app, webview } = build_app();
 
         let session_id = open_mock_session(&webview, server.port);
 
@@ -581,7 +326,7 @@ mod type_aware_filter_integration {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn fetch_table_data_returns_set_values_for_set_columns() {
         let server = MockMySqlServer::start_script(vec![
-            column_metadata_step(vec![
+            info_schema_columns_step(vec![
                 auto_increment_id_row(),
                 vec![
                     MockCell::Bytes(b"flags"),
@@ -593,20 +338,16 @@ mod type_aware_filter_integration {
                     MockCell::Bytes(b""),
                 ],
             ]),
-            primary_key_step(),
+            primary_key_step(b"id"),
             MockQueryStep::with_rows(
                 "SELECT `id`, `flags` FROM `pi_management`.`users` LIMIT 50 OFFSET 0",
                 vec![
-                    MockColumnDef {
-                        name: "id",
-                        coltype: ColumnType::MYSQL_TYPE_LONG,
-                        colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                    },
-                    MockColumnDef {
-                        name: "flags",
-                        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                        colflags: ColumnFlags::empty(),
-                    },
+                    MockColumnDef::new(
+                        "id",
+                        ColumnType::MYSQL_TYPE_LONG,
+                        ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
+                    ),
+                    text_column("flags"),
                 ],
                 vec![vec![MockCell::U32(1), MockCell::Bytes(b"alpha,gamma")]],
             ),
@@ -615,7 +356,7 @@ mod type_aware_filter_integration {
 
         set_test_pool_factory(None);
 
-        let (_app, webview) = build_app();
+        let TestApp { app: _app, webview } = build_app();
 
         let session_id = open_mock_session(&webview, server.port);
 
@@ -639,7 +380,7 @@ mod type_aware_filter_integration {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn fetch_table_data_serializes_boolean_alias_columns_as_integers() {
         let server = MockMySqlServer::start_script(vec![
-            column_metadata_step(vec![
+            info_schema_columns_step(vec![
                 auto_increment_id_row(),
                 vec![
                     MockCell::Bytes(b"is_admin"),
@@ -651,20 +392,20 @@ mod type_aware_filter_integration {
                     MockCell::Bytes(b""),
                 ],
             ]),
-            primary_key_step(),
+            primary_key_step(b"id"),
             MockQueryStep::with_rows(
                 "SELECT `id`, `is_admin` FROM `pi_management`.`users` LIMIT 50 OFFSET 0",
                 vec![
-                    MockColumnDef {
-                        name: "id",
-                        coltype: ColumnType::MYSQL_TYPE_LONG,
-                        colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                    },
-                    MockColumnDef {
-                        name: "is_admin",
-                        coltype: ColumnType::MYSQL_TYPE_TINY,
-                        colflags: ColumnFlags::empty(),
-                    },
+                    MockColumnDef::new(
+                        "id",
+                        ColumnType::MYSQL_TYPE_LONG,
+                        ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
+                    ),
+                    MockColumnDef::new(
+                        "is_admin",
+                        ColumnType::MYSQL_TYPE_TINY,
+                        ColumnFlags::empty(),
+                    ),
                 ],
                 vec![
                     vec![MockCell::U32(1), MockCell::I8(1)],
@@ -676,7 +417,7 @@ mod type_aware_filter_integration {
 
         set_test_pool_factory(None);
 
-        let (_app, webview) = build_app();
+        let TestApp { app: _app, webview } = build_app();
 
         let session_id = open_mock_session(&webview, server.port);
 
@@ -708,6 +449,10 @@ mod fetch_cancellation_integration {
     use crate::common::mock_mysql_server::{
         MockCell, MockColumnDef, MockMySqlServer, MockQueryStep, MockScript,
     };
+    use crate::common::mock_session::text_column;
+    use crate::common::table_page_steps::{
+        auto_increment_id_row, info_schema_columns_step, nullable_column_row, primary_key_step,
+    };
     use opensrv_mysql::{ColumnFlags, ColumnType};
     use sqllumen_lib::mysql::pool::TRANSFER_TIME_ZONE_SQL;
     use sqllumen_lib::mysql::table_data::{
@@ -715,86 +460,33 @@ mod fetch_cancellation_integration {
     };
     use std::collections::HashMap;
 
-    const COLUMN_META_SQL: &str = "SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, COLUMN_DEFAULT, EXTRA FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION";
-    const PK_SQL: &str = "SELECT kcu.COLUMN_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc ON kcu.CONSTRAINT_NAME = tc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = tc.TABLE_SCHEMA AND kcu.TABLE_NAME = tc.TABLE_NAME WHERE kcu.TABLE_SCHEMA = ? AND kcu.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'PRIMARY KEY' ORDER BY kcu.ORDINAL_POSITION";
-
-    fn varchar(name: &'static str, flags: ColumnFlags) -> MockColumnDef {
-        MockColumnDef {
-            name,
-            coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-            colflags: flags,
-        }
-    }
-
     fn users_column_metadata_step() -> MockQueryStep {
-        MockQueryStep {
-            query: COLUMN_META_SQL,
-            columns: vec![
-                varchar("COLUMN_NAME", ColumnFlags::NOT_NULL_FLAG),
-                varchar("DATA_TYPE", ColumnFlags::NOT_NULL_FLAG),
-                varchar("COLUMN_TYPE", ColumnFlags::NOT_NULL_FLAG),
-                varchar("IS_NULLABLE", ColumnFlags::NOT_NULL_FLAG),
-                varchar("COLUMN_KEY", ColumnFlags::empty()),
-                varchar("COLUMN_DEFAULT", ColumnFlags::empty()),
-                varchar("EXTRA", ColumnFlags::NOT_NULL_FLAG),
-            ],
-            rows: vec![
-                vec![
-                    MockCell::Bytes(b"id"),
-                    MockCell::Bytes(b"int"),
-                    MockCell::Bytes(b"int(11)"),
-                    MockCell::Bytes(b"NO"),
-                    MockCell::Bytes(b"PRI"),
-                    MockCell::Null,
-                    MockCell::Bytes(b"auto_increment"),
-                ],
-                vec![
-                    MockCell::Bytes(b"name"),
-                    MockCell::Bytes(b"varchar"),
-                    MockCell::Bytes(b"varchar(255)"),
-                    MockCell::Bytes(b"YES"),
-                    MockCell::Bytes(b""),
-                    MockCell::Null,
-                    MockCell::Bytes(b""),
-                ],
-            ],
-            error: None,
-            affected_rows: None,
-        }
-    }
-
-    fn users_primary_key_step() -> MockQueryStep {
-        MockQueryStep {
-            query: PK_SQL,
-            columns: vec![varchar("COLUMN_NAME", ColumnFlags::NOT_NULL_FLAG)],
-            rows: vec![vec![MockCell::Bytes(b"id")]],
-            error: None,
-            affected_rows: None,
-        }
+        info_schema_columns_step(vec![
+            auto_increment_id_row(),
+            nullable_column_row(b"name", b"varchar", b"varchar(255)"),
+        ])
     }
 
     fn users_page_step() -> MockQueryStep {
-        MockQueryStep {
-            query: "SELECT `id`, `name` FROM `app_db`.`users` LIMIT 50 OFFSET 0",
-            columns: vec![
-                MockColumnDef {
-                    name: "id",
-                    coltype: ColumnType::MYSQL_TYPE_LONG,
-                    colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-                },
-                varchar("name", ColumnFlags::empty()),
+        MockQueryStep::with_rows(
+            "SELECT `id`, `name` FROM `app_db`.`users` LIMIT 50 OFFSET 0",
+            vec![
+                MockColumnDef::new(
+                    "id",
+                    ColumnType::MYSQL_TYPE_LONG,
+                    ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
+                ),
+                text_column("name"),
             ],
-            rows: vec![vec![MockCell::U32(1), MockCell::Bytes(b"alice")]],
-            error: None,
-            affected_rows: None,
-        }
+            vec![vec![MockCell::U32(1), MockCell::Bytes(b"alice")]],
+        )
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn fetch_table_data_unregisters_running_query_on_success() {
         let server = MockMySqlServer::start_script(vec![
             users_column_metadata_step(),
-            users_primary_key_step(),
+            primary_key_step(b"id"),
             users_page_step(),
         ])
         .await;
@@ -806,12 +498,12 @@ mod fetch_cancellation_integration {
         let result = fetch_table_data_impl(
             &sqllumen_lib::mysql::table_data::TableDataContext {
                 pool: &pool,
-                connection_id: "conn-1",
+                connection_id: DEFAULT_CONNECTION_ID,
                 metadata_cache: &metadata_cache,
             },
             &running_queries,
             &sqllumen_lib::mysql::table_data::TableDataPageQuery {
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 database: "app_db".to_string(),
                 table: "users".to_string(),
                 page: 1,
@@ -839,29 +531,15 @@ mod fetch_cancellation_integration {
     }
 
     fn flags_column_metadata_step() -> MockQueryStep {
-        MockQueryStep {
-            query: COLUMN_META_SQL,
-            columns: users_column_metadata_step().columns,
-            rows: vec![vec![
-                MockCell::Bytes(b"flag"),
-                MockCell::Bytes(b"tinyint"),
-                MockCell::Bytes(b"tinyint(1)"),
-                MockCell::Bytes(b"YES"),
-                MockCell::Bytes(b""),
-                MockCell::Null,
-                MockCell::Bytes(b""),
-            ]],
-            error: None,
-            affected_rows: None,
-        }
+        info_schema_columns_step(vec![nullable_column_row(
+            b"flag",
+            b"tinyint",
+            b"tinyint(1)",
+        )])
     }
 
     fn tinyint_flag_column() -> MockColumnDef {
-        MockColumnDef {
-            name: "flag",
-            coltype: ColumnType::MYSQL_TYPE_TINY,
-            colflags: ColumnFlags::empty(),
-        }
+        MockColumnDef::new("flag", ColumnType::MYSQL_TYPE_TINY, ColumnFlags::empty())
     }
 
     fn flags_page_step() -> MockQueryStep {
@@ -882,7 +560,7 @@ mod fetch_cancellation_integration {
 
     fn flags_page_query() -> sqllumen_lib::mysql::table_data::TableDataPageQuery {
         sqllumen_lib::mysql::table_data::TableDataPageQuery {
-            tab_id: "tab-1".to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             database: "app_db".to_string(),
             table: "flags".to_string(),
             page: 1,
@@ -902,7 +580,7 @@ mod fetch_cancellation_integration {
         let running_queries = tokio::sync::RwLock::new(HashMap::new());
         let context = sqllumen_lib::mysql::table_data::TableDataContext {
             pool: &pool,
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             metadata_cache: &metadata_cache,
         };
 
@@ -929,7 +607,7 @@ mod fetch_cancellation_integration {
         let metadata_cache = MetadataCache::new();
         let context = sqllumen_lib::mysql::table_data::TableDataContext {
             pool: &pool,
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             metadata_cache: &metadata_cache,
         };
         let dir = tempfile::tempdir().expect("temp dir");
@@ -993,7 +671,7 @@ mod fetch_cancellation_integration {
         let metadata_cache = MetadataCache::new();
         let context = sqllumen_lib::mysql::table_data::TableDataContext {
             pool: &pool,
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             metadata_cache: &metadata_cache,
         };
         let exported = export_table_data_impl(&context, options).await;
@@ -1083,11 +761,15 @@ mod fetch_cancellation_integration {
             },
         )]);
         let mut page_step = users_page_step();
-        page_step.columns[1] = varchar("name", ColumnFlags::BINARY_FLAG);
+        page_step.columns[1] = MockColumnDef::new(
+            "name",
+            ColumnType::MYSQL_TYPE_VAR_STRING,
+            ColumnFlags::BINARY_FLAG,
+        );
         let script = MockScript {
             steps: vec![
                 users_column_metadata_step(),
-                users_primary_key_step(),
+                primary_key_step(b"id"),
                 page_step,
             ],
             column_overrides,
@@ -1099,7 +781,7 @@ mod fetch_cancellation_integration {
         let running_queries = tokio::sync::RwLock::new(HashMap::new());
         let context = sqllumen_lib::mysql::table_data::TableDataContext {
             pool: &pool,
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             metadata_cache: &metadata_cache,
         };
         let users_page = sqllumen_lib::mysql::table_data::TableDataPageQuery {
@@ -1118,97 +800,38 @@ mod fetch_cancellation_integration {
 
 #[cfg(coverage)]
 mod command_wrapper_coverage {
-    use super::*;
+    use crate::common;
+    use crate::common::DEFAULT_CONNECTION_ID;
     use crate::common::history_polling::wait_for_logged_history;
-    use serde::de::DeserializeOwned;
+    use crate::common::mock_session::{MockSession, register_unreachable_session};
+    use crate::common::tauri_ipc::{self, TestApp, invoke_tauri_command};
     use serde_json::json;
     use sqllumen_lib::commands::table_data as table_data_commands;
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
     use sqllumen_lib::state::AppState;
-    use tauri::ipc::{CallbackFn, InvokeBody};
-    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
-    use tauri::webview::InvokeRequest;
-    use tokio_util::sync::CancellationToken;
-
-    fn dummy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-        crate::common::mock_session::unreachable_pool()
-    }
 
     fn register_connection(state: &AppState, connection_id: &str, read_only: bool) {
-        state.registry.insert(
-            connection_id.to_string(),
-            RegistryEntry {
-                pool: dummy_pool(),
-                session_id: connection_id.to_string(),
-                profile_id: connection_id.to_string(),
-                status: ConnectionStatus::Connected,
-                server_version: "8.0.0".to_string(),
-                cancellation_token: CancellationToken::new(),
-                connection_params: StoredConnectionParams {
-                    profile_id: connection_id.to_string(),
-                    host: "127.0.0.1".to_string(),
-                    port: 13306,
-                    username: "dummy".to_string(),
-                    has_password: false,
-                    keychain_ref: None,
-                    default_database: Some("test_db".to_string()),
-                    ssl: SslSettings::default(),
-                    connect_timeout_secs: 10,
-                    keepalive_interval_secs: 0,
-                    session_password: None,
-                },
+        register_unreachable_session(
+            state,
+            MockSession {
+                default_database: Some("test_db"),
                 read_only,
+                ..MockSession::new(connection_id)
             },
         );
     }
 
-    fn build_app(state: AppState) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
-        let app = mock_builder()
-            .manage(state)
-            .invoke_handler(tauri::generate_handler![
+    fn build_app(state: AppState) -> TestApp {
+        tauri_ipc::build_app(
+            state,
+            tauri::generate_handler![
                 fetch_table_data,
                 fetch_table_page,
                 update_table_row,
                 insert_table_row,
                 delete_table_row,
                 export_table_data
-            ])
-            .build(mock_context(noop_assets()))
-            .expect("should build app");
-
-        tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .expect("should build test webview")
-    }
-
-    fn invoke_tauri_command<T: DeserializeOwned>(
-        webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-        cmd: &str,
-        body: serde_json::Value,
-    ) -> Result<T, serde_json::Value> {
-        let url = if cfg!(any(windows, target_os = "android")) {
-            "http://tauri.localhost"
-        } else {
-            "tauri://localhost"
-        };
-
-        get_ipc_response(
-            webview,
-            InvokeRequest {
-                cmd: cmd.into(),
-                callback: CallbackFn(0),
-                error: CallbackFn(1),
-                url: url.parse().expect("test URL should parse"),
-                body: InvokeBody::Json(body),
-                headers: Default::default(),
-                invoke_key: INVOKE_KEY.to_string(),
-            },
+            ],
         )
-        .map(|response| {
-            response
-                .deserialize::<T>()
-                .expect("IPC response should deserialize")
-        })
     }
 
     #[tauri::command]
@@ -1262,8 +885,8 @@ mod command_wrapper_coverage {
     #[tokio::test]
     async fn fetch_table_data_wrapper_validates_inputs_and_uses_stubbed_impl() {
         let state = common::test_app_state();
-        register_connection(&state, "conn-1", false);
-        let webview = build_app(state);
+        register_connection(&state, DEFAULT_CONNECTION_ID, false);
+        let TestApp { app: _app, webview } = build_app(state);
 
         let zero_page_size_err =
             invoke_tauri_command::<sqllumen_lib::mysql::table_data::TableDataResponse>(
@@ -1271,7 +894,7 @@ mod command_wrapper_coverage {
                 "fetch_table_data",
                 json!({
                     "payload": {
-                        "connectionId": "conn-1",
+                        "connectionId": DEFAULT_CONNECTION_ID,
                         "tabId": "table-data-tab-1",
                         "database": "test_db",
                         "table": "users",
@@ -1316,7 +939,7 @@ mod command_wrapper_coverage {
             "fetch_table_data",
             json!({
                 "payload": {
-                    "connectionId": "conn-1",
+                    "connectionId": DEFAULT_CONNECTION_ID,
                     "tabId": "table-data-tab-1",
                     "database": "test_db",
                     "table": "users",
@@ -1345,7 +968,10 @@ mod command_wrapper_coverage {
     async fn update_table_row_wrapper_enforces_read_only_and_missing_connection_checks() {
         let read_only_state = common::test_app_state();
         register_connection(&read_only_state, "conn-ro", true);
-        let read_only_webview = build_app(read_only_state);
+        let TestApp {
+            app: _read_only_app,
+            webview: read_only_webview,
+        } = build_app(read_only_state);
 
         let read_only_err = invoke_tauri_command::<()>(
             &read_only_webview,
@@ -1363,7 +989,7 @@ mod command_wrapper_coverage {
         assert!(read_only_err.to_string().contains("read-only"));
 
         let state = common::test_app_state();
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
         let missing_err = invoke_tauri_command::<()>(
             &webview,
             "update_table_row",
@@ -1383,14 +1009,14 @@ mod command_wrapper_coverage {
     #[tokio::test]
     async fn mutating_table_data_wrappers_succeed_with_registered_writable_connection() {
         let state = common::test_app_state();
-        register_connection(&state, "conn-1", false);
-        let webview = build_app(state);
+        register_connection(&state, DEFAULT_CONNECTION_ID, false);
+        let TestApp { app: _app, webview } = build_app(state);
 
         invoke_tauri_command::<()>(
             &webview,
             "update_table_row",
             json!({ "payload": {
-                "connectionId": "conn-1",
+                "connectionId": DEFAULT_CONNECTION_ID,
                 "database": "test_db",
                 "table": "users",
                 "primaryKeyColumns": ["id"],
@@ -1404,7 +1030,7 @@ mod command_wrapper_coverage {
             &webview,
             "insert_table_row",
             json!({ "payload": {
-                "connectionId": "conn-1",
+                "connectionId": DEFAULT_CONNECTION_ID,
                 "database": "test_db",
                 "table": "users",
                 "values": { "name": "New User" },
@@ -1422,7 +1048,7 @@ mod command_wrapper_coverage {
             &webview,
             "delete_table_row",
             json!({ "payload": {
-                "connectionId": "conn-1",
+                "connectionId": DEFAULT_CONNECTION_ID,
                 "database": "test_db",
                 "table": "users",
                 "primaryKeyColumns": ["id"],
@@ -1436,7 +1062,7 @@ mod command_wrapper_coverage {
             "export_table_data",
             json!({
                 "payload": {
-                    "connectionId": "conn-1",
+                    "connectionId": DEFAULT_CONNECTION_ID,
                     "database": "test_db",
                     "table": "users",
                     "format": "csv",
@@ -1463,7 +1089,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let result_cache = std::sync::Arc::clone(&state.result_cache);
         register_connection(&state, "page-conn", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         let page = invoke_tauri_command::<serde_json::Value>(
             &webview,
@@ -1503,7 +1129,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         register_connection(&state, "hist-conn", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         let _response = invoke_tauri_command::<sqllumen_lib::mysql::table_data::TableDataResponse>(
             &webview,
@@ -1556,7 +1182,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         register_connection(&state, "hist-sf", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         let _response = invoke_tauri_command::<sqllumen_lib::mysql::table_data::TableDataResponse>(
             &webview,
@@ -1623,7 +1249,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         register_connection(&state, "hist-fallback", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
         let invalid_database = "d".repeat(65);
 
         let _response = invoke_tauri_command::<sqllumen_lib::mysql::table_data::TableDataResponse>(
@@ -1681,7 +1307,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         // Don't register any connection
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         let _err = invoke_tauri_command::<sqllumen_lib::mysql::table_data::TableDataResponse>(
             &webview,
@@ -1730,7 +1356,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         register_connection(&state, "hist-export", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         invoke_tauri_command::<()>(
             &webview,
@@ -1784,7 +1410,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         register_connection(&state, "hist-export-sf", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         invoke_tauri_command::<()>(
             &webview,
@@ -1850,7 +1476,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         register_connection(&state, "hist-update", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         invoke_tauri_command::<()>(
             &webview,
@@ -1906,7 +1532,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         register_connection(&state, "hist-insert", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         invoke_tauri_command::<Vec<(String, serde_json::Value)>>(
             &webview,
@@ -1965,7 +1591,7 @@ mod command_wrapper_coverage {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
         register_connection(&state, "hist-delete", false);
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         invoke_tauri_command::<()>(
             &webview,
@@ -2014,7 +1640,10 @@ mod command_wrapper_coverage {
     async fn insert_delete_and_export_wrappers_surface_expected_errors() {
         let read_only_state = common::test_app_state();
         register_connection(&read_only_state, "conn-ro", true);
-        let read_only_webview = build_app(read_only_state);
+        let TestApp {
+            app: _read_only_app,
+            webview: read_only_webview,
+        } = build_app(read_only_state);
 
         let insert_read_only = invoke_tauri_command::<Vec<(String, serde_json::Value)>>(
             &read_only_webview,
@@ -2049,7 +1678,7 @@ mod command_wrapper_coverage {
         assert!(delete_read_only.to_string().contains("read-only"));
 
         let state = common::test_app_state();
-        let webview = build_app(state);
+        let TestApp { app: _app, webview } = build_app(state);
 
         let insert_missing = invoke_tauri_command::<Vec<(String, serde_json::Value)>>(
             &webview,
@@ -2867,13 +2496,9 @@ mod coverage_stubs {
     };
     use std::collections::HashMap;
 
-    fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-        crate::common::mock_session::unreachable_pool()
-    }
-
     #[tokio::test]
     async fn fetch_table_data_impl_stub_returns_default() {
-        let pool = dummy_lazy_pool();
+        let pool = crate::common::mock_session::unreachable_pool();
         let metadata_cache = MetadataCache::new();
         let running_queries = tokio::sync::RwLock::new(HashMap::new());
         let result = fetch_table_data_impl(
@@ -2906,7 +2531,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn fetch_table_data_impl_stub_with_sort_and_filter() {
-        let pool = dummy_lazy_pool();
+        let pool = crate::common::mock_session::unreachable_pool();
         let metadata_cache = MetadataCache::new();
         let filter = vec![FilterCondition {
             column: "name".to_string(),
@@ -2946,7 +2571,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn update_table_row_impl_stub_returns_ok() {
-        let pool = dummy_lazy_pool();
+        let pool = crate::common::mock_session::unreachable_pool();
         let result = update_table_row_impl(
             &pool,
             &sqllumen_lib::mysql::table_data::UpdateTableRowRequest {
@@ -2973,7 +2598,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn insert_table_row_impl_stub_returns_empty_vec() {
-        let pool = dummy_lazy_pool();
+        let pool = crate::common::mock_session::unreachable_pool();
         let pk = PrimaryKeyInfo {
             key_columns: vec!["id".to_string()],
             has_auto_increment: true,
@@ -3005,7 +2630,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn delete_table_row_impl_stub_returns_ok() {
-        let pool = dummy_lazy_pool();
+        let pool = crate::common::mock_session::unreachable_pool();
         let result = delete_table_row_impl(
             &pool,
             &sqllumen_lib::mysql::table_data::DeleteTableRowRequest {
@@ -3027,7 +2652,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn export_table_data_impl_stub_returns_ok() {
-        let pool = dummy_lazy_pool();
+        let pool = crate::common::mock_session::unreachable_pool();
         let options = ExportTableOptions {
             database: "test_db".to_string(),
             table: "users".to_string(),

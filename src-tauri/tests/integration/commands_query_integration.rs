@@ -2,94 +2,17 @@
 //! These tests do not require a real MySQL connection — they test the
 //! SQL parsing, comment stripping, read-only enforcement, and file I/O logic.
 
-use rusqlite::Connection;
-#[cfg(coverage)]
-use sqllumen_lib::mysql::pool::SslSettings;
-use sqllumen_lib::mysql::query_executor::ColumnMeta;
-use sqllumen_lib::mysql::query_executor::StoredResult;
 use sqllumen_lib::mysql::query_executor::{
     evict_results_impl, find_with_main_keyword, get_first_keyword, has_top_level_limit,
     inject_limit_into_select, is_read_only_allowed, is_select_like, needs_auto_limit,
     read_file_impl, strip_non_executable_comments, touch_results_impl, write_file_impl,
 };
-use sqllumen_lib::mysql::registry::ConnectionRegistry;
 use sqllumen_lib::mysql::result_view::fetch_result_window_impl;
 use sqllumen_lib::state::AppState;
-use std::sync::{Arc, Mutex};
 
-use crate::common;
-
-fn test_state() -> AppState {
-    common::ensure_fake_backend_once();
-    let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-    sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-    AppState {
-        db: Arc::new(Mutex::new(conn)),
-        logs_db: Arc::new(Mutex::new(
-            Connection::open_in_memory().expect("should open in-memory logs db"),
-        )),
-        registry: ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: std::sync::Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                1800,
-                std::env::temp_dir().join("sqllumen-test-cmdquery-results"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    }
-}
-
-fn test_state_with_zero_ttl() -> AppState {
-    common::ensure_fake_backend_once();
-    let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-    sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-    AppState {
-        db: Arc::new(Mutex::new(conn)),
-        logs_db: Arc::new(Mutex::new(
-            Connection::open_in_memory().expect("should open in-memory logs db"),
-        )),
-        registry: ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: std::sync::Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                0,
-                std::env::temp_dir().join("sqllumen-test-cmdquery-zero-ttl"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    }
-}
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::editor_session_fixtures::EDITOR_TAB;
+use crate::common::result_cache_expiry::wait_for_ttl_expiry;
 
 // ── Comment stripping ─────────────────────────────────────────────────────────
 
@@ -519,46 +442,47 @@ fn read_only_executable_comment_delete_blocked() {
 
 #[test]
 fn evict_results_removes_stored_result() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
 
     // Insert a result manually
     state.result_cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "qid-1".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "id".to_string(),
-                    data_type: "INT".to_string(),
-                }],
-                rows: crate::common::shared_rows(vec![vec![serde_json::json!(1)]]),
-                execution_time_ms: 5,
-                total_time_ms: 5,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
+        vec![crate::common::stored_result(
+            "qid-1",
+            vec![crate::common::column_meta("id", "INT")],
+            vec![vec![serde_json::json!(1)]],
         )],
     );
 
     // Verify it exists
-    assert!(state.result_cache.get("conn-1", "tab-1").is_available());
+    assert!(
+        state
+            .result_cache
+            .get(DEFAULT_CONNECTION_ID, EDITOR_TAB)
+            .is_available()
+    );
 
     // Evict
     evict_results_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
         },
     );
 
     // Verify gone
-    assert!(!state.result_cache.get("conn-1", "tab-1").is_available());
+    assert!(
+        !state
+            .result_cache
+            .get(DEFAULT_CONNECTION_ID, EDITOR_TAB)
+            .is_available()
+    );
 }
 
 #[test]
 fn evict_results_no_op_when_not_found() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
     // Should not panic
     evict_results_impl(
         &state,
@@ -571,31 +495,22 @@ fn evict_results_no_op_when_not_found() {
 
 #[test]
 fn touch_results_reports_available_for_cached_entry() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
 
     state.result_cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "qid-1".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "id".to_string(),
-                    data_type: "INT".to_string(),
-                }],
-                rows: crate::common::shared_rows(vec![vec![serde_json::json!(1)]]),
-                execution_time_ms: 5,
-                total_time_ms: 5,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
+        vec![crate::common::stored_result(
+            "qid-1",
+            vec![crate::common::column_meta("id", "INT")],
+            vec![vec![serde_json::json!(1)]],
         )],
     );
 
     let status = touch_results_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
         },
     );
 
@@ -604,12 +519,12 @@ fn touch_results_reports_available_for_cached_entry() {
 
 #[test]
 fn touch_results_reports_missing_for_unknown_entry() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
 
     let status = touch_results_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             tab_id: "tab-missing".to_string(),
         },
     );
@@ -619,30 +534,20 @@ fn touch_results_reports_missing_for_unknown_entry() {
 
 #[test]
 fn touch_results_reports_expired_for_removed_entry() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
 
     state.result_cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "qid-1".to_string(),
-                columns: vec![],
-                rows: std::sync::Arc::new(vec![]),
-                execution_time_ms: 5,
-                total_time_ms: 5,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
-        )],
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
+        vec![crate::common::stored_result("qid-1", vec![], vec![])],
     );
-    state.result_cache.remove("conn-1", "tab-1");
+    state.result_cache.remove(DEFAULT_CONNECTION_ID, EDITOR_TAB);
     state.result_cache.run_pending_tasks();
 
     let status = touch_results_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
         },
     );
 
@@ -651,29 +556,24 @@ fn touch_results_reports_expired_for_removed_entry() {
 
 #[test]
 fn touch_results_reports_available_after_spill_rewarm() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
     let tmp = tempfile::tempdir().expect("tempdir");
     let cache =
         sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(1, tmp.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "qid-1".to_string(),
-                columns: vec![],
-                rows: crate::common::shared_rows(vec![vec![serde_json::json!(1)]]),
-                execution_time_ms: 5,
-                total_time_ms: 5,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
+        vec![crate::common::stored_result(
+            "qid-1",
+            vec![],
+            vec![vec![serde_json::json!(1)]],
         )],
     );
 
-    std::thread::sleep(std::time::Duration::from_millis(1500));
-    cache.run_pending_tasks();
-    cache.flush_spill_jobs();
+    assert!(
+        wait_for_ttl_expiry(&cache),
+        "the entry should expire into the spill"
+    );
 
     let state = AppState {
         result_cache: std::sync::Arc::new(cache),
@@ -683,8 +583,8 @@ fn touch_results_reports_available_after_spill_rewarm() {
     let status = touch_results_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
         },
     );
 
@@ -695,26 +595,18 @@ fn touch_results_reports_available_after_spill_rewarm() {
 
 #[test]
 fn fetch_result_window_happy_path() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
 
-    let rows: Vec<Vec<serde_json::Value>> =
-        (1i64..=5).map(|i| vec![serde_json::json!(i)]).collect();
+    let rows: Vec<Vec<serde_json::Value>> = (1i64..=5)
+        .map(|index| vec![serde_json::json!(index)])
+        .collect();
 
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("c1", "t1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "q1".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "n".to_string(),
-                    data_type: "INT".to_string(),
-                }],
-                rows: crate::common::shared_rows(rows.clone()),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        vec![crate::common::stored_result(
+            "q1",
+            vec![crate::common::column_meta("n", "INT")],
+            rows.clone(),
         )],
     );
 
@@ -740,21 +632,11 @@ fn fetch_result_window_happy_path() {
 
 #[test]
 fn fetch_result_window_errors_on_expired() {
-    let state = test_state_with_zero_ttl();
+    let state = crate::common::test_app_state_with_result_ttl(0);
 
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("c1", "t1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "q1".to_string(),
-                columns: vec![],
-                rows: std::sync::Arc::new(vec![]),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
-        )],
+        vec![crate::common::stored_result("q1", vec![], vec![])],
     );
 
     // With zero TTL the entry expires immediately
@@ -778,7 +660,7 @@ fn fetch_result_window_errors_on_expired() {
 
 #[test]
 fn fetch_result_window_errors_when_missing() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
     let err = fetch_result_window_impl(
         &state,
         &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
@@ -799,21 +681,11 @@ fn fetch_result_window_errors_when_missing() {
 
 #[test]
 fn fetch_result_window_errors_on_query_id_mismatch() {
-    let state = test_state();
+    let state = crate::common::test_app_state();
 
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("c1", "t1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "q1".to_string(),
-                columns: vec![],
-                rows: std::sync::Arc::new(vec![]),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
-        )],
+        vec![crate::common::stored_result("q1", vec![], vec![])],
     );
 
     let err = fetch_result_window_impl(
@@ -893,56 +765,31 @@ fn write_file_creates_parent_directories() {
 #[cfg(coverage)]
 mod coverage_stubs {
     use super::*;
+    use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::mysql::query_executor::{execute_query_impl, fetch_schema_metadata_impl};
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-    use tokio_util::sync::CancellationToken;
-
-    fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-        crate::common::mock_session::unreachable_pool()
-    }
-
-    fn dummy_stored_params(profile_id: &str) -> StoredConnectionParams {
-        StoredConnectionParams {
-            profile_id: profile_id.to_string(),
-            host: "127.0.0.1".to_string(),
-            port: 13306,
-            username: "dummy".to_string(),
-            has_password: false,
-            keychain_ref: None,
-            default_database: None,
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 10,
-            keepalive_interval_secs: 0,
-            session_password: None,
-        }
-    }
 
     fn register_lazy_pool(state: &AppState, connection_id: &str, read_only: bool) {
-        let entry = RegistryEntry {
-            pool: dummy_lazy_pool(),
-            session_id: connection_id.to_string(),
-            profile_id: connection_id.to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(connection_id),
-            read_only,
-        };
-        state.registry.insert(connection_id.to_string(), entry);
+        register_unreachable_session(
+            state,
+            MockSession {
+                read_only,
+                ..MockSession::new(connection_id)
+            },
+        );
     }
 
     // ── execute_query_impl ────────────────────────────────────────────────
 
     #[tokio::test]
     async fn execute_query_impl_coverage_success() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-cov", false);
 
         let result = execute_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "conn-cov".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT * FROM t".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -958,13 +805,13 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn execute_query_impl_coverage_missing_connection() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
 
         let err = execute_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "missing".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 1".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -977,14 +824,14 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn execute_query_impl_coverage_read_only_blocks_dml() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "ro-conn", true);
 
         let err = execute_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "ro-conn".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "INSERT INTO t VALUES (1)".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -997,14 +844,14 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn execute_query_impl_coverage_read_only_allows_select() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "ro-conn", true);
 
         let result = execute_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "ro-conn".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 1".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -1017,14 +864,14 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn execute_query_impl_coverage_row_limit_zero() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-cov", false);
 
         let result = execute_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "conn-cov".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SHOW TABLES".to_string(),
                 row_limit: Some(0),
                 view_spec: None,
@@ -1037,7 +884,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn execute_query_impl_coverage_no_auto_limit() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-cov", false);
 
         // INSERT doesn't get auto-limit
@@ -1045,7 +892,7 @@ mod coverage_stubs {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "conn-cov".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "INSERT INTO t VALUES (1)".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -1058,14 +905,14 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn execute_query_impl_coverage_stores_result() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-cov", false);
 
         let result = execute_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "conn-cov".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT * FROM t".to_string(),
                 row_limit: Some(100),
                 view_spec: None,
@@ -1080,7 +927,7 @@ mod coverage_stubs {
             &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
                 slot: sqllumen_lib::mysql::result_view::ResultSlotKey {
                     connection_id: "conn-cov".to_string(),
-                    tab_id: "tab-1".to_string(),
+                    tab_id: EDITOR_TAB.to_string(),
                     result_index: 0,
                     query_id: result.query_id.to_string(),
                 },
@@ -1097,7 +944,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn fetch_schema_metadata_impl_coverage_success() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-cov", false);
 
         let metadata = fetch_schema_metadata_impl(&state, "conn-cov")
@@ -1112,7 +959,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn fetch_schema_metadata_impl_coverage_missing_connection() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
 
         let err = fetch_schema_metadata_impl(&state, "missing")
             .await

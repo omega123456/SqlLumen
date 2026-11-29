@@ -138,10 +138,11 @@ mod against_the_fake_server {
                 MockQueryStep::with_rows(SELECT_BOUND, vec![integer_column("n")], rows),
                 MockQueryStep::ok_affected(UPDATE_ROWS, 3),
                 MockQueryStep::ok_affected(DELETE_BOUND, 1),
-                MockQueryStep {
-                    error: Some((ErrorKind::ER_NO_SUCH_TABLE, MISSING_TABLE_MESSAGE)),
-                    ..MockQueryStep::with_rows(MISSING_TABLE, Vec::new(), Vec::new())
-                },
+                MockQueryStep::error(
+                    MISSING_TABLE,
+                    ErrorKind::ER_NO_SUCH_TABLE,
+                    MISSING_TABLE_MESSAGE,
+                ),
             ],
             stream_steps: vec![MockStreamStep::new(
                 STREAMED,

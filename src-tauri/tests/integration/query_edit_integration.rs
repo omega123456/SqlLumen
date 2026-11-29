@@ -1,35 +1,24 @@
 //! Integration tests for `analyze_query_for_edit_impl` and `update_result_cell_impl`.
 
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::editor_session_fixtures::EDITOR_TAB;
 use crate::common::test_app_state;
 use sqllumen_lib::mysql::query_executor::{
-    ColumnMeta, StoredResult, analyze_query_for_edit_impl, update_result_cell_impl,
+    StoredResult, analyze_query_for_edit_impl, update_result_cell_impl,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
 
 fn users_q1_result(rows: Vec<Vec<serde_json::Value>>) -> StoredResult {
-    StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-        query_id: "q1".to_string(),
-        columns: vec![
-            ColumnMeta {
-                name: "id".to_string(),
-                data_type: "INT".to_string(),
-            },
-            ColumnMeta {
-                name: "name".to_string(),
-                data_type: "VARCHAR".to_string(),
-            },
-            ColumnMeta {
-                name: "email".to_string(),
-                data_type: "VARCHAR".to_string(),
-            },
+    crate::common::stored_result(
+        "q1",
+        vec![
+            crate::common::column_meta("id", "INT"),
+            crate::common::column_meta("name", "VARCHAR"),
+            crate::common::column_meta("email", "VARCHAR"),
         ],
-        rows: crate::common::shared_rows(rows),
-        execution_time_ms: 10,
-        total_time_ms: 10,
-        affected_rows: 0,
-        auto_limit_applied: false,
-    })
+        rows,
+    )
 }
 
 // ── update_result_cell_impl tests ──────────────────────────────────────────────
@@ -40,7 +29,7 @@ fn update_result_cell_successful() {
 
     // Insert a stored result
     state.result_cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
         vec![users_q1_result(vec![
             vec![
                 serde_json::json!(1),
@@ -62,8 +51,8 @@ fn update_result_cell_successful() {
     let result = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             row_index: 0,
             updates,
             result_index: None,
@@ -75,7 +64,7 @@ fn update_result_cell_successful() {
     // Verify the update
     let entry = state
         .result_cache
-        .get("conn-1", "tab-1")
+        .get(DEFAULT_CONNECTION_ID, EDITOR_TAB)
         .into_entry()
         .unwrap();
     let stored = &entry.value[0];
@@ -95,7 +84,7 @@ fn update_result_cell_result_not_found() {
     let result = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             tab_id: "nonexistent-tab".to_string(),
             row_index: 0,
             updates,
@@ -117,20 +106,11 @@ fn update_result_cell_row_index_out_of_bounds() {
 
     // Insert a stored result with 1 row
     state.result_cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "q1".to_string(),
-                columns: vec![ColumnMeta {
-                    name: "id".to_string(),
-                    data_type: "INT".to_string(),
-                }],
-                rows: crate::common::shared_rows(vec![vec![serde_json::json!(1)]]),
-                execution_time_ms: 5,
-                total_time_ms: 5,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
+        vec![crate::common::stored_result(
+            "q1",
+            vec![crate::common::column_meta("id", "INT")],
+            vec![vec![serde_json::json!(1)]],
         )],
     );
 
@@ -138,8 +118,8 @@ fn update_result_cell_row_index_out_of_bounds() {
     let result = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             row_index: 5,
             updates,
             result_index: None,
@@ -156,7 +136,7 @@ fn update_result_cell_multiple_columns() {
 
     // Insert a stored result
     state.result_cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
         vec![users_q1_result(vec![vec![
             serde_json::json!(1),
             serde_json::json!("Alice"),
@@ -172,8 +152,8 @@ fn update_result_cell_multiple_columns() {
     let result = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             row_index: 0,
             updates,
             result_index: None,
@@ -185,7 +165,7 @@ fn update_result_cell_multiple_columns() {
     // Verify both updates
     let entry = state
         .result_cache
-        .get("conn-1", "tab-1")
+        .get(DEFAULT_CONNECTION_ID, EDITOR_TAB)
         .into_entry()
         .unwrap();
     let stored = &entry.value[0];
@@ -223,7 +203,7 @@ async fn analyze_query_for_edit_non_select() {
     let result = analyze_query_for_edit_impl(
         &state,
         &sqllumen_lib::mysql::query_executor::AnalyzeQueryForEditRequest {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             sql: "INSERT INTO users VALUES (1)".to_string(),
         },
     )
@@ -241,7 +221,7 @@ async fn analyze_query_for_edit_empty_sql() {
     let result = analyze_query_for_edit_impl(
         &state,
         &sqllumen_lib::mysql::query_executor::AnalyzeQueryForEditRequest {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             sql: "".to_string(),
         },
     )
@@ -254,30 +234,18 @@ async fn analyze_query_for_edit_empty_sql() {
 
 fn insert_three_row_result(state: &sqllumen_lib::state::AppState) {
     state.result_cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "q1".to_string(),
-                columns: vec![
-                    ColumnMeta {
-                        name: "id".to_string(),
-                        data_type: "INT".to_string(),
-                    },
-                    ColumnMeta {
-                        name: "name".to_string(),
-                        data_type: "VARCHAR".to_string(),
-                    },
-                ],
-                rows: crate::common::shared_rows(vec![
-                    vec![serde_json::json!(1), serde_json::json!("Alice")],
-                    vec![serde_json::json!(2), serde_json::json!("Bob")],
-                    vec![serde_json::json!(3), serde_json::json!("Cara")],
-                ]),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
+        vec![crate::common::stored_result(
+            "q1",
+            vec![
+                crate::common::column_meta("id", "INT"),
+                crate::common::column_meta("name", "VARCHAR"),
+            ],
+            vec![
+                vec![serde_json::json!(1), serde_json::json!("Alice")],
+                vec![serde_json::json!(2), serde_json::json!("Bob")],
+                vec![serde_json::json!(3), serde_json::json!("Cara")],
+            ],
         )],
     );
 }
@@ -288,7 +256,7 @@ fn cached_rows(
 ) -> sqllumen_lib::mysql::query_executor::SharedRows {
     let entry = state
         .result_cache
-        .get("conn-1", "tab-1")
+        .get(DEFAULT_CONNECTION_ID, EDITOR_TAB)
         .into_entry()
         .expect("cached result");
     Arc::clone(&entry.value[0].rows)
@@ -306,8 +274,8 @@ fn update_result_cell_leaves_previously_fetched_rows_untouched_and_shares_other_
     update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             row_index: 1,
             updates,
             result_index: None,
@@ -341,8 +309,8 @@ fn update_result_cell_result_index_out_of_range_error_unchanged() {
     let err = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             row_index: 0,
             updates: HashMap::new(),
             result_index: Some(3),
@@ -364,8 +332,8 @@ fn update_result_cell_row_index_out_of_bounds_leaves_cache_unchanged() {
     let err = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             row_index: 3,
             updates,
             result_index: None,
@@ -383,13 +351,13 @@ fn update_result_cell_row_index_out_of_bounds_leaves_cache_unchanged() {
 fn update_result_cell_expired_results_error_unchanged() {
     let state = test_app_state();
     insert_three_row_result(&state);
-    state.result_cache.remove("conn-1", "tab-1");
+    state.result_cache.remove(DEFAULT_CONNECTION_ID, EDITOR_TAB);
 
     let err = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             row_index: 0,
             updates: HashMap::new(),
             result_index: None,
@@ -407,29 +375,17 @@ fn update_result_cell_refuses_a_save_for_a_replaced_query() {
     // A re-run replaces the slot with a new query id; insert does not bump the
     // invalidation version, so only the query-id check can catch the race.
     state.result_cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn-1", "tab-1"),
-        vec![StoredResult::new(
-            sqllumen_lib::mysql::query_executor::StoredResultParts {
-                query_id: "q2".to_string(),
-                columns: vec![
-                    ColumnMeta {
-                        name: "id".to_string(),
-                        data_type: "INT".to_string(),
-                    },
-                    ColumnMeta {
-                        name: "name".to_string(),
-                        data_type: "VARCHAR".to_string(),
-                    },
-                ],
-                rows: crate::common::shared_rows(vec![
-                    vec![serde_json::json!(7), serde_json::json!("Zed")],
-                    vec![serde_json::json!(8), serde_json::json!("Yan")],
-                ]),
-                execution_time_ms: 1,
-                total_time_ms: 1,
-                affected_rows: 0,
-                auto_limit_applied: false,
-            },
+        sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
+        vec![crate::common::stored_result(
+            "q2",
+            vec![
+                crate::common::column_meta("id", "INT"),
+                crate::common::column_meta("name", "VARCHAR"),
+            ],
+            vec![
+                vec![serde_json::json!(7), serde_json::json!("Zed")],
+                vec![serde_json::json!(8), serde_json::json!("Yan")],
+            ],
         )],
     );
     let before = cached_rows(&state);
@@ -439,8 +395,8 @@ fn update_result_cell_refuses_a_save_for_a_replaced_query() {
     let err = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
-            connection_id: "conn-1".to_string(),
-            tab_id: "tab-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
+            tab_id: EDITOR_TAB.to_string(),
             row_index: 1,
             updates,
             result_index: None,
@@ -493,11 +449,11 @@ mod edit_analysis_database {
     }
 
     fn stalled_database_step() -> MockStreamStep {
-        let database_column = MockColumnDef {
-            name: "DATABASE()",
-            coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-            colflags: ColumnFlags::empty(),
-        };
+        let database_column = MockColumnDef::new(
+            "DATABASE()",
+            ColumnType::MYSQL_TYPE_VAR_STRING,
+            ColumnFlags::empty(),
+        );
         let one_row = MockStreamRows {
             count: 1,
             make_row: session_database_row,

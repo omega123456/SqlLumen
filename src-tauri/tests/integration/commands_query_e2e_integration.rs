@@ -4,7 +4,11 @@
 #![cfg(not(coverage))]
 
 use crate::common;
-use sqllumen_lib::db::ssl_mode::SslMode;
+use crate::common::editor_session_fixtures::EDITOR_TAB;
+use crate::common::polling::wait_until_blocking;
+use crate::common::tauri_ipc::{
+    self, TestApp, build_app, invoke_payload_command, invoke_tauri_command, open_mock_session,
+};
 
 use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{
@@ -13,13 +17,9 @@ use crate::common::mock_mysql_server::{
 };
 use jiff::civil;
 use opensrv_mysql::{ColumnFlags, ColumnType, ErrorKind};
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
-use sqllumen_lib::commands::mysql::{
-    OpenConnectionResult, close_connection_impl, open_connection_impl,
-};
+use sqllumen_lib::commands::mysql::close_connection_impl;
 use sqllumen_lib::commands::requests::ConnectionTabRequest;
 use sqllumen_lib::commands::session::{
     SelectDatabaseRequest, select_database_impl, set_test_select_database_hook,
@@ -33,19 +33,13 @@ use sqllumen_lib::mysql::query_executor::{
 use sqllumen_lib::mysql::session::QUEUED_RUN_CANCELLED_MESSAGE;
 use sqllumen_lib::state::AppState;
 use tauri::Manager;
-use tauri::ipc::{CallbackFn, InvokeBody};
-use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
-use tauri::webview::InvokeRequest;
 
-fn build_query_commands_app() -> (
-    tauri::App<tauri::test::MockRuntime>,
-    tauri::WebviewWindow<tauri::test::MockRuntime>,
-) {
-    let app = mock_builder()
-        .manage(common::test_app_state())
-        .invoke_handler(tauri::generate_handler![
-            save_connection,
-            open_connection,
+fn build_query_commands_app() -> TestApp {
+    build_app(
+        common::test_app_state(),
+        tauri::generate_handler![
+            tauri_ipc::save_connection,
+            tauri_ipc::open_connection,
             execute_query,
             execute_multi_query,
             execute_call_query,
@@ -53,31 +47,8 @@ fn build_query_commands_app() -> (
             close_connection,
             select_database,
             cancel_query
-        ])
-        .build(mock_context(noop_assets()))
-        .expect("should build test app");
-    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-        .build()
-        .expect("should build test webview");
-    (app, webview)
-}
-
-#[tauri::command]
-fn save_connection(
-    data: SaveConnectionInput,
-    state: tauri::State<'_, AppState>,
-) -> Result<String, String> {
-    save_connection_impl(&state, data)
-}
-
-#[tauri::command]
-async fn open_connection(
-    payload: OpenConnectionPayloadDto,
-    state: tauri::State<'_, AppState>,
-) -> Result<OpenConnectionResult, String> {
-    open_connection_impl(&state, crate::common::open_payload(&payload.profile_id))
-        .await
-        .map_err(|error| error.message)
+        ],
+    )
 }
 
 #[tauri::command]
@@ -136,96 +107,6 @@ async fn cancel_query(
     cancel_query_impl(&state, &payload).await
 }
 
-fn invoke_payload_command<T: DeserializeOwned>(
-    webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-    cmd: &str,
-    payload: serde_json::Value,
-) -> Result<T, serde_json::Value> {
-    invoke_tauri_command(webview, cmd, json!({ "payload": payload }))
-}
-
-fn invoke_tauri_command<T: DeserializeOwned>(
-    webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-    cmd: &str,
-    body: serde_json::Value,
-) -> Result<T, serde_json::Value> {
-    let url = if cfg!(any(windows, target_os = "android")) {
-        "http://tauri.localhost"
-    } else {
-        "tauri://localhost"
-    };
-
-    get_ipc_response(
-        webview,
-        InvokeRequest {
-            cmd: cmd.into(),
-            callback: CallbackFn(0),
-            error: CallbackFn(1),
-            url: url.parse().expect("test URL should parse"),
-            body: InvokeBody::Json(body),
-            headers: Default::default(),
-            invoke_key: INVOKE_KEY.to_string(),
-        },
-    )
-    .map(|response| {
-        response
-            .deserialize::<T>()
-            .expect("IPC response should deserialize")
-    })
-}
-
-fn save_input_json(port: u16) -> serde_json::Value {
-    let input = SaveConnectionInput {
-        name: "Mock Query DB".to_string(),
-        host: "127.0.0.1".to_string(),
-        port: i64::from(port),
-        username: "root".to_string(),
-        password: None,
-        default_database: None,
-        ssl_mode: SslMode::Disabled,
-        ssl_ca_path: None,
-        ssl_cert_path: None,
-        ssl_key_path: None,
-        color: None,
-        group_id: None,
-        read_only: false,
-        sort_order: 0,
-        connect_timeout_secs: Some(2),
-        keepalive_interval_secs: Some(0),
-    };
-
-    json!({
-        "name": input.name,
-        "host": input.host,
-        "port": input.port,
-        "username": input.username,
-        "password": input.password,
-        "defaultDatabase": input.default_database,
-        "sslMode": input.ssl_mode,
-        "sslCaPath": input.ssl_ca_path,
-        "sslCertPath": input.ssl_cert_path,
-        "sslKeyPath": input.ssl_key_path,
-        "color": input.color,
-        "groupId": input.group_id,
-        "readOnly": input.read_only,
-        "sortOrder": input.sort_order,
-        "connectTimeoutSecs": input.connect_timeout_secs,
-        "keepaliveIntervalSecs": input.keepalive_interval_secs,
-    })
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OpenConnectionPayloadDto {
-    profile_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OpenConnectionResultDto {
-    session_id: String,
-}
-
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ColumnMetaDto {
@@ -277,45 +158,18 @@ struct MultiQueryResultDto {
     results: Vec<MultiQueryResultItemDto>,
 }
 
-async fn open_mock_connection(
-    webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-    port: u16,
-) -> OpenConnectionResultDto {
-    let profile_id: String = invoke_tauri_command(
-        webview,
-        "save_connection",
-        json!({ "data": save_input_json(port) }),
-    )
-    .expect("save_connection IPC should succeed");
-
-    let open_result: OpenConnectionResultDto = invoke_tauri_command(
-        webview,
-        "open_connection",
-        json!({
-            "payload": {
-                "profileId": profile_id,
-            }
-        }),
-    )
-    .expect("open_connection IPC should succeed");
-
-    assert!(!open_result.session_id.is_empty());
-
-    open_result
-}
-
 async fn execute_query_via_mock(response: MockQueryResponse) -> ExecuteQueryResultDto {
     let sql = response.query;
     let server = MockMySqlServer::start_script(vec![response.into()]).await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
 
     invoke_payload_command(
         &webview,
         "execute_query",
         json!({
-            "connectionId": open_result.session_id,
-            "tabId": "tab-1",
+            "connectionId": session_id,
+            "tabId": EDITOR_TAB,
             "sql": sql,
             "rowLimit": 1000,
         }),
@@ -329,12 +183,12 @@ async fn execute_multi_query_via_mock(
     row_limit: usize,
 ) -> (MultiQueryResultDto, serde_json::Value) {
     let server = MockMySqlServer::start_script(steps).await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
 
     let request_body = json!({
-        "connectionId": open_result.session_id,
-        "tabId": "tab-1",
+        "connectionId": session_id,
+        "tabId": EDITOR_TAB,
         "statements": statements,
         "rowLimit": row_limit,
     });
@@ -351,12 +205,12 @@ async fn execute_call_query_via_mock(
     row_limit: usize,
 ) -> (MultiQueryResultDto, serde_json::Value) {
     let server = MockMySqlServer::start_script(steps).await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
 
     let request_body = json!({
-        "connectionId": open_result.session_id,
-        "tabId": "tab-1",
+        "connectionId": session_id,
+        "tabId": EDITOR_TAB,
         "sql": sql,
         "rowLimit": row_limit,
     });
@@ -373,15 +227,15 @@ async fn reexecute_single_result_via_mock(
     row_limit: usize,
 ) -> (MultiQueryResultItemDto, serde_json::Value) {
     let server = MockMySqlServer::start_script(steps).await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
 
     let _initial: MultiQueryResultDto = invoke_payload_command(
         &webview,
         "execute_multi_query",
         json!({
-            "connectionId": open_result.session_id,
-            "tabId": "tab-1",
+            "connectionId": session_id,
+            "tabId": EDITOR_TAB,
             "statements": [sql],
             "rowLimit": 25,
         }),
@@ -389,8 +243,8 @@ async fn reexecute_single_result_via_mock(
     .expect("seed execute_multi_query IPC should succeed");
 
     let request_body = json!({
-        "connectionId": open_result.session_id,
-        "tabId": "tab-1",
+        "connectionId": session_id,
+        "tabId": EDITOR_TAB,
         "resultIndex": 0,
         "sql": sql,
         "rowLimit": row_limit,
@@ -407,26 +261,26 @@ async fn execute_query_ipc_serializes_mysql_result_values_instead_of_nulls() {
     let result = execute_query_via_mock(MockQueryResponse {
         query: "SELECT id, type, consumption, created_at FROM meter_readings_hourly LIMIT 1",
         columns: vec![
-            MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "type",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "consumption",
-                coltype: ColumnType::MYSQL_TYPE_NEWDECIMAL,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "created_at",
-                coltype: ColumnType::MYSQL_TYPE_DATETIME,
-                colflags: ColumnFlags::empty(),
-            },
+            MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "type",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "consumption",
+                ColumnType::MYSQL_TYPE_NEWDECIMAL,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "created_at",
+                ColumnType::MYSQL_TYPE_DATETIME,
+                ColumnFlags::empty(),
+            ),
         ],
         row: vec![
             MockCell::U32(1),
@@ -465,31 +319,31 @@ async fn execute_query_ipc_logs_decimal_columns_without_decode_errors() {
     let _result = execute_query_via_mock(MockQueryResponse {
         query: "SELECT id, type, consumption, cost, created_at FROM meter_readings_hourly LIMIT 1",
         columns: vec![
-            MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "type",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "consumption",
-                coltype: ColumnType::MYSQL_TYPE_NEWDECIMAL,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "cost",
-                coltype: ColumnType::MYSQL_TYPE_NEWDECIMAL,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "created_at",
-                coltype: ColumnType::MYSQL_TYPE_TIMESTAMP,
-                colflags: ColumnFlags::empty(),
-            },
+            MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::NOT_NULL_FLAG | ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "type",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "consumption",
+                ColumnType::MYSQL_TYPE_NEWDECIMAL,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "cost",
+                ColumnType::MYSQL_TYPE_NEWDECIMAL,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "created_at",
+                ColumnType::MYSQL_TYPE_TIMESTAMP,
+                ColumnFlags::empty(),
+            ),
         ],
         row: vec![
             MockCell::U32(128),
@@ -513,26 +367,10 @@ async fn execute_query_ipc_serializes_unsafe_integers_as_strings() {
     let result = execute_query_via_mock(MockQueryResponse {
         query: "SELECT safe_signed, unsafe_signed, safe_unsigned, unsafe_unsigned FROM numeric_edges LIMIT 1",
         columns: vec![
-            MockColumnDef {
-                name: "safe_signed",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "unsafe_signed",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "safe_unsigned",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "unsafe_unsigned",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
+            MockColumnDef::new("safe_signed", ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty()),
+            MockColumnDef::new("unsafe_signed", ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty()),
+            MockColumnDef::new("safe_unsigned", ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::UNSIGNED_FLAG),
+            MockColumnDef::new("unsafe_unsigned", ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::UNSIGNED_FLAG),
         ],
         row: vec![
             MockCell::I64(9_007_199_254_740_991),
@@ -560,16 +398,12 @@ async fn execute_query_ipc_preserves_fractional_datetime_and_mysql_time_strings(
     let result = execute_query_via_mock(MockQueryResponse {
         query: "SELECT created_at, elapsed FROM temporal_edges LIMIT 1",
         columns: vec![
-            MockColumnDef {
-                name: "created_at",
-                coltype: ColumnType::MYSQL_TYPE_DATETIME,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "elapsed",
-                coltype: ColumnType::MYSQL_TYPE_TIME,
-                colflags: ColumnFlags::empty(),
-            },
+            MockColumnDef::new(
+                "created_at",
+                ColumnType::MYSQL_TYPE_DATETIME,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new("elapsed", ColumnType::MYSQL_TYPE_TIME, ColumnFlags::empty()),
         ],
         row: vec![
             MockCell::DateTime(MockDateTimeValue(civil::date(2023, 10, 1).at(
@@ -604,16 +438,12 @@ async fn execute_query_ipc_serializes_timestamp_and_negative_mysql_time_strings(
     let result = execute_query_via_mock(MockQueryResponse {
         query: "SELECT created_at, elapsed FROM temporal_edges_negative LIMIT 1",
         columns: vec![
-            MockColumnDef {
-                name: "created_at",
-                coltype: ColumnType::MYSQL_TYPE_TIMESTAMP,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "elapsed",
-                coltype: ColumnType::MYSQL_TYPE_TIME,
-                colflags: ColumnFlags::empty(),
-            },
+            MockColumnDef::new(
+                "created_at",
+                ColumnType::MYSQL_TYPE_TIMESTAMP,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new("elapsed", ColumnType::MYSQL_TYPE_TIME, ColumnFlags::empty()),
         ],
         row: vec![
             MockCell::DateTime(MockDateTimeValue(civil::date(2023, 10, 2).at(
@@ -652,16 +482,16 @@ async fn execute_query_ipc_treats_call_as_dml_after_call_removal_from_select_lik
     let result = execute_query_via_mock(MockQueryResponse {
         query: "CALL sp_list_users()",
         columns: vec![
-            MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "name",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
+            MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "name",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
         ],
         row: vec![MockCell::U32(1), MockCell::Bytes(b"Alice")],
     })
@@ -680,28 +510,24 @@ async fn execute_query_ipc_treats_call_as_dml_after_call_removal_from_select_lik
 async fn execute_multi_query_ipc_uses_row_limit_and_serializes_rows_without_total_pages() {
     let statements = vec!["SELECT 1 AS id", "SELECT 2 AS id"];
     let steps = vec![
-        MockQueryStep {
-            query: "SELECT 1 AS id",
-            columns: vec![MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            }],
-            rows: vec![vec![MockCell::U32(1)]],
-            error: None,
-            affected_rows: None,
-        },
-        MockQueryStep {
-            query: "SELECT 2 AS id",
-            columns: vec![MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            }],
-            rows: vec![vec![MockCell::U32(2)]],
-            error: None,
-            affected_rows: None,
-        },
+        MockQueryStep::with_rows(
+            "SELECT 1 AS id",
+            vec![MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            )],
+            vec![vec![MockCell::U32(1)]],
+        ),
+        MockQueryStep::with_rows(
+            "SELECT 2 AS id",
+            vec![MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            )],
+            vec![vec![MockCell::U32(2)]],
+        ),
     ];
 
     let (result, request_body) = execute_multi_query_via_mock(steps, statements, 321).await;
@@ -729,24 +555,22 @@ async fn execute_multi_query_ipc_uses_row_limit_and_serializes_rows_without_tota
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn execute_call_query_ipc_uses_row_limit_and_serializes_rows_without_total_pages() {
     let sql = "CALL sp_list_users()";
-    let steps = vec![MockQueryStep {
-        query: sql,
-        columns: vec![
-            MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "name",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
+    let steps = vec![MockQueryStep::with_rows(
+        sql,
+        vec![
+            MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "name",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
         ],
-        rows: vec![vec![MockCell::U32(1), MockCell::Bytes(b"Alice")]],
-        error: None,
-        affected_rows: None,
-    }];
+        vec![vec![MockCell::U32(1), MockCell::Bytes(b"Alice")]],
+    )];
 
     let (result, request_body) = execute_call_query_via_mock(steps, sql, 654).await;
 
@@ -766,42 +590,38 @@ async fn execute_call_query_ipc_uses_row_limit_and_serializes_rows_without_total
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reexecute_single_result_ipc_uses_row_limit_and_serializes_rows_without_total_pages() {
     let sql = "SELECT id, name FROM users";
-    let seeded_query_step = MockQueryStep {
-        query: sql,
-        columns: vec![
-            MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "name",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
+    let seeded_query_step = MockQueryStep::with_rows(
+        sql,
+        vec![
+            MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "name",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
         ],
-        rows: vec![vec![MockCell::U32(1), MockCell::Bytes(b"Alice")]],
-        error: None,
-        affected_rows: None,
-    };
-    let reexecute_step = MockQueryStep {
-        query: sql,
-        columns: vec![
-            MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "name",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
+        vec![vec![MockCell::U32(1), MockCell::Bytes(b"Alice")]],
+    );
+    let reexecute_step = MockQueryStep::with_rows(
+        sql,
+        vec![
+            MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "name",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
         ],
-        rows: vec![vec![MockCell::U32(2), MockCell::Bytes(b"Bob")]],
-        error: None,
-        affected_rows: None,
-    };
+        vec![vec![MockCell::U32(2), MockCell::Bytes(b"Bob")]],
+    );
 
     let (result, request_body) =
         reexecute_single_result_via_mock(vec![seeded_query_step, reexecute_step], sql, 777).await;
@@ -820,15 +640,15 @@ async fn execute_query_ipc_runs_start_transaction_without_prepared_statement_pro
         vec!["START TRANSACTION"],
     )
     .await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
 
     let result: ExecuteQueryResultDto = invoke_payload_command(
         &webview,
         "execute_query",
         json!({
-            "connectionId": open_result.session_id,
-            "tabId": "tab-1",
+            "connectionId": session_id,
+            "tabId": EDITOR_TAB,
             "sql": "START TRANSACTION",
             "rowLimit": 1000,
         }),
@@ -867,16 +687,16 @@ fn editor_session_count(server: &MockMySqlServer) -> usize {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn query_editor_windows_share_one_session_per_connection() {
     let server = MockMySqlServer::start_script(vec![]).await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
-    let conn_id = open_result.session_id.as_str();
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
+    let conn_id = session_id.as_str();
     let connections_before = server.connection_count();
 
     run_single(
         &webview,
         SingleRun {
             connection_id: conn_id,
-            tab_id: "tab-1",
+            tab_id: EDITOR_TAB,
             sql: "SET @region_id = 22",
         },
     );
@@ -900,7 +720,7 @@ async fn query_editor_windows_share_one_session_per_connection() {
     )
     .expect("execute_multi_query IPC should succeed");
 
-    assert!(multi.results.iter().all(|r| r.error.is_none()));
+    assert!(multi.results.iter().all(|item| item.error.is_none()));
     assert_eq!(server.connection_count(), connections_before + 1);
     assert_eq!(editor_session_count(&server), 1);
     let queries = server.text_queries();
@@ -911,7 +731,7 @@ async fn query_editor_windows_share_one_session_per_connection() {
         "SET @b = @a",
     ] {
         assert!(
-            queries.iter().any(|q| q == sql),
+            queries.iter().any(|query| query == sql),
             "{sql} should use the text protocol"
         );
     }
@@ -920,12 +740,12 @@ async fn query_editor_windows_share_one_session_per_connection() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn query_editor_concurrent_runs_queue_on_the_shared_session() {
     let server = MockMySqlServer::start_script(vec![]).await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
-    let conn_id = open_result.session_id.as_str();
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
+    let conn_id = session_id.as_str();
     let connections_before = server.connection_count();
 
-    run_set_concurrently_on_tabs(&webview, conn_id, &["tab-1", "tab-2", "tab-3"]);
+    run_set_concurrently_on_tabs(&webview, conn_id, &[EDITOR_TAB, "tab-2", "tab-3"]);
 
     assert_eq!(server.connection_count(), connections_before + 1);
     assert_eq!(editor_session_count(&server), 1);
@@ -950,7 +770,6 @@ fn run_set_concurrently_on_tabs(
 }
 
 const QUEUE_WAIT_DEADLINE: std::time::Duration = std::time::Duration::from_millis(1500);
-const QUEUE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
 const QUEUED_TAB_ID: &str = "tab-2";
 const QUEUED_SQL: &str = "SET @x = 1";
 
@@ -988,18 +807,10 @@ fn cancel_once_queued(
     connection_id: &str,
     tab_id: &str,
 ) {
-    let deadline = std::time::Instant::now() + QUEUE_WAIT_DEADLINE;
-    loop {
-        if cancel_run(webview, connection_id, tab_id) {
-            return;
-        }
-        let is_before_deadline = std::time::Instant::now() < deadline;
-        assert!(
-            is_before_deadline,
-            "{tab_id} never queued for the editor session"
-        );
-        std::thread::sleep(QUEUE_POLL_INTERVAL);
-    }
+    let cancelled = wait_until_blocking(QUEUE_WAIT_DEADLINE, || {
+        cancel_run(webview, connection_id, tab_id)
+    });
+    assert!(cancelled, "{tab_id} never queued for the editor session");
 }
 
 fn server_received(server: &MockMySqlServer, sql: &str) -> bool {
@@ -1009,9 +820,9 @@ fn server_received(server: &MockMySqlServer, sql: &str) -> bool {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancel_query_cancels_a_run_queued_behind_another_window() {
     let server = MockMySqlServer::start_script(vec![]).await;
-    let (app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
-    let conn_id = open_result.session_id.as_str();
+    let TestApp { app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
+    let conn_id = session_id.as_str();
     let state = app.state::<AppState>();
     let busy_session = sqllumen_lib::mysql::session::acquire(&state, conn_id)
         .await
@@ -1062,15 +873,15 @@ fn run_queued_then_cancel(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn close_connection_drops_the_editor_session() {
     let server = MockMySqlServer::start_script(vec![]).await;
-    let (app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
-    let conn_id = open_result.session_id.as_str();
+    let TestApp { app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
+    let conn_id = session_id.as_str();
 
     run_single(
         &webview,
         SingleRun {
             connection_id: conn_id,
-            tab_id: "tab-1",
+            tab_id: EDITOR_TAB,
             sql: "SET @x = 1",
         },
     );
@@ -1090,15 +901,15 @@ async fn close_connection_drops_the_editor_session() {
 async fn select_database_switches_the_existing_editor_session() {
     set_test_select_database_hook(Some(|_, _| Ok(())));
     let server = MockMySqlServer::start_script(vec![]).await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
-    let conn_id = open_result.session_id.as_str();
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
+    let conn_id = session_id.as_str();
 
     run_single(
         &webview,
         SingleRun {
             connection_id: conn_id,
-            tab_id: "tab-1",
+            tab_id: EDITOR_TAB,
             sql: "SET @x = 1",
         },
     );
@@ -1114,7 +925,7 @@ async fn select_database_switches_the_existing_editor_session() {
     assert!(
         queries
             .iter()
-            .any(|q| q.starts_with("USE ") && q.contains("web_content")),
+            .any(|query| query.starts_with("USE ") && query.contains("web_content")),
         "session should switch database, got {queries:?}"
     );
     assert_eq!(editor_session_count(&server), 1);
@@ -1133,16 +944,16 @@ fn registry_default_database(app: &tauri::App<tauri::test::MockRuntime>, conn_id
 async fn select_database_recovers_when_the_editor_session_died() {
     set_test_select_database_hook(Some(|_, _| Ok(())));
     let server = MockMySqlServer::start_script(vec![]).await;
-    let (app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
-    let conn_id = open_result.session_id.as_str();
+    let TestApp { app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
+    let conn_id = session_id.as_str();
     let session_index = server.connection_count();
 
     run_single(
         &webview,
         SingleRun {
             connection_id: conn_id,
-            tab_id: "tab-1",
+            tab_id: EDITOR_TAB,
             sql: "SET @x = 1",
         },
     );
@@ -1161,7 +972,7 @@ async fn select_database_recovers_when_the_editor_session_died() {
         &webview,
         SingleRun {
             connection_id: conn_id,
-            tab_id: "tab-1",
+            tab_id: EDITOR_TAB,
             sql: "SET @y = 1",
         },
     );
@@ -1171,24 +982,22 @@ async fn select_database_recovers_when_the_editor_session_died() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn select_database_surfaces_server_errors_and_keeps_the_previous_database() {
     set_test_select_database_hook(Some(|_, _| Ok(())));
-    let server = MockMySqlServer::start_script(vec![MockQueryStep {
-        query: "USE web_content",
-        columns: vec![],
-        rows: vec![],
-        error: Some((ErrorKind::ER_DBACCESS_DENIED_ERROR, b"Access denied")),
-        affected_rows: None,
-    }])
+    let server = MockMySqlServer::start_script(vec![MockQueryStep::error(
+        "USE web_content",
+        ErrorKind::ER_DBACCESS_DENIED_ERROR,
+        b"Access denied",
+    )])
     .await;
-    let (app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
-    let conn_id = open_result.session_id.as_str();
+    let TestApp { app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
+    let conn_id = session_id.as_str();
     let previous_database = registry_default_database(&app, conn_id);
 
     run_single(
         &webview,
         SingleRun {
             connection_id: conn_id,
-            tab_id: "tab-1",
+            tab_id: EDITOR_TAB,
             sql: "SET @x = 1",
         },
     );
@@ -1203,7 +1012,7 @@ async fn select_database_surfaces_server_errors_and_keeps_the_previous_database(
     assert!(
         error
             .as_str()
-            .is_some_and(|e| e.contains("Failed to switch session to 'web_content'")),
+            .is_some_and(|message| message.contains("Failed to switch session to 'web_content'")),
         "unexpected error: {error}"
     );
     assert_eq!(registry_default_database(&app, conn_id), previous_database);
@@ -1211,7 +1020,7 @@ async fn select_database_surfaces_server_errors_and_keeps_the_previous_database(
         &webview,
         SingleRun {
             connection_id: conn_id,
-            tab_id: "tab-1",
+            tab_id: EDITOR_TAB,
             sql: "SET @y = 1",
         },
     );
@@ -1221,26 +1030,26 @@ async fn select_database_surfaces_server_errors_and_keeps_the_previous_database(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn execute_multi_query_ipc_streams_nulls_blobs_and_non_utf8_bytes_row_by_row() {
     let sql = "SELECT id, payload, label FROM blobs LIMIT 10";
-    let steps = vec![MockQueryStep {
-        query: sql,
-        columns: vec![
-            MockColumnDef {
-                name: "id",
-                coltype: ColumnType::MYSQL_TYPE_LONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "payload",
-                coltype: ColumnType::MYSQL_TYPE_BLOB,
-                colflags: ColumnFlags::BINARY_FLAG,
-            },
-            MockColumnDef {
-                name: "label",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
+    let steps = vec![MockQueryStep::with_rows(
+        sql,
+        vec![
+            MockColumnDef::new(
+                "id",
+                ColumnType::MYSQL_TYPE_LONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "payload",
+                ColumnType::MYSQL_TYPE_BLOB,
+                ColumnFlags::BINARY_FLAG,
+            ),
+            MockColumnDef::new(
+                "label",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
         ],
-        rows: vec![
+        vec![
             vec![
                 MockCell::U32(1),
                 MockCell::Bytes(b"\x00\x01\xff"),
@@ -1253,9 +1062,7 @@ async fn execute_multi_query_ipc_streams_nulls_blobs_and_non_utf8_bytes_row_by_r
                 MockCell::Bytes(b"bad\xff\xfeutf8"),
             ],
         ],
-        error: None,
-        affected_rows: None,
-    }];
+    )];
 
     let (result, _) = execute_multi_query_via_mock(steps, vec![sql], 1000).await;
 
@@ -1283,11 +1090,11 @@ async fn execute_call_query_ipc_drains_column_less_sets_and_streams_row_set() {
         vec![MockMultiResultStep {
             query: sql,
             leading_ok_affected: vec![2, 5],
-            columns: vec![MockColumnDef {
-                name: "name",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            }],
+            columns: vec![MockColumnDef::new(
+                "name",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            )],
             rows: vec![
                 vec![MockCell::Bytes(b"Alice")],
                 vec![MockCell::Null],
@@ -1296,15 +1103,15 @@ async fn execute_call_query_ipc_drains_column_less_sets_and_streams_row_set() {
         }],
     )
     .await;
-    let (_app, webview) = build_query_commands_app();
-    let open_result = open_mock_connection(&webview, server.port).await;
+    let TestApp { app: _app, webview } = build_query_commands_app();
+    let session_id = open_mock_session(&webview, server.port);
 
     let result: MultiQueryResultDto = invoke_payload_command(
         &webview,
         "execute_call_query",
         json!({
-            "connectionId": open_result.session_id,
-            "tabId": "tab-1",
+            "connectionId": session_id,
+            "tabId": EDITOR_TAB,
             "sql": sql,
             "rowLimit": 1000,
         }),
@@ -1336,17 +1143,15 @@ async fn execute_multi_query_ipc_drains_dml_response_before_next_statement() {
     let select_sql = "SELECT 7 LIMIT 1";
     let steps = vec![
         MockQueryStep::ok_affected(update_sql, 4),
-        MockQueryStep {
-            query: select_sql,
-            columns: vec![MockColumnDef {
-                name: "7",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::empty(),
-            }],
-            rows: vec![vec![MockCell::I64(7)]],
-            error: None,
-            affected_rows: None,
-        },
+        MockQueryStep::with_rows(
+            select_sql,
+            vec![MockColumnDef::new(
+                "7",
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::empty(),
+            )],
+            vec![vec![MockCell::I64(7)]],
+        ),
     ];
 
     let (result, _) = execute_multi_query_via_mock(steps, vec![update_sql, select_sql], 1000).await;

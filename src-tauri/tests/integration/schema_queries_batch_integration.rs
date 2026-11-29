@@ -1,7 +1,9 @@
 #[cfg(not(coverage))]
-use crate::common::mock_mysql_server::{MockCell, MockColumnDef, MockMySqlServer, MockQueryStep};
+use crate::common::mock_mysql_server::{MockCell, MockMySqlServer, MockQueryStep};
 #[cfg(not(coverage))]
-use opensrv_mysql::{ColumnFlags, ColumnType, ErrorKind};
+use crate::common::mock_session::{integer_column, mock_pool, text_column};
+#[cfg(not(coverage))]
+use opensrv_mysql::ErrorKind;
 
 #[cfg(not(coverage))]
 use sqllumen_lib::mysql::schema_queries::{query_all_foreign_keys_batch, query_all_indexes_batch};
@@ -12,48 +14,25 @@ use sqllumen_lib::mysql::schema_queries::{
     query_all_views_batch,
 };
 
-#[cfg(not(coverage))]
-fn pool_for(port: u16) -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::mock_pool(port)
-}
-
-#[cfg(not(coverage))]
-fn text_col(name: &'static str) -> MockColumnDef {
-    MockColumnDef {
-        name,
-        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-        colflags: ColumnFlags::empty(),
-    }
-}
-
-#[cfg(not(coverage))]
-fn int_col(name: &'static str) -> MockColumnDef {
-    MockColumnDef {
-        name,
-        coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-        colflags: ColumnFlags::empty(),
-    }
-}
-
 // ── FK batch: multiple databases ────────────────────────────────────────────
 
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn fk_batch_multiple_databases() {
-    let steps = vec![MockQueryStep {
-        query: "SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA IN (?, ?) AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
-        columns: vec![
-            text_col("TABLE_SCHEMA"),
-            text_col("TABLE_NAME"),
-            text_col("CONSTRAINT_NAME"),
-            text_col("COLUMN_NAME"),
-            text_col("REFERENCED_TABLE_SCHEMA"),
-            text_col("REFERENCED_TABLE_NAME"),
-            text_col("REFERENCED_COLUMN_NAME"),
-            text_col("DELETE_RULE"),
-            text_col("UPDATE_RULE"),
+    let steps = vec![MockQueryStep::with_rows(
+        "SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA IN (?, ?) AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
+        vec![
+            text_column("TABLE_SCHEMA"),
+            text_column("TABLE_NAME"),
+            text_column("CONSTRAINT_NAME"),
+            text_column("COLUMN_NAME"),
+            text_column("REFERENCED_TABLE_SCHEMA"),
+            text_column("REFERENCED_TABLE_NAME"),
+            text_column("REFERENCED_COLUMN_NAME"),
+            text_column("DELETE_RULE"),
+            text_column("UPDATE_RULE"),
         ],
-        rows: vec![
+        vec![
             vec![
                 MockCell::Bytes(b"app"),
                 MockCell::Bytes(b"orders"),
@@ -77,12 +56,10 @@ async fn fk_batch_multiple_databases() {
                 MockCell::Bytes(b"NO ACTION"),
             ],
         ],
-        error: None,
-        affected_rows: None,
-    }];
+    )];
 
     let server = MockMySqlServer::start_script(steps).await;
-    let pool = pool_for(server.port);
+    let pool = mock_pool(server.port);
 
     let dbs = vec!["app".to_string(), "analytics".to_string()];
     let result = query_all_foreign_keys_batch(&pool, &dbs)
@@ -109,20 +86,20 @@ async fn fk_batch_multiple_databases() {
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn fk_batch_single_database() {
-    let steps = vec![MockQueryStep {
-        query: "SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA IN (?) AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
-        columns: vec![
-            text_col("TABLE_SCHEMA"),
-            text_col("TABLE_NAME"),
-            text_col("CONSTRAINT_NAME"),
-            text_col("COLUMN_NAME"),
-            text_col("REFERENCED_TABLE_SCHEMA"),
-            text_col("REFERENCED_TABLE_NAME"),
-            text_col("REFERENCED_COLUMN_NAME"),
-            text_col("DELETE_RULE"),
-            text_col("UPDATE_RULE"),
+    let steps = vec![MockQueryStep::with_rows(
+        "SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA IN (?) AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
+        vec![
+            text_column("TABLE_SCHEMA"),
+            text_column("TABLE_NAME"),
+            text_column("CONSTRAINT_NAME"),
+            text_column("COLUMN_NAME"),
+            text_column("REFERENCED_TABLE_SCHEMA"),
+            text_column("REFERENCED_TABLE_NAME"),
+            text_column("REFERENCED_COLUMN_NAME"),
+            text_column("DELETE_RULE"),
+            text_column("UPDATE_RULE"),
         ],
-        rows: vec![vec![
+        vec![vec![
             MockCell::Bytes(b"mydb"),
             MockCell::Bytes(b"posts"),
             MockCell::Bytes(b"fk_posts_author"),
@@ -133,12 +110,10 @@ async fn fk_batch_single_database() {
             MockCell::Bytes(b"RESTRICT"),
             MockCell::Bytes(b"CASCADE"),
         ]],
-        error: None,
-        affected_rows: None,
-    }];
+    )];
 
     let server = MockMySqlServer::start_script(steps).await;
-    let pool = pool_for(server.port);
+    let pool = mock_pool(server.port);
 
     let dbs = vec!["mydb".to_string()];
     let result = query_all_foreign_keys_batch(&pool, &dbs)
@@ -178,16 +153,14 @@ async fn fk_batch_empty_input() {
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn fk_batch_error() {
-    let steps = vec![MockQueryStep {
-        query: "SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA IN (?) AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
-        columns: vec![text_col("TABLE_SCHEMA")],
-        rows: vec![],
-        error: Some((ErrorKind::ER_WRONG_VALUE, b"fk boom")),
-        affected_rows: None,
-    }];
+    let steps = vec![MockQueryStep::error(
+        "SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA IN (?) AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
+        ErrorKind::ER_WRONG_VALUE,
+        b"fk boom",
+    )];
 
     let server = MockMySqlServer::start_script(steps).await;
-    let pool = pool_for(server.port);
+    let pool = mock_pool(server.port);
 
     let dbs = vec!["bad_db".to_string()];
     let err = query_all_foreign_keys_batch(&pool, &dbs)
@@ -203,13 +176,13 @@ fn two_database_statistics_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, CARDINALITY FROM information_schema.STATISTICS WHERE TABLE_SCHEMA IN (?, ?) ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
         vec![
-            text_col("TABLE_SCHEMA"),
-            text_col("TABLE_NAME"),
-            text_col("INDEX_NAME"),
-            int_col("NON_UNIQUE"),
-            text_col("INDEX_TYPE"),
-            text_col("COLUMN_NAME"),
-            int_col("CARDINALITY"),
+            text_column("TABLE_SCHEMA"),
+            text_column("TABLE_NAME"),
+            text_column("INDEX_NAME"),
+            integer_column("NON_UNIQUE"),
+            text_column("INDEX_TYPE"),
+            text_column("COLUMN_NAME"),
+            integer_column("CARDINALITY"),
         ],
         vec![
             vec![
@@ -258,7 +231,7 @@ async fn index_batch_multiple_databases() {
     let steps = vec![two_database_statistics_step()];
 
     let server = MockMySqlServer::start_script(steps).await;
-    let pool = pool_for(server.port);
+    let pool = mock_pool(server.port);
 
     let dbs = vec!["app".to_string(), "analytics".to_string()];
     let result = query_all_indexes_batch(&pool, &dbs)
@@ -289,18 +262,18 @@ async fn index_batch_multiple_databases() {
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn index_batch_single_database() {
-    let steps = vec![MockQueryStep {
-        query: "SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, CARDINALITY FROM information_schema.STATISTICS WHERE TABLE_SCHEMA IN (?) ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
-        columns: vec![
-            text_col("TABLE_SCHEMA"),
-            text_col("TABLE_NAME"),
-            text_col("INDEX_NAME"),
-            int_col("NON_UNIQUE"),
-            text_col("INDEX_TYPE"),
-            text_col("COLUMN_NAME"),
-            int_col("CARDINALITY"),
+    let steps = vec![MockQueryStep::with_rows(
+        "SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, CARDINALITY FROM information_schema.STATISTICS WHERE TABLE_SCHEMA IN (?) ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
+        vec![
+            text_column("TABLE_SCHEMA"),
+            text_column("TABLE_NAME"),
+            text_column("INDEX_NAME"),
+            integer_column("NON_UNIQUE"),
+            text_column("INDEX_TYPE"),
+            text_column("COLUMN_NAME"),
+            integer_column("CARDINALITY"),
         ],
-        rows: vec![vec![
+        vec![vec![
             MockCell::Bytes(b"mydb"),
             MockCell::Bytes(b"posts"),
             MockCell::Bytes(b"PRIMARY"),
@@ -309,12 +282,10 @@ async fn index_batch_single_database() {
             MockCell::Bytes(b"id"),
             MockCell::I64(5),
         ]],
-        error: None,
-        affected_rows: None,
-    }];
+    )];
 
     let server = MockMySqlServer::start_script(steps).await;
-    let pool = pool_for(server.port);
+    let pool = mock_pool(server.port);
 
     let dbs = vec!["mydb".to_string()];
     let result = query_all_indexes_batch(&pool, &dbs)
@@ -415,16 +386,14 @@ async fn index_batch_coverage_stub_repeated_calls_stay_empty() {
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn index_batch_error() {
-    let steps = vec![MockQueryStep {
-        query: "SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, CARDINALITY FROM information_schema.STATISTICS WHERE TABLE_SCHEMA IN (?) ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
-        columns: vec![text_col("TABLE_SCHEMA")],
-        rows: vec![],
-        error: Some((ErrorKind::ER_WRONG_VALUE, b"idx boom")),
-        affected_rows: None,
-    }];
+    let steps = vec![MockQueryStep::error(
+        "SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, CARDINALITY FROM information_schema.STATISTICS WHERE TABLE_SCHEMA IN (?) ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
+        ErrorKind::ER_WRONG_VALUE,
+        b"idx boom",
+    )];
 
     let server = MockMySqlServer::start_script(steps).await;
-    let pool = pool_for(server.port);
+    let pool = mock_pool(server.port);
 
     let dbs = vec!["bad_db".to_string()];
     let err = query_all_indexes_batch(&pool, &dbs)

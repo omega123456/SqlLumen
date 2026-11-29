@@ -305,8 +305,12 @@ fn ipc_message_converts_to_api_message() {
 
 #[cfg(test)]
 mod wiremock_tests {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use crate::common::mock_http::{CHAT_COMPLETIONS_PATH, mount_sse, post_route, server_endpoint};
+    use wiremock::{MockServer, ResponseTemplate};
+
+    fn chat_endpoint(server: &MockServer) -> String {
+        server_endpoint(server, CHAT_COMPLETIONS_PATH)
+    }
 
     /// Verify that reqwest can correctly POST an API request to a mock server
     /// and read back a streaming SSE response.
@@ -323,19 +327,11 @@ mod wiremock_tests {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
         let client = sqllumen_lib::http_client();
         let resp = client
-            .post(format!("{}/v1/chat/completions", server.uri()))
+            .post(chat_endpoint(&server))
             .json(&serde_json::json!({
                 "model": "test",
                 "messages": [{"role": "user", "content": "hi"}],
@@ -374,15 +370,14 @@ mod wiremock_tests {
     async fn mock_server_returns_error() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .respond_with(ResponseTemplate::new(500).set_body_string("Internal Server Error"))
             .mount(&server)
             .await;
 
         let client = sqllumen_lib::http_client();
         let resp = client
-            .post(format!("{}/v1/chat/completions", server.uri()))
+            .post(chat_endpoint(&server))
             .json(&serde_json::json!({
                 "model": "test",
                 "messages": [],
@@ -405,25 +400,14 @@ mod stream_integration {
     use sqllumen_lib::ai::client::{normalise_to_chat_completions_url, stream_chat_completion};
     use sqllumen_lib::ai::types::{AiChatRequest, IpcMessage};
     use tokio_util::sync::CancellationToken;
-    use wiremock::matchers::{body_partial_json, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::matchers::body_partial_json;
+    use wiremock::{MockServer, ResponseTemplate};
 
-    fn sample_request(stream_id: &str, endpoint: &str) -> AiChatRequest {
-        AiChatRequest {
-            messages: vec![IpcMessage {
-                role: "user".to_string(),
-                content: "Hello".to_string(),
-            }],
-            endpoint: endpoint.to_string(),
-            model: "test-model".to_string(),
-            temperature: 0.7,
-            max_tokens: 100,
-            stream_id: stream_id.to_string(),
-            previous_response_id: None,
-            prefer_responses_api: true,
-            enable_reasoning: true,
-        }
-    }
+    use crate::common::ai_fixtures::sample_request;
+    use crate::common::mock_http::{
+        API_BASE_PATH, CHAT_COMPLETIONS_PATH, RESPONSES_PATH, event_stream_response, mount_sse,
+        post_route, server_endpoint, unreachable_endpoint,
+    };
 
     fn message(role: &str, content: &str) -> IpcMessage {
         IpcMessage {
@@ -438,12 +422,6 @@ mod stream_integration {
             message("user", "Hello"),
             message("assistant", "Hi"),
         ]
-    }
-
-    fn event_stream_response(lines: &[&str]) -> ResponseTemplate {
-        ResponseTemplate::new(200)
-            .set_body_string(lines.join(""))
-            .insert_header("content-type", "text/event-stream")
     }
 
     fn history_request(
@@ -463,6 +441,19 @@ mod stream_integration {
             .expect("should build mock app")
     }
 
+    fn chat_endpoint(server: &MockServer) -> String {
+        server_endpoint(server, CHAT_COMPLETIONS_PATH)
+    }
+
+    async fn run_stream(request: AiChatRequest) -> Result<(), String> {
+        let app = mock_app();
+        stream_chat_completion(app.handle(), request, CancellationToken::new()).await
+    }
+
+    async fn stream_chat(server: &MockServer, stream_id: &str) -> Result<(), String> {
+        run_stream(sample_request(stream_id, &chat_endpoint(server))).await
+    }
+
     /// Full happy-path: server sends SSE chunks with [DONE] and trailing newlines.
     #[tokio::test]
     async fn stream_completes_with_done_sentinel() {
@@ -476,22 +467,9 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-done-1", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-done-1").await;
         assert!(result.is_ok(), "stream should complete successfully");
     }
 
@@ -508,22 +486,9 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-eof-1", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-eof-1").await;
         assert!(result.is_ok(), "stream should complete on EOF");
     }
 
@@ -534,22 +499,9 @@ mod stream_integration {
         // The last data line has no \n — exercises the residual buffer parsing
         let sse_body = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}";
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-no-trailing-nl", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-no-trailing-nl").await;
         assert!(result.is_ok(), "should parse residual buffer on EOF");
     }
 
@@ -560,22 +512,9 @@ mod stream_integration {
         // [DONE] without trailing newline
         let sse_body = "data: {\"choices\":[{\"delta\":{\"content\":\"token\"}}]}\n\ndata: [DONE]";
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-done-no-nl", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-done-no-nl").await;
         assert!(result.is_ok(), "should handle [DONE] in residual buffer");
     }
 
@@ -584,18 +523,12 @@ mod stream_integration {
     async fn stream_returns_error_on_http_500() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .respond_with(ResponseTemplate::new(500).set_body_string("Internal Server Error"))
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-500", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-500").await;
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert!(err.contains("HTTP"), "error should mention HTTP: {err}");
@@ -610,18 +543,12 @@ mod stream_integration {
     async fn stream_returns_error_on_http_401() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .respond_with(ResponseTemplate::new(401).set_body_string("Unauthorized"))
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-401", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-401").await;
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert!(
@@ -633,12 +560,13 @@ mod stream_integration {
     /// Connection refused — should return an HTTP request error.
     #[tokio::test]
     async fn stream_returns_error_on_connection_refused() {
-        let app = mock_app();
         // Use a port that is guaranteed unreachable
-        let request = sample_request("stream-refused", "http://127.0.0.1:1/v1/chat/completions");
-        let token = CancellationToken::new();
+        let request = sample_request(
+            "stream-refused",
+            &unreachable_endpoint(CHAT_COMPLETIONS_PATH),
+        );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert!(
@@ -653,7 +581,7 @@ mod stream_integration {
         let app = mock_app();
         let request = sample_request(
             "stream-cancel-pre",
-            "http://127.0.0.1:1/v1/chat/completions",
+            &unreachable_endpoint(CHAT_COMPLETIONS_PATH),
         );
         let token = CancellationToken::new();
 
@@ -670,27 +598,20 @@ mod stream_integration {
     async fn stream_cancellation_during_streaming() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n",
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(
+            &server,
+            CHAT_COMPLETIONS_PATH,
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n",
+        )
+        .await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
+        let endpoint = chat_endpoint(&server);
         let request = sample_request("stream-cancel-during", &endpoint);
-        let token = CancellationToken::new();
 
         // The mock response body is small and will be fully delivered,
         // so the stream will reach EOF before we could cancel.
         // This exercises the streaming loop and EOF path.
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         // Should complete with Ok (EOF reached)
         assert!(
             result.is_ok(),
@@ -703,22 +624,9 @@ mod stream_integration {
     async fn stream_handles_empty_response_body() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string("")
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, "").await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-empty", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-empty").await;
         assert!(result.is_ok(), "empty body should complete successfully");
     }
 
@@ -728,22 +636,9 @@ mod stream_integration {
         let server = MockServer::start().await;
 
         let sse_body = ": this is a comment\n\n: keepalive\n\ndata: [DONE]\n";
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-comments", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-comments").await;
         assert!(result.is_ok());
     }
 
@@ -763,22 +658,9 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-empty-delta", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-empty-delta").await;
         assert!(result.is_ok());
     }
 
@@ -794,22 +676,9 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-multi-choice", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-multi-choice").await;
         assert!(result.is_ok());
     }
 
@@ -827,22 +696,9 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-event-lines", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-event-lines").await;
         assert!(result.is_ok());
     }
 
@@ -850,12 +706,13 @@ mod stream_integration {
     /// (not cancelled, so error event should be emitted).
     #[tokio::test]
     async fn stream_error_emits_error_event() {
-        let app = mock_app();
         // Use unreachable endpoint
-        let request = sample_request("stream-error-evt", "http://127.0.0.1:1/v1/chat/completions");
-        let token = CancellationToken::new();
+        let request = sample_request(
+            "stream-error-evt",
+            &unreachable_endpoint(CHAT_COMPLETIONS_PATH),
+        );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_err());
         // The error event should have been emitted (we can't capture it in mock,
         // but at least the function doesn't panic).
@@ -867,7 +724,7 @@ mod stream_integration {
         let app = mock_app();
         let request = sample_request(
             "stream-cancel-no-err",
-            "http://127.0.0.1:1/v1/chat/completions",
+            &unreachable_endpoint(CHAT_COMPLETIONS_PATH),
         );
         let token = CancellationToken::new();
         token.cancel();
@@ -884,22 +741,9 @@ mod stream_integration {
 
         let sse_body = "data: {invalid json}\n";
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-bad-json", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-bad-json").await;
         assert!(result.is_err());
         assert!(
             result.unwrap_err().contains("Failed to parse SSE JSON"),
@@ -915,22 +759,9 @@ mod stream_integration {
         // First chunk is valid, residual has bad JSON without trailing newline
         let sse_body = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {bad json}";
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-bad-residual", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-bad-residual").await;
         assert!(result.is_err());
         assert!(
             result.unwrap_err().contains("Failed to parse SSE JSON"),
@@ -946,22 +777,9 @@ mod stream_integration {
         // Residual buffer is a comment line without trailing newline
         let sse_body = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n: keepalive";
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-skip-residual", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-skip-residual").await;
         assert!(result.is_ok(), "comment in residual should be skipped");
     }
 
@@ -978,22 +796,9 @@ mod stream_integration {
         let mut body: String = (0..20).map(numbered_token_chunk).collect();
         body.push_str("data: [DONE]\n");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-flush", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-flush").await;
         assert!(result.is_ok());
     }
 
@@ -1010,22 +815,9 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-flush-err", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-flush-err").await;
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("Failed to parse SSE JSON"));
     }
@@ -1042,22 +834,9 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-flush-done", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-flush-done").await;
         assert!(result.is_ok());
     }
 
@@ -1071,22 +850,9 @@ mod stream_integration {
         let sse_body =
             "data: {\"choices\":[{\"delta\":{\"content\":\"pre-error\"}}]}\n\ndata: {bad}";
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-residual-err-flush", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-residual-err-flush").await;
         assert!(result.is_err());
     }
 
@@ -1099,22 +865,9 @@ mod stream_integration {
         let sse_body =
             "data: {\"choices\":[{\"delta\":{\"content\":\"flushed\"}}]}\n\ndata: [DONE]";
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
-        let request = sample_request("stream-residual-done-flush", &endpoint);
-        let token = CancellationToken::new();
-
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = stream_chat(&server, "stream-residual-done-flush").await;
         assert!(
             result.is_ok(),
             "should flush buffer and complete on residual [DONE]"
@@ -1139,24 +892,14 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, RESPONSES_PATH, &sse_body).await;
 
-        let app = mock_app();
         let request = sample_request(
             "stream-responses",
-            &format!("{}/v1/responses", server.uri()),
+            &server_endpoint(&server, RESPONSES_PATH),
         );
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "responses stream should complete successfully"
@@ -1175,24 +918,14 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, RESPONSES_PATH, &sse_body).await;
 
-        let app = mock_app();
         let request = sample_request(
             "stream-responses-residual-done",
-            &format!("{}/v1/responses", server.uri()),
+            &server_endpoint(&server, RESPONSES_PATH),
         );
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "responses stream should complete when final data line has no trailing newline"
@@ -1211,24 +944,14 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, RESPONSES_PATH, &sse_body).await;
 
-        let app = mock_app();
         let request = sample_request(
             "stream-responses-residual-error",
-            &format!("{}/v1/responses", server.uri()),
+            &server_endpoint(&server, RESPONSES_PATH),
         );
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_err(),
             "invalid residual JSON should return an error"
@@ -1253,24 +976,14 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, RESPONSES_PATH, &sse_body).await;
 
-        let app = mock_app();
         let request = sample_request(
             "stream-responses-partial-eof",
-            &format!("{}/v1/responses", server.uri()),
+            &server_endpoint(&server, RESPONSES_PATH),
         );
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_err(),
             "EOF before response.completed should error"
@@ -1293,39 +1006,31 @@ mod stream_integration {
     async fn falls_back_to_chat_completions_when_responses_endpoint_is_missing() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(ResponseTemplate::new(404).set_body_string("Not Found"))
             .expect(2)
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"fallback\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(CHAT_COMPLETIONS_PATH)
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"fallback\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-fallback-404",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "missing responses endpoint should fall back to chat completions"
@@ -1336,8 +1041,7 @@ mod stream_integration {
     async fn falls_back_to_chat_completions_when_previous_response_id_is_unsupported() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .and(body_partial_json(serde_json::json!({
                 "previous_response_id": "resp_prev"
             })))
@@ -1349,8 +1053,7 @@ mod stream_integration {
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .and(body_partial_json(serde_json::json!({
                 "messages": [
                     {"role": "system", "content": "You are helpful"},
@@ -1359,27 +1062,28 @@ mod stream_integration {
                     {"role": "user", "content": "Follow up"}
                 ]
             })))
-            .respond_with(event_stream_response(&[
-                "data: {\"choices\":[{\"delta\":{\"content\":\"fallback follow-up\"}}]}\n",
-                "\n",
-                "data: [DONE]\n",
-            ]))
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"fallback follow-up\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .concat(),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let mut messages = helpful_greeting_history();
         messages.push(message("user", "Follow up"));
         let mut request = history_request(
             "stream-followup-fallback",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
             messages,
         );
         request.previous_response_id = Some("resp_prev".to_string());
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "unsupported response chaining should fall back to chat completions"
@@ -1391,49 +1095,37 @@ mod stream_integration {
      {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"wrong stream\"}}]}\n",
-                            "\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"wrong stream\"}}]}\n",
+                    "\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"fallback ok\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(CHAT_COMPLETIONS_PATH)
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"fallback ok\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-fallback-shape",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "chat-completions-shaped responses stream should fall back to chat completions"
@@ -1451,22 +1143,18 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
-        let request = sample_request("stream-responses-failed", &format!("{}/v1", server.uri()));
+        let request = sample_request(
+            "stream-responses-failed",
+            &server_endpoint(&server, API_BASE_PATH),
+        );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_err());
         assert_eq!(
             result.expect_err("structured response failure should surface as an error"),
@@ -1491,25 +1179,18 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-event-name",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "event-name-only responses streams should succeed"
@@ -1530,25 +1211,18 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-done-text",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_ok(), "done-text responses streams should succeed");
     }
 
@@ -1566,25 +1240,18 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-done-once",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "done text should not be duplicated by completed payloads"
@@ -1595,9 +1262,7 @@ mod stream_integration {
     async fn responses_api_stream_accepts_follow_up_with_previous_response_id() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .and(body_partial_json(serde_json::json!({
+        post_route(RESPONSES_PATH).and(body_partial_json(serde_json::json!({
                 "previous_response_id": "resp_prev",
                 "input": [
                     {
@@ -1605,25 +1270,13 @@ mod stream_integration {
                         "content": "Follow up"
                     }
                 ]
-            })))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
+            }))).respond_with(event_stream_response(&[
                             "event: response.completed\n",
                             "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_followup\"}}\n",
                             "\n",
                         ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
+                        .join(""))).expect(1).mount(&server).await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = AiChatRequest {
             messages: vec![
                 IpcMessage {
@@ -1643,7 +1296,7 @@ mod stream_integration {
                     content: "Follow up".to_string(),
                 },
             ],
-            endpoint: format!("{}/v1/responses", server.uri()),
+            endpoint: server_endpoint(&server, RESPONSES_PATH),
             model: "test-model".to_string(),
             temperature: 0.7,
             max_tokens: 100,
@@ -1653,7 +1306,7 @@ mod stream_integration {
             enable_reasoning: true,
         };
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_ok());
     }
 
@@ -1661,9 +1314,7 @@ mod stream_integration {
     async fn responses_api_request_keeps_system_role_without_previous_response_id() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .and(body_partial_json(serde_json::json!({
+        post_route(RESPONSES_PATH).and(body_partial_json(serde_json::json!({
                 "input": [
                     {
                         "role": "system",
@@ -1678,25 +1329,19 @@ mod stream_integration {
                         "content": "Hi"
                     }
                 ]
-            })))
-            .respond_with(event_stream_response(&[
+            }))).respond_with(event_stream_response(&[
                 "event: response.completed\n",
                 "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_full_history\"}}\n",
                 "\n",
-            ]))
-            .expect(1)
-            .mount(&server)
-            .await;
+            ].concat())).expect(1).mount(&server).await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = history_request(
             "stream-full-history",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
             helpful_greeting_history(),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_ok());
     }
 
@@ -1704,9 +1349,7 @@ mod stream_integration {
     async fn responses_api_follow_up_without_new_user_message_sends_full_history() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .and(body_partial_json(serde_json::json!({
+        post_route(RESPONSES_PATH).and(body_partial_json(serde_json::json!({
                 "previous_response_id": "resp_prev",
                 "input": [
                     {
@@ -1722,26 +1365,20 @@ mod stream_integration {
                         "content": "Hi"
                     }
                 ]
-            })))
-            .respond_with(event_stream_response(&[
+            }))).respond_with(event_stream_response(&[
                 "event: response.completed\n",
                 "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_replayed_history\"}}\n",
                 "\n",
-            ]))
-            .expect(1)
-            .mount(&server)
-            .await;
+            ].concat())).expect(1).mount(&server).await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let mut request = history_request(
             "stream-replayed-history",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
             helpful_greeting_history(),
         );
         request.previous_response_id = Some("resp_prev".to_string());
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_ok());
     }
 
@@ -1749,21 +1386,18 @@ mod stream_integration {
     async fn responses_api_does_not_fallback_on_generic_bad_request() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(ResponseTemplate::new(400).set_body_string("validation failed"))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-bad-request",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_err());
         let error = result.expect_err("generic 400 should be surfaced directly");
         assert!(error.contains("400"));
@@ -1774,8 +1408,7 @@ mod stream_integration {
     async fn falls_back_to_chat_completions_when_responses_rejects_system_role_value() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(
                 ResponseTemplate::new(400).set_body_string("Invalid value for 'role': system"),
             )
@@ -1783,32 +1416,25 @@ mod stream_integration {
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"fallback role\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(CHAT_COMPLETIONS_PATH)
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"fallback role\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-fallback-role",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "role validation failures should fall back to chat completions"
@@ -1819,39 +1445,31 @@ mod stream_integration {
     async fn falls_back_to_chat_completions_when_responses_rejects_unknown_input_field() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(ResponseTemplate::new(400).set_body_string("unknown field \"input\""))
             .expect(2)
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"fallback input\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(CHAT_COMPLETIONS_PATH)
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"fallback input\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-fallback-input",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "unknown input field failures should fall back to chat completions"
@@ -1862,39 +1480,31 @@ mod stream_integration {
     async fn falls_back_to_chat_completions_when_responses_rejects_reasoning_field() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(ResponseTemplate::new(400).set_body_string("unknown field \"reasoning\""))
             .expect(2)
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"fallback reasoning\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(CHAT_COMPLETIONS_PATH)
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"fallback reasoning\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-fallback-reasoning",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "reasoning validation failures should fall back to chat completions"
@@ -1905,8 +1515,7 @@ mod stream_integration {
     async fn chat_completions_retries_without_reasoning_effort_when_unsupported() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .and(body_partial_json(serde_json::json!({
                 "reasoning_effort": "medium"
             })))
@@ -1917,32 +1526,25 @@ mod stream_integration {
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"retry ok\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(CHAT_COMPLETIONS_PATH)
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"retry ok\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
+        let endpoint = chat_endpoint(&server);
         let mut request = sample_request("stream-chat-retry-no-reasoning", &endpoint);
         request.prefer_responses_api = false;
         request.enable_reasoning = true;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "chat completions should retry without reasoning_effort"
@@ -1962,26 +1564,19 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
         let mut request = sample_request(
             "stream-responses-content-part-text",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
         request.enable_reasoning = true;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "generic content-part text should not be treated as reasoning"
@@ -1992,39 +1587,31 @@ mod stream_integration {
     async fn falls_back_to_chat_completions_when_responses_endpoint_returns_server_error() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(ResponseTemplate::new(500).set_body_string("server exploded"))
             .expect(1)
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"fallback 500\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(CHAT_COMPLETIONS_PATH)
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"fallback 500\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-fallback-500",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "server errors should fall back to chat completions"
@@ -2045,25 +1632,18 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-output-array",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "nested response.output text should be accepted"
@@ -2084,25 +1664,18 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-top-output-array",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(result.is_ok(), "top-level output text should be accepted");
     }
 
@@ -2117,25 +1690,18 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-message-failure",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert_eq!(
             result.expect_err("top-level message failures should surface as errors"),
             "request failed"
@@ -2154,24 +1720,14 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
+        let endpoint = chat_endpoint(&server);
         let mut request = sample_request("stream-reasoning-content", &endpoint);
         request.enable_reasoning = true;
         request.prefer_responses_api = false;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "stream with reasoning_content should complete successfully"
@@ -2190,24 +1746,14 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
+        let endpoint = chat_endpoint(&server);
         let mut request = sample_request("stream-thinking-field", &endpoint);
         request.enable_reasoning = true;
         request.prefer_responses_api = false;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "stream with thinking field should complete successfully"
@@ -2226,24 +1772,14 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &sse_body).await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
+        let endpoint = chat_endpoint(&server);
         let mut request = sample_request("stream-no-reasoning", &endpoint);
         request.enable_reasoning = false;
         request.prefer_responses_api = false;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "stream with reasoning disabled should complete without thinking chunks"
@@ -2269,25 +1805,15 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, RESPONSES_PATH, &sse_body).await;
 
-        let app = mock_app();
         let mut request = sample_request(
             "stream-responses-reasoning",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
         request.enable_reasoning = true;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "responses stream with reasoning summary should complete successfully"
@@ -2313,25 +1839,15 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
-            .mount(&server)
-            .await;
+        mount_sse(&server, RESPONSES_PATH, &sse_body).await;
 
-        let app = mock_app();
         let mut request = sample_request(
             "stream-responses-reasoning-text",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
         request.enable_reasoning = true;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "responses stream with reasoning text should complete successfully"
@@ -2342,15 +1858,13 @@ mod stream_integration {
     async fn reasoning_disabled_uses_chat_completions_and_sends_reasoning_effort_none() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(ResponseTemplate::new(500).set_body_string("should not be called"))
             .expect(0)
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .and(body_partial_json(serde_json::json!({
                 "reasoning_effort": "none",
                 "enable_thinking": false,
@@ -2359,31 +1873,25 @@ mod stream_integration {
                     { "role": "user", "content": "Hello\n\n/no_think" }
                 ]
             })))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"visible\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"visible\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
         let mut request = sample_request(
             "stream-responses-no-reasoning",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
         request.enable_reasoning = false;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "reasoning disabled should use chat completions without thinking"
@@ -2394,15 +1902,13 @@ mod stream_integration {
     async fn reasoning_disabled_from_base_endpoint_avoids_responses_retry_path() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(ResponseTemplate::new(500).set_body_string("should not be called"))
             .expect(0)
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .and(body_partial_json(serde_json::json!({
                 "reasoning_effort": "none",
                 "enable_thinking": false,
@@ -2411,31 +1917,25 @@ mod stream_integration {
                     { "role": "user", "content": "Hello\n\n/no_think" }
                 ]
             })))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"visible\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"visible\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
         let mut request = sample_request(
             "stream-responses-retry-disable",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
         request.enable_reasoning = false;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "reasoning disabled should avoid responses and use chat completions directly"
@@ -2446,15 +1946,13 @@ mod stream_integration {
     async fn reasoning_disabled_errors_when_provider_rejects_reasoning_effort_none() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
+        post_route(RESPONSES_PATH)
             .respond_with(ResponseTemplate::new(500).set_body_string("should not be called"))
             .expect(0)
             .mount(&server)
             .await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .and(body_partial_json(serde_json::json!({
                 "reasoning_effort": "none",
                 "enable_thinking": false,
@@ -2470,15 +1968,13 @@ mod stream_integration {
             .mount(&server)
             .await;
 
-        let app = mock_app();
         let mut request = sample_request(
             "stream-responses-disable-unsupported",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
         request.enable_reasoning = false;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_err(),
             "reasoning disabled should fail if the provider cannot honor reasoning_effort none"
@@ -2495,38 +1991,31 @@ mod stream_integration {
     async fn reasoning_enabled_does_not_append_no_think_to_user_message() {
         let server = MockServer::start().await;
 
-        Mock::given(method("POST"))
-            .and(path("/v1/chat/completions"))
+        post_route(CHAT_COMPLETIONS_PATH)
             .and(body_partial_json(serde_json::json!({
                 "reasoning_effort": "medium",
                 "messages": [
                     { "role": "user", "content": "Hello" }
                 ]
             })))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(
-                        [
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n",
-                            "\n",
-                            "data: [DONE]\n",
-                        ]
-                        .join(""),
-                    )
-                    .insert_header("content-type", "text/event-stream"),
-            )
+            .respond_with(event_stream_response(
+                &[
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n",
+                    "\n",
+                    "data: [DONE]\n",
+                ]
+                .join(""),
+            ))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let endpoint = format!("{}/v1/chat/completions", server.uri());
+        let endpoint = chat_endpoint(&server);
         let mut request = sample_request("stream-reasoning-enabled-no-nothink", &endpoint);
         request.enable_reasoning = true;
         request.prefer_responses_api = false;
-        let token = CancellationToken::new();
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert!(
             result.is_ok(),
             "reasoning enabled should not append /no_think"
@@ -2544,25 +2033,18 @@ mod stream_integration {
         ]
         .join("");
 
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body)
-                    .insert_header("content-type", "text/event-stream"),
-            )
+        post_route(RESPONSES_PATH)
+            .respond_with(event_stream_response(&sse_body))
             .expect(1)
             .mount(&server)
             .await;
 
-        let app = mock_app();
-        let token = CancellationToken::new();
         let request = sample_request(
             "stream-responses-string-error",
-            &format!("{}/v1", server.uri()),
+            &server_endpoint(&server, API_BASE_PATH),
         );
 
-        let result = stream_chat_completion(app.handle(), request, token).await;
+        let result = run_stream(request).await;
         assert_eq!(
             result.expect_err("string error failures should surface as errors"),
             "request failed"
@@ -2753,7 +2235,7 @@ fn api_responses_request_serializes_reasoning_as_nested_object() {
         .get("reasoning")
         .expect("expected 'reasoning' key in serialized ApiResponsesRequest");
     assert_eq!(
-        reasoning.get("effort").and_then(|v| v.as_str()),
+        reasoning.get("effort").and_then(|value| value.as_str()),
         Some("medium"),
         "expected reasoning.effort = 'medium'"
     );

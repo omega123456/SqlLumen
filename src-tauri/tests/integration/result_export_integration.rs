@@ -10,15 +10,13 @@
 
 #![cfg(not(coverage))]
 
-use sqllumen_lib::db::ssl_mode::SslMode;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use opensrv_mysql::ErrorKind;
 use serde_json::json;
-use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
-use sqllumen_lib::commands::mysql::{close_connection_impl, open_connection_impl};
+use sqllumen_lib::commands::mysql::close_connection_impl;
 use sqllumen_lib::export::ExportFormat;
 use sqllumen_lib::export::result_export::{
     FULL_EXPORT_UNAVAILABLE_MESSAGE, StartResultExportInput, cancel_result_export_impl,
@@ -26,7 +24,7 @@ use sqllumen_lib::export::result_export::{
     temp_path_for,
 };
 use sqllumen_lib::mysql::query_executor::{
-    ColumnMeta, RunDatabase, StoredResult, execute_call_query_impl, execute_query_impl,
+    RunDatabase, execute_call_query_impl, execute_query_impl,
 };
 use sqllumen_lib::state::{AppState, ResultExportJobProgress, ResultExportStatus};
 
@@ -39,6 +37,7 @@ use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{
     MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
 };
+use crate::common::tauri_ipc::{open_profile_session, save_input};
 
 const QID: &str = "stored-query";
 
@@ -70,33 +69,9 @@ fn script(steps: Vec<MockQueryStep>, stream_steps: Vec<MockStreamStep>) -> MockS
 async fn open(script: MockScript, ceiling: usize) -> (MockMySqlServer, Arc<AppState>, String) {
     let server = MockMySqlServer::start_with(script).await;
     let state = common::test_app_state();
-    let profile_id = save_connection_impl(
-        &state,
-        SaveConnectionInput {
-            name: "Export mock".to_string(),
-            host: "127.0.0.1".to_string(),
-            port: i64::from(server.port),
-            username: "root".to_string(),
-            password: None,
-            default_database: None,
-            ssl_mode: SslMode::Disabled,
-            ssl_ca_path: None,
-            ssl_cert_path: None,
-            ssl_key_path: None,
-            color: None,
-            group_id: None,
-            read_only: false,
-            sort_order: 0,
-            connect_timeout_secs: Some(2),
-            keepalive_interval_secs: Some(0),
-        },
-    )
-    .expect("save connection");
-    let opened = open_connection_impl(&state, crate::common::open_payload(&profile_id))
-        .await
-        .expect("open connection");
+    let session_id = open_profile_session(&state, save_input(server.port)).await;
     state.result_cache.set_row_ceiling(ceiling);
-    (server, Arc::new(state), opened.session_id)
+    (server, Arc::new(state), session_id)
 }
 
 /// Cache a truncated, re-runnable result (as a ceiling-truncated run leaves it).
@@ -107,18 +82,11 @@ struct TruncatedRun<'a> {
 
 fn cache_truncated(state: &AppState, conn: &str, run: TruncatedRun<'_>) {
     let TruncatedRun { sql, database } = run;
-    let mut stored = StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-        query_id: QID.to_string(),
-        columns: vec![ColumnMeta {
-            name: "n".to_string(),
-            data_type: "BIGINT".to_string(),
-        }],
-        rows: common::shared_rows((0..5).map(|i| vec![json!(i)]).collect()),
-        execution_time_ms: 1,
-        total_time_ms: 2,
-        affected_rows: 0,
-        auto_limit_applied: false,
-    });
+    let mut stored = crate::common::stored_result(
+        QID,
+        vec![crate::common::column_meta("n", "BIGINT")],
+        (0..5).map(|index| vec![json!(index)]).collect(),
+    );
     stored.truncated = true;
     stored.row_ceiling = 5;
     stored.source_sql = sql.to_string();
@@ -189,6 +157,10 @@ async fn finish(
     progress(state, job_id)
 }
 
+fn has_finished(progress: &ResultExportJobProgress) -> bool {
+    progress.status != ResultExportStatus::Running
+}
+
 fn target_in(dir: &tempfile::TempDir) -> PathBuf {
     dir.path().join("result.csv")
 }
@@ -227,7 +199,7 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
     let dir = tempfile::tempdir().expect("dir");
     let target = target_in(&dir);
     let (job_id, handle) = spawn_export(&state, input(&conn, &run.query_id, &target));
-    let seen = poll_until(&state, &job_id, |p| p.status != ResultExportStatus::Running).await;
+    let seen = poll_until(&state, &job_id, has_finished).await;
     let done = finish(&state, &job_id, handle).await;
 
     assert_eq!(
@@ -238,8 +210,11 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
     );
     assert_eq!(done.rows_written, 40, "every row, past the ceiling of 5");
     assert!(done.error.is_none());
-    let counts: Vec<u64> = seen.iter().map(|p| p.rows_written).collect();
-    assert!(counts.windows(2).all(|w| w[0] <= w[1]), "{counts:?}");
+    let counts: Vec<u64> = seen.iter().map(|progress| progress.rows_written).collect();
+    assert!(
+        counts.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{counts:?}"
+    );
     let contents = std::fs::read_to_string(&target).expect("target");
     assert_eq!(contents.lines().count(), 41);
     assert!(contents.starts_with("n\n0\n1\n"));
@@ -250,11 +225,14 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
     // The re-run is the stored SQL verbatim; the database matched, so no USE.
     let queries = texts(&server);
     assert_eq!(
-        queries.iter().filter(|q| *q == sql).count(),
+        queries.iter().filter(|query| *query == sql).count(),
         2,
         "{queries:?}"
     );
-    assert!(!queries.iter().any(|q| q.starts_with("USE")), "{queries:?}");
+    assert!(
+        !queries.iter().any(|query| query.starts_with("USE")),
+        "{queries:?}"
+    );
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 
@@ -308,7 +286,7 @@ async fn the_export_switches_to_the_run_database_and_restores_the_previous_one()
         "{queries:?}"
     );
     assert!(
-        !queries.iter().any(|q| q.contains("LIMIT")),
+        !queries.iter().any(|query| query.contains("LIMIT")),
         "no auto-LIMIT is injected: {queries:?}"
     );
     let logs = capture.contents();
@@ -346,7 +324,7 @@ async fn a_stored_null_database_issues_no_use() {
         done.error
     );
     assert_eq!(done.rows_written, 7);
-    assert!(!texts(&server).iter().any(|q| q.starts_with("USE")));
+    assert!(!texts(&server).iter().any(|query| query.starts_with("USE")));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -381,7 +359,7 @@ async fn a_null_previous_database_skips_the_restore_with_a_warning() {
     );
     let uses: Vec<String> = texts(&server)
         .into_iter()
-        .filter(|q| q.starts_with("USE"))
+        .filter(|query| query.starts_with("USE"))
         .collect();
     assert_eq!(uses, vec!["USE shop".to_string()], "no restore USE");
     assert!(
@@ -419,7 +397,7 @@ async fn cancel_kills_the_rerun_deletes_the_temp_file_and_restores_the_database(
     let target = target_in(&dir);
     std::fs::write(&target, "previous export").expect("existing target");
     let (job_id, handle) = spawn_export(&state, input(&conn, QID, &target));
-    poll_until(&state, &job_id, |p| p.rows_written > 0).await;
+    poll_until(&state, &job_id, |progress| progress.rows_written > 0).await;
     assert!(
         temp_path_for(&target).exists(),
         "rows stream to the temp file"
@@ -485,7 +463,7 @@ async fn a_late_cancel_kill_is_absorbed_before_the_session_is_released() {
     let dir = tempfile::tempdir().expect("dir");
     let target = target_in(&dir);
     let (job_id, handle) = spawn_export(&state, input(&conn, QID, &target));
-    poll_until(&state, &job_id, |p| p.rows_written > 0).await;
+    poll_until(&state, &job_id, |progress| progress.rows_written > 0).await;
     cancel_result_export_impl(&state, &job_id)
         .await
         .expect("cancel");
@@ -560,13 +538,11 @@ async fn a_failed_database_switch_fails_the_export_without_rerunning() {
         script(
             vec![
                 database_step(Some(b"crm")),
-                MockQueryStep {
-                    query: "USE shop",
-                    columns: vec![],
-                    rows: vec![],
-                    error: Some((ErrorKind::ER_DBACCESS_DENIED_ERROR, b"Access denied")),
-                    affected_rows: None,
-                },
+                MockQueryStep::error(
+                    "USE shop",
+                    ErrorKind::ER_DBACCESS_DENIED_ERROR,
+                    b"Access denied",
+                ),
             ],
             vec![n_stream("SELECT n FROM big", 3)],
         ),
@@ -592,7 +568,11 @@ async fn a_failed_database_switch_fails_the_export_without_rerunning() {
             .expect("error")
             .contains("Couldn't switch to database 'shop'")
     );
-    assert!(!texts(&server).iter().any(|q| q == "SELECT n FROM big"));
+    assert!(
+        !texts(&server)
+            .iter()
+            .any(|query| query == "SELECT n FROM big")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -661,7 +641,7 @@ async fn closing_the_connection_cancels_a_running_export() {
     let dir = tempfile::tempdir().expect("dir");
     let target = target_in(&dir);
     let (job_id, handle) = spawn_export(&state, input(&conn, QID, &target));
-    poll_until(&state, &job_id, |p| p.rows_written > 0).await;
+    poll_until(&state, &job_id, |progress| progress.rows_written > 0).await;
 
     close_connection_impl(&state, &conn).await.expect("close");
     let done = finish(&state, &job_id, handle).await;

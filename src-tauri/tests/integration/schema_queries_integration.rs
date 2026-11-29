@@ -1,7 +1,9 @@
 #[cfg(not(coverage))]
-use crate::common::mock_mysql_server::{MockCell, MockColumnDef, MockMySqlServer, MockQueryStep};
+use crate::common::mock_mysql_server::{MockCell, MockMySqlServer, MockQueryStep};
 #[cfg(not(coverage))]
-use opensrv_mysql::{ColumnFlags, ColumnType, ErrorKind};
+use crate::common::mock_session::{integer_column, mock_pool, text_column};
+#[cfg(not(coverage))]
+use opensrv_mysql::ErrorKind;
 use sqllumen_lib::mysql::schema_queries::safe_identifier;
 
 #[cfg(not(coverage))]
@@ -13,29 +15,6 @@ use sqllumen_lib::mysql::schema_queries::{
     query_schema_info, query_table_metadata, validate_charset, validate_collation,
 };
 
-#[cfg(not(coverage))]
-fn pool_for(port: u16) -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::mock_pool(port)
-}
-
-#[cfg(not(coverage))]
-fn text_col(name: &'static str) -> MockColumnDef {
-    MockColumnDef {
-        name,
-        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-        colflags: ColumnFlags::empty(),
-    }
-}
-
-#[cfg(not(coverage))]
-fn int_col(name: &'static str) -> MockColumnDef {
-    MockColumnDef {
-        name,
-        coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-        colflags: ColumnFlags::empty(),
-    }
-}
-
 #[test]
 fn safe_identifier_rejects_empty_and_long_names() {
     assert!(safe_identifier("").is_err());
@@ -46,7 +25,7 @@ fn safe_identifier_rejects_empty_and_long_names() {
 fn databases_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME",
-        vec![text_col("SCHEMA_NAME")],
+        vec![text_column("SCHEMA_NAME")],
         vec![
             vec![MockCell::Bytes(b"analytics")],
             vec![MockCell::Bytes(b"app")],
@@ -58,7 +37,7 @@ fn databases_step() -> MockQueryStep {
 fn base_tables_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME",
-        vec![text_col("TABLE_NAME")],
+        vec![text_column("TABLE_NAME")],
         vec![
             vec![MockCell::Bytes(b"orders")],
             vec![MockCell::Bytes(b"users")],
@@ -70,7 +49,7 @@ fn base_tables_step() -> MockQueryStep {
 fn events_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT EVENT_NAME FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ? ORDER BY EVENT_NAME",
-        vec![text_col("EVENT_NAME")],
+        vec![text_column("EVENT_NAME")],
         vec![vec![MockCell::Bytes(b"nightly_cleanup")]],
     )
 }
@@ -79,7 +58,7 @@ fn events_step() -> MockQueryStep {
 fn column_names_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
-        vec![text_col("COLUMN_NAME"), text_col("DATA_TYPE")],
+        vec![text_column("COLUMN_NAME"), text_column("DATA_TYPE")],
         vec![
             vec![MockCell::Bytes(b"id"), MockCell::Bytes(b"bigint")],
             vec![MockCell::Bytes(b"email"), MockCell::Bytes(b"varchar")],
@@ -92,9 +71,9 @@ fn database_details_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
         vec![
-            text_col("SCHEMA_NAME"),
-            text_col("DEFAULT_CHARACTER_SET_NAME"),
-            text_col("DEFAULT_COLLATION_NAME"),
+            text_column("SCHEMA_NAME"),
+            text_column("DEFAULT_CHARACTER_SET_NAME"),
+            text_column("DEFAULT_COLLATION_NAME"),
         ],
         vec![vec![
             MockCell::Bytes(b"app"),
@@ -109,10 +88,10 @@ fn charsets_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SHOW CHARACTER SET",
         vec![
-            text_col("Charset"),
-            text_col("Description"),
-            text_col("Default collation"),
-            int_col("Maxlen"),
+            text_column("Charset"),
+            text_column("Description"),
+            text_column("Default collation"),
+            integer_column("Maxlen"),
         ],
         vec![
             vec![
@@ -136,10 +115,10 @@ fn collations_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SHOW COLLATION",
         vec![
-            text_col("Collation"),
-            text_col("Charset"),
-            int_col("Id"),
-            text_col("Default"),
+            text_column("Collation"),
+            text_column("Charset"),
+            integer_column("Id"),
+            text_column("Default"),
         ],
         vec![
             vec![
@@ -163,13 +142,13 @@ fn full_columns_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE, COLUMN_KEY, COLUMN_DEFAULT, EXTRA, CAST(ORDINAL_POSITION AS SIGNED) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
         vec![
-            text_col("COLUMN_NAME"),
-            text_col("DATA_TYPE"),
-            text_col("IS_NULLABLE"),
-            text_col("COLUMN_KEY"),
-            text_col("COLUMN_DEFAULT"),
-            text_col("EXTRA"),
-            int_col("ORDINAL_POSITION"),
+            text_column("COLUMN_NAME"),
+            text_column("DATA_TYPE"),
+            text_column("IS_NULLABLE"),
+            text_column("COLUMN_KEY"),
+            text_column("COLUMN_DEFAULT"),
+            text_column("EXTRA"),
+            integer_column("ORDINAL_POSITION"),
         ],
         vec![
             vec![
@@ -199,20 +178,20 @@ fn show_index_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SHOW INDEX FROM `app`.`users`",
         vec![
-            text_col("Table"),
-            int_col("Non_unique"),
-            text_col("Key_name"),
-            int_col("Seq_in_index"),
-            text_col("Column_name"),
-            text_col("Collation"),
-            int_col("Cardinality"),
-            text_col("Sub_part"),
-            text_col("Packed"),
-            text_col("Null"),
-            text_col("Index_type"),
-            text_col("Comment"),
-            text_col("Index_comment"),
-            text_col("Visible"),
+            text_column("Table"),
+            integer_column("Non_unique"),
+            text_column("Key_name"),
+            integer_column("Seq_in_index"),
+            text_column("Column_name"),
+            text_column("Collation"),
+            integer_column("Cardinality"),
+            text_column("Sub_part"),
+            text_column("Packed"),
+            text_column("Null"),
+            text_column("Index_type"),
+            text_column("Comment"),
+            text_column("Index_comment"),
+            text_column("Visible"),
         ],
         vec![
             vec![
@@ -256,13 +235,13 @@ fn foreign_keys_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA = ? AND kcu.TABLE_NAME = ? AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
         vec![
-            text_col("CONSTRAINT_NAME"),
-            text_col("COLUMN_NAME"),
-            text_col("REFERENCED_TABLE_SCHEMA"),
-            text_col("REFERENCED_TABLE_NAME"),
-            text_col("REFERENCED_COLUMN_NAME"),
-            text_col("DELETE_RULE"),
-            text_col("UPDATE_RULE"),
+            text_column("CONSTRAINT_NAME"),
+            text_column("COLUMN_NAME"),
+            text_column("REFERENCED_TABLE_SCHEMA"),
+            text_column("REFERENCED_TABLE_NAME"),
+            text_column("REFERENCED_COLUMN_NAME"),
+            text_column("DELETE_RULE"),
+            text_column("UPDATE_RULE"),
         ],
         vec![vec![
             MockCell::Bytes(b"fk_users_org"),
@@ -281,13 +260,13 @@ fn table_metadata_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT ENGINE, TABLE_COLLATION, CAST(AUTO_INCREMENT AS SIGNED), CAST(CREATE_TIME AS CHAR), CAST(TABLE_ROWS AS SIGNED), CAST(DATA_LENGTH AS SIGNED), CAST(INDEX_LENGTH AS SIGNED) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
         vec![
-            text_col("ENGINE"),
-            text_col("TABLE_COLLATION"),
-            int_col("AUTO_INCREMENT"),
-            text_col("CREATE_TIME"),
-            int_col("TABLE_ROWS"),
-            int_col("DATA_LENGTH"),
-            int_col("INDEX_LENGTH"),
+            text_column("ENGINE"),
+            text_column("TABLE_COLLATION"),
+            integer_column("AUTO_INCREMENT"),
+            text_column("CREATE_TIME"),
+            integer_column("TABLE_ROWS"),
+            integer_column("DATA_LENGTH"),
+            integer_column("INDEX_LENGTH"),
         ],
         vec![vec![
             MockCell::Bytes(b"InnoDB"),
@@ -305,7 +284,7 @@ fn table_metadata_step() -> MockQueryStep {
 fn show_create_table_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SHOW CREATE TABLE `app`.`users`",
-        vec![text_col("Table"), text_col("Create Table")],
+        vec![text_column("Table"), text_column("Create Table")],
         vec![vec![
             MockCell::Bytes(b"users"),
             MockCell::Bytes(b"CREATE TABLE `users` (`id` bigint unsigned NOT NULL)"),
@@ -318,9 +297,9 @@ fn show_create_procedure_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SHOW CREATE PROCEDURE `app`.`sync_users`",
         vec![
-            text_col("Procedure"),
-            text_col("sql_mode"),
-            text_col("Create Procedure"),
+            text_column("Procedure"),
+            text_column("sql_mode"),
+            text_column("Create Procedure"),
         ],
         vec![vec![
             MockCell::Bytes(b"sync_users"),
@@ -334,7 +313,7 @@ fn show_create_procedure_step() -> MockQueryStep {
 fn rename_blockers_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT object_type FROM ((SELECT 'view' AS object_type FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ? LIMIT 1) UNION ALL (SELECT 'procedure' FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? AND ROUTINE_TYPE = 'PROCEDURE' LIMIT 1) UNION ALL (SELECT 'function' FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? AND ROUTINE_TYPE = 'FUNCTION' LIMIT 1) UNION ALL (SELECT 'trigger' FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ? LIMIT 1) UNION ALL (SELECT 'event' FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ? LIMIT 1) ) blockers",
-        vec![text_col("object_type")],
+        vec![text_column("object_type")],
         vec![
             vec![MockCell::Bytes(b"view")],
             vec![MockCell::Bytes(b"procedure")],
@@ -347,10 +326,10 @@ fn routine_parameters_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT PARAMETER_NAME, DTD_IDENTIFIER, PARAMETER_MODE, CAST(ORDINAL_POSITION AS SIGNED) FROM INFORMATION_SCHEMA.PARAMETERS WHERE SPECIFIC_SCHEMA = ? AND SPECIFIC_NAME = ? AND ROUTINE_TYPE = ? AND ORDINAL_POSITION > 0 ORDER BY ORDINAL_POSITION",
         vec![
-            text_col("PARAMETER_NAME"),
-            text_col("DTD_IDENTIFIER"),
-            text_col("PARAMETER_MODE"),
-            int_col("ORDINAL_POSITION"),
+            text_column("PARAMETER_NAME"),
+            text_column("DTD_IDENTIFIER"),
+            text_column("PARAMETER_MODE"),
+            integer_column("ORDINAL_POSITION"),
         ],
         vec![vec![
             MockCell::Bytes(b"p_limit"),
@@ -366,10 +345,10 @@ fn routine_return_parameters_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT PARAMETER_NAME, DTD_IDENTIFIER, PARAMETER_MODE, CAST(ORDINAL_POSITION AS SIGNED) FROM INFORMATION_SCHEMA.PARAMETERS WHERE SPECIFIC_SCHEMA = ? AND SPECIFIC_NAME = ? AND ROUTINE_TYPE = ? AND ORDINAL_POSITION >= 0 ORDER BY ORDINAL_POSITION",
         vec![
-            text_col("PARAMETER_NAME"),
-            text_col("DTD_IDENTIFIER"),
-            text_col("PARAMETER_MODE"),
-            int_col("ORDINAL_POSITION"),
+            text_column("PARAMETER_NAME"),
+            text_column("DTD_IDENTIFIER"),
+            text_column("PARAMETER_MODE"),
+            integer_column("ORDINAL_POSITION"),
         ],
         vec![
             vec![
@@ -392,7 +371,7 @@ fn routine_return_parameters_step() -> MockQueryStep {
 fn routine_count_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT COUNT(*) FROM INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA = ? AND ROUTINE_NAME = ? AND ROUTINE_TYPE = ?",
-        vec![int_col("COUNT(*)")],
+        vec![integer_column("COUNT(*)")],
         vec![vec![MockCell::I64(1)]],
     )
 }
@@ -402,14 +381,14 @@ fn all_foreign_keys_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA = ? AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
         vec![
-            text_col("TABLE_NAME"),
-            text_col("CONSTRAINT_NAME"),
-            text_col("COLUMN_NAME"),
-            text_col("REFERENCED_TABLE_SCHEMA"),
-            text_col("REFERENCED_TABLE_NAME"),
-            text_col("REFERENCED_COLUMN_NAME"),
-            text_col("DELETE_RULE"),
-            text_col("UPDATE_RULE"),
+            text_column("TABLE_NAME"),
+            text_column("CONSTRAINT_NAME"),
+            text_column("COLUMN_NAME"),
+            text_column("REFERENCED_TABLE_SCHEMA"),
+            text_column("REFERENCED_TABLE_NAME"),
+            text_column("REFERENCED_COLUMN_NAME"),
+            text_column("DELETE_RULE"),
+            text_column("UPDATE_RULE"),
         ],
         vec![vec![
             MockCell::Bytes(b"users"),
@@ -429,12 +408,12 @@ fn all_indexes_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, CARDINALITY FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
         vec![
-            text_col("TABLE_NAME"),
-            text_col("INDEX_NAME"),
-            int_col("NON_UNIQUE"),
-            text_col("INDEX_TYPE"),
-            text_col("COLUMN_NAME"),
-            int_col("CARDINALITY"),
+            text_column("TABLE_NAME"),
+            text_column("INDEX_NAME"),
+            integer_column("NON_UNIQUE"),
+            text_column("INDEX_TYPE"),
+            text_column("COLUMN_NAME"),
+            integer_column("CARDINALITY"),
         ],
         vec![
             vec![
@@ -483,7 +462,7 @@ async fn schema_queries_cover_success_and_error_paths() {
     ];
 
     let server = MockMySqlServer::start_script(steps).await;
-    let pool = pool_for(server.port);
+    let pool = mock_pool(server.port);
 
     assert_listing_queries(&pool).await;
     assert_table_detail_queries(&pool).await;
@@ -641,15 +620,13 @@ async fn assert_routine_and_bulk_queries(pool: &sqllumen_lib::mysql::pool::Backg
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn schema_queries_cover_error_paths() {
-    let server = MockMySqlServer::start_script(vec![MockQueryStep {
-        query: "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME",
-        columns: vec![text_col("SCHEMA_NAME")],
-        rows: vec![],
-        error: Some((ErrorKind::ER_WRONG_VALUE, b"boom")),
-        affected_rows: None,
-    }])
+    let server = MockMySqlServer::start_script(vec![MockQueryStep::error(
+        "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME",
+        ErrorKind::ER_WRONG_VALUE,
+        b"boom",
+    )])
     .await;
-    let pool = pool_for(server.port);
+    let pool = mock_pool(server.port);
 
     let err = query_list_databases(&pool)
         .await

@@ -1,106 +1,8 @@
 #[cfg(not(coverage))]
-use crate::common::mock_mysql_server::{MockCell, MockColumnDef, MockMySqlServer, MockQueryStep};
+use crate::common::mock_mysql_server::{MockCell, MockMySqlServer, MockQueryStep};
 #[cfg(not(coverage))]
-use opensrv_mysql::{ColumnFlags, ColumnType};
-use rusqlite::Connection;
-use sqllumen_lib::mysql::pool::SslSettings;
+use crate::common::mock_session::{mock_pool, text_column};
 use sqllumen_lib::mysql::query_executor::{TriggerMeta, ViewMeta, fetch_schema_metadata_full_impl};
-use sqllumen_lib::mysql::registry::{
-    ConnectionRegistry, ConnectionStatus, RegistryEntry, StoredConnectionParams,
-};
-use sqllumen_lib::state::AppState;
-use std::sync::{Arc, Mutex};
-
-fn test_state() -> AppState {
-    #[cfg(coverage)]
-    crate::common::ensure_fake_backend_once();
-
-    let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-    sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-    AppState {
-        db: Arc::new(Mutex::new(conn)),
-        logs_db: Arc::new(Mutex::new(
-            Connection::open_in_memory().expect("should open in-memory logs db"),
-        )),
-        registry: ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                1800,
-                std::env::temp_dir().join("sqllumen-test-schema-metadata-vt-results"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    }
-}
-
-#[cfg(not(coverage))]
-fn text_col(name: &'static str) -> MockColumnDef {
-    MockColumnDef {
-        name,
-        coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-        colflags: ColumnFlags::empty(),
-    }
-}
-
-#[cfg(not(coverage))]
-fn pool_for(port: u16) -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::mock_pool(port)
-}
-
-fn stored_params(profile_id: &str) -> StoredConnectionParams {
-    StoredConnectionParams {
-        profile_id: profile_id.to_string(),
-        host: "127.0.0.1".to_string(),
-        port: 13306,
-        username: "root".to_string(),
-        has_password: false,
-        keychain_ref: None,
-        default_database: None,
-        ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 0,
-        session_password: None,
-    }
-}
-
-#[cfg(coverage)]
-fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::unreachable_pool()
-}
-
-fn register_pool(
-    state: &AppState,
-    connection_id: &str,
-    pool: sqllumen_lib::mysql::pool::BackgroundPool,
-) {
-    let entry = RegistryEntry {
-        pool,
-        session_id: connection_id.to_string(),
-        profile_id: connection_id.to_string(),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
-        cancellation_token: tokio_util::sync::CancellationToken::new(),
-        connection_params: stored_params(connection_id),
-        read_only: false,
-    };
-    state.registry.insert(connection_id.to_string(), entry);
-}
 
 #[test]
 fn view_and_trigger_meta_expose_name_via_debug_and_serde() {
@@ -128,7 +30,7 @@ fn view_and_trigger_meta_expose_name_via_debug_and_serde() {
 fn full_metadata_schemata_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('information_schema','performance_schema','sys','mysql') ORDER BY SCHEMA_NAME",
-        vec![text_col("SCHEMA_NAME")],
+        vec![text_column("SCHEMA_NAME")],
         vec![
             vec![MockCell::Bytes(b"app")],
             vec![MockCell::Bytes(b"analytics")],
@@ -141,12 +43,12 @@ fn full_metadata_tables_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT t.TABLE_SCHEMA, t.TABLE_NAME, COALESCE(t.ENGINE,''), COALESCE(c.CHARACTER_SET_NAME,''), COALESCE(t.TABLE_ROWS,0), COALESCE(t.DATA_LENGTH,0) FROM information_schema.TABLES t LEFT JOIN information_schema.COLLATION_CHARACTER_SET_APPLICABILITY c ON c.COLLATION_NAME = t.TABLE_COLLATION WHERE t.TABLE_SCHEMA NOT IN ('information_schema','performance_schema','sys','mysql') ORDER BY t.TABLE_SCHEMA, t.TABLE_NAME",
         vec![
-            text_col("TABLE_SCHEMA"),
-            text_col("TABLE_NAME"),
-            text_col("ENGINE"),
-            text_col("CHARACTER_SET_NAME"),
-            text_col("TABLE_ROWS"),
-            text_col("DATA_LENGTH"),
+            text_column("TABLE_SCHEMA"),
+            text_column("TABLE_NAME"),
+            text_column("ENGINE"),
+            text_column("CHARACTER_SET_NAME"),
+            text_column("TABLE_ROWS"),
+            text_column("DATA_LENGTH"),
         ],
         vec![
             vec![
@@ -174,10 +76,10 @@ fn full_metadata_columns_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA NOT IN ('information_schema','performance_schema','sys','mysql') ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION",
         vec![
-            text_col("TABLE_SCHEMA"),
-            text_col("TABLE_NAME"),
-            text_col("COLUMN_NAME"),
-            text_col("DATA_TYPE"),
+            text_column("TABLE_SCHEMA"),
+            text_column("TABLE_NAME"),
+            text_column("COLUMN_NAME"),
+            text_column("DATA_TYPE"),
         ],
         vec![
             vec![
@@ -201,9 +103,9 @@ fn full_metadata_routines_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT ROUTINE_SCHEMA, ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA NOT IN ('information_schema','performance_schema','sys','mysql') ORDER BY ROUTINE_SCHEMA, ROUTINE_NAME",
         vec![
-            text_col("ROUTINE_SCHEMA"),
-            text_col("ROUTINE_NAME"),
-            text_col("ROUTINE_TYPE"),
+            text_column("ROUTINE_SCHEMA"),
+            text_column("ROUTINE_NAME"),
+            text_column("ROUTINE_TYPE"),
         ],
         vec![vec![
             MockCell::Bytes(b"app"),
@@ -235,7 +137,7 @@ fn full_metadata_indexes_step() -> MockQueryStep {
 fn full_metadata_views_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA IN (?, ?) AND TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys') ORDER BY TABLE_SCHEMA, TABLE_NAME",
-        vec![text_col("TABLE_SCHEMA"), text_col("TABLE_NAME")],
+        vec![text_column("TABLE_SCHEMA"), text_column("TABLE_NAME")],
         vec![
             vec![
                 MockCell::Bytes(b"analytics"),
@@ -250,7 +152,7 @@ fn full_metadata_views_step() -> MockQueryStep {
 fn full_metadata_triggers_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         "SELECT TRIGGER_SCHEMA, TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA IN (?, ?) AND TRIGGER_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys') ORDER BY TRIGGER_SCHEMA, TRIGGER_NAME",
-        vec![text_col("TRIGGER_SCHEMA"), text_col("TRIGGER_NAME")],
+        vec![text_column("TRIGGER_SCHEMA"), text_column("TRIGGER_NAME")],
         vec![
             vec![
                 MockCell::Bytes(b"analytics"),
@@ -279,9 +181,9 @@ async fn fetch_schema_metadata_full_populates_views_and_triggers_by_database() {
     ];
 
     let server = MockMySqlServer::start_script(steps).await;
-    let pool = pool_for(server.port);
-    let state = test_state();
-    register_pool(&state, "conn-vt", pool);
+    let pool = mock_pool(server.port);
+    let state = crate::common::test_app_state();
+    crate::common::mock_session::register_mock_pool(&state, "conn-vt", pool);
 
     let metadata = fetch_schema_metadata_full_impl(&state, "conn-vt")
         .await
@@ -322,8 +224,12 @@ async fn fetch_schema_metadata_full_populates_views_and_triggers_by_database() {
 #[cfg(coverage)]
 #[tokio::test]
 async fn fetch_schema_metadata_full_coverage_stub_includes_empty_views_and_triggers() {
-    let state = test_state();
-    register_pool(&state, "conn-vt-coverage", dummy_lazy_pool());
+    let state = crate::common::test_app_state();
+    crate::common::mock_session::register_mock_pool(
+        &state,
+        "conn-vt-coverage",
+        crate::common::mock_session::unreachable_pool(),
+    );
 
     let metadata = fetch_schema_metadata_full_impl(&state, "conn-vt-coverage")
         .await

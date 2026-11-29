@@ -8,9 +8,7 @@
 use crate::common::test_app_state;
 use sqllumen_lib::commands::export::export_results_impl;
 use sqllumen_lib::export::{ExportFormat, ExportOptions};
-#[cfg(coverage)]
-use sqllumen_lib::mysql::pool::SslSettings;
-use sqllumen_lib::mysql::query_executor::{ColumnMeta, StoredResult, update_result_cell_impl};
+use sqllumen_lib::mysql::query_executor::{StoredResult, update_result_cell_impl};
 use sqllumen_lib::mysql::result_cache::CacheKey;
 use sqllumen_lib::mysql::result_view::{
     ResultViewSpec, fetch_result_window_impl, set_result_view_impl,
@@ -29,43 +27,26 @@ fn insert_multi_results(
 /// Create two sample StoredResults with distinguishable data.
 fn two_results() -> Vec<StoredResult> {
     vec![
-        StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-            query_id: "q-first".to_string(),
-            columns: vec![ColumnMeta {
-                name: "id".to_string(),
-                data_type: "INT".to_string(),
-            }],
-            rows: crate::common::shared_rows(vec![
+        crate::common::stored_result(
+            "q-first",
+            vec![crate::common::column_meta("id", "INT")],
+            vec![
                 vec![serde_json::json!(10)],
                 vec![serde_json::json!(20)],
                 vec![serde_json::json!(30)],
-            ]),
-            execution_time_ms: 5,
-            total_time_ms: 5,
-            affected_rows: 0,
-            auto_limit_applied: false,
-        }),
-        StoredResult::new(sqllumen_lib::mysql::query_executor::StoredResultParts {
-            query_id: "q-second".to_string(),
-            columns: vec![
-                ColumnMeta {
-                    name: "name".to_string(),
-                    data_type: "VARCHAR".to_string(),
-                },
-                ColumnMeta {
-                    name: "age".to_string(),
-                    data_type: "INT".to_string(),
-                },
             ],
-            rows: crate::common::shared_rows(vec![
+        ),
+        crate::common::stored_result(
+            "q-second",
+            vec![
+                crate::common::column_meta("name", "VARCHAR"),
+                crate::common::column_meta("age", "INT"),
+            ],
+            vec![
                 vec![serde_json::json!("Alice"), serde_json::json!(30)],
                 vec![serde_json::json!("Bob"), serde_json::json!(25)],
-            ]),
-            execution_time_ms: 3,
-            total_time_ms: 3,
-            affected_rows: 0,
-            auto_limit_applied: false,
-        }),
+            ],
+        ),
     ]
 }
 
@@ -358,46 +339,22 @@ fn export_with_none_defaults_to_first_result() {
 #[cfg(coverage)]
 mod coverage_reexecute {
     use super::*;
+    use crate::common::editor_session_fixtures::EDITOR_TAB;
+    use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::mysql::query_executor::reexecute_single_result_impl;
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-    use tokio_util::sync::CancellationToken;
-
-    fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-        crate::common::mock_session::unreachable_pool()
-    }
-
-    fn dummy_stored_params(profile_id: &str) -> StoredConnectionParams {
-        StoredConnectionParams {
-            profile_id: profile_id.to_string(),
-            host: "127.0.0.1".to_string(),
-            port: 13306,
-            username: "dummy".to_string(),
-            has_password: false,
-            keychain_ref: None,
-            default_database: None,
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 10,
-            keepalive_interval_secs: 0,
-            session_password: None,
-        }
-    }
 
     fn register_lazy_pool(
         state: &sqllumen_lib::state::AppState,
         connection_id: &str,
         read_only: bool,
     ) {
-        let entry = RegistryEntry {
-            pool: dummy_lazy_pool(),
-            session_id: connection_id.to_string(),
-            profile_id: connection_id.to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(connection_id),
-            read_only,
-        };
-        state.registry.insert(connection_id.to_string(), entry);
+        register_unreachable_session(
+            state,
+            MockSession {
+                read_only,
+                ..MockSession::new(connection_id)
+            },
+        );
     }
 
     #[tokio::test]
@@ -467,7 +424,7 @@ mod coverage_reexecute {
         let state = test_app_state();
         insert_multi_results(
             &state,
-            CacheKey::new("conn-missing", "tab-1"),
+            CacheKey::new("conn-missing", EDITOR_TAB),
             two_results(),
         );
 
@@ -475,7 +432,7 @@ mod coverage_reexecute {
             &state,
             &sqllumen_lib::mysql::query_executor::ReexecuteSingleResultRequest {
                 connection_id: "conn-missing".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 result_index: 0,
                 sql: "SELECT 1".to_string(),
                 row_limit: Some(100),
@@ -491,13 +448,13 @@ mod coverage_reexecute {
     async fn reexecute_read_only_blocks_dml() {
         let state = test_app_state();
         register_lazy_pool(&state, "ro-conn", true);
-        insert_multi_results(&state, CacheKey::new("ro-conn", "tab-1"), two_results());
+        insert_multi_results(&state, CacheKey::new("ro-conn", EDITOR_TAB), two_results());
 
         let err = reexecute_single_result_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ReexecuteSingleResultRequest {
                 connection_id: "ro-conn".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 result_index: 0,
                 sql: "INSERT INTO t VALUES (1)".to_string(),
                 row_limit: Some(100),
@@ -513,13 +470,13 @@ mod coverage_reexecute {
     async fn reexecute_out_of_range_index_errors() {
         let state = test_app_state();
         register_lazy_pool(&state, "conn-re2", false);
-        insert_multi_results(&state, CacheKey::new("conn-re2", "tab-1"), two_results());
+        insert_multi_results(&state, CacheKey::new("conn-re2", EDITOR_TAB), two_results());
 
         let err = reexecute_single_result_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ReexecuteSingleResultRequest {
                 connection_id: "conn-re2".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 result_index: 5,
                 sql: "SELECT 1".to_string(),
                 row_limit: Some(100),
@@ -558,46 +515,22 @@ mod coverage_reexecute {
 #[cfg(coverage)]
 mod coverage_multi_query {
     use super::*;
+    use crate::common::editor_session_fixtures::EDITOR_TAB;
+    use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::mysql::query_executor::execute_multi_query_impl;
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-    use tokio_util::sync::CancellationToken;
-
-    fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-        crate::common::mock_session::unreachable_pool()
-    }
-
-    fn dummy_stored_params(profile_id: &str) -> StoredConnectionParams {
-        StoredConnectionParams {
-            profile_id: profile_id.to_string(),
-            host: "127.0.0.1".to_string(),
-            port: 13306,
-            username: "dummy".to_string(),
-            has_password: false,
-            keychain_ref: None,
-            default_database: None,
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 10,
-            keepalive_interval_secs: 0,
-            session_password: None,
-        }
-    }
 
     fn register_lazy_pool(
         state: &sqllumen_lib::state::AppState,
         connection_id: &str,
         read_only: bool,
     ) {
-        let entry = RegistryEntry {
-            pool: dummy_lazy_pool(),
-            session_id: connection_id.to_string(),
-            profile_id: connection_id.to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(connection_id),
-            read_only,
-        };
-        state.registry.insert(connection_id.to_string(), entry);
+        register_unreachable_session(
+            state,
+            MockSession {
+                read_only,
+                ..MockSession::new(connection_id)
+            },
+        );
     }
 
     #[tokio::test]
@@ -691,7 +624,7 @@ mod coverage_multi_query {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "no-conn".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 statements: stmts,
                 row_limit: Some(100),
                 run_export: None,
@@ -717,7 +650,7 @@ mod coverage_multi_query {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "ro-mq".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 statements: stmts,
                 row_limit: Some(100),
                 run_export: None,
@@ -950,46 +883,22 @@ mod coverage_multi_query {
 #[cfg(coverage)]
 mod coverage_call_query {
     use super::*;
+    use crate::common::editor_session_fixtures::EDITOR_TAB;
+    use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::mysql::query_executor::execute_call_query_impl;
-    use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-    use tokio_util::sync::CancellationToken;
-
-    fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-        crate::common::mock_session::unreachable_pool()
-    }
-
-    fn dummy_stored_params(profile_id: &str) -> StoredConnectionParams {
-        StoredConnectionParams {
-            profile_id: profile_id.to_string(),
-            host: "127.0.0.1".to_string(),
-            port: 13306,
-            username: "dummy".to_string(),
-            has_password: false,
-            keychain_ref: None,
-            default_database: None,
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 10,
-            keepalive_interval_secs: 0,
-            session_password: None,
-        }
-    }
 
     fn register_lazy_pool(
         state: &sqllumen_lib::state::AppState,
         connection_id: &str,
         read_only: bool,
     ) {
-        let entry = RegistryEntry {
-            pool: dummy_lazy_pool(),
-            session_id: connection_id.to_string(),
-            profile_id: connection_id.to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: dummy_stored_params(connection_id),
-            read_only,
-        };
-        state.registry.insert(connection_id.to_string(), entry);
+        register_unreachable_session(
+            state,
+            MockSession {
+                read_only,
+                ..MockSession::new(connection_id)
+            },
+        );
     }
 
     #[tokio::test]
@@ -1030,7 +939,7 @@ mod coverage_call_query {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteCallQueryRequest {
                 connection_id: "no-conn".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "CALL my_proc()".to_string(),
                 row_limit: Some(100),
             },
@@ -1049,7 +958,7 @@ mod coverage_call_query {
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteCallQueryRequest {
                 connection_id: "ro-call".to_string(),
-                tab_id: "tab-1".to_string(),
+                tab_id: EDITOR_TAB.to_string(),
                 sql: "CALL my_proc()".to_string(),
                 row_limit: Some(100),
             },
@@ -1310,8 +1219,9 @@ mod serialization_parity {
 
     #[test]
     fn text_protocol_integers_parse_to_json_numbers() {
-        let int =
-            |b: &[u8], flags| serialize_bytes_value(b, ColumnType::MYSQL_TYPE_LONGLONG, flags);
+        let int = |bytes: &[u8], flags| {
+            serialize_bytes_value(bytes, ColumnType::MYSQL_TYPE_LONGLONG, flags)
+        };
         assert_eq!(int(b"42", ColumnFlags::empty()), serde_json::json!(42));
         assert_eq!(int(b"-7", ColumnFlags::empty()), serde_json::json!(-7));
         assert_eq!(
@@ -1331,8 +1241,8 @@ mod serialization_parity {
 
     #[test]
     fn text_protocol_floats_parse_to_json_numbers() {
-        let float = |b: &[u8]| {
-            serialize_bytes_value(b, ColumnType::MYSQL_TYPE_DOUBLE, ColumnFlags::empty())
+        let float = |bytes: &[u8]| {
+            serialize_bytes_value(bytes, ColumnType::MYSQL_TYPE_DOUBLE, ColumnFlags::empty())
         };
         assert_eq!(float(b"1.5"), serde_json::json!(1.5));
         assert_eq!(

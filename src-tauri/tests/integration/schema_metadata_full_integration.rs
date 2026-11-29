@@ -2,98 +2,18 @@
 //! foreign-key / index query coverage stubs.
 
 #[cfg(coverage)]
-use rusqlite::Connection;
-#[cfg(coverage)]
-use sqllumen_lib::mysql::pool::SslSettings;
-#[cfg(coverage)]
 use sqllumen_lib::mysql::query_executor::fetch_schema_metadata_full_impl;
 #[cfg(coverage)]
 use sqllumen_lib::mysql::query_executor::fetch_schema_metadata_impl;
 #[cfg(coverage)]
-use sqllumen_lib::mysql::registry::{
-    ConnectionRegistry, ConnectionStatus, RegistryEntry, StoredConnectionParams,
-};
-#[cfg(coverage)]
-#[cfg(coverage)]
 use sqllumen_lib::state::AppState;
-#[cfg(coverage)]
-use std::sync::{Arc, Mutex};
 
 #[cfg(coverage)]
-use crate::common;
-
-#[cfg(coverage)]
-fn test_state() -> AppState {
-    common::ensure_fake_backend_once();
-    let mut conn = Connection::open_in_memory().expect("should open in-memory db");
-    sqllumen_lib::db::migrations::run_migrations(&mut conn).expect("should run migrations");
-    AppState {
-        db: Arc::new(Mutex::new(conn)),
-        logs_db: Arc::new(Mutex::new(
-            Connection::open_in_memory().expect("should open in-memory logs db"),
-        )),
-        registry: ConnectionRegistry::new(),
-        app_handle: None,
-        result_cache: std::sync::Arc::new(
-            sqllumen_lib::mysql::result_cache::ResultCache::new_for_test(
-                1800,
-                std::env::temp_dir().join("sqllumen-test-schemafull-results"),
-            ),
-        ),
-        metadata_cache: sqllumen_lib::mysql::metadata_cache::MetadataCache::new(),
-        log_filter_reload: Mutex::new(None),
-        running_queries: tokio::sync::RwLock::new(std::collections::HashMap::new()),
-        editor_sessions: Default::default(),
-        dump_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        import_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        result_export_jobs: std::sync::Arc::new(std::sync::RwLock::new(
-            std::collections::HashMap::new(),
-        )),
-        copy_jobs: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        index_build_tokens: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_profile_map: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        session_ref_counts: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        http_client: sqllumen_lib::http_client(),
-        embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
-    }
-}
-
-#[cfg(coverage)]
-fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::unreachable_pool()
-}
-
-#[cfg(coverage)]
-fn dummy_stored_params(profile_id: &str) -> StoredConnectionParams {
-    StoredConnectionParams {
-        profile_id: profile_id.to_string(),
-        host: "127.0.0.1".to_string(),
-        port: 13306,
-        username: "dummy".to_string(),
-        has_password: false,
-        keychain_ref: None,
-        default_database: None,
-        ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 0,
-        session_password: None,
-    }
-}
+use crate::common::mock_session::{MockSession, register_unreachable_session};
 
 #[cfg(coverage)]
 fn register_lazy_pool(state: &AppState, connection_id: &str) {
-    let entry = RegistryEntry {
-        pool: dummy_lazy_pool(),
-        session_id: connection_id.to_string(),
-        profile_id: connection_id.to_string(),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
-        cancellation_token: tokio_util::sync::CancellationToken::new(),
-        connection_params: dummy_stored_params(connection_id),
-        read_only: false,
-    };
-    state.registry.insert(connection_id.to_string(), entry);
+    register_unreachable_session(state, MockSession::new(connection_id));
 }
 
 // ── Coverage-mode tests for fetch_schema_metadata_full_impl ──────────────────
@@ -108,7 +28,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn fetch_schema_metadata_full_impl_coverage_success() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-full");
 
         let metadata = fetch_schema_metadata_full_impl(&state, "conn-full")
@@ -128,7 +48,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn fetch_schema_metadata_impl_coverage_success() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-base");
 
         let metadata = fetch_schema_metadata_impl(&state, "conn-base")
@@ -161,7 +81,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn fetch_schema_metadata_impl_coverage_missing_connection() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
 
         let err = fetch_schema_metadata_impl(&state, "missing")
             .await
@@ -171,7 +91,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn fetch_schema_metadata_full_impl_coverage_missing_connection() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
 
         let err = fetch_schema_metadata_full_impl(&state, "missing")
             .await
@@ -231,7 +151,7 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn fetch_schema_metadata_full_impl_coverage_exact_payload() {
-        let state = test_state();
+        let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-exact");
 
         let metadata = fetch_schema_metadata_full_impl(&state, "conn-exact")

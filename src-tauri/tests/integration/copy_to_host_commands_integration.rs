@@ -5,6 +5,7 @@
 //! error paths and the `CopyJobProgress` camelCase serialization.
 
 use crate::common;
+use crate::common::DEFAULT_CONNECTION_ID;
 use sqllumen_lib::db::ssl_mode::SslMode;
 use sqllumen_lib::mysql::pool::SslSettings;
 
@@ -53,7 +54,7 @@ fn test_build_copyable_tables_excludes_views() {
         ("sys_view".to_string(), "SYSTEM VIEW".to_string(), 0),
     ];
     let tables = build_copyable_tables(&rows);
-    let names: Vec<&str> = tables.iter().map(|t| t.name.as_str()).collect();
+    let names: Vec<&str> = tables.iter().map(|table| table.name.as_str()).collect();
     assert_eq!(names, vec!["users"]);
 }
 
@@ -141,7 +142,7 @@ async fn test_list_copyable_objects_rejects_system_schema() {
     let result = list_copyable_objects_impl(
         &state,
         &sqllumen_lib::commands::requests::DatabaseRequest {
-            connection_id: "conn-1".to_string(),
+            connection_id: DEFAULT_CONNECTION_ID.to_string(),
             database: "mysql".to_string(),
         },
     )

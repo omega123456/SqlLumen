@@ -12,12 +12,13 @@ use sqllumen_lib::commands::ai_memory::{
 };
 use sqllumen_lib::db::connection_groups::insert_group;
 use sqllumen_lib::db::connections::insert_connection;
-use sqllumen_lib::db::settings;
 use sqllumen_lib::state::AppState;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::common;
+use crate::common::mock_http::{
+    CHAT_COMPLETIONS_PATH, EMBEDDINGS_PATH, mount_json, post_route, server_endpoint,
+};
+use wiremock::{MockServer, ResponseTemplate};
 
 const SESSION_ID: &str = "session-1";
 const EMBEDDING_STATUS_FAILURE: u16 = 500;
@@ -30,20 +31,20 @@ struct MemoryFixture {
 
 async fn embeddings_server() -> MockServer {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount_json(
+        &server,
+        EMBEDDINGS_PATH,
+        json!({
             "data": [{ "embedding": [1.0, 0.0, 0.0, 0.0], "index": 0 }]
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
     server
 }
 
 async fn failing_embeddings_server() -> MockServer {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/v1/embeddings"))
+    post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(EMBEDDING_STATUS_FAILURE).set_body_string("down"))
         .mount(&server)
         .await;
@@ -60,15 +61,16 @@ fn memory_fixture(server: &MockServer) -> MemoryFixture {
         &common::new_connection_data("Primary", Some(group_id.clone())),
     )
     .expect("connection");
-    let endpoint = format!("{}/v1/chat/completions", server.uri());
-    settings::set_setting(&conn, "ai.endpoint", &endpoint).expect("endpoint");
-    settings::set_setting(&conn, "ai.embeddingModel", "test-model").expect("model");
+    let endpoint = server_endpoint(server, CHAT_COMPLETIONS_PATH);
+    common::configure_embedding(
+        &conn,
+        common::EmbeddingSettings {
+            endpoint: &endpoint,
+            model: "test-model",
+        },
+    );
     drop(conn);
-    state
-        .session_profile_map
-        .lock()
-        .expect("session map lock")
-        .insert(SESSION_ID.to_string(), connection_id.clone());
+    common::map_session(&state, SESSION_ID, &connection_id);
     MemoryFixture {
         state,
         connection_id,

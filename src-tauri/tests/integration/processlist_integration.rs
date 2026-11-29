@@ -8,107 +8,94 @@
 
 use crate::common;
 use sqllumen_lib::commands::processlist::{get_processlist_impl, kill_queries_impl};
-#[cfg(not(coverage))]
-use sqllumen_lib::db::ssl_mode::SslMode;
 
 #[cfg(not(coverage))]
 use crate::common::history_polling::wait_for_logged_history;
 #[cfg(not(coverage))]
 use crate::common::mock_mysql_server::{MockCell, MockColumnDef, MockMySqlServer, MockQueryStep};
 #[cfg(not(coverage))]
+use crate::common::mock_session::{MockSession, mock_pool, register_session_pool};
+#[cfg(not(coverage))]
 use opensrv_mysql::{ColumnFlags, ColumnType, ErrorKind};
 #[cfg(not(coverage))]
-use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
+use sqllumen_lib::commands::connections::SaveConnectionInput;
 #[cfg(not(coverage))]
 use sqllumen_lib::commands::history::list_history_impl;
 #[cfg(not(coverage))]
-use sqllumen_lib::commands::mysql::open_connection_impl;
-#[cfg(not(coverage))]
-use sqllumen_lib::mysql::pool::SslSettings;
-#[cfg(not(coverage))]
-use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
-#[cfg(not(coverage))]
 use sqllumen_lib::state::AppState;
-#[cfg(not(coverage))]
-use tokio_util::sync::CancellationToken;
 
 #[cfg(not(coverage))]
-fn save_input(port: u16) -> SaveConnectionInput {
-    SaveConnectionInput {
-        name: "Test DB".to_string(),
-        host: "127.0.0.1".to_string(),
-        port: port.into(),
-        username: "root".to_string(),
-        password: None,
-        default_database: None,
-        ssl_mode: SslMode::Disabled,
-        ssl_ca_path: None,
-        ssl_cert_path: None,
-        ssl_key_path: None,
-        color: None,
-        group_id: None,
-        read_only: false,
-        sort_order: 0,
-        connect_timeout_secs: Some(30),
-        keepalive_interval_secs: Some(60),
-    }
+const PROCESSLIST_CONNECT_TIMEOUT_SECS: i64 = 30;
+#[cfg(not(coverage))]
+const PROCESSLIST_KEEPALIVE_INTERVAL_SECS: i64 = 60;
+#[cfg(not(coverage))]
+use crate::common::tauri_ipc::{open_profile_session, save_input};
+
+#[cfg(not(coverage))]
+const PROCESSLIST_PROFILE_ID: &str = "profile-processlist-test";
+
+#[cfg(not(coverage))]
+fn register_mock_session(state: &AppState, session: MockSession<'_>) {
+    register_session_pool(state, session, mock_pool(session.port));
 }
 
 #[cfg(not(coverage))]
-fn save_input_read_only(port: u16) -> SaveConnectionInput {
+fn processlist_profile_input(port: u16, read_only: bool) -> SaveConnectionInput {
     SaveConnectionInput {
-        read_only: true,
+        read_only,
+        connect_timeout_secs: Some(PROCESSLIST_CONNECT_TIMEOUT_SECS),
+        keepalive_interval_secs: Some(PROCESSLIST_KEEPALIVE_INTERVAL_SECS),
         ..save_input(port)
     }
 }
 
 #[cfg(not(coverage))]
 fn processlist_steps() -> Vec<MockQueryStep> {
-    vec![MockQueryStep {
-        query: "SHOW FULL PROCESSLIST",
-        columns: vec![
-            MockColumnDef {
-                name: "Id",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::UNSIGNED_FLAG,
-            },
-            MockColumnDef {
-                name: "User",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "Host",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "db",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "Command",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "Time",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "State",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "Info",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
+    vec![MockQueryStep::with_rows(
+        "SHOW FULL PROCESSLIST",
+        vec![
+            MockColumnDef::new(
+                "Id",
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            ),
+            MockColumnDef::new(
+                "User",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "Host",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "db",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "Command",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "Time",
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "State",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "Info",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
         ],
-        rows: vec![vec![
+        vec![vec![
             MockCell::U64(42),
             MockCell::Bytes(b"root"),
             MockCell::Bytes(b"localhost:3306"),
@@ -118,35 +105,22 @@ fn processlist_steps() -> Vec<MockQueryStep> {
             MockCell::Bytes(b"executing"),
             MockCell::Bytes(b"SELECT 1"),
         ]],
-        error: None,
-        affected_rows: None,
-    }]
+    )]
 }
 
 #[cfg(not(coverage))]
 async fn open_session(state: &AppState, port: u16, read_only: bool) -> String {
-    let input = if read_only {
-        save_input_read_only(port)
-    } else {
-        save_input(port)
-    };
-    let profile_id = save_connection_impl(state, input).expect("save");
-    let result = open_connection_impl(state, crate::common::open_payload(&profile_id))
-        .await
-        .expect("open");
-    result.session_id
+    open_profile_session(state, processlist_profile_input(port, read_only)).await
 }
 
 #[cfg(not(coverage))]
 fn processlist_steps_with_kill_error() -> Vec<MockQueryStep> {
     let mut steps = processlist_steps();
-    steps.push(MockQueryStep {
-        query: "KILL QUERY 99",
-        columns: vec![],
-        rows: vec![],
-        error: Some((ErrorKind::ER_WRONG_VALUE, b"Cannot kill query 99")),
-        affected_rows: None,
-    });
+    steps.push(MockQueryStep::error(
+        "KILL QUERY 99",
+        ErrorKind::ER_WRONG_VALUE,
+        b"Cannot kill query 99",
+    ));
     steps
 }
 
@@ -154,75 +128,55 @@ fn processlist_steps_with_kill_error() -> Vec<MockQueryStep> {
 fn processlist_steps_with_rds_kill_error() -> Vec<MockQueryStep> {
     let mut steps = processlist_steps();
     steps.extend([
-        MockQueryStep {
-            query: "SELECT ROUTINE_NAME FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'mysql' AND ROUTINE_NAME = 'rds_kill' AND ROUTINE_TYPE = 'PROCEDURE' LIMIT 1",
-            columns: vec![MockColumnDef {
-                name: "ROUTINE_NAME",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            }],
-            rows: vec![vec![MockCell::Bytes(b"rds_kill")]],
-            error: None,
-            affected_rows: None,
-        },
-        MockQueryStep {
-            query: "CALL mysql.rds_kill(99)",
-            columns: vec![],
-            rows: vec![],
-            error: Some((ErrorKind::ER_WRONG_VALUE, b"Used mysql.rds_kill")),
-            affected_rows: None,
-        },
+        MockQueryStep::with_rows("SELECT ROUTINE_NAME FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'mysql' AND ROUTINE_NAME = 'rds_kill' AND ROUTINE_TYPE = 'PROCEDURE' LIMIT 1", vec![MockColumnDef::new("ROUTINE_NAME", ColumnType::MYSQL_TYPE_VAR_STRING, ColumnFlags::empty())], vec![vec![MockCell::Bytes(b"rds_kill")]]),
+        MockQueryStep::error("CALL mysql.rds_kill(99)", ErrorKind::ER_WRONG_VALUE, b"Used mysql.rds_kill"),
     ]);
     steps
 }
 
 #[cfg(not(coverage))]
 fn processlist_steps_with_signed_id_and_null_fields() -> Vec<MockQueryStep> {
-    vec![MockQueryStep {
-        query: "SHOW FULL PROCESSLIST",
-        columns: vec![
-            MockColumnDef {
-                name: "Id",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "User",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "Host",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "db",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "Command",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "Time",
-                coltype: ColumnType::MYSQL_TYPE_LONGLONG,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "State",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
-            MockColumnDef {
-                name: "Info",
-                coltype: ColumnType::MYSQL_TYPE_VAR_STRING,
-                colflags: ColumnFlags::empty(),
-            },
+    vec![MockQueryStep::with_rows(
+        "SHOW FULL PROCESSLIST",
+        vec![
+            MockColumnDef::new("Id", ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty()),
+            MockColumnDef::new(
+                "User",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "Host",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "db",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "Command",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "Time",
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "State",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
+            MockColumnDef::new(
+                "Info",
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                ColumnFlags::empty(),
+            ),
         ],
-        rows: vec![vec![
+        vec![vec![
             MockCell::I64(7),
             MockCell::Null,
             MockCell::Null,
@@ -232,52 +186,7 @@ fn processlist_steps_with_signed_id_and_null_fields() -> Vec<MockQueryStep> {
             MockCell::Null,
             MockCell::Null,
         ]],
-        error: None,
-        affected_rows: None,
-    }]
-}
-
-#[cfg(not(coverage))]
-struct MockSession<'a> {
-    session_id: &'a str,
-    port: u16,
-    read_only: bool,
-}
-
-#[cfg(not(coverage))]
-fn register_mock_session(state: &AppState, session: MockSession<'_>) {
-    let MockSession {
-        session_id,
-        port,
-        read_only,
-    } = session;
-    let pool = crate::common::mock_session::mock_pool(port);
-
-    state.registry.insert(
-        session_id.to_string(),
-        RegistryEntry {
-            pool,
-            session_id: session_id.to_string(),
-            profile_id: "profile-processlist-test".to_string(),
-            status: ConnectionStatus::Connected,
-            server_version: "8.0.36-mock".to_string(),
-            cancellation_token: CancellationToken::new(),
-            connection_params: StoredConnectionParams {
-                profile_id: "profile-processlist-test".to_string(),
-                host: "127.0.0.1".to_string(),
-                port,
-                username: "root".to_string(),
-                has_password: false,
-                keychain_ref: None,
-                default_database: None,
-                ssl: SslSettings::default(),
-                connect_timeout_secs: 30,
-                keepalive_interval_secs: 60,
-                session_password: None,
-            },
-            read_only,
-        },
-    );
+    )]
 }
 
 #[cfg(not(coverage))]
@@ -322,9 +231,9 @@ async fn test_get_processlist_returns_rows_with_registered_mock_session() {
     register_mock_session(
         &state,
         MockSession {
-            session_id: "sess-processlist",
+            profile_id: PROCESSLIST_PROFILE_ID,
             port: server.port,
-            read_only: false,
+            ..MockSession::new("sess-processlist")
         },
     );
 
@@ -348,9 +257,9 @@ async fn test_get_processlist_handles_signed_ids_and_null_fields() {
     register_mock_session(
         &state,
         MockSession {
-            session_id: "sess-processlist-null",
+            profile_id: PROCESSLIST_PROFILE_ID,
             port: server.port,
-            read_only: false,
+            ..MockSession::new("sess-processlist-null")
         },
     );
 
@@ -416,9 +325,10 @@ async fn test_kill_queries_allows_read_only_registered_mock_session() {
     register_mock_session(
         &state,
         MockSession {
-            session_id: "sess-readonly",
+            profile_id: PROCESSLIST_PROFILE_ID,
             port: server.port,
             read_only: true,
+            ..MockSession::new("sess-readonly")
         },
     );
 
@@ -454,9 +364,9 @@ async fn test_kill_queries_uses_rds_stored_procedure() {
     register_mock_session(
         &state,
         MockSession {
-            session_id: "sess-rds",
+            profile_id: PROCESSLIST_PROFILE_ID,
             port: server.port,
-            read_only: false,
+            ..MockSession::new("sess-rds")
         },
     );
 
@@ -509,9 +419,9 @@ async fn test_kill_queries_returns_results_with_registered_mock_session() {
     register_mock_session(
         &state,
         MockSession {
-            session_id: "sess-kill",
+            profile_id: PROCESSLIST_PROFILE_ID,
             port: server.port,
-            read_only: false,
+            ..MockSession::new("sess-kill")
         },
     );
 
@@ -539,9 +449,9 @@ async fn test_kill_queries_returns_per_id_failures() {
     register_mock_session(
         &state,
         MockSession {
-            session_id: "sess-kill-error",
+            profile_id: PROCESSLIST_PROFILE_ID,
             port: server.port,
-            read_only: false,
+            ..MockSession::new("sess-kill-error")
         },
     );
 

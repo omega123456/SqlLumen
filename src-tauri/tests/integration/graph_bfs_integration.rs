@@ -2,22 +2,14 @@
 //! over FK adjacency edges.
 
 use rusqlite::Connection;
-use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::graph::bfs_related;
 use sqllumen_lib::schema_index::storage::{self, IndexedTableRef};
 use sqllumen_lib::schema_index::types::FkEdge;
 
-use crate::common;
-use crate::common::schema_index_chunks::{TestTableChunk, insert_table_chunk};
-
-const DIM: usize = 4;
-
-fn setup_db() -> Connection {
-    init_sqlite_vec();
-    let conn = common::test_db();
-    storage::create_vec_table(&conn, "conn-1", DIM).expect("create vec table");
-    conn
-}
+use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::schema_index_chunks::{
+    TEST_VECTOR_DIMENSION, TestTableChunk, insert_table_chunk, setup_vec_db,
+};
 
 struct SameDatabaseEdge<'a> {
     connection_id: &'a str,
@@ -55,8 +47,8 @@ fn insert_edge(conn: &Connection, link: SameDatabaseEdge<'_>) {
 
 #[test]
 fn bfs_3_table_chain_returns_hop_distances() {
-    let conn = setup_db();
-    let cid = "conn-1";
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
+    let cid = DEFAULT_CONNECTION_ID;
 
     // Chain: A -> B -> C
     for tbl in &["A", "B", "C"] {
@@ -103,17 +95,23 @@ fn bfs_3_table_chain_returns_hop_distances() {
     // Should find B at hop 1, C at hop 2
     assert_eq!(nodes.len(), 2);
 
-    let b = nodes.iter().find(|n| n.table_name == "B").expect("B found");
-    assert_eq!(b.hop, 1);
+    let node_b = nodes
+        .iter()
+        .find(|node| node.table_name == "B")
+        .expect("B found");
+    assert_eq!(node_b.hop, 1);
 
-    let c = nodes.iter().find(|n| n.table_name == "C").expect("C found");
-    assert_eq!(c.hop, 2);
+    let node_c = nodes
+        .iter()
+        .find(|node| node.table_name == "C")
+        .expect("C found");
+    assert_eq!(node_c.hop, 2);
 }
 
 #[test]
 fn bfs_respects_depth_limit() {
-    let conn = setup_db();
-    let cid = "conn-1";
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
+    let cid = DEFAULT_CONNECTION_ID;
 
     for tbl in &["A", "B", "C"] {
         insert_table_chunk(
@@ -163,8 +161,8 @@ fn bfs_respects_depth_limit() {
 
 #[test]
 fn bfs_respects_edge_budget() {
-    let conn = setup_db();
-    let cid = "conn-1";
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
+    let cid = DEFAULT_CONNECTION_ID;
 
     // Star: center -> A, center -> B, center -> C
     for tbl in &["center", "A", "B", "C"] {
@@ -223,8 +221,8 @@ fn bfs_respects_edge_budget() {
 
 #[test]
 fn bfs_handles_cycles() {
-    let conn = setup_db();
-    let cid = "conn-1";
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
+    let cid = DEFAULT_CONNECTION_ID;
 
     // Cycle: A -> B -> C -> A
     for tbl in &["A", "B", "C"] {
@@ -282,12 +280,12 @@ fn bfs_handles_cycles() {
 
 #[test]
 fn bfs_empty_seeds_returns_empty() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let nodes = bfs_related(
         &conn,
         &[],
         &sqllumen_lib::schema_index::graph::GraphWalk {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             depth: 2,
             edge_budget: 100,
         },
@@ -298,11 +296,11 @@ fn bfs_empty_seeds_returns_empty() {
 
 #[test]
 fn bfs_no_edges_returns_empty() {
-    let conn = setup_db();
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     insert_table_chunk(
         &conn,
         TestTableChunk {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             db_name: "db1",
             table_name: "lonely",
             embedding: vec![1.0, 0.0, 0.0, 0.0],
@@ -312,7 +310,7 @@ fn bfs_no_edges_returns_empty() {
         &conn,
         &[("db1".into(), "lonely".into())],
         &sqllumen_lib::schema_index::graph::GraphWalk {
-            connection_id: "conn-1",
+            connection_id: DEFAULT_CONNECTION_ID,
             depth: 2,
             edge_budget: 100,
         },
