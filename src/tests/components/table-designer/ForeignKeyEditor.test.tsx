@@ -7,6 +7,11 @@ import { ipc } from '../../ipc-mock'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { makeDesignerTabState, seedDesignerTab } from '../../helpers/table-designer-test-utils'
+import {
+  FOREIGN_KEY_EDITOR_CURRENT_SCHEMA,
+  FOREIGN_KEY_EDITOR_ORIGINAL_SCHEMA,
+} from './ForeignKeyEditor.fixtures'
 
 function foreignKeyNames() {
   return useTableDesignerStore
@@ -15,126 +20,16 @@ function foreignKeyNames() {
 }
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
-  return {
-    connectionId: TEST_CONNECTION_ID,
-    databaseName: 'app_db',
-    objectName: 'users',
-    mode: 'alter',
-    originalSchema: {
-      tableName: 'users',
-      columns: [
-        {
-          name: 'id',
-          type: 'INT',
-          length: '11',
-          nullable: false,
-          isPrimaryKey: true,
-          isAutoIncrement: true,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'id',
-        },
-        {
-          name: 'role_id',
-          type: 'INT',
-          length: '11',
-          nullable: false,
-          isPrimaryKey: false,
-          isAutoIncrement: false,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'role_id',
-        },
-      ],
-      indexes: [{ name: 'PRIMARY', indexType: 'PRIMARY', columns: ['id'] }],
-      foreignKeys: [],
-      properties: {
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_unicode_ci',
-        autoIncrement: null,
-        rowFormat: 'DEFAULT',
-        comment: '',
-      },
-    },
-    currentSchema: {
-      tableName: 'users',
-      columns: [
-        {
-          name: 'id',
-          type: 'INT',
-          length: '11',
-          nullable: false,
-          isPrimaryKey: true,
-          isAutoIncrement: true,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'id',
-        },
-        {
-          name: 'role_id',
-          type: 'INT',
-          length: '11',
-          nullable: false,
-          isPrimaryKey: false,
-          isAutoIncrement: false,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'role_id',
-        },
-      ],
-      indexes: [{ name: 'PRIMARY', indexType: 'PRIMARY', columns: ['id'] }],
-      foreignKeys: [
-        {
-          name: 'fk_users_role',
-          sourceColumn: 'role_id',
-          referencedDatabase: 'app_db',
-          referencedTable: 'roles',
-          referencedColumn: 'id',
-          onDelete: 'CASCADE',
-          onUpdate: 'RESTRICT',
-          isComposite: false,
-        },
-        {
-          name: 'fk_users_team_membership',
-          sourceColumn: 'role_id,team_id',
-          referencedDatabase: 'app_db',
-          referencedTable: 'teams',
-          referencedColumn: 'role_id,team_id',
-          onDelete: 'NO ACTION',
-          onUpdate: 'NO ACTION',
-          isComposite: true,
-        },
-      ],
-      properties: {
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_unicode_ci',
-        autoIncrement: null,
-        rowFormat: 'DEFAULT',
-        comment: '',
-      },
-    },
-    isDirty: false,
-    isLoading: false,
-    loadError: null,
-    ddl: '',
-    ddlWarnings: [],
-    isDdlLoading: false,
-    ddlError: null,
-    validationErrors: {},
-    pendingNavigationAction: null,
+  return makeDesignerTabState({
+    originalSchema: structuredClone(FOREIGN_KEY_EDITOR_ORIGINAL_SCHEMA),
+    currentSchema: structuredClone(FOREIGN_KEY_EDITOR_CURRENT_SCHEMA),
     selectedSubTab: 'fks',
     ...overrides,
-  }
+  })
 }
 
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
-  useTableDesignerStore.setState({
-    tabs: {
-      [TEST_TAB_ID]: makeTabState(overrides),
-    },
-  })
+  seedDesignerTab(makeTabState(overrides))
 }
 
 describe('ForeignKeyEditor', () => {

@@ -3,51 +3,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DdlPreviewTab } from '../../../components/table-designer/DdlPreviewTab'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
-import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
+import { makeDesignerTabState, seedDesignerTab } from '../../helpers/table-designer-test-utils'
 
 let writeClipboardTextSpy: ReturnType<typeof vi.spyOn>
 
+const USERS_TABLE_DDL =
+  "CREATE TABLE `users` (\n  `id` BIGINT NOT NULL AUTO_INCREMENT,\n  `name` VARCHAR(255) NOT NULL DEFAULT 'guest',\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
+
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
-  return {
-    connectionId: TEST_CONNECTION_ID,
-    databaseName: 'app_db',
-    objectName: 'users',
-    mode: 'alter',
-    originalSchema: null,
-    currentSchema: {
-      tableName: 'users',
-      columns: [],
-      indexes: [],
-      foreignKeys: [],
-      properties: {
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_unicode_ci',
-        autoIncrement: null,
-        rowFormat: 'DEFAULT',
-        comment: '',
-      },
-    },
-    isDirty: false,
-    isLoading: false,
-    loadError: null,
-    ddl: "CREATE TABLE `users` (\n  `id` BIGINT NOT NULL AUTO_INCREMENT,\n  `name` VARCHAR(255) NOT NULL DEFAULT 'guest',\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;",
-    ddlWarnings: [],
-    isDdlLoading: false,
-    ddlError: null,
-    validationErrors: {},
-    pendingNavigationAction: null,
+  return makeDesignerTabState({
     selectedSubTab: 'ddl',
+    ddl: USERS_TABLE_DDL,
     ...overrides,
-  }
+  })
 }
 
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
-  useTableDesignerStore.setState({
-    tabs: {
-      [TEST_TAB_ID]: makeTabState(overrides),
-    },
-  })
+  seedDesignerTab(makeTabState(overrides))
 }
 
 describe('DdlPreviewTab', () => {

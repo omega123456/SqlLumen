@@ -114,6 +114,15 @@ export function overrideNamedIpcCommands(
   )
 }
 
+export function overrideCommandsWithNullDefaults<TCommand extends string>(
+  commandNames: readonly TCommand[],
+  handlers: Partial<Record<TCommand, IpcHandler>>
+): void {
+  commandNames.forEach((commandName) =>
+    ipc.override(commandName, handlers[commandName] ?? (() => null))
+  )
+}
+
 function requestOfArgs(
   args: Record<string, unknown> | undefined
 ): Record<string, unknown> | undefined {

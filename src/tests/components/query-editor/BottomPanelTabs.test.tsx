@@ -14,6 +14,41 @@ const QUERY_TAB_ID = 'query-1'
 const TABLE_TAB_ID = 'table-1'
 const MIDDLE_MOUSE_BUTTON = 1
 
+function seedCombinedTabs() {
+  useQueryStore.setState({
+    tabs: {
+      [QUERY_TAB_ID]: makeTabState({
+        connectionId: TEST_CONNECTION_ID,
+        tabStatus: 'success',
+        results: [
+          resultWith({
+            resultStatus: 'success',
+            ...withRows([[1]]),
+            view: { slot: { columns: ID_INT_COLUMNS, totalRows: 1 } },
+          }),
+          resultWith({ resultStatus: 'error', errorMessage: 'broken' }),
+        ],
+        activeResultIndex: 0,
+        activeBottomPanelItem: { type: 'result' },
+      }),
+    },
+  })
+  useWorkspaceStore.setState({
+    tabsByConnection: {
+      [TEST_CONNECTION_ID]: [
+        queryTab(QUERY_TAB_ID, 'Query 1'),
+        tableTab(TABLE_TAB_ID, {
+          label: 'users',
+          databaseName: 'app',
+          objectName: 'users',
+          parentQueryTabId: QUERY_TAB_ID,
+        }),
+      ],
+    },
+    activeTabByConnection: { [TEST_CONNECTION_ID]: QUERY_TAB_ID },
+  })
+}
+
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
   resetWorkspaceStore()
@@ -22,39 +57,7 @@ beforeEach(() => {
 describe('BottomPanelTabs', () => {
   it('renders combined result and table-data tabs and activates them', async () => {
     const user = userEvent.setup()
-
-    useQueryStore.setState({
-      tabs: {
-        [QUERY_TAB_ID]: makeTabState({
-          connectionId: TEST_CONNECTION_ID,
-          tabStatus: 'success',
-          results: [
-            resultWith({
-              resultStatus: 'success',
-              ...withRows([[1]]),
-              view: { slot: { columns: ID_INT_COLUMNS, totalRows: 1 } },
-            }),
-            resultWith({ resultStatus: 'error', errorMessage: 'broken' }),
-          ],
-          activeResultIndex: 0,
-          activeBottomPanelItem: { type: 'result' },
-        }),
-      },
-    })
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        [TEST_CONNECTION_ID]: [
-          queryTab(QUERY_TAB_ID, 'Query 1'),
-          tableTab(TABLE_TAB_ID, {
-            label: 'users',
-            databaseName: 'app',
-            objectName: 'users',
-            parentQueryTabId: QUERY_TAB_ID,
-          }),
-        ],
-      },
-      activeTabByConnection: { [TEST_CONNECTION_ID]: QUERY_TAB_ID },
-    })
+    seedCombinedTabs()
 
     render(<BottomPanelTabs queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CaretLeftIcon, CaretRightIcon } from '@phosphor-icons/react'
 import { useElementSize } from '../../../hooks/use-element-size'
 import { joinClassNames } from '../../../lib/class-names'
@@ -12,7 +12,11 @@ import {
   scrollableViewportClassName,
   wrapperClassName,
 } from './tab-bar-classes'
-import type { UnderlineTabBarProps, UnderlineTabBarVariant } from './tab-bar-variants'
+import type {
+  UnderlineTabBarProps,
+  UnderlineTabBarVariant,
+  UnderlineTabRowHeight,
+} from './tab-bar-variants'
 
 const EDGE_CHIP_ICON_SIZE = 14
 
@@ -225,6 +229,46 @@ function EndChip({ hiddenCount, variant, onClick }: EdgeChipProps) {
   )
 }
 
+interface TabStripViewportProps {
+  viewportRef: RefObject<HTMLDivElement | null>
+  contentRef: RefObject<HTMLDivElement | null>
+  variant: UnderlineTabBarVariant
+  rowHeight: UnderlineTabRowHeight
+  overflowing: boolean
+  onScroll: () => void
+  children: ReactNode
+}
+
+function TabStripViewport({
+  viewportRef,
+  contentRef,
+  variant,
+  rowHeight,
+  overflowing,
+  onScroll,
+  children,
+}: TabStripViewportProps) {
+  const shapeOptions = { variant: variant, rowHeight: rowHeight }
+  const viewportOptions = { ...shapeOptions, overflowing: overflowing }
+  return (
+    <div
+      ref={viewportRef}
+      className={scrollableViewportClassName(viewportOptions)}
+      data-variant={variant}
+      data-testid="tab-strip-viewport"
+      onScroll={onScroll}
+    >
+      <div
+        ref={contentRef}
+        className={barContentClassName(shapeOptions)}
+        data-testid="tab-strip-content"
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export function ScrollableTabBar({
   children,
   className,
@@ -244,8 +288,6 @@ export function ScrollableTabBar({
   useVerticalWheelScrollsHorizontally(viewportRef)
 
   const hasHiddenStartTabs = overflowing && hidden.start > 0
-  const shapeOptions = { variant: variant, rowHeight: rowHeight }
-  const viewportOptions = { ...shapeOptions, overflowing: overflowing }
 
   return (
     <div
@@ -255,7 +297,11 @@ export function ScrollableTabBar({
       data-overflowing={dataFlag(overflowing)}
     >
       {prefix}
-      <div ref={areaRef} className="relative flex grow basis-0 min-w-0 items-stretch">
+      <div
+        ref={areaRef}
+        className="relative flex grow basis-0 min-w-0 items-stretch"
+        data-testid="tab-strip-area"
+      >
         {hasHiddenStartTabs ? (
           <StartChip
             hiddenCount={hidden.start}
@@ -263,16 +309,16 @@ export function ScrollableTabBar({
             onClick={() => scrollStrip(elements, scrollToStartTab)}
           />
         ) : null}
-        <div
-          ref={viewportRef}
-          className={scrollableViewportClassName(viewportOptions)}
-          data-variant={variant}
+        <TabStripViewport
+          viewportRef={viewportRef}
+          contentRef={contentRef}
+          variant={variant}
+          rowHeight={rowHeight}
+          overflowing={overflowing}
           onScroll={sync}
         >
-          <div ref={contentRef} className={barContentClassName(shapeOptions)}>
-            {children}
-          </div>
-        </div>
+          {children}
+        </TabStripViewport>
         {overflowing ? (
           <EndChip
             hiddenCount={hidden.end}

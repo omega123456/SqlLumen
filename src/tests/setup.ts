@@ -1,7 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import 'jest-canvas-mock'
 import { act, cleanup } from '@testing-library/react'
-import { useEffect } from 'react'
 import { afterEach, vi } from 'vitest'
 
 import { setupIpc } from './ipc-mock'
@@ -26,10 +25,6 @@ console.error = (...args: Parameters<typeof console.error>) => {
   }
   originalConsoleError.apply(console, args)
 }
-
-const VIEW_ZONE_ID_RADIX = 36
-const VIEW_ZONE_ID_SLICE_START = 2
-const VIEW_ZONE_ID_SLICE_END = 9
 
 type StderrCallback = (error?: Error | null) => void
 
@@ -227,139 +222,8 @@ vi.mock('remark-gfm', () => ({ default: () => {} }))
 vi.mock('rehype-highlight', () => ({ default: () => {} }))
 
 vi.mock('@monaco-editor/react', async () => {
-  const React = await import('react')
-  const { createFakeEditorScroll } = await import('./helpers/monaco-fakes')
-  return {
-    default: (props: Record<string, unknown>) => {
-      return React.createElement('textarea', {
-        'data-testid': 'monaco-editor',
-        value: (props.value as string) ?? '',
-        onChange: (event: { target: { value: string } }) => {
-          const handleChange = props.onChange as ((value: string | undefined) => void) | undefined
-          handleChange?.(event.target.value)
-        },
-      })
-    },
-    DiffEditor: (props: Record<string, unknown>) => {
-      const onMount = props.onMount as ((editor: unknown) => void) | undefined
-      const hostRef = React.useRef<HTMLDivElement | null>(null)
-      type MockModel = {
-        original: { getValue: () => string }
-        modified: { getValue: () => string }
-      } | null
-
-      type ViewZoneSpec = {
-        domNode: HTMLElement
-      }
-      type ViewZoneAccessor = {
-        addZone: (zone: ViewZoneSpec) => string
-        removeZone: (id: string) => void
-        layoutZone: ReturnType<typeof vi.fn>
-      }
-      type ViewZoneCallback = (accessor: ViewZoneAccessor) => void
-
-      const createViewZoneRunner = () => {
-        const zoneDomById = new Map<string, HTMLElement>()
-        return (callback: ViewZoneCallback) => {
-          const accessor: ViewZoneAccessor = {
-            addZone: (zone: ViewZoneSpec) => {
-              const idSuffix = Math.random()
-                .toString(VIEW_ZONE_ID_RADIX)
-                .slice(VIEW_ZONE_ID_SLICE_START, VIEW_ZONE_ID_SLICE_END)
-              const id = `mock-view-zone-${idSuffix}`
-              zoneDomById.set(id, zone.domNode)
-              const host = hostRef.current
-              if (host) {
-                host.appendChild(zone.domNode)
-              }
-              return id
-            },
-            removeZone: (id: string) => {
-              const node = zoneDomById.get(id)
-              node?.remove()
-              zoneDomById.delete(id)
-            },
-            layoutZone: vi.fn(),
-          }
-          callback(accessor)
-        }
-      }
-
-      const runOriginalViewZones = createViewZoneRunner()
-      const runModifiedViewZones = createViewZoneRunner()
-
-      const mockOriginalEditor = {
-        ...createFakeEditorScroll(),
-        changeViewZones: vi.fn((callback: ViewZoneCallback) => {
-          runOriginalViewZones(callback)
-        }),
-      }
-
-      const mockModifiedEditor = {
-        ...createFakeEditorScroll(),
-        addContentWidget: vi.fn((widget: { getDomNode: () => HTMLElement }) => {
-          const node = widget.getDomNode()
-          const host = hostRef.current
-          if (host) {
-            host.appendChild(node)
-          }
-        }),
-        removeContentWidget: vi.fn((widget: { getDomNode: () => HTMLElement }) => {
-          widget.getDomNode().remove()
-        }),
-        layoutContentWidget: vi.fn(),
-        changeViewZones: vi.fn((callback: ViewZoneCallback) => {
-          runModifiedViewZones(callback)
-        }),
-      }
-
-      type EditorRef = {
-        _model: MockModel
-        setModel: (model: MockModel) => void
-        onDidUpdateDiff: (listener: () => void) => { dispose: () => void }
-        getLineChanges: () => null
-        getOriginalEditor: () => typeof mockOriginalEditor
-        getModifiedEditor: () => typeof mockModifiedEditor
-      }
-
-      const editorRef = React.useRef<EditorRef | null>(null)
-
-      if (editorRef.current === null) {
-        const ref: EditorRef = {
-          _model: null,
-          setModel: (model: MockModel) => {
-            ref._model = model
-          },
-          onDidUpdateDiff: vi.fn(() => ({ dispose: vi.fn() })),
-          getLineChanges: vi.fn(() => null),
-          getOriginalEditor: vi.fn(() => mockOriginalEditor),
-          getModifiedEditor: vi.fn(() => mockModifiedEditor),
-        }
-
-        editorRef.current = ref
-      }
-
-      useEffect(() => {
-        if (onMount && editorRef.current) {
-          onMount(editorRef.current)
-        }
-      }, [onMount])
-
-      return React.createElement('div', {
-        ref: (element: HTMLDivElement | null) => {
-          hostRef.current = element
-        },
-        'data-testid': 'mock-diff-editor',
-        'data-original': (props.original as string) ?? '',
-        'data-modified': (props.modified as string) ?? '',
-      })
-    },
-    useMonaco: () => null,
-    loader: {
-      init: () => Promise.resolve(),
-      config: () => {},
-    },
-  }
+  const { createMonacoReactModuleMock } = await import('./helpers/monaco-setup-mock')
+  return createMonacoReactModuleMock()
 })
 
 // ---------------------------------------------------------------------------

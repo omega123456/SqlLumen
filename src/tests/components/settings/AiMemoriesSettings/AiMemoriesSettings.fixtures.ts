@@ -1,0 +1,150 @@
+import type { AiMemory } from '../../../../lib/ai-memory-commands'
+import type { ConnectionGroup } from '../../../../types/connection'
+import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+
+export const GLOBAL_MEMORY: AiMemory = {
+  id: 1,
+  scope: 'global',
+  connectionId: null,
+  groupId: null,
+  content: 'Always prefer CTEs over subqueries',
+  createdAt: 1745107200,
+  source: 'manual',
+}
+
+export const GROUP_MEMORY: AiMemory = {
+  id: 1,
+  scope: 'group',
+  connectionId: null,
+  groupId: 'grp-1',
+  content: 'All timestamps are UTC',
+  createdAt: 1745107200,
+  source: 'manual',
+}
+
+export const CONNECTION_MEMORY: AiMemory = {
+  id: 1,
+  scope: 'connection',
+  connectionId: TEST_CONNECTION_ID,
+  groupId: null,
+  content: 'Users table has soft deletes',
+  createdAt: 1745107200,
+  source: 'manual',
+}
+
+export const WORK_DBS_GROUP: ConnectionGroup = {
+  id: 'grp-1',
+  name: 'Work DBs',
+  parentId: null,
+  sortOrder: 0,
+  createdAt: '',
+  color: null,
+}
+
+export const WORK_GROUP: ConnectionGroup = {
+  id: 'grp-1',
+  name: 'Work',
+  parentId: null,
+  sortOrder: 0,
+  createdAt: '',
+  color: null,
+}
+
+export const BIG_GROUP: ConnectionGroup = {
+  id: 'grp-1',
+  name: 'Big Group',
+  parentId: null,
+  sortOrder: 0,
+  createdAt: '',
+  color: null,
+}
+
+export const SIX_GROUP_MEMORIES: AiMemory[] = Array.from({ length: 6 }, (_, memoryIndex) => ({
+  id: memoryIndex + 1,
+  scope: 'group',
+  connectionId: null,
+  groupId: 'grp-1',
+  content: `note ${memoryIndex}`,
+  createdAt: 1,
+  source: 'manual',
+}))
+
+export const SAVED_GLOBAL_MEMORY: AiMemory = {
+  id: 2,
+  scope: 'global',
+  connectionId: null,
+  groupId: null,
+  content: 'new note',
+  createdAt: 1745107200,
+  source: 'manual',
+}
+
+export const SAVED_NO_SESSION_MEMORY: AiMemory = {
+  id: 2,
+  scope: 'global',
+  connectionId: null,
+  groupId: null,
+  content: 'x',
+  createdAt: 1,
+  source: 'manual',
+}
+
+export const SAVED_CONNECTION_MEMORY: AiMemory = {
+  id: 5,
+  scope: 'connection',
+  connectionId: TEST_CONNECTION_ID,
+  groupId: null,
+  content: 'note',
+  createdAt: 1,
+  source: 'manual',
+}
+
+export const SAVED_UNGROUPED_MEMORY: AiMemory = {
+  id: 7,
+  scope: 'connection',
+  connectionId: TEST_CONNECTION_ID,
+  groupId: null,
+  content: 'x',
+  createdAt: 1,
+  source: 'manual',
+}
+
+export const MOVED_TO_CONNECTION_MEMORY: AiMemory = {
+  id: 99,
+  scope: 'connection',
+  connectionId: TEST_CONNECTION_ID,
+  groupId: null,
+  content: 'moved',
+  createdAt: 1,
+  source: 'manual',
+}
+
+export const MOVED_TO_SECOND_CONNECTION_MEMORY: AiMemory = {
+  id: 99,
+  scope: 'connection',
+  connectionId: 'conn-2',
+  groupId: null,
+  content: 'moved',
+  createdAt: 1,
+  source: 'manual',
+}
+
+export const MOVED_TO_GLOBAL_MEMORY: AiMemory = {
+  id: 99,
+  scope: 'global',
+  connectionId: null,
+  groupId: null,
+  content: 'moved',
+  createdAt: 1,
+  source: 'manual',
+}
+
+export const UNFOUND_MOVE_MEMORY: AiMemory = {
+  id: 1,
+  scope: 'global',
+  connectionId: null,
+  groupId: null,
+  content: '',
+  createdAt: 1,
+  source: 'manual',
+}

@@ -6,6 +6,7 @@ import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { ipc } from '../../ipc-mock'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { makeDesignerTabState, seedDesignerTab } from '../../helpers/table-designer-test-utils'
 
 const AUTO_INCREMENT_START = 42
 
@@ -23,46 +24,14 @@ async function waitForTablePropertiesEditorEffects() {
 }
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
-  return {
-    connectionId: TEST_CONNECTION_ID,
-    databaseName: 'app_db',
-    objectName: 'users',
-    mode: 'alter',
-    originalSchema: null,
-    currentSchema: {
-      tableName: 'users',
-      columns: [],
-      indexes: [],
-      foreignKeys: [],
-      properties: {
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_unicode_ci',
-        autoIncrement: null,
-        rowFormat: 'DEFAULT',
-        comment: '',
-      },
-    },
-    isDirty: false,
-    isLoading: false,
-    loadError: null,
-    ddl: '',
-    ddlWarnings: [],
-    isDdlLoading: false,
-    ddlError: null,
-    validationErrors: {},
-    pendingNavigationAction: null,
+  return makeDesignerTabState({
     selectedSubTab: 'properties',
     ...overrides,
-  }
+  })
 }
 
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
-  useTableDesignerStore.setState({
-    tabs: {
-      [TEST_TAB_ID]: makeTabState(overrides),
-    },
-  })
+  seedDesignerTab(makeTabState(overrides))
 }
 
 describe('TablePropertiesEditor', () => {

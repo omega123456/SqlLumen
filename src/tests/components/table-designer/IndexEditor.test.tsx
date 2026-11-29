@@ -4,137 +4,21 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { IndexEditor } from '../../../components/table-designer/IndexEditor'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
-import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
+import { makeDesignerTabState, seedDesignerTab } from '../../helpers/table-designer-test-utils'
+import { INDEX_EDITOR_CURRENT_SCHEMA, INDEX_EDITOR_ORIGINAL_SCHEMA } from './IndexEditor.fixtures'
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
-  return {
-    connectionId: TEST_CONNECTION_ID,
-    databaseName: 'app_db',
-    objectName: 'users',
-    mode: 'alter',
-    originalSchema: {
-      tableName: 'users',
-      columns: [
-        {
-          name: 'id',
-          type: 'INT',
-          length: '11',
-          nullable: false,
-          isPrimaryKey: true,
-          isAutoIncrement: true,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'id',
-        },
-        {
-          name: 'email',
-          type: 'VARCHAR',
-          length: '255',
-          nullable: false,
-          isPrimaryKey: false,
-          isAutoIncrement: false,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'email',
-        },
-        {
-          name: 'role_id',
-          type: 'INT',
-          length: '11',
-          nullable: true,
-          isPrimaryKey: false,
-          isAutoIncrement: false,
-          defaultValue: { tag: 'NULL_DEFAULT' },
-          comment: '',
-          originalName: 'role_id',
-        },
-      ],
-      indexes: [
-        { name: 'PRIMARY', indexType: 'PRIMARY', columns: ['id'] },
-        { name: 'idx_email', indexType: 'UNIQUE', columns: ['email'] },
-      ],
-      foreignKeys: [],
-      properties: {
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_unicode_ci',
-        autoIncrement: null,
-        rowFormat: 'DEFAULT',
-        comment: '',
-      },
-    },
-    currentSchema: {
-      tableName: 'users',
-      columns: [
-        {
-          name: 'id',
-          type: 'INT',
-          length: '11',
-          nullable: false,
-          isPrimaryKey: true,
-          isAutoIncrement: true,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'id',
-        },
-        {
-          name: 'email',
-          type: 'VARCHAR',
-          length: '255',
-          nullable: false,
-          isPrimaryKey: false,
-          isAutoIncrement: false,
-          defaultValue: { tag: 'NO_DEFAULT' },
-          comment: '',
-          originalName: 'email',
-        },
-        {
-          name: 'role_id',
-          type: 'INT',
-          length: '11',
-          nullable: true,
-          isPrimaryKey: false,
-          isAutoIncrement: false,
-          defaultValue: { tag: 'NULL_DEFAULT' },
-          comment: '',
-          originalName: 'role_id',
-        },
-      ],
-      indexes: [
-        { name: 'PRIMARY', indexType: 'PRIMARY', columns: ['id'] },
-        { name: 'idx_email', indexType: 'UNIQUE', columns: ['email'] },
-        { name: 'idx_role_id', indexType: 'INDEX', columns: ['role_id'] },
-      ],
-      foreignKeys: [],
-      properties: {
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_unicode_ci',
-        autoIncrement: null,
-        rowFormat: 'DEFAULT',
-        comment: '',
-      },
-    },
-    isDirty: false,
-    isLoading: false,
-    loadError: null,
-    ddl: '',
-    ddlWarnings: [],
-    isDdlLoading: false,
-    ddlError: null,
-    validationErrors: {},
-    pendingNavigationAction: null,
+  return makeDesignerTabState({
+    originalSchema: structuredClone(INDEX_EDITOR_ORIGINAL_SCHEMA),
+    currentSchema: structuredClone(INDEX_EDITOR_CURRENT_SCHEMA),
     selectedSubTab: 'indexes',
     ...overrides,
-  }
+  })
 }
 
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
-  useTableDesignerStore.setState({
-    tabs: {
-      [TEST_TAB_ID]: makeTabState(overrides),
-    },
-  })
+  seedDesignerTab(makeTabState(overrides))
 }
 
 describe('IndexEditor', () => {

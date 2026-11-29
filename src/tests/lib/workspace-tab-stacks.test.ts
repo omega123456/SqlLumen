@@ -12,59 +12,72 @@ import {
 import type { WorkspaceTab } from '../../types/schema'
 import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
-function makeTab(
-  tab: Partial<WorkspaceTab> & Pick<WorkspaceTab, 'id' | 'type' | 'label' | 'connectionId'>
-): WorkspaceTab {
-  switch (tab.type) {
-    case 'query-editor':
-      return { id: tab.id, type: 'query-editor', label: tab.label, connectionId: tab.connectionId }
-    case 'table-data':
-      return {
-        id: tab.id,
-        type: 'table-data',
-        label: tab.label,
-        connectionId: tab.connectionId,
-        databaseName: 'db',
-        objectName: tab.label,
-        objectType: 'table',
-        parentQueryTabId: 'parentQueryTabId' in tab ? tab.parentQueryTabId : undefined,
-      }
-    case 'table-designer':
-      return {
-        id: tab.id,
-        type: 'table-designer',
-        label: tab.label,
-        connectionId: tab.connectionId,
-        databaseName: 'db',
-        objectName: tab.label,
-        mode: 'alter',
-      }
-    case 'schema-info':
-      return {
-        id: tab.id,
-        type: 'schema-info',
-        label: tab.label,
-        connectionId: tab.connectionId,
-        databaseName: 'db',
-        objectName: tab.label,
-        objectType: 'table',
-      }
-    case 'object-editor':
-      return {
-        id: tab.id,
-        type: 'object-editor',
-        label: tab.label,
-        connectionId: tab.connectionId,
-        databaseName: 'db',
-        objectName: tab.label,
-        objectType: 'procedure',
-        mode: 'alter',
-      }
-    case 'history':
-      return { id: tab.id, type: 'history', label: tab.label, connectionId: tab.connectionId }
-    case 'processlist':
-      return { id: tab.id, type: 'processlist', label: tab.label, connectionId: tab.connectionId }
-  }
+type MakeTabInput = Partial<WorkspaceTab> &
+  Pick<WorkspaceTab, 'id' | 'type' | 'label' | 'connectionId'>
+
+type TabFactory = (tab: MakeTabInput) => WorkspaceTab
+
+const TAB_FACTORIES: Record<WorkspaceTab['type'], TabFactory> = {
+  'query-editor': (tab) => ({
+    id: tab.id,
+    type: 'query-editor',
+    label: tab.label,
+    connectionId: tab.connectionId,
+  }),
+  'table-data': (tab) => ({
+    id: tab.id,
+    type: 'table-data',
+    label: tab.label,
+    connectionId: tab.connectionId,
+    databaseName: 'db',
+    objectName: tab.label,
+    objectType: 'table',
+    parentQueryTabId: 'parentQueryTabId' in tab ? tab.parentQueryTabId : undefined,
+  }),
+  'table-designer': (tab) => ({
+    id: tab.id,
+    type: 'table-designer',
+    label: tab.label,
+    connectionId: tab.connectionId,
+    databaseName: 'db',
+    objectName: tab.label,
+    mode: 'alter',
+  }),
+  'schema-info': (tab) => ({
+    id: tab.id,
+    type: 'schema-info',
+    label: tab.label,
+    connectionId: tab.connectionId,
+    databaseName: 'db',
+    objectName: tab.label,
+    objectType: 'table',
+  }),
+  'object-editor': (tab) => ({
+    id: tab.id,
+    type: 'object-editor',
+    label: tab.label,
+    connectionId: tab.connectionId,
+    databaseName: 'db',
+    objectName: tab.label,
+    objectType: 'procedure',
+    mode: 'alter',
+  }),
+  history: (tab) => ({
+    id: tab.id,
+    type: 'history',
+    label: tab.label,
+    connectionId: tab.connectionId,
+  }),
+  processlist: (tab) => ({
+    id: tab.id,
+    type: 'processlist',
+    label: tab.label,
+    connectionId: tab.connectionId,
+  }),
+}
+
+function makeTab(tab: MakeTabInput): WorkspaceTab {
+  return TAB_FACTORIES[tab.type](tab)
 }
 
 describe('isScopedTableDataTab', () => {

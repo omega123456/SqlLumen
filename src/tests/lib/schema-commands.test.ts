@@ -20,6 +20,36 @@ import {
 import type { SchemaObjectRequest } from '../../lib/ipc/requests'
 import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
+const SAMPLE_COLUMNS = [
+  {
+    name: 'id',
+    dataType: 'int',
+    nullable: false,
+    columnKey: 'PRI',
+    defaultValue: null,
+    extra: 'auto_increment',
+    ordinalPosition: 1,
+  },
+]
+
+const SAMPLE_FOREIGN_KEYS = [
+  {
+    name: 'fk_orders_user',
+    columnName: 'user_id',
+    referencedDatabase: 'mydb',
+    referencedTable: 'users',
+    referencedColumn: 'id',
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+  },
+]
+
+const SAMPLE_DATABASE_DETAILS = {
+  name: 'mydb',
+  defaultCharacterSet: 'utf8mb4',
+  defaultCollation: 'utf8mb4_general_ci',
+}
+
 function expectCommandCall(commandName: string, args: Record<string, unknown>) {
   expect(ipc.calls(commandName)).toEqual([args])
 }
@@ -53,45 +83,20 @@ describe('schema commands', () => {
   })
 
   it('maps positional arguments to named payload fields and returns the responses', async () => {
-    const columns = [
-      {
-        name: 'id',
-        dataType: 'int',
-        nullable: false,
-        columnKey: 'PRI',
-        defaultValue: null,
-        extra: 'auto_increment',
-        ordinalPosition: 1,
-      },
-    ]
-    const foreignKeys = [
-      {
-        name: 'fk_orders_user',
-        columnName: 'user_id',
-        referencedDatabase: 'mydb',
-        referencedTable: 'users',
-        referencedColumn: 'id',
-        onDelete: 'CASCADE',
-        onUpdate: 'CASCADE',
-      },
-    ]
-    const databaseDetails = {
-      name: 'mydb',
-      defaultCharacterSet: 'utf8mb4',
-      defaultCollation: 'utf8mb4_general_ci',
-    }
     ipc.override('list_schema_objects', () => ['users', 'orders'])
-    ipc.override('list_columns', () => columns)
-    ipc.override('get_database_details', () => databaseDetails)
-    ipc.override('get_table_foreign_keys', () => foreignKeys)
+    ipc.override('list_columns', () => SAMPLE_COLUMNS)
+    ipc.override('get_database_details', () => SAMPLE_DATABASE_DETAILS)
+    ipc.override('get_table_foreign_keys', () => SAMPLE_FOREIGN_KEYS)
 
     expect(await listSchemaObjects(TEST_CONNECTION_ID, 'mydb', 'table')).toEqual([
       'users',
       'orders',
     ])
-    expect(await listColumns(TEST_CONNECTION_ID, 'mydb', 'users')).toEqual(columns)
-    expect(await getDatabaseDetails(TEST_CONNECTION_ID, 'mydb')).toEqual(databaseDetails)
-    expect(await getTableForeignKeys(TEST_CONNECTION_ID, 'mydb', 'orders')).toEqual(foreignKeys)
+    expect(await listColumns(TEST_CONNECTION_ID, 'mydb', 'users')).toEqual(SAMPLE_COLUMNS)
+    expect(await getDatabaseDetails(TEST_CONNECTION_ID, 'mydb')).toEqual(SAMPLE_DATABASE_DETAILS)
+    expect(await getTableForeignKeys(TEST_CONNECTION_ID, 'mydb', 'orders')).toEqual(
+      SAMPLE_FOREIGN_KEYS
+    )
     await dropDatabase(TEST_CONNECTION_ID, 'mydb')
     await renameDatabase(TEST_CONNECTION_ID, 'olddb', 'newdb')
     await dropTable(TEST_CONNECTION_ID, 'mydb', 'users')

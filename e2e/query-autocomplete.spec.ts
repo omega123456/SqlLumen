@@ -1,612 +1,144 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test } from '@playwright/test'
 import {
-  APP_READY_MS,
-  connectToSample,
-  deleteWindowGlobal,
-  POLL_INTERVALS_MS,
-  SAMPLE_DATABASE,
-  setWindowGlobal,
-  waitForApp,
-} from './helpers'
+  assertAliasAfterWhereCondition,
+  assertCteAliasColumns,
+  assertDerivedTableAliasColumns,
+  assertQualifiedEventsAliasColumns,
+  assertSuggestionRowBoxDisplay,
+  assertUpdateAliasColumns,
+  assertUsersAliasColumns,
+  assertWhereAfterConditionColumns,
+  assertWhereColumnsRankedAboveKeywords,
+  runWarmUpFlow,
+} from './query-autocomplete/aliases-and-ranking'
 import {
-  activePanel,
-  focusMonacoEditor,
-  monacoEditor,
-  openQueryEditorTab,
-  typeQuery,
-} from './query-editor-helpers'
-
-const EXPECTED_SUGGESTION_ROW_DISPLAY = 'block'
-const TEXT_CONTENT_READ_TIMEOUT_MS = 100
-
-function trackSqlParserConsoleErrors(page: Page) {
-  const errors: string[] = []
-
-  page.on('console', (msg) => {
-    if (msg.type() !== 'error') {
-      return
-    }
-
-    const text = msg.text()
-    if (text.includes('no viable alternative at input') || text.includes('extraneous input')) {
-      errors.push(text)
-    }
-  })
-
-  return errors
-}
-
-const MALFORMED_SCHEMA_METADATA = {
-  databases: ['valid_db', ''],
-  tables: {
-    valid_db: [
-      {
-        name: 'users',
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        rowCount: 42,
-        dataSize: 1024,
-      },
-      {
-        name: '   ',
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        rowCount: 0,
-        dataSize: 0,
-      },
-      null,
-    ],
-    '': [
-      {
-        name: '',
-        engine: 'InnoDB',
-        charset: 'utf8mb4',
-        rowCount: 0,
-        dataSize: 0,
-      },
-    ],
-  },
-  columns: {
-    'valid_db.users': [
-      { name: 'id', dataType: 'BIGINT' },
-      { name: 'email', dataType: 'VARCHAR' },
-      { name: '   ', dataType: 'VARCHAR' },
-      null,
-    ],
-    '.': [
-      { name: '', dataType: 'BIGINT' },
-      { name: '', dataType: 'VARCHAR' },
-    ],
-    'broken.container': null,
-  },
-  routines: {
-    valid_db: [{ name: 'get_users', routineType: 'FUNCTION' }],
-    '': [{ name: '', routineType: 'FUNCTION' }],
-    broken_container: null,
-  },
-}
-
-/**
- * Wait until the active result's first cell shows `expectedValue`. Result rows
- * are windowed (not kept in the query store), so read the cell through the
- * text view's DOM.
- */
-async function waitForActiveResultValue(page: Page, expectedValue: string) {
-  await activePanel(page).getByTestId('view-mode-text').click()
-  const firstRow = activePanel(page).getByTestId('text-view-row').first()
-  await expect
-    .poll(
-      async () =>
-        ((await firstRow.textContent({ timeout: TEXT_CONTENT_READ_TIMEOUT_MS })) ?? '').trim(),
-      {
-        timeout: APP_READY_MS,
-        intervals: POLL_INTERVALS_MS,
-      }
-    )
-    .toBe(expectedValue)
-}
-
-async function openAutocomplete(
-  page: Page,
-  expectedText?: string,
-  options: { allowNoWidget?: boolean } = {}
-) {
-  const suggestWidget = page.locator('.suggest-widget.visible')
-  await focusMonacoEditor(page)
-  await page.keyboard.press('Control+Space').catch(() => undefined)
-
-  const visible = await suggestWidget
-    .waitFor({ state: 'visible', timeout: APP_READY_MS })
-    .then(() => true)
-    .catch(() => false)
-
-  if (!visible) {
-    if (options.allowNoWidget) {
-      return null
-    }
-    await expect(suggestWidget).toBeVisible({ timeout: APP_READY_MS })
-  }
-
-  if (expectedText) {
-    await expect(suggestWidget).toContainText(expectedText, { timeout: APP_READY_MS })
-  }
-
-  return suggestWidget
-}
-
-async function selectDatabaseInObjectBrowser(page: Page, databaseName: string) {
-  await page.getByTestId('object-browser').getByRole('tree').getByText(databaseName).first().click()
-}
-
-async function injectMalformedSchemaMetadata(page: Page) {
-  await setWindowGlobal(page, '__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__', MALFORMED_SCHEMA_METADATA)
-}
-
-async function clearSchemaMetadataOverride(page: Page) {
-  if (page.isClosed()) {
-    return
-  }
-
-  try {
-    await deleteWindowGlobal(page, '__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__')
-  } catch {
-    // Context may have been destroyed by test timeout or navigation — non-fatal cleanup.
-  }
-}
-
-function expectAutocomplete(
-  suggestWidget: ReturnType<Page['locator']> | null
-): asserts suggestWidget is ReturnType<Page['locator']> {
-  expect(suggestWidget).not.toBeNull()
-}
+  assertBuiltInSqlFunctions,
+  assertCallSuggestsDatabasesAndProcedures,
+  assertInvalidTableDotDoesNotSuggestColumns,
+  assertMalformedSchemaMetadataIgnored,
+  assertNoLowercaseSqlSnippets,
+  assertSelectStarSuggestsClauseKeywords,
+  assertStatementAfterUnfinishedSuggestsKeywords,
+} from './query-autocomplete/clauses-and-resilience'
+import {
+  assertFromIgnoresConnectionDefaultDatabase,
+  assertFromRanksDatabasesAboveKeywords,
+  assertFromWithoutSelectedDatabase,
+  assertFromWithSelectedDatabaseRanksSchemaBeforeKeywords,
+  assertFromWithSelectedDatabaseScopesTables,
+  assertObjectBrowserDatabaseChangesSessionDatabase,
+} from './query-autocomplete/database-scoping'
 
 test.describe('Monaco SQL autocomplete', () => {
-  // The first test in this serial project absorbs the cold-start cost: Vite module
-  // transforms, V8 compilation of React/Monaco/data grid code, AND the autocomplete code paths
-  // (completion provider, suggestion widget rendering).  Each subsequent test gets a fresh
-  // page but reuses V8's compiled bytecode from the same browser instance.
   test('warm-up: full autocomplete flow to prime all browser caches', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-    await typeQuery(page, 'SELECT ')
-    // Trigger autocomplete to compile suggestion-related Monaco modules.
-    // We don't care whether it succeeds — just warming the code path.
-    await page.keyboard.press('Control+Space')
-    await page
-      .locator('.suggest-widget.visible')
-      .waitFor({ state: 'visible', timeout: APP_READY_MS })
-      .catch(() => {})
+    await runWarmUpFlow(page)
   })
 
   test('suggestion row contents render as a box so their padding applies', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-    await typeQuery(page, 'SELECT * FROM users t WHERE t.')
-
-    const suggestWidget = await openAutocomplete(page, 'email')
-    expectAutocomplete(suggestWidget)
-
-    const rowContents = suggestWidget.locator('.monaco-list-row > .contents').first()
-    await expect(rowContents).toHaveCSS('display', EXPECTED_SUGGESTION_ROW_DISPLAY)
+    await assertSuggestionRowBoxDisplay(page)
   })
 
-  // The alias-completion test runs first intentionally: the malformed-schema-metadata
-  // test is more expensive (extra metadata injection + console listener + cleanup) and
-  // benefits from a warm Vite/Chromium that a simpler test establishes.
   test('alias completion: FROM users t → t. suggests users columns', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM users t WHERE t.')
-
-    const suggestWidget = await openAutocomplete(page, 'email')
-    expectAutocomplete(suggestWidget)
-
-    // Verify the suggestions include column names from the users table
-    await expect(suggestWidget).toContainText('id')
-    await expect(suggestWidget).toContainText('email')
-    await expect(suggestWidget).toContainText('name')
+    await assertUsersAliasColumns(page)
   })
 
   test('alias completion: FROM analytics_db.events e → e. suggests events columns', async ({
     page,
   }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM analytics_db.events e WHERE e.')
-
-    const suggestWidget = await openAutocomplete(page, 'event_name')
-    expectAutocomplete(suggestWidget)
-
-    // Verify the suggestions include column names from analytics_db.events
-    await expect(suggestWidget).toContainText('event_name')
-    await expect(suggestWidget).toContainText('user_id')
-    await expect(suggestWidget).toContainText('created_at')
+    await assertQualifiedEventsAliasColumns(page)
   })
 
   test('context-aware ranking: WHERE clause → columns ranked above keywords', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    // Type a WHERE query — the space after WHERE triggers column context
-    await typeQuery(page, 'SELECT * FROM users WHERE ')
-
-    const suggestWidget = await openAutocomplete(page, 'email')
-    expectAutocomplete(suggestWidget)
-
-    // Get ordered list of suggestion labels from the widget rows.
-    // Monaco renders suggestions as role="option" elements with aria-label.
-    const optionLabels = await suggestWidget
-      .locator('.monaco-list-row')
-      .evaluateAll((rows) =>
-        rows.map((row) => row.getAttribute('aria-label') ?? row.textContent ?? '')
-      )
-
-    // Columns from users table in the mock: id, name, email, status, created_at
-    const columnNames = ['id', 'name', 'email', 'status', 'created_at']
-    const keywordNames = ['AND', 'OR', 'SELECT', 'FROM', 'WHERE', 'LIMIT', 'LIKE']
-
-    // Find the first column and first keyword positions in the list
-    const firstColumnIndex = optionLabels.findIndex((label) =>
-      columnNames.some((col) => label.toLowerCase().includes(col.toLowerCase()))
-    )
-    const firstKeywordIndex = optionLabels.findIndex((label) =>
-      keywordNames.some((kw) => label.toLowerCase().includes(kw.toLowerCase()))
-    )
-
-    // Columns should appear in the list
-    expect(firstColumnIndex).toBeGreaterThanOrEqual(0)
-
-    // If both columns and keywords are visible, columns should come first
-    if (firstKeywordIndex >= 0) {
-      expect(firstColumnIndex).toBeLessThan(firstKeywordIndex)
-    }
+    await assertWhereColumnsRankedAboveKeywords(page)
   })
 
   test('FROM without a selected database suggests databases but not random tables', async ({
     page,
   }) => {
-    const parserErrors = trackSqlParserConsoleErrors(page)
-
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM ')
-
-    const suggestWidget = await openAutocomplete(page, SAMPLE_DATABASE)
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText(SAMPLE_DATABASE)
-    await expect(suggestWidget).toContainText('analytics_db')
-    await expect(suggestWidget).not.toContainText('users')
-    await expect(suggestWidget).not.toContainText('orders')
-    await expect(suggestWidget).not.toContainText('events')
-
-    expect(parserErrors).toEqual([])
+    await assertFromWithoutSelectedDatabase(page)
   })
 
   test('FROM ranks databases above keywords when no database is selected', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM ')
-
-    const suggestWidget = await openAutocomplete(page, SAMPLE_DATABASE)
-    expectAutocomplete(suggestWidget)
-
-    const optionLabels = await suggestWidget
-      .locator('.monaco-list-row')
-      .evaluateAll((rows) =>
-        rows.map((row) => row.getAttribute('aria-label') ?? row.textContent ?? '')
-      )
-
-    const databaseNames = [SAMPLE_DATABASE, 'analytics_db', 'staging_db']
-    const keywordNames = ['SELECT', 'FROM', 'WHERE', 'ORDER', 'GROUP', 'LIMIT']
-
-    const firstDatabaseIndex = optionLabels.findIndex((label) =>
-      databaseNames.some((db) => label.toLowerCase().includes(db.toLowerCase()))
-    )
-    const firstKeywordIndex = optionLabels.findIndex((label) =>
-      keywordNames.some((kw) => label.toLowerCase().includes(kw.toLowerCase()))
-    )
-
-    expect(firstDatabaseIndex).toBeGreaterThanOrEqual(0)
-    expect(firstKeywordIndex).toBeGreaterThanOrEqual(0)
-    expect(firstDatabaseIndex).toBeLessThan(firstKeywordIndex)
+    await assertFromRanksDatabasesAboveKeywords(page)
   })
 
   test('FROM with a database selected scopes table suggestions to that database', async ({
     page,
   }) => {
-    await waitForApp(page)
-    await connectToSample(page)
-    await selectDatabaseInObjectBrowser(page, SAMPLE_DATABASE)
-    await page.getByTestId('new-query-tab-button').click()
-    await expect(activePanel(page).getByTestId('query-editor-tab')).toBeAttached({
-      timeout: APP_READY_MS,
-    })
-    await expect(monacoEditor(activePanel(page))).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-
-    await typeQuery(page, 'SELECT * FROM ')
-
-    const suggestWidget = await openAutocomplete(page, 'users')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('users')
-    await expect(suggestWidget).toContainText('orders')
-    await expect(suggestWidget).toContainText('products')
-    await expect(suggestWidget).not.toContainText('events')
+    await assertFromWithSelectedDatabaseScopesTables(page)
   })
 
   test('selecting a database in object browser changes the session database used for queries', async ({
     page,
   }) => {
-    await waitForApp(page)
-    await connectToSample(page)
-    await selectDatabaseInObjectBrowser(page, 'analytics_db')
-    await page.getByTestId('new-query-tab-button').click()
-    await expect(activePanel(page).getByTestId('query-editor-tab')).toBeAttached({
-      timeout: APP_READY_MS,
-    })
-    await expect(monacoEditor(activePanel(page))).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-
-    await typeQuery(page, 'SELECT DATABASE();')
-    await page.keyboard.press('F9')
-
-    await expect(activePanel(page).getByTestId('result-grid')).toBeAttached({
-      timeout: APP_READY_MS,
-    })
-    await waitForActiveResultValue(page, 'analytics_db')
+    await assertObjectBrowserDatabaseChangesSessionDatabase(page)
   })
 
   test('FROM with a selected database suggests databases and scoped tables before keywords', async ({
     page,
   }) => {
-    await waitForApp(page)
-    await connectToSample(page)
-    await selectDatabaseInObjectBrowser(page, 'analytics_db')
-    await page.getByTestId('new-query-tab-button').click()
-    await expect(activePanel(page).getByTestId('query-editor-tab')).toBeAttached({
-      timeout: APP_READY_MS,
-    })
-    await expect(monacoEditor(activePanel(page))).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-
-    await typeQuery(page, 'SELECT * FROM ')
-
-    const suggestWidget = await openAutocomplete(page, 'events')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('analytics_db')
-    await expect(suggestWidget).toContainText('events')
-
-    const optionLabels = await suggestWidget
-      .locator('.monaco-list-row')
-      .evaluateAll((rows) =>
-        rows.map((row) => row.getAttribute('aria-label') ?? row.textContent ?? '')
-      )
-
-    const firstSchemaIndex = optionLabels.findIndex((label) =>
-      ['analytics_db', 'events'].some((name) => label.toLowerCase().includes(name.toLowerCase()))
-    )
-    const firstKeywordIndex = optionLabels.findIndex((label) =>
-      ['lateral', 'select', 'from', 'where', 'order', 'group', 'limit'].some((kw) =>
-        label.toLowerCase().includes(kw)
-      )
-    )
-
-    expect(firstSchemaIndex).toBeGreaterThanOrEqual(0)
-    if (firstKeywordIndex >= 0) {
-      expect(firstSchemaIndex).toBeLessThan(firstKeywordIndex)
-    }
+    await assertFromWithSelectedDatabaseRanksSchemaBeforeKeywords(page)
   })
 
   test('FROM ignores connection default database when no object-browser database is selected', async ({
     page,
   }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM ')
-
-    const suggestWidget = await openAutocomplete(page, SAMPLE_DATABASE)
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText(SAMPLE_DATABASE)
-    await expect(suggestWidget).toContainText('analytics_db')
-    await expect(suggestWidget).toContainText('staging_db')
-    await expect(suggestWidget).not.toContainText('users')
-    await expect(suggestWidget).not.toContainText('orders')
-    await expect(suggestWidget).not.toContainText('products')
-    await expect(suggestWidget).not.toContainText('events')
+    await assertFromIgnoresConnectionDefaultDatabase(page)
   })
 
   test('invalid FROM table-dot syntax does not suggest columns', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM users.')
-
-    const suggestWidget = await openAutocomplete(page, undefined, { allowNoWidget: true })
-    if (suggestWidget) {
-      await expect(suggestWidget).not.toContainText('email')
-      await expect(suggestWidget).not.toContainText('created_at')
-    }
+    await assertInvalidTableDotDoesNotSuggestColumns(page)
   })
 
   test('autocomplete does not show lowercase SQL snippets', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'selec')
-
-    const suggestWidget = await openAutocomplete(page, 'SELECT')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('SELECT')
-    await expect(suggestWidget).not.toContainText('select-join')
-    await expect(suggestWidget).not.toContainText('select-order-by')
-    await expect(suggestWidget).not.toContainText('insert-into-select')
-    await expect(suggestWidget).not.toContainText('create-table-as-select')
+    await assertNoLowercaseSqlSnippets(page)
   })
 
   test('a statement after an unfinished one still suggests statement keywords', async ({
     page,
   }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(
-      page,
-      "-- note\n\nSELECT 1\n\nselect\n\nSELECT * FROM users u WHERE u.name = '';\n\nca"
-    )
-
-    const suggestWidget = await openAutocomplete(page, 'CALL')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('CALL')
+    await assertStatementAfterUnfinishedSuggestsKeywords(page)
   })
 
   test('autocomplete suggests built-in SQL functions in expression context', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT SL')
-
-    const suggestWidget = await openAutocomplete(page, 'SLEEP')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('SLEEP')
+    await assertBuiltInSqlFunctions(page)
   })
 
   test('CALL suggests database names and scoped procedures', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'CALL ')
-
-    const suggestWidget = await openAutocomplete(page, 'sp_get_orders')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText(SAMPLE_DATABASE)
-    await expect(suggestWidget).toContainText('analytics_db')
-    await expect(suggestWidget).toContainText('staging_db')
-    await expect(suggestWidget).toContainText('sp_get_orders')
-    await expect(suggestWidget).not.toContainText('fn_calculate_total')
+    await assertCallSuggestsDatabasesAndProcedures(page)
   })
 
   test('CTE alias: r. suggests the CTE select-list columns', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(
-      page,
-      'WITH recent AS (SELECT id, total FROM orders) SELECT * FROM recent r WHERE r.'
-    )
-
-    const suggestWidget = await openAutocomplete(page, 'total')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('id')
-    await expect(suggestWidget).not.toContainText('user_id')
+    await assertCteAliasColumns(page)
   })
 
   test('derived-table alias: d. suggests the subquery columns', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM (SELECT id, name AS full_name FROM users) d WHERE d.')
-
-    const suggestWidget = await openAutocomplete(page, 'full_name')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('id')
-    await expect(suggestWidget).not.toContainText('email')
+    await assertDerivedTableAliasColumns(page)
   })
 
   test('alias completion after an earlier WHERE condition suggests the aliased table columns', async ({
     page,
   }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM users t WHERE t.id = 1 AND t.')
-
-    const suggestWidget = await openAutocomplete(page, 'email')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('created_at')
-    await expect(suggestWidget).not.toContainText('total')
+    await assertAliasAfterWhereCondition(page)
   })
 
   test('UPDATE alias completion suggests the aliased table columns', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'UPDATE users t SET t.')
-
-    const suggestWidget = await openAutocomplete(page, 'email')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('created_at')
-    await expect(suggestWidget).not.toContainText('total')
+    await assertUpdateAliasColumns(page)
   })
 
   test('WHERE after a complete condition still suggests the FROM table columns', async ({
     page,
   }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * FROM users WHERE id = 1 AND ')
-
-    const suggestWidget = await openAutocomplete(page, 'email')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('created_at')
-    await expect(suggestWidget).not.toContainText('total')
+    await assertWhereAfterConditionColumns(page)
   })
 
   test('SELECT * suggests clause keywords instead of columns', async ({ page }) => {
-    await waitForApp(page)
-    await openQueryEditorTab(page)
-
-    await typeQuery(page, 'SELECT * ')
-
-    const suggestWidget = await openAutocomplete(page, 'FROM')
-    expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).not.toContainText('email')
-    await expect(suggestWidget).not.toContainText(SAMPLE_DATABASE)
+    await assertSelectStarSuggestsClauseKeywords(page)
   })
 
-  // This test runs last: it injects malformed metadata + attaches a console listener,
-  // making it the most expensive autocomplete test.  Running it after the simpler tests
-  // ensures Vite and Chromium are warm, so the 25s project timeout is not eaten by cold-start.
   test('autocomplete ignores malformed schema metadata instead of emitting invalid Monaco items', async ({
     page,
   }) => {
-    const invalidCompletionWarnings: string[] = []
-
-    page.on('console', (msg) => {
-      if (msg.type() !== 'warning') {
-        return
-      }
-
-      const text = msg.text()
-      if (text.includes('did IGNORE invalid completion item')) {
-        invalidCompletionWarnings.push(text)
-      }
-    })
-
-    try {
-      await waitForApp(page)
-
-      await injectMalformedSchemaMetadata(page)
-
-      await openQueryEditorTab(page)
-
-      await typeQuery(page, 'SELECT * FROM valid_db.')
-
-      const suggestWidget = await openAutocomplete(page, 'users')
-      expectAutocomplete(suggestWidget)
-      await expect(suggestWidget).toContainText('users')
-
-      expect(invalidCompletionWarnings).toEqual([])
-    } finally {
-      await clearSchemaMetadataOverride(page)
-    }
+    await assertMalformedSchemaMetadataIgnored(page)
   })
 })

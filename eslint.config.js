@@ -197,11 +197,11 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     rules: { 'max-depth': ['error', MAXIMUM_BLOCK_DEPTH] },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'local/test-function-length': FUNCTION_LENGTH_SETTING },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'max-lines': FILE_LENGTH_SETTING },
   },
   {

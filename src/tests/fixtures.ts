@@ -10,10 +10,12 @@
 
 import { getUnixTime } from 'date-fns'
 import {
+  DEFAULT_IPC_QUERY_FIXTURES,
+  type IpcHandler,
+} from './helpers/default-ipc-query-fixtures'
+import {
   COPY_TO_HOST_START_JOB_ID,
   DEFAULT_APP_INFO,
-  DEFAULT_PAGE_SIZE,
-  DEFAULT_ROW_CEILING,
   SQL_DUMP_JOB_ID,
   SQL_IMPORT_JOB_ID,
 } from './helpers/shared-ipc-fixtures'
@@ -21,11 +23,7 @@ import {
 const MOCK_UPDATER_BYTES_RID = 201
 const DEFAULT_EXPORTED_LOG_COUNT = 2
 
-export type IpcHandler = (args?: Record<string, unknown>, commandName?: string) => unknown
-
-function emptyFirstWindow() {
-  return { offset: 0, rows: [], baseIndices: [] }
-}
+export type { IpcHandler }
 
 // ---------------------------------------------------------------------------
 // Default fixture map
@@ -185,138 +183,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   truncate_table: () => undefined,
   rename_table: () => undefined,
 
-  // --- Query execution ---
-  execute_query: () => ({
-    queryId: 'mock-query-id-1',
-    columns: [],
-    totalRows: 0,
-    executionTimeMs: 5,
-    totalTimeMs: 5,
-    affectedRows: 0,
-    autoLimitApplied: false,
-    viewRowCount: 0,
-    viewVersion: 1,
-    truncated: false,
-    rowCeiling: DEFAULT_ROW_CEILING,
-    appliedRowLimit: null,
-    fullExportBlockedReason: null,
-    firstWindow: emptyFirstWindow(),
-  }),
-  execute_multi_query: () => ({ results: [] }),
-  execute_call_query: () => ({ results: [] }),
-  reexecute_single_result: () => ({
-    queryId: 'mock-reexec-1',
-    sourceSql: '',
-    columns: [],
-    totalRows: 0,
-    executionTimeMs: 5,
-    totalTimeMs: 5,
-    affectedRows: 0,
-    autoLimitApplied: false,
-    error: null,
-    reExecutable: true,
-    viewRowCount: 0,
-    viewVersion: 1,
-    truncated: false,
-    rowCeiling: DEFAULT_ROW_CEILING,
-    appliedRowLimit: null,
-    fullExportBlockedReason: null,
-    firstWindow: emptyFirstWindow(),
-  }),
-  // Windowed result delivery: the Rust cache owns rows; the webview fetches windows.
-  set_result_view: () => ({
-    viewVersion: 2,
-    viewRowCount: 0,
-    totalRows: 0,
-    firstWindow: emptyFirstWindow(),
-  }),
-  fetch_result_window: (args?: Record<string, unknown>) => ({
-    offset: typeof args?.offset === 'number' ? args.offset : 0,
-    rows: [],
-    baseIndices: [],
-    viewRowCount: 0,
-    viewVersion: typeof args?.viewVersion === 'number' ? args.viewVersion : 1,
-  }),
-  remove_result_rows: () => ({ viewVersion: 2, viewRowCount: 0, totalRows: 0 }),
-  append_result_row: () => ({
-    baseIndex: 0,
-    viewVersion: 2,
-    viewRowCount: 1,
-    totalRows: 1,
-    window: { offset: 0, rows: [[]], baseIndices: [0] },
-  }),
-  evict_results: () => undefined,
-  cancel_query: () => false,
-  select_database: () => undefined,
-  fetch_schema_metadata: () => ({
-    databases: [],
-    tables: {},
-    columns: {},
-    routines: {},
-  }),
-  fetch_schema_metadata_full: () => ({
-    databases: [],
-    tables: {},
-    views: {},
-    columns: {},
-    routines: {},
-    triggers: {},
-    foreignKeys: {},
-    indexes: {},
-  }),
-  read_file: () => '',
-  write_file: () => undefined,
-  analyze_query_for_edit: () => [],
-  update_result_cell: () => undefined,
-  touch_results: () => ({ status: 'available' }),
-
-  // --- Export ---
-  export_results: () => ({ bytesWritten: 0, rowsExported: 0 }),
-  start_result_export: () => 'mock-result-export-1',
-  start_run_export: () => ({
-    runId: 'run-1',
-    runFilePath: '/tmp/sqllumen/agent-runs/run-1/run.md',
-  }),
-  get_run_export_progress: () => null,
-  get_result_export_progress: () => ({
-    status: 'running',
-    rowsWritten: 0,
-    bytesWritten: 0,
-    elapsedMs: 0,
-    stoppedAtSheetLimit: false,
-    error: null,
-  }),
-  cancel_result_export: () => null,
-
-  // --- Table data browser/editor ---
-  fetch_table_data: () => ({
-    columns: [],
-    rows: [],
-    currentPage: 1,
-    pageSize: DEFAULT_PAGE_SIZE,
-    primaryKey: null,
-    executionTimeMs: 5,
-  }),
-  fetch_table_page: () => ({
-    queryId: 'mock-table-page-1',
-    columns: [],
-    primaryKey: null,
-    currentPage: 1,
-    pageSize: DEFAULT_PAGE_SIZE,
-    executionTimeMs: 5,
-    viewRowCount: 0,
-    viewVersion: 1,
-    totalRows: 0,
-    rowCeiling: DEFAULT_ROW_CEILING,
-    firstWindow: emptyFirstWindow(),
-  }),
-  update_table_row: () => undefined,
-  insert_table_row: () => [],
-  delete_table_row: () => undefined,
-  export_table_data: () => undefined,
-  fetch_blob_value: () => ({ base64: null, byteLength: 0, tooLarge: false }),
-  read_file_bytes: () => '',
-  write_file_bytes: () => undefined,
+  ...DEFAULT_IPC_QUERY_FIXTURES,
 
   // --- Table designer ---
   load_table_for_designer: () => ({

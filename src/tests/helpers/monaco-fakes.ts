@@ -15,6 +15,7 @@ const DEFAULT_SCROLL_LINE_HEIGHT_PX = 20
 const ALIAS_START_COLUMN_OFFSET = 2
 
 export const MONACO_KEY_CODES = {
+  F1: 59,
   F9: 78,
   F12: 81,
   KeyH: 38,
