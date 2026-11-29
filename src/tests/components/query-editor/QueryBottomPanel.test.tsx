@@ -1,74 +1,78 @@
-import React from 'react'
+import type { ComponentProps } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryBottomPanel } from '../../../components/query-editor/QueryBottomPanel'
 import { useQueryStore } from '../../../stores/query-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
+import type { TableDataTab } from '../../../types/schema'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { makeTabState, withRows } from '../../helpers/query-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { tableTab } from '../../helpers/workspace-tab-fixtures'
 import * as ResultPanelModule from '../../../components/query-editor/ResultPanel'
 import * as TableDataTabModule from '../../../components/table-data/TableDataTab'
 
-// Use vi.spyOn to install per-test mock implementations without vi.mock().
-// These stubs provide data-testid attributes the tests assert on.
+type ResultPanelProps = ComponentProps<typeof ResultPanelModule.ResultPanel>
+type TableDataTabProps = ComponentProps<typeof TableDataTabModule.TableDataTab>
+
+function scopedTableTab(id: string, tableName: string): TableDataTab {
+  return tableTab(id, {
+    label: tableName,
+    connectionId: TEST_CONNECTION_ID,
+    databaseName: 'app',
+    objectName: tableName,
+    parentQueryTabId: 'query-1',
+  })
+}
+
+function seedQueryBottomPanel(options: {
+  activeBottomPanelItem: { type: 'result' } | { type: 'table-data'; tabId: string }
+  scopedTabs: TableDataTab[]
+}) {
+  useQueryStore.setState({
+    tabs: {
+      'query-1': makeTabState({
+        connectionId: TEST_CONNECTION_ID,
+        status: 'success',
+        activeBottomPanelItem: options.activeBottomPanelItem,
+      }),
+    },
+  })
+  useWorkspaceStore.setState({
+    tabsByConnection: { [TEST_CONNECTION_ID]: options.scopedTabs },
+    activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
+  })
+}
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
   resetWorkspaceStore()
 
-  vi.spyOn(ResultPanelModule, 'ResultPanel').mockImplementation((props) => {
-    const p = props as unknown as Record<string, unknown>
-    return (
-      <div data-testid="result-panel-mock" data-hide-sub-tabs={String(p.hideSubTabs)}>
-        results:{String(p.isActive)}
-      </div>
-    ) as unknown as React.ReactElement
-  })
+  vi.spyOn(ResultPanelModule, 'ResultPanel').mockImplementation((props: ResultPanelProps) => (
+    <div data-testid="result-panel-mock" data-hide-sub-tabs={String(props.hideSubTabs)}>
+      results:{String(props.isActive)}
+    </div>
+  ))
 
-  vi.spyOn(TableDataTabModule, 'TableDataTab').mockImplementation(
-    (props) =>
-      (
-        <div
-          data-testid={`table-data-tab-mock-${props.tab.id}`}
-          data-render-mode={String(props.renderMode)}
-          data-active={String(props.isActive)}
-        >
-          {props.tab.label}
-        </div>
-      ) as unknown as React.ReactElement
-  )
+  vi.spyOn(TableDataTabModule, 'TableDataTab').mockImplementation((props: TableDataTabProps) => (
+    <div
+      data-testid={`table-data-tab-mock-${props.tab.id}`}
+      data-render-mode={String(props.renderMode)}
+      data-active={String(props.isActive)}
+    >
+      {props.tab.label}
+    </div>
+  ))
 })
 
 describe('QueryBottomPanel', () => {
   it('shows result content by default and hides scoped table panels', () => {
-    useQueryStore.setState({
-      tabs: {
-        'query-1': makeTabState({
-          connectionId: 'conn-1',
-          status: 'success',
-          activeBottomPanelItem: { type: 'result' },
-        }),
-      },
-    })
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'table-1',
-            type: 'table-data',
-            label: 'users',
-            connectionId: 'conn-1',
-            databaseName: 'app',
-            objectName: 'users',
-            objectType: 'table',
-            parentQueryTabId: 'query-1',
-          },
-        ],
-      },
-      activeTabByConnection: { 'conn-1': 'query-1' },
+    seedQueryBottomPanel({
+      activeBottomPanelItem: { type: 'result' },
+      scopedTabs: [scopedTableTab('table-1', 'users')],
     })
 
-    render(<QueryBottomPanel queryTabId="query-1" connectionId="conn-1" />)
+    render(<QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
 
     const resultTabPanel = screen.getByTestId('query-bottom-panel-results')
     expect(resultTabPanel).toHaveAttribute('id', 'result-tabpanel-query-1-0')
@@ -85,44 +89,14 @@ describe('QueryBottomPanel', () => {
   })
 
   it('shows bottom-panel table content and resets to results when scoped tab disappears', async () => {
-    useQueryStore.setState({
-      tabs: {
-        'query-1': makeTabState({
-          connectionId: 'conn-1',
-          status: 'success',
-          activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
-        }),
-      },
-    })
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'table-1',
-            type: 'table-data',
-            label: 'users',
-            connectionId: 'conn-1',
-            databaseName: 'app',
-            objectName: 'users',
-            objectType: 'table',
-            parentQueryTabId: 'query-1',
-          },
-          {
-            id: 'table-2',
-            type: 'table-data',
-            label: 'orders',
-            connectionId: 'conn-1',
-            databaseName: 'app',
-            objectName: 'orders',
-            objectType: 'table',
-            parentQueryTabId: 'query-1',
-          },
-        ],
-      },
-      activeTabByConnection: { 'conn-1': 'query-1' },
+    seedQueryBottomPanel({
+      activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
+      scopedTabs: [scopedTableTab('table-1', 'users'), scopedTableTab('table-2', 'orders')],
     })
 
-    const { rerender } = render(<QueryBottomPanel queryTabId="query-1" connectionId="conn-1" />)
+    const { rerender } = render(
+      <QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />
+    )
 
     expect(screen.getByTestId('query-bottom-panel-results')).toHaveAttribute('hidden')
     expect(screen.getByTestId('query-bottom-panel-results')).not.toBeVisible()
@@ -136,21 +110,10 @@ describe('QueryBottomPanel', () => {
     act(() => {
       useWorkspaceStore.setState({
         tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'table-2',
-              type: 'table-data',
-              label: 'orders',
-              connectionId: 'conn-1',
-              databaseName: 'app',
-              objectName: 'orders',
-              objectType: 'table',
-              parentQueryTabId: 'query-1',
-            },
-          ],
+          [TEST_CONNECTION_ID]: [scopedTableTab('table-2', 'orders')],
         },
       })
-      rerender(<QueryBottomPanel queryTabId="query-1" connectionId="conn-1" />)
+      rerender(<QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
     })
 
     await waitFor(() => {
@@ -161,44 +124,12 @@ describe('QueryBottomPanel', () => {
   })
 
   it('keeps inactive scoped table-data tabs mounted while the query tab is active', () => {
-    useQueryStore.setState({
-      tabs: {
-        'query-1': makeTabState({
-          connectionId: 'conn-1',
-          status: 'success',
-          activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
-        }),
-      },
-    })
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'table-1',
-            type: 'table-data',
-            label: 'users',
-            connectionId: 'conn-1',
-            databaseName: 'app',
-            objectName: 'users',
-            objectType: 'table',
-            parentQueryTabId: 'query-1',
-          },
-          {
-            id: 'table-2',
-            type: 'table-data',
-            label: 'orders',
-            connectionId: 'conn-1',
-            databaseName: 'app',
-            objectName: 'orders',
-            objectType: 'table',
-            parentQueryTabId: 'query-1',
-          },
-        ],
-      },
-      activeTabByConnection: { 'conn-1': 'query-1' },
+    seedQueryBottomPanel({
+      activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
+      scopedTabs: [scopedTableTab('table-1', 'users'), scopedTableTab('table-2', 'orders')],
     })
 
-    render(<QueryBottomPanel queryTabId="query-1" connectionId="conn-1" />)
+    render(<QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('query-bottom-panel-table-table-1')).not.toHaveAttribute('hidden')
     expect(screen.getByTestId('query-bottom-panel-table-table-1')).toBeVisible()
@@ -215,7 +146,7 @@ describe('QueryBottomPanel', () => {
     useQueryStore.setState({
       tabs: {
         'query-1': makeTabState({
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           status: 'success',
           activeResultIndex: 1,
           activeBottomPanelItem: { type: 'result' },
@@ -227,11 +158,11 @@ describe('QueryBottomPanel', () => {
       },
     })
     useWorkspaceStore.setState({
-      tabsByConnection: { 'conn-1': [] },
-      activeTabByConnection: { 'conn-1': 'query-1' },
+      tabsByConnection: { [TEST_CONNECTION_ID]: [] },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
     })
 
-    render(<QueryBottomPanel queryTabId="query-1" connectionId="conn-1" />)
+    render(<QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
 
     const resultPanels = screen.getAllByRole('tabpanel', { hidden: true })
     expect(resultPanels).toHaveLength(2)
@@ -245,34 +176,14 @@ describe('QueryBottomPanel', () => {
   })
 
   it('does not keep scoped table-data content mounted for inactive query tabs', () => {
-    useQueryStore.setState({
-      tabs: {
-        'query-1': makeTabState({
-          connectionId: 'conn-1',
-          status: 'success',
-          activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
-        }),
-      },
-    })
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'table-1',
-            type: 'table-data',
-            label: 'users',
-            connectionId: 'conn-1',
-            databaseName: 'app',
-            objectName: 'users',
-            objectType: 'table',
-            parentQueryTabId: 'query-1',
-          },
-        ],
-      },
-      activeTabByConnection: { 'conn-1': 'query-1' },
+    seedQueryBottomPanel({
+      activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
+      scopedTabs: [scopedTableTab('table-1', 'users')],
     })
 
-    render(<QueryBottomPanel queryTabId="query-1" connectionId="conn-1" isActive={false} />)
+    render(
+      <QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} isActive={false} />
+    )
 
     expect(screen.getByTestId('query-bottom-panel-table-table-1')).toHaveAttribute('hidden')
     expect(screen.queryByTestId('table-data-tab-mock-table-1')).not.toBeInTheDocument()

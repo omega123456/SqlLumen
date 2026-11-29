@@ -6,44 +6,28 @@ import {
   APP_READY_MS,
   connectToSample,
   currentTheme,
+  mergeWindowStoreState,
+  openWorkspaceTab,
+  readActiveTabId,
+  readWindowStore,
+  SAMPLE_DATABASE,
+  SAMPLE_SESSION_ID,
   waitForApp,
 } from './helpers'
-
-const SAMPLE_SESSION_ID = 'session-playwright-1'
-
-function activePanel(page: Page) {
-  return page.locator('[data-testid="workspace-panel"][data-active="true"]')
-}
+import { activePanel } from './query-editor-helpers'
 
 async function openQueryTab(page: Page) {
   await page.getByTestId('new-query-tab-button').click()
-  return activeTabId(page)
-}
-
-async function activeTabId(page: Page) {
-  return page.evaluate((sessionId) => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        activeTabByConnection: Record<string, string | null>
-      }
-    }
-
-    return store.getState().activeTabByConnection[sessionId]
-  }, SAMPLE_SESSION_ID)
+  return readActiveTabId(page)
 }
 
 async function workspaceQueryTabOrder(page: Page) {
-  return page.evaluate((sessionId) => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        tabsByConnection: Record<string, Array<{ id: string; type: string; label: string }>>
-      }
-    }
-
-    return (store.getState().tabsByConnection[sessionId] ?? [])
-      .filter((tab) => tab.type === 'query-editor')
-      .map((tab) => tab.label)
-  }, SAMPLE_SESSION_ID)
+  const workspace = await readWindowStore<{
+    tabsByConnection: Record<string, Array<{ id: string; type: string; label: string }>>
+  }>(page, '__workspaceStore__')
+  return (workspace.tabsByConnection[SAMPLE_SESSION_ID] ?? [])
+    .filter((tab) => tab.type === 'query-editor')
+    .map((tab) => tab.label)
 }
 
 async function renderedWorkspaceQueryTabOrder(page: Page) {
@@ -57,46 +41,33 @@ async function renderedWorkspaceQueryTabOrder(page: Page) {
 }
 
 async function openSecondConnectionSession(page: Page) {
-  await page.evaluate(() => {
-    const useConnectionStore = (window as unknown as Record<string, unknown>)
-      .__connectionStore__ as {
-      setState: (
-        fn: (state: {
-          activeConnections: Record<
-            string,
-            { id: string; profile: Record<string, unknown>; status: string; serverVersion: string }
-          >
-          activeConnectionOrder: string[]
-        }) => Record<string, unknown>
-      ) => void
-    }
+  const stagingProfile = {
+    id: 'conn-playwright-2',
+    name: 'Staging MySQL',
+    host: '10.0.0.5',
+    port: 3307,
+    username: 'staging',
+    hasPassword: true,
+    defaultDatabase: null,
+    sslMode: 'disabled',
+    lastConnectedAt: null,
+    sslCaPath: null,
+    sslCertPath: null,
+    sslKeyPath: null,
+    color: '#d97706',
+    groupId: null,
+    readOnly: false,
+    sortOrder: 1,
+    connectTimeoutSecs: 10,
+    keepaliveIntervalSecs: 60,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+  }
 
-    const stagingProfile = {
-      id: 'conn-playwright-2',
-      name: 'Staging MySQL',
-      host: '10.0.0.5',
-      port: 3307,
-      username: 'staging',
-      hasPassword: true,
-      defaultDatabase: null,
-      sslMode: 'disabled',
-      lastConnectedAt: null,
-      sslCaPath: null,
-      sslCertPath: null,
-      sslKeyPath: null,
-      color: '#d97706',
-      groupId: null,
-      readOnly: false,
-      sortOrder: 1,
-      connectTimeoutSecs: 10,
-      keepaliveIntervalSecs: 60,
-      createdAt: '2025-01-01T00:00:00.000Z',
-      updatedAt: '2025-01-01T00:00:00.000Z',
-    }
-
-    useConnectionStore.setState((state) => ({
+  await mergeWindowStoreState(page, {
+    storeName: '__connectionStore__',
+    mergeRecords: {
       activeConnections: {
-        ...state.activeConnections,
         'session-playwright-2': {
           id: 'session-playwright-2',
           profile: stagingProfile,
@@ -104,8 +75,10 @@ async function openSecondConnectionSession(page: Page) {
           serverVersion: '8.0.33-mock',
         },
       },
-      activeConnectionOrder: ['session-playwright-1', 'session-playwright-2'],
-    }))
+    },
+    patch: {
+      activeConnectionOrder: [SAMPLE_SESSION_ID, 'session-playwright-2'],
+    },
   })
 
   await expect(page.getByTestId('connection-session-tab-session-playwright-2')).toBeVisible({
@@ -146,7 +119,7 @@ test.describe('Tab interactions', () => {
   test('moves workspace query tabs with context menu actions', async ({ page }) => {
     await connectToSample(page)
     // A new connection starts with one blank, active query tab
-    const firstQueryTabId = await activeTabId(page)
+    const firstQueryTabId = await readActiveTabId(page)
     const secondQueryTabId = await openQueryTab(page)
     await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
       timeout: APP_READY_MS,
@@ -186,7 +159,7 @@ test.describe('Tab interactions', () => {
     await connectToSample(page)
     await openSecondConnectionSession(page)
 
-    const firstTab = page.getByTestId('connection-session-tab-session-playwright-1')
+    const firstTab = page.getByTestId(`connection-session-tab-${SAMPLE_SESSION_ID}`)
     const secondTab = page.getByTestId('connection-session-tab-session-playwright-2')
     await expect(firstTab).toBeVisible({ timeout: APP_READY_MS })
     await expect(secondTab).toBeVisible({ timeout: APP_READY_MS })
@@ -221,19 +194,14 @@ test.describe('Tab interactions', () => {
     await connectToSample(page)
     const queryTabId = await openQueryTab(page)
     await openSecondConnectionSession(page)
-    await page.evaluate((sessionId) => {
-      const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => { openTab: (tab: Record<string, unknown>) => void }
-      }
-      store.getState().openTab({
-        type: 'schema-info',
-        label: 'users',
-        connectionId: sessionId,
-        databaseName: 'ecommerce_db',
-        objectName: 'users',
-        objectType: 'table',
-      })
-    }, SAMPLE_SESSION_ID)
+    await openWorkspaceTab(page, {
+      type: 'schema-info',
+      label: 'users',
+      connectionId: SAMPLE_SESSION_ID,
+      databaseName: SAMPLE_DATABASE,
+      objectName: 'users',
+      objectType: 'table',
+    })
 
     const members = activeWorkspaceTabMembers(page)
     await expect(activeGroupRailItem(page, 'schema')).toHaveAttribute('aria-selected', 'true')
@@ -279,21 +247,16 @@ test.describe('Tab interactions', () => {
     // The long tab fits the strip but not the strip minus the 52px start chip, so
     // scrollIntoView('nearest') alone would leave it in place. 585px leaves the strip about 370px
     // beside the sidebar, the group rail and the + button.
-    await page.evaluate((sessionId) => {
-      const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => { openTab: (tab: Record<string, unknown>) => void }
-      }
-      for (const name of ['a1', 'a2', 'a3', 'forest_finance_import_results', 'b1', 'b2']) {
-        store.getState().openTab({
-          type: 'schema-info',
-          label: name,
-          connectionId: sessionId,
-          databaseName: 'ecommerce_db',
-          objectName: name,
-          objectType: 'table',
-        })
-      }
-    }, SAMPLE_SESSION_ID)
+    for (const name of ['a1', 'a2', 'a3', 'forest_finance_import_results', 'b1', 'b2']) {
+      await openWorkspaceTab(page, {
+        type: 'schema-info',
+        label: name,
+        connectionId: SAMPLE_SESSION_ID,
+        databaseName: SAMPLE_DATABASE,
+        objectName: name,
+        objectType: 'table',
+      })
+    }
 
     const members = activeWorkspaceTabMembers(page)
     await members.getByText('forest_finance_import_results').click()

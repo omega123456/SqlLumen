@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { dispatchAuxClick } from '../../helpers/dispatch-aux-click'
 import userEvent from '@testing-library/user-event'
 import { UnderlineTabBar, UnderlineTab } from '../../../components/common/UnderlineTabs'
+import { defineScrollMetric, domRect } from '../../helpers/dom-test-utils'
 
 describe('UnderlineTabs', () => {
   it('renders simple tab and toggles data-active', () => {
@@ -268,7 +269,7 @@ describe('UnderlineTabs', () => {
       })
 
     const rect = (left: number, width: number) =>
-      ({ left, right: left + width, width, top: 0, bottom: 32, height: 32 }) as DOMRect
+      domRect({ left: left, width: width, top: 0, height: 32 })
 
     function renderBar(count: number, wrapTabs = false, widths?: number[]) {
       const tabWidths = widths ?? Array.from({ length: count }, () => TAB_WIDTH)
@@ -288,11 +289,12 @@ describe('UnderlineTabs', () => {
       const viewport = content.parentElement!
       const area = viewport.parentElement!
       vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(rect(0, VIEWPORT_WIDTH))
-      Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: VIEWPORT_WIDTH })
-      Object.defineProperty(viewport, 'scrollWidth', {
-        configurable: true,
-        value: tabWidths.reduce((a, b) => a + b, 0),
-      })
+      defineScrollMetric(viewport, 'clientWidth', VIEWPORT_WIDTH)
+      defineScrollMetric(
+        viewport,
+        'scrollWidth',
+        tabWidths.reduce((a, b) => a + b, 0)
+      )
       Array.from({ length: count }, (_, i) =>
         screen.getByRole('button', { name: `Tab ${i + 1}` })
       ).forEach((tab, i) => {

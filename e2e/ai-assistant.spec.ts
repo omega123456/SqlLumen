@@ -1,43 +1,17 @@
 import { test, expect, type Page } from '@playwright/test'
-import { APP_READY_MS, connectToSample, waitForApp } from './helpers'
+import {
+  APP_READY_MS,
+  deleteWindowGlobal,
+  enableAiViaStore,
+  readWindowStore,
+  setWindowGlobal,
+  waitForApp,
+} from './helpers'
+import { openQueryEditorTab } from './query-editor-helpers'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Enable AI via the settings store so the workspace AI rail appears. */
-async function enableAiViaStore(page: Page) {
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__settingsStore__ as {
-      setState: (
-        updater: (state: {
-          settings: Record<string, string>
-          pendingChanges: Record<string, string>
-        }) => Record<string, unknown>
-      ) => void
-    }
-    store.setState((state) => ({
-      settings: {
-        ...state.settings,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-        'ai.model': 'llama3',
-        'ai.embeddingModel': 'nomic-embed-text',
-      },
-      pendingChanges: {},
-    }))
-  })
-}
-
-/** Open a query editor tab and wait for it to be ready. */
-async function openQueryEditorTab(page: Page) {
-  // A new connection opens with one blank, active query tab
-  await connectToSample(page)
-  await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-  await expect(activePanel(page).getByTestId('editor-toolbar')).toBeVisible()
-}
 
 /** Open the AI panel via the workspace rail button. Requires AI to be enabled. */
 async function openAiPanel(page: Page) {
@@ -45,10 +19,6 @@ async function openAiPanel(page: Page) {
   await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
   await page.getByTestId('ai-sidebar-expand').click()
   await expect(aiPanel(page)).toBeVisible({ timeout: APP_READY_MS })
-}
-
-function activePanel(page: Page) {
-  return page.locator('[data-testid="workspace-panel"][data-active="true"]')
 }
 
 function aiPanel(page: Page) {
@@ -162,15 +132,14 @@ test.describe('AI Assistant', () => {
     // When closed, the chat column unmounts. Verify via the AI store state.
     await expect
       .poll(
-        async () =>
-          page.evaluate(() => {
-            const store = (window as unknown as Record<string, unknown>).__aiStore__ as {
-              getState: () => { tabs: Record<string, { isPanelOpen: boolean }> }
-            }
-            const tabs = store.getState().tabs
-            const tabIds = Object.keys(tabs)
-            return tabIds.length > 0 ? tabs[tabIds[0]].isPanelOpen : undefined
-          }),
+        async () => {
+          const aiState = await readWindowStore<{ tabs: Record<string, { isPanelOpen: boolean }> }>(
+            page,
+            '__aiStore__'
+          )
+          const tabIds = Object.keys(aiState.tabs)
+          return tabIds.length > 0 ? aiState.tabs[tabIds[0]].isPanelOpen : undefined
+        },
         { timeout: APP_READY_MS }
       )
       .toBe(false)
@@ -210,9 +179,7 @@ test.describe('AI Assistant', () => {
     await openAiPanel(page)
 
     // Enable the AI error simulation flag
-    await page.evaluate(() => {
-      ;(window as unknown as Record<string, unknown>).__mockAiError__ = true
-    })
+    await setWindowGlobal(page, '__mockAiError__', true)
 
     // Send a message — should trigger error path
     const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
@@ -226,9 +193,7 @@ test.describe('AI Assistant', () => {
     await expect(aiPanel(page).getByTestId('ai-error-banner')).toContainText('Connection refused')
 
     // Clean up
-    await page.evaluate(() => {
-      delete (window as unknown as Record<string, unknown>).__mockAiError__
-    })
+    await deleteWindowGlobal(page, '__mockAiError__')
   })
 
   test('Thinking block — AI response with reasoning shows ThinkingBlock', async ({ page }) => {
@@ -236,9 +201,7 @@ test.describe('AI Assistant', () => {
     await openAiPanel(page)
 
     // Enable thinking mock
-    await page.evaluate(() => {
-      ;(window as unknown as Record<string, unknown>).__mockAiThinking__ = true
-    })
+    await setWindowGlobal(page, '__mockAiThinking__', true)
 
     // Send a message
     const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
@@ -258,9 +221,7 @@ test.describe('AI Assistant', () => {
     await expect(aiPanel(page).getByTestId('thinking-block-header')).toContainText('Reasoning')
 
     // Clean up
-    await page.evaluate(() => {
-      delete (window as unknown as Record<string, unknown>).__mockAiThinking__
-    })
+    await deleteWindowGlobal(page, '__mockAiThinking__')
   })
 
   test('Schema retrieval — DDL contains approximate rows and table comment', async ({ page }) => {

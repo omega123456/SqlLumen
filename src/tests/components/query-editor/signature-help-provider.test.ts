@@ -1,54 +1,39 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as monaco from 'monaco-editor'
 
-// Use vi.spyOn to install per-test mock implementations without vi.mock().
-// All dependencies (routine-parameter-cache, schema-metadata-cache, schema-cache-bootstrap,
-// completion-service) are only called at runtime inside provideSignatureHelp, not at import
-// time — so vi.spyOn in beforeEach is sufficient.
-
 import * as RoutineParameterCacheModule from '../../../components/query-editor/routine-parameter-cache'
 import * as SchemaMetadataCacheModule from '../../../components/query-editor/schema-metadata-cache'
 import * as SchemaCacheBootstrapModule from '../../../lib/schema-cache-bootstrap'
 import * as CompletionServiceModule from '../../../components/query-editor/completion-service'
 import * as ConnectionStoreModule from '../../../stores/connection-store'
+import { resetConnectionStore } from '../../helpers/connection-test-utils'
+import { makeFakeMonacoModel, spiedFn } from '../../helpers/monaco-fakes'
 
-// Import the module under test — triggers side-effect registration
 import {
   _parseFunctionContext,
   isEscapedChar,
 } from '../../../components/query-editor/signature-help-provider'
 
-// ---------------------------------------------------------------------------
-// Capture the registered provider IMMEDIATELY after import (before beforeEach
-// clears mock calls)
-// ---------------------------------------------------------------------------
+type SignatureHelpProviderArgs = [
+  model: unknown,
+  position: unknown,
+  token: unknown,
+  context: unknown,
+]
 
 type ProviderType = {
   signatureHelpTriggerCharacters: string[]
   signatureHelpRetriggerCharacters: string[]
-  provideSignatureHelp: (
-    model: unknown,
-    position: unknown,
-    token: unknown,
-    context: unknown
-  ) => Promise<unknown>
+  provideSignatureHelp: (...args: SignatureHelpProviderArgs) => Promise<unknown>
 }
 
 const registrationCalls = vi.mocked(monaco.languages.registerSignatureHelpProvider).mock.calls
 const capturedProvider: ProviderType = registrationCalls[0][1] as ProviderType
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function mockModel(sql: string) {
-  const lines = sql.split('\n')
-  const offset = sql.length
   return {
-    getValue: () => sql,
-    getOffsetAt: () => offset,
-    uri: { toString: () => 'file:///test.sql' },
-    getLineContent: (lineNumber: number) => lines[lineNumber - 1] ?? '',
+    ...makeFakeMonacoModel(sql, { uri: 'file:///test.sql' }),
+    getOffsetAt: () => sql.length,
   }
 }
 
@@ -60,29 +45,21 @@ function mockPosition() {
   return { lineNumber: 1, column: 1 }
 }
 
-// ---------------------------------------------------------------------------
-// Accessor helpers for spied functions
-// ---------------------------------------------------------------------------
-
 function mockGetRoutineParameters() {
-  return RoutineParameterCacheModule.getRoutineParameters as ReturnType<typeof vi.fn>
+  return spiedFn(RoutineParameterCacheModule, 'getRoutineParameters')
 }
 
 function mockGetCache() {
-  return SchemaMetadataCacheModule.getCache as ReturnType<typeof vi.fn>
+  return spiedFn(SchemaMetadataCacheModule, 'getCache')
 }
 
 function mockGetPendingLoad() {
-  return SchemaMetadataCacheModule.getPendingLoad as ReturnType<typeof vi.fn>
+  return spiedFn(SchemaMetadataCacheModule, 'getPendingLoad')
 }
 
 function mockGetModelConnectionId() {
-  return CompletionServiceModule.getModelConnectionId as ReturnType<typeof vi.fn>
+  return spiedFn(CompletionServiceModule, 'getModelConnectionId')
 }
-
-// ---------------------------------------------------------------------------
-// Reset mocks before each test
-// ---------------------------------------------------------------------------
 
 beforeEach(() => {
   vi.spyOn(RoutineParameterCacheModule, 'getRoutineParameters').mockReset().mockResolvedValue(null)
@@ -95,8 +72,7 @@ beforeEach(() => {
   vi.spyOn(CompletionServiceModule, 'getModelConnectionId').mockReset().mockReturnValue(undefined)
   vi.spyOn(CompletionServiceModule, 'getSelectedDatabase').mockReset().mockReturnValue(null)
 
-  // Reset connection store to empty state
-  ConnectionStoreModule.useConnectionStore.setState({ activeConnections: {} } as never)
+  resetConnectionStore()
 })
 
 // ---------------------------------------------------------------------------

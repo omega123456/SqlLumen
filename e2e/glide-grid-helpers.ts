@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test'
 import { GLIDE_SCROLLER_SELECTOR } from '../src/components/shared/glide/glide-dom'
 
+export const DEFAULT_COLUMN_WIDTH_PX = 150
+export const DEFAULT_GRID_ROW_HEIGHT_PX = 32
+const DEFAULT_SCROLL_PADDING_PX = 16
+const MAX_SCROLL_ATTEMPTS = 12
+const HEADER_CLICK_OFFSET_X = 8
+const FK_ELLIPSIS_OFFSET_FROM_RIGHT_PX = 8
+
 export interface GlideGridGeometry {
   headerHeight: number
   rowHeight: number
@@ -16,8 +23,37 @@ export interface GridScrollOffsets {
   scrollTop: number
 }
 
+export interface GlideCellTarget {
+  testId: string
+  colIdx: number
+  rowIdx: number
+  geometry: GlideGridGeometry
+}
+
+export interface GlideHeaderTarget {
+  testId: string
+  colIdx: number
+  geometry: GlideGridGeometry
+}
+
+export interface GlideRowMarkerTarget {
+  testId: string
+  rowIdx: number
+  geometry: GlideGridGeometry
+}
+
+export interface ScrollGlideColumnOptions {
+  testId: string
+  colIdx: number
+  padding?: number
+}
+
 export function getGridScroller(grid: Locator): Locator {
   return grid.locator(GLIDE_SCROLLER_SELECTOR)
+}
+
+export function glideDropdownEditor(page: Page): Locator {
+  return page.locator('.glide-select').first()
 }
 
 export async function readGridScrollOffsets(grid: Locator): Promise<GridScrollOffsets> {
@@ -31,41 +67,50 @@ export async function getGlideGrid(page: Page, testId: string): Promise<Locator>
   return page.getByTestId(testId)
 }
 
+export async function getGlideGridGeometryFromLocator(grid: Locator): Promise<GlideGridGeometry> {
+  const scrollOffsets = await readGridScrollOffsets(grid)
+  const layout = await grid.evaluate((element, defaultRowHeight) => {
+    const host = element as HTMLElement
+    const computedStyle = getComputedStyle(document.documentElement)
+    const headerHeight =
+      Number.parseFloat(computedStyle.getPropertyValue('--spacing-grid-header').trim()) ||
+      defaultRowHeight
+    const rowHeight =
+      Number.parseFloat(computedStyle.getPropertyValue('--spacing-grid-row').trim()) ||
+      defaultRowHeight
+    const parsedWidths: unknown = JSON.parse(host.dataset.glideColumnWidth ?? '[]')
+    const columnWidths = Array.isArray(parsedWidths)
+      ? parsedWidths.filter(
+          (value): value is number =>
+            typeof value === 'number' && Number.isFinite(value) && value > 0
+        )
+      : []
+    const rect = host.getBoundingClientRect()
+    return {
+      headerHeight: headerHeight,
+      rowHeight: rowHeight,
+      rowMarkerWidth: Number.parseFloat(host.dataset.rowMarkerWidth ?? '0') || 0,
+      columnWidths: columnWidths,
+      boundingBox: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    }
+  }, DEFAULT_GRID_ROW_HEIGHT_PX)
+  return { ...layout, ...scrollOffsets }
+}
+
 export async function getGlideGridGeometry(page: Page, testId: string): Promise<GlideGridGeometry> {
   const grid = await getGlideGrid(page, testId)
   const box = await grid.boundingBox()
   if (!box) throw new Error(`Glide grid ${testId} has no bounding box`)
-
-  const scrollOffsets = await readGridScrollOffsets(grid)
-  const layout = await grid.evaluate((el) => {
-    const cs = getComputedStyle(document.documentElement)
-    const headerHeight = parseFloat(cs.getPropertyValue('--spacing-grid-header')) || 32
-    const rowHeight = parseFloat(cs.getPropertyValue('--spacing-grid-row')) || 32
-    const parsedWidths: unknown = JSON.parse((el as HTMLElement).dataset.glideColumnWidth ?? '[]')
-    const columnWidths = Array.isArray(parsedWidths)
-      ? parsedWidths.filter((width): width is number => typeof width === 'number' && width > 0)
-      : []
-    const rect = el.getBoundingClientRect()
-    return {
-      headerHeight,
-      rowHeight,
-      rowMarkerWidth: parseFloat((el as HTMLElement).dataset.rowMarkerWidth ?? '0') || 0,
-      columnWidths,
-      boundingBox: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-    }
-  })
-  return { ...layout, ...scrollOffsets }
+  return getGlideGridGeometryFromLocator(grid)
 }
 
 export async function scrollGlideColumnIntoView(
   page: Page,
-  testId: string,
-  colIdx: number,
-  padding = 16
+  options: ScrollGlideColumnOptions
 ): Promise<GlideGridGeometry> {
-  const maxAttempts = 12
+  const { testId, colIdx, padding = DEFAULT_SCROLL_PADDING_PX } = options
 
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+  for (let attempt = 0; attempt < MAX_SCROLL_ATTEMPTS; attempt += 1) {
     const geometry = await getGlideGridGeometry(page, testId)
     const width = geometry.columnWidths[colIdx]
     if (width == null) {
@@ -76,8 +121,10 @@ export async function scrollGlideColumnIntoView(
     const columnEnd = columnStart + width
     const visibleStart = geometry.scrollLeft
     const visibleEnd = geometry.scrollLeft + geometry.boundingBox.width
+    const isColumnFullyVisible =
+      columnStart >= visibleStart + padding && columnEnd <= visibleEnd - padding
 
-    if (columnStart >= visibleStart + padding && columnEnd <= visibleEnd - padding) {
+    if (isColumnFullyVisible) {
       return geometry
     }
 
@@ -97,33 +144,29 @@ export async function scrollGlideColumnIntoView(
 }
 
 export async function getColumnX(gridLocator: Locator, colIndex: number): Promise<number> {
-  return gridLocator.evaluate((el, columnIndex) => {
-    const host = el as HTMLElement
-    const parsedWidths: unknown = JSON.parse(host.dataset.glideColumnWidth ?? '[]')
-    if (!Array.isArray(parsedWidths)) throw new Error('Glide grid column widths must be an array')
-    const columnWidths = parsedWidths.map((width, index) => {
-      if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0) {
-        throw new Error(`Glide grid column width at index ${index} is invalid`)
-      }
-      return width
-    })
-    const width = columnWidths[columnIndex]
-    if (width === undefined)
-      throw new Error(`Glide grid column index ${columnIndex} is out of range`)
-
-    const rowMarkerWidth = parseFloat(host.dataset.rowMarkerWidth ?? '0') || 0
-    return (
-      rowMarkerWidth +
-      columnWidths.slice(0, columnIndex).reduce((sum, next) => sum + next, 0) +
-      width / 2
-    )
-  }, colIndex)
+  const geometry = await getGlideGridGeometryFromLocator(gridLocator)
+  const width = geometry.columnWidths[colIndex]
+  if (width === undefined) {
+    throw new Error(`Glide grid column index ${colIndex} is out of range`)
+  }
+  return columnOffset(geometry, colIndex) + width / 2
 }
 
-function columnOffset(geometry: GlideGridGeometry, colIdx: number): number {
-  let x = geometry.rowMarkerWidth
-  for (let i = 0; i < colIdx; i += 1) x += geometry.columnWidths[i] ?? 0
-  return x
+export function columnOffset(geometry: GlideGridGeometry, colIdx: number): number {
+  let offset = geometry.rowMarkerWidth
+  for (let index = 0; index < colIdx; index += 1) {
+    offset += geometry.columnWidths[index] ?? DEFAULT_COLUMN_WIDTH_PX
+  }
+  return offset
+}
+
+export function rowCenterY(geometry: GlideGridGeometry, rowIdx: number): number {
+  return (
+    geometry.headerHeight -
+    geometry.scrollTop +
+    rowIdx * geometry.rowHeight +
+    geometry.rowHeight / 2
+  )
 }
 
 export function getGlideCellPoint(
@@ -131,16 +174,10 @@ export function getGlideCellPoint(
   colIdx: number,
   rowIdx: number
 ): { x: number; y: number } {
+  const width = geometry.columnWidths[colIdx] ?? DEFAULT_COLUMN_WIDTH_PX
   return {
-    x:
-      columnOffset(geometry, colIdx) -
-      geometry.scrollLeft +
-      (geometry.columnWidths[colIdx] ?? 0) / 2,
-    y:
-      geometry.headerHeight -
-      geometry.scrollTop +
-      rowIdx * geometry.rowHeight +
-      geometry.rowHeight / 2,
+    x: columnOffset(geometry, colIdx) - geometry.scrollLeft + width / 2,
+    y: rowCenterY(geometry, rowIdx),
   }
 }
 
@@ -149,81 +186,57 @@ export function getGlideHeaderPoint(
   colIdx: number
 ): { x: number; y: number } {
   return {
-    x: columnOffset(geometry, colIdx) - geometry.scrollLeft + 8,
+    x: columnOffset(geometry, colIdx) - geometry.scrollLeft + HEADER_CLICK_OFFSET_X,
     y: geometry.headerHeight / 2,
   }
 }
 
-async function clickAt(page: Page, testId: string, x: number, y: number, clickCount = 1) {
+interface ClickPointOptions {
+  x: number
+  y: number
+  clickCount?: number
+}
+
+async function clickAt(page: Page, testId: string, point: ClickPointOptions) {
   const grid = await getGlideGrid(page, testId)
   const canvas = grid.locator('canvas[data-testid="data-grid-canvas"]').first()
-  await canvas.click({ position: { x, y }, force: true, clickCount })
+  await canvas.click({
+    position: { x: point.x, y: point.y },
+    force: true,
+    clickCount: point.clickCount ?? 1,
+  })
 }
 
-export async function clickGlideCell(
-  page: Page,
-  testId: string,
-  colIdx: number,
-  rowIdx: number,
-  geometry: GlideGridGeometry
-): Promise<void> {
-  const point = getGlideCellPoint(geometry, colIdx, rowIdx)
-  await clickAt(page, testId, point.x, point.y)
+export async function clickGlideCell(page: Page, target: GlideCellTarget): Promise<void> {
+  const point = getGlideCellPoint(target.geometry, target.colIdx, target.rowIdx)
+  await clickAt(page, target.testId, { x: point.x, y: point.y })
 }
 
-export async function dblClickGlideCell(
-  page: Page,
-  testId: string,
-  colIdx: number,
-  rowIdx: number,
-  geometry: GlideGridGeometry
-): Promise<void> {
-  const point = getGlideCellPoint(geometry, colIdx, rowIdx)
-  await clickAt(page, testId, point.x, point.y, 2)
+export async function dblClickGlideCell(page: Page, target: GlideCellTarget): Promise<void> {
+  const point = getGlideCellPoint(target.geometry, target.colIdx, target.rowIdx)
+  await clickAt(page, target.testId, { x: point.x, y: point.y, clickCount: 2 })
 }
 
-export async function clickGlideHeader(
-  page: Page,
-  testId: string,
-  colIdx: number,
-  geometry: GlideGridGeometry
-): Promise<void> {
-  const point = getGlideHeaderPoint(geometry, colIdx)
-  await clickAt(page, testId, point.x, point.y)
+export async function clickGlideHeader(page: Page, target: GlideHeaderTarget): Promise<void> {
+  const point = getGlideHeaderPoint(target.geometry, target.colIdx)
+  await clickAt(page, target.testId, { x: point.x, y: point.y })
 }
 
-export async function clickGlideRowMarker(
-  page: Page,
-  testId: string,
-  rowIdx: number,
-  geometry: GlideGridGeometry
-): Promise<void> {
-  await clickAt(
-    page,
-    testId,
-    geometry.rowMarkerWidth / 2,
-    geometry.headerHeight -
-      geometry.scrollTop +
-      rowIdx * geometry.rowHeight +
-      geometry.rowHeight / 2
-  )
+export async function clickGlideRowMarker(page: Page, target: GlideRowMarkerTarget): Promise<void> {
+  await clickAt(page, target.testId, {
+    x: target.geometry.rowMarkerWidth / 2,
+    y: rowCenterY(target.geometry, target.rowIdx),
+  })
 }
 
-export async function clickGlideFkEllipsis(
-  page: Page,
-  testId: string,
-  colIdx: number,
-  rowIdx: number,
-  geometry: GlideGridGeometry
-): Promise<void> {
-  const width = geometry.columnWidths[colIdx] ?? 0
-  await clickAt(
-    page,
-    testId,
-    columnOffset(geometry, colIdx) - geometry.scrollLeft + width - 8,
-    geometry.headerHeight -
-      geometry.scrollTop +
-      rowIdx * geometry.rowHeight +
-      geometry.rowHeight / 2
-  )
+export async function clickGlideFkEllipsis(page: Page, target: GlideCellTarget): Promise<void> {
+  const width = target.geometry.columnWidths[target.colIdx] ?? 0
+  await clickAt(page, target.testId, {
+    x:
+      columnOffset(target.geometry, target.colIdx) -
+      target.geometry.scrollLeft +
+      width -
+      FK_ELLIPSIS_OFFSET_FROM_RIGHT_PX,
+    y: rowCenterY(target.geometry, target.rowIdx),
+  })
 }

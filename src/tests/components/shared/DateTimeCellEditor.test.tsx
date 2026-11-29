@@ -5,46 +5,32 @@ import type { CellEditorParams } from '../../../components/shared/useCellEditor'
 import type { EditorCallbacksContextType } from '../../../components/shared/editor-callbacks-context'
 
 import DateTimeCellEditor from '../../../components/shared/DateTimeCellEditor'
+import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { makeCellEditorProps } from '../../helpers/monaco-fakes'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 
 type DateTimeCellEditorProps = CellEditorParams & EditorCallbacksContextType
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeColumnMeta(
   name: string,
   dataType: string,
   overrides: Partial<TableDataColumnMeta> = {}
 ): TableDataColumnMeta {
-  return {
-    name,
-    dataType,
-    isNullable: false,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isBooleanAlias: false,
-    isAutoIncrement: false,
-    ...overrides,
-  }
+  return makeTableColumnMeta({ name: name, dataType: dataType, isNullable: false, ...overrides })
 }
 
-function makeMockProps(overrides: Record<string, unknown> = {}) {
+function makeMockProps(overrides: Partial<DateTimeCellEditorProps> = {}): DateTimeCellEditorProps {
   return {
-    row: { id: 1, created_at: '2023-11-24' } as Record<string, unknown>,
-    column: { key: 'created_at' },
-    onRowChange: vi.fn(),
-    onClose: vi.fn(),
-    isNullable: true,
-    columnMeta: makeColumnMeta('created_at', 'DATETIME', { isNullable: true }),
-    tabId: 'tab-1',
+    ...makeCellEditorProps({
+      row: { id: 1, created_at: '2023-11-24' },
+      column: { key: 'created_at' },
+      columnMeta: makeColumnMeta('created_at', 'DATETIME', { isNullable: true }),
+    }),
+    tabId: TEST_TAB_ID,
     updateCellValue: recordEditedCellValue,
     syncCellValue: ignoreCellSync,
     ...overrides,
-  } satisfies DateTimeCellEditorProps
+  }
 }
 
 const editedCellValues: Record<string, unknown> = {}

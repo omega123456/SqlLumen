@@ -1,6 +1,7 @@
 import type {
   HistoryTab,
   ObjectEditorTab,
+  ProcessListTab,
   QueryEditorTab,
   SchemaInfoTab,
   TableDataTab,
@@ -27,6 +28,10 @@ export function queryTab(
 
 export function historyTab(id = 'history'): HistoryTab {
   return { id: id, type: 'history', label: 'History', connectionId: TEST_CONNECTION_ID }
+}
+
+export function processListTab(id = 'processlist'): ProcessListTab {
+  return { id: id, type: 'processlist', label: 'Process list', connectionId: TEST_CONNECTION_ID }
 }
 
 export function tableDataTabInput(

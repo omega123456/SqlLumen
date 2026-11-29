@@ -16,6 +16,8 @@ import {
   mountGlidePortal,
   removeGlidePortal,
 } from '../../helpers/glide-grid-harness'
+import { makeCellEditorProps } from '../../helpers/monaco-fakes'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 
 const mockDefineTheme = vi.fn()
 const mockSetTheme = vi.fn()
@@ -107,17 +109,15 @@ vi.mock('@monaco-editor/react', async () => {
 function renderEditor(
   overrides: Partial<ComponentProps<typeof JsonCellEditor>> = {}
 ): ComponentProps<typeof JsonCellEditor> {
-  const props: ComponentProps<typeof JsonCellEditor> = {
+  const props: ComponentProps<typeof JsonCellEditor> = makeCellEditorProps({
     row: { payload: '{"alpha":1}' },
     column: { key: 'payload' },
-    onRowChange: vi.fn(),
-    onClose: vi.fn(),
-    isNullable: true,
-    tabId: 'tab-1',
+    columnMeta: undefined,
+    tabId: TEST_TAB_ID,
     updateCellValue: vi.fn(),
     syncCellValue: vi.fn(),
     ...overrides,
-  }
+  })
 
   render(<JsonCellEditor {...props} />)
   return props

@@ -4,41 +4,24 @@ import type { TableDataColumnMeta } from '../../../types/schema'
 import { useCellEditor } from '../../../components/shared/useCellEditor'
 import type { CellEditorParams } from '../../../components/shared/useCellEditor'
 import type { EditorCallbacksContextType } from '../../../components/shared/editor-callbacks-context'
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { makeCellEditorProps } from '../../helpers/monaco-fakes'
 
 function makeColumnMeta(
   name: string,
   dataType: string,
   overrides: Partial<TableDataColumnMeta> = {}
 ): TableDataColumnMeta {
-  return {
-    name,
-    dataType,
-    isNullable: false,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isBooleanAlias: false,
-    isAutoIncrement: false,
-    ...overrides,
-  }
+  return makeTableColumnMeta({ name: name, dataType: dataType, isNullable: false, ...overrides })
 }
 
 function makeMockParams(overrides: Partial<CellEditorParams> = {}): CellEditorParams {
-  return {
+  return makeCellEditorProps({
     row: { id: 1, created_at: '2023-11-24' },
     column: { key: 'created_at' },
-    onRowChange: vi.fn(),
-    onClose: vi.fn(),
-    isNullable: true,
     columnMeta: makeColumnMeta('created_at', 'DATETIME', { isNullable: true }),
     ...overrides,
-  }
+  })
 }
 
 /** Helper to get the effective editor value from the test wrapper DOM. */

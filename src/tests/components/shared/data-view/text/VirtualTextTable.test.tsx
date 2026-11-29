@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { VirtualTextTable } from '../../../../../components/shared/data-view/text/VirtualTextTable'
 import { TextTableLayout } from '../../../../../components/shared/data-view/text-format'
 import type { ColumnMeta } from '../../../../../types/schema'
+import { ID_INT_COLUMNS } from '../../../../helpers/query-test-utils'
 
 const JSDOM_TEXT_LINE_HEIGHT_PX = 21
 
@@ -10,11 +11,9 @@ const CHARACTER_WIDTH_PX = 8
 
 const VIEWPORT_WIDTH_PX = 800
 
-const columns: ColumnMeta[] = [{ name: 'id', dataType: 'INT' }]
-
 function layoutWithRows(rowCount: number): TextTableLayout {
   const rows = Array.from({ length: rowCount }, (_, rowIndex) => [rowIndex])
-  return TextTableLayout.fromRows(columns, rows)
+  return TextTableLayout.fromRows(ID_INT_COLUMNS, rows)
 }
 
 function wideLayout(): TextTableLayout {

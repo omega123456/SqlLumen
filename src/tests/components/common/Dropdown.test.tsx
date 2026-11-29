@@ -3,6 +3,7 @@ import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Dropdown } from '../../../components/common/Dropdown'
 import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-activity-events'
+import { domRect } from '../../helpers/dom-test-utils'
 
 describe('Dropdown', () => {
   afterEach(() => {
@@ -267,17 +268,9 @@ describe('Dropdown', () => {
     )
 
     const trigger = screen.getByRole('combobox', { name: 'Pick' })
-    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 660,
-      width: 240,
-      height: 40,
-      top: 660,
-      right: 240,
-      bottom: 700,
-      left: 0,
-      toJSON: () => ({}),
-    })
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 0, top: 660, width: 240, height: 40 })
+    )
 
     await user.click(trigger)
 
@@ -315,10 +308,7 @@ describe('Dropdown', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
         const isTrigger = this.getAttribute('role') === 'combobox'
-        const rect = isTrigger
-          ? { left: 100, top: 22, width: 60, height: 28, right: 160, bottom: 50 }
-          : { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }
-        return { ...rect, x: rect.left, y: rect.top, toJSON: () => rect } as DOMRect
+        return isTrigger ? domRect({ left: 100, top: 22, width: 60, height: 28 }) : domRect()
       })
 
     try {
@@ -355,10 +345,7 @@ describe('Dropdown', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
         const isTrigger = this.getAttribute('role') === 'combobox'
-        const rect = isTrigger
-          ? { left: 100, top: 22, width: 60, height: 28, right: 160, bottom: 50 }
-          : { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }
-        return { ...rect, x: rect.left, y: rect.top, toJSON: () => rect } as DOMRect
+        return isTrigger ? domRect({ left: 100, top: 22, width: 60, height: 28 }) : domRect()
       })
 
     try {
@@ -399,10 +386,9 @@ describe('Dropdown', () => {
         const isTrigger = this.getAttribute('role') === 'combobox'
         const isMeasuringLabelWidth = this.style.width === 'min-content'
         const labelWidth = isMeasuringLabelWidth ? 263.4 : 0
-        const rect = isTrigger
-          ? { left: 100, top: 22, width: 60, height: 28, right: 160, bottom: 50 }
-          : { left: 0, top: 0, width: labelWidth, height: 0, right: labelWidth, bottom: 0 }
-        return { ...rect, x: rect.left, y: rect.top, toJSON: () => rect } as DOMRect
+        return isTrigger
+          ? domRect({ left: 100, top: 22, width: 60, height: 28 })
+          : domRect({ width: labelWidth })
       })
 
     try {

@@ -5,32 +5,38 @@ import { useQueryStore } from '../../../stores/query-store'
 import { useSettingsStore } from '../../../stores/settings-store'
 import { useAiStore } from '../../../stores/ai-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
-import type { QueryEditorTab as QueryEditorTabType } from '../../../types/schema'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import {
+  createMonacoEditorFake,
+  createRichMonacoEditorMock,
+  spyOnEmptySchemaCache,
+} from '../../helpers/monaco-fakes'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { queryTab } from '../../helpers/workspace-tab-fixtures'
 import { AiDiffBridgeProvider } from '../../../components/query-editor/ai-diff-bridge-context'
 import { WorkspaceBody } from '../../../components/layout/WorkspaceBody'
 import { useToastStore } from '../../../stores/toast-store'
-import * as SchemaMetadataCacheModule from '../../../components/query-editor/schema-metadata-cache'
 import * as CompletionServiceModule from '../../../components/query-editor/completion-service'
 import * as MonacoEditorReactModule from '@monaco-editor/react'
-import React from 'react'
-
-// IPC fixtures in setup.ts handle plugin:dialog|save and plugin:dialog|open (return null = cancelled)
 
 const emptyAiTabState = makeAiTabState
+const mockTab = queryTab(TEST_TAB_ID, 'Query 1')
 
-const mockTab: QueryEditorTabType = {
-  id: 'tab-1',
-  type: 'query-editor',
-  label: 'Query 1',
-  connectionId: 'conn-1',
+function installEditorSpies(editorInstance: Record<string, unknown>, readOnly = false): void {
+  vi.spyOn(MonacoEditorReactModule, 'default').mockImplementation(
+    createRichMonacoEditorMock({ editorInstance: editorInstance, readOnly: readOnly })
+  )
+  spyOnEmptySchemaCache()
+  vi.spyOn(CompletionServiceModule, 'registerModelConnection')
+  vi.spyOn(CompletionServiceModule, 'unregisterModelConnection')
+  vi.spyOn(CompletionServiceModule, 'resetModelConnections')
 }
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
   resetWorkspaceStore()
   useAiStore.setState({ tabs: {} })
-  // Default AI to disabled
   useSettingsStore.setState({
     settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
   })
@@ -54,7 +60,7 @@ describe('QueryEditorTab', () => {
       settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
     })
     useAiStore.setState({
-      tabs: { 'tab-1': emptyAiTabState({ isPanelOpen: true }) },
+      tabs: { [TEST_TAB_ID]: emptyAiTabState({ isPanelOpen: true }) },
     })
     render(<QueryEditorTab tab={mockTab} />)
     expect(screen.queryByTestId('ai-panel')).not.toBeInTheDocument()
@@ -70,23 +76,8 @@ describe('QueryEditorTab', () => {
 })
 
 describe('diff overlay and AI panel', () => {
-  /**
-   * Tests for the diff overlay flow in QueryEditorTab — triggering diff,
-   * accepting, rejecting, and stale-range validation.
-   */
-
-  // IPC fixtures in setup.ts handle plugin:dialog|save and plugin:dialog|open (return null = cancelled)
-
-  /** Convenience: diff tests render with the panel open and a specific connectionId. */
-  function emptyAiTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
-    return makeAiTabState({ isPanelOpen: true, connectionId: 'conn-1', ...overrides })
-  }
-
-  const mockTab: QueryEditorTabType = {
-    id: 'tab-1',
-    type: 'query-editor',
-    label: 'Query 1',
-    connectionId: 'conn-1',
+  function openAiTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
+    return makeAiTabState({ isPanelOpen: true, connectionId: TEST_CONNECTION_ID, ...overrides })
   }
 
   function renderQueryTabWithAiWorkspace() {
@@ -104,28 +95,21 @@ describe('diff overlay and AI panel', () => {
     )
   }
 
-  let consoleSpy: ReturnType<typeof vi.spyOn>
-
   beforeEach(() => {
-    consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    silenceConsole('error')
     useQueryStore.setState({ tabs: {} })
     resetWorkspaceStore()
     useAiStore.setState({ tabs: {} })
     useToastStore.setState({ toasts: [] })
-    // Enable AI
     useSettingsStore.setState({
       settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
     })
   })
 
-  afterEach(() => {
-    consoleSpy.mockRestore()
-  })
-
   describe('QueryEditorTab — diff overlay', () => {
     it('editor area renders alongside AI panel and result panel', async () => {
       useAiStore.setState({
-        tabs: { 'tab-1': emptyAiTabState() },
+        tabs: { [TEST_TAB_ID]: openAiTabState() },
       })
       renderQueryTabWithAiWorkspace()
       expect(screen.getByTestId('query-editor-tab')).toBeInTheDocument()
@@ -137,128 +121,28 @@ describe('diff overlay and AI panel', () => {
 })
 
 describe('editor focus on mount', () => {
-  /**
-   * Test: editor.focus() should be called when MonacoEditorWrapper mounts
-   * in a new query tab so the user can immediately start typing.
-   */
-
-  // Mock editor with focus spy
   const mockFocus = vi.fn()
-
-  const mockEditorInstance = {
-    focus: mockFocus,
-    layout: vi.fn(),
-    onDidChangeCursorPosition: vi.fn(() => ({ dispose: vi.fn() })),
-    onDidChangeCursorSelection: vi.fn(() => ({ dispose: vi.fn() })),
-    onDidChangeModelContent: vi.fn(() => ({ dispose: vi.fn() })),
-    onDidDispose: vi.fn(),
-    getContainerDomNode: () => document.createElement('div'),
-    getModel: vi.fn(() => ({
-      uri: { toString: () => 'inmemory://model/1' },
-      getVersionId: () => 1,
-      getValueInRange: vi.fn(() => ''),
-    })),
-    getSelection: vi.fn(() => ({
-      startLineNumber: 1,
-      startColumn: 1,
-      endLineNumber: 1,
-      endColumn: 1,
-    })),
-    setPosition: vi.fn(),
-    revealPositionInCenter: vi.fn(),
-    getPosition: vi.fn(() => ({ lineNumber: 1, column: 1 })),
-    addCommand: vi.fn(),
-    addAction: vi.fn(() => ({ dispose: vi.fn() })),
-    updateOptions: vi.fn(),
-    createDecorationsCollection: vi.fn(() => ({ set: vi.fn(), clear: vi.fn() })),
-  }
-
-  function createRichMonacoEditorMock() {
-    return (props: Record<string, unknown>) => {
-      function MockEditor() {
-        React.useEffect(() => {
-          const onMount = props.onMount as
-            | ((editor: typeof mockEditorInstance, monaco: Record<string, unknown>) => void)
-            | undefined
-          onMount?.(mockEditorInstance, {
-            editor: { defineTheme: vi.fn(), setTheme: vi.fn() },
-            languages: {},
-            KeyCode: { F9: 78, F12: 81 },
-            KeyMod: { CtrlCmd: 2048, Shift: 1024, Alt: 512 },
-          })
-        }, [])
-
-        return React.createElement('textarea', {
-          'data-testid': 'monaco-editor',
-          value: (props.value as string) ?? '',
-          readOnly: true,
-        })
-      }
-      return React.createElement(MockEditor)
-    }
-  }
-
-  const mockTab: QueryEditorTabType = {
-    id: 'tab-focus-1',
-    type: 'query-editor',
-    label: 'Query 1',
-    connectionId: 'conn-1',
-  }
+  const mockEditorInstance = createMonacoEditorFake({ focus: mockFocus })
+  const focusTab = queryTab('tab-focus-1', 'Query 1')
 
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
   beforeEach(() => {
-    mockFocus.mockClear()
-    mockEditorInstance.layout.mockClear()
-    mockEditorInstance.onDidChangeCursorPosition.mockClear()
-    mockEditorInstance.onDidChangeCursorSelection.mockClear()
-    mockEditorInstance.onDidChangeModelContent.mockClear()
-    mockEditorInstance.onDidDispose.mockClear()
-    mockEditorInstance.getModel.mockClear()
-    mockEditorInstance.getSelection.mockClear()
-    mockEditorInstance.setPosition.mockClear()
-    mockEditorInstance.revealPositionInCenter.mockClear()
-    mockEditorInstance.addCommand.mockClear()
-    mockEditorInstance.updateOptions.mockClear()
-
+    vi.clearAllMocks()
     useQueryStore.setState({ tabs: {} })
     resetWorkspaceStore()
     useAiStore.setState({ tabs: {} })
     useSettingsStore.setState({
       settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
     })
-
-    // Override @monaco-editor/react with richer mock that calls onMount
-    vi.spyOn(MonacoEditorReactModule, 'default').mockImplementation(createRichMonacoEditorMock())
-
-    // Spy on schema-metadata-cache
-    vi.spyOn(SchemaMetadataCacheModule, 'loadCache').mockResolvedValue(undefined)
-    vi.spyOn(SchemaMetadataCacheModule, 'getCache').mockReturnValue({
-      status: 'empty',
-      databases: [],
-      tables: {},
-      views: {},
-      columns: {},
-      routines: {},
-      triggers: {},
-      foreignKeys: {},
-      indexes: {},
-    })
-    vi.spyOn(SchemaMetadataCacheModule, 'getPendingLoad').mockReturnValue(null)
-
-    // Spy on completion-service
-    vi.spyOn(CompletionServiceModule, 'registerModelConnection')
-    vi.spyOn(CompletionServiceModule, 'unregisterModelConnection')
-    vi.spyOn(CompletionServiceModule, 'resetModelConnections')
-
-    // react-resizable-panels renders real panels (ResizeObserver polyfilled in setup.ts).
+    installEditorSpies(mockEditorInstance, true)
   })
 
   describe('QueryEditorTab - editor focus on mount', () => {
     it('calls editor.focus() when the Monaco editor mounts in a new query tab', async () => {
-      render(<QueryEditorTab tab={mockTab} />)
+      render(<QueryEditorTab tab={focusTab} />)
 
       await waitFor(() => {
         expect(mockFocus).toHaveBeenCalled()
@@ -268,125 +152,22 @@ describe('editor focus on mount', () => {
 })
 
 describe('AI sidebar open state (Monaco layout)', () => {
-  // ---------------------------------------------------------------------------
-  // Mock editor instance with layout() spy
-  // ---------------------------------------------------------------------------
   const mockLayout = vi.fn()
-
-  const mockEditorInstance = {
-    layout: mockLayout,
-    onDidChangeCursorPosition: vi.fn(() => ({ dispose: vi.fn() })),
-    onDidChangeCursorSelection: vi.fn(() => ({ dispose: vi.fn() })),
-    onDidChangeModelContent: vi.fn(() => ({ dispose: vi.fn() })),
-    onDidDispose: vi.fn(),
-    getContainerDomNode: () => document.createElement('div'),
-    getModel: vi.fn(() => ({
-      uri: { toString: () => 'inmemory://model/1' },
-      getVersionId: () => 1,
-      getValueInRange: vi.fn(() => ''),
-    })),
-    getSelection: vi.fn(() => ({
-      startLineNumber: 1,
-      startColumn: 1,
-      endLineNumber: 1,
-      endColumn: 1,
-    })),
-    setPosition: vi.fn(),
-    revealPositionInCenter: vi.fn(),
-    getPosition: vi.fn(() => ({ lineNumber: 1, column: 1 })),
-    addCommand: vi.fn(),
-    addAction: vi.fn(() => ({ dispose: vi.fn() })),
-    updateOptions: vi.fn(),
-    createDecorationsCollection: vi.fn(() => ({ set: vi.fn(), clear: vi.fn() })),
-    focus: vi.fn(),
-  }
-
-  function createRichMonacoEditorMock() {
-    return (props: Record<string, unknown>) => {
-      function MockEditor() {
-        React.useEffect(() => {
-          const onMount = props.onMount as
-            | ((editor: typeof mockEditorInstance, monaco: Record<string, unknown>) => void)
-            | undefined
-          onMount?.(mockEditorInstance, {
-            editor: { defineTheme: vi.fn(), setTheme: vi.fn() },
-            languages: {},
-            KeyCode: { F9: 78, F12: 81 },
-            KeyMod: { CtrlCmd: 2048, Shift: 1024, Alt: 512 },
-          })
-        }, [])
-
-        return React.createElement('textarea', {
-          'data-testid': 'monaco-editor',
-          value: (props.value as string) ?? '',
-          onChange: (e: { target: { value: string } }) => {
-            const fn = props.onChange as ((v: string | undefined) => void) | undefined
-            fn?.(e.target.value)
-          },
-        })
-      }
-      return React.createElement(MockEditor)
-    }
-  }
-
-  const mockTab: QueryEditorTabType = {
-    id: 'tab-1',
-    type: 'query-editor',
-    label: 'Query 1',
-    connectionId: 'conn-1',
-  }
-
-  const emptyAiTabState = makeAiTabState
+  const mockEditorInstance = createMonacoEditorFake({ layout: mockLayout })
 
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
   beforeEach(() => {
+    vi.clearAllMocks()
     useQueryStore.setState({ tabs: {} })
     resetWorkspaceStore()
     useAiStore.setState({ tabs: {} })
     useSettingsStore.setState({
       settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
     })
-    mockLayout.mockClear()
-    mockEditorInstance.onDidChangeCursorPosition.mockClear()
-    mockEditorInstance.onDidChangeCursorSelection.mockClear()
-    mockEditorInstance.onDidDispose.mockClear()
-    mockEditorInstance.getModel.mockClear()
-    mockEditorInstance.getSelection.mockClear()
-    mockEditorInstance.setPosition.mockClear()
-    mockEditorInstance.revealPositionInCenter.mockClear()
-    mockEditorInstance.addCommand.mockClear()
-    mockEditorInstance.focus.mockClear()
-    mockEditorInstance.updateOptions.mockClear()
-    mockEditorInstance.onDidChangeModelContent.mockClear()
-
-    // Override @monaco-editor/react with richer mock that calls onMount
-    vi.spyOn(MonacoEditorReactModule, 'default').mockImplementation(createRichMonacoEditorMock())
-
-    // Spy on schema-metadata-cache
-    vi.spyOn(SchemaMetadataCacheModule, 'loadCache').mockResolvedValue(undefined)
-    vi.spyOn(SchemaMetadataCacheModule, 'getCache').mockReturnValue({
-      status: 'empty',
-      databases: [],
-      tables: {},
-      views: {},
-      columns: {},
-      routines: {},
-      triggers: {},
-      foreignKeys: {},
-      indexes: {},
-    })
-    vi.spyOn(SchemaMetadataCacheModule, 'getPendingLoad').mockReturnValue(null)
-
-    // Spy on completion-service
-    vi.spyOn(CompletionServiceModule, 'registerModelConnection')
-    vi.spyOn(CompletionServiceModule, 'unregisterModelConnection')
-    vi.spyOn(CompletionServiceModule, 'resetModelConnections')
-
-    // react-resizable-panels renders real panels (ResizeObserver polyfilled in setup.ts).
-    // The onResize-based tests below verify editor.layout() is called via the AI panel state change.
+    installEditorSpies(mockEditorInstance)
   })
 
   describe('QueryEditorTab — AI sidebar open state (Monaco layout)', () => {

@@ -7,17 +7,18 @@ import type { ProcessRow } from '../../../lib/processlist-commands'
 import * as CanvasBaseGridViewModule from '../../../components/shared/glide/CanvasBaseGridView'
 import { findGlideScroller, GLIDE_SCROLLER_CLASS } from '../../../components/shared/glide/glide-dom'
 import * as InfoCellPopoverModule from '../../../components/processlist/InfoCellPopover'
+import { lastGridProps } from '../../helpers/component-stub-utils'
+import { defineScrollMetric, domRect, replaceModuleExport } from '../../helpers/dom-test-utils'
 
-// CanvasBaseGridView is a forwardRef object — vi.spyOn can't intercept it.
-// Use Object.defineProperty to replace it per-test (same pattern as ResultGridView.test.tsx).
-
-const originalCanvasBaseGridView = CanvasBaseGridViewModule.CanvasBaseGridView
+type CanvasGridProps = React.ComponentPropsWithoutRef<
+  typeof CanvasBaseGridViewModule.CanvasBaseGridView
+>
+type CanvasGridRef = React.ComponentRef<typeof CanvasBaseGridViewModule.CanvasBaseGridView>
 
 const mockCanvasBaseGridView = vi.fn(
-  (props: Record<string, unknown>) =>
-    (
-      <div data-testid="mock-canvas-grid" data-row-count={(props.rows as unknown[])?.length ?? 0} />
-    ) as unknown as React.ReactElement
+  (props: CanvasGridProps & { ref?: React.Ref<CanvasGridRef> }) => (
+    <div data-testid="mock-canvas-grid" data-row-count={props.rows?.length ?? 0} />
+  )
 )
 
 const rows: ProcessRow[] = [
@@ -38,17 +39,14 @@ describe('ProcessListGridView', () => {
   beforeEach(() => {
     mockCanvasBaseGridView.mockClear()
 
-    const mockFn = mockCanvasBaseGridView
-    Object.defineProperty(CanvasBaseGridViewModule, 'CanvasBaseGridView', {
-      value: React.forwardRef(
-        (props: Record<string, unknown>, ref: React.Ref<unknown>) =>
-          mockFn({ ...props, ref }) as unknown as React.ReactElement
-      ),
-      writable: true,
-      configurable: true,
-    })
+    replaceModuleExport(
+      CanvasBaseGridViewModule,
+      'CanvasBaseGridView',
+      React.forwardRef<CanvasGridRef, CanvasGridProps>((props, ref) =>
+        mockCanvasBaseGridView({ ...props, ref })
+      )
+    )
 
-    // Spy on InfoCellPopover (plain function — vi.spyOn works)
     vi.spyOn(InfoCellPopoverModule, 'InfoCellPopover').mockImplementation(
       ({ sql }: { sql: string | null }) =>
         sql ? <div data-testid="info-popover">{sql}</div> : null
@@ -66,26 +64,24 @@ describe('ProcessListGridView', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
-    Object.defineProperty(CanvasBaseGridViewModule, 'CanvasBaseGridView', {
-      value: originalCanvasBaseGridView,
-      writable: true,
-      configurable: true,
-    })
   })
 
   it('renders processes and passes showInfoColumn', () => {
     render(<ProcessListGridView connectionId="c1" />)
     expect(screen.getByTestId('mock-canvas-grid')).toHaveAttribute('data-row-count', '2')
-    expect(mockCanvasBaseGridView.mock.lastCall?.[0]).toEqual(
+    const props = lastGridProps<{
+      showInfoColumn: boolean
+      testId: string
+      rowMarkers: string
+      prefixColumns: { key: string; name: string; cellKind: string }[]
+    }>(mockCanvasBaseGridView)
+    expect(props).toEqual(
       expect.objectContaining({
         showInfoColumn: true,
         testId: 'processlist-grid-view',
         rowMarkers: 'none',
       })
     )
-    const props = mockCanvasBaseGridView.mock.lastCall?.[0] as {
-      prefixColumns: { key: string; name: string; cellKind: string }[]
-    }
     expect(props.prefixColumns[0]).toEqual(
       expect.objectContaining({ key: '__processlistSelected', name: '', cellKind: 'checkbox' })
     )
@@ -105,17 +101,18 @@ describe('ProcessListGridView', () => {
       })
     })
     render(<ProcessListGridView connectionId="c1" />)
-    const props = mockCanvasBaseGridView.mock.lastCall?.[0] as { rows: ProcessRow[] }
+    const props = lastGridProps<{ rows: ProcessRow[] }>(mockCanvasBaseGridView)
     expect(props.rows.map((row) => row.id)).toEqual([2])
   })
 
   it('updates sort and selected process ids through grid callbacks', () => {
     render(<ProcessListGridView connectionId="c1" />)
-    let props = mockCanvasBaseGridView.mock.lastCall?.[0] as {
+    type GridCallbacks = {
       onSortChange: (column: string | null, direction: 'ASC' | 'DESC' | null) => void
       onInfoCellClick: (row: Record<string, unknown>, rect: DOMRect) => void
       onCellValueChange: (rowIdx: number, columnKey: string, value: unknown) => void
     }
+    let props = lastGridProps<GridCallbacks>(mockCanvasBaseGridView)
     act(() => props.onSortChange('user', 'ASC'))
     expect(useProcessListStore.getState().sortColumnByConnection.c1).toEqual({
       columnKey: 'user',
@@ -123,7 +120,7 @@ describe('ProcessListGridView', () => {
     })
     act(() => props.onCellValueChange(0, '__processlistSelected', true))
     expect([...useProcessListStore.getState().selectedIdsByConnection.c1]).toEqual([2])
-    props = mockCanvasBaseGridView.mock.lastCall?.[0] as typeof props
+    props = lastGridProps<GridCallbacks>(mockCanvasBaseGridView)
     act(() => props.onInfoCellClick({ info: 'SELECT 1' }, new DOMRect()))
     expect(screen.getByTestId('info-popover')).toHaveTextContent('SELECT 1')
   })
@@ -136,7 +133,7 @@ describe('ProcessListGridView', () => {
     })
 
     const { rerender } = render(<ProcessListGridView connectionId="c1" />)
-    let props = mockCanvasBaseGridView.mock.lastCall?.[0] as { rows: Record<string, unknown>[] }
+    let props = lastGridProps<{ rows: Record<string, unknown>[] }>(mockCanvasBaseGridView)
     expect(props.rows.map((row) => [row.id, row.__processlistSelected])).toEqual([
       [2, true],
       [1, false],
@@ -154,7 +151,7 @@ describe('ProcessListGridView', () => {
     })
     rerender(<ProcessListGridView connectionId="c1" />)
 
-    props = mockCanvasBaseGridView.mock.lastCall?.[0] as { rows: Record<string, unknown>[] }
+    props = lastGridProps<{ rows: Record<string, unknown>[] }>(mockCanvasBaseGridView)
     expect(props.rows.map((row) => [row.id, row.__processlistSelected])).toEqual([
       [1, false],
       [2, true],
@@ -163,11 +160,6 @@ describe('ProcessListGridView', () => {
 })
 
 describe('column layout in the Playwright build', () => {
-  // CanvasBaseGridView is a forwardRef object — vi.spyOn can't intercept it.
-  // Use Object.defineProperty to replace it per-test (same pattern as ResultGridView.test.tsx).
-
-  const originalCanvasBaseGridView = CanvasBaseGridViewModule.CanvasBaseGridView
-
   type ProcessListTestApi = {
     openInfoPopover?: (connectionId: string, rowIndex: number) => boolean
     sentinel?: string
@@ -176,15 +168,18 @@ describe('column layout in the Playwright build', () => {
   const mockCanvasBaseGridView = vi.fn()
 
   function applyCanvasBaseGridViewMock(module: typeof CanvasBaseGridViewModule) {
-    const mockFn = mockCanvasBaseGridView
-    Object.defineProperty(module, 'CanvasBaseGridView', {
-      value: React.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
-        mockFn(props)
+    replaceModuleExport(
+      module,
+      'CanvasBaseGridView',
+      React.forwardRef<CanvasGridRef, CanvasGridProps>((props, ref) => {
+        mockCanvasBaseGridView(props)
 
         const hostRef = React.useRef<HTMLDivElement>(null)
 
         React.useImperativeHandle(ref, () => ({
           element: hostRef.current,
+          scrollToCell: vi.fn(),
+          selectCell: vi.fn(),
         }))
 
         React.useLayoutEffect(() => {
@@ -194,46 +189,26 @@ describe('column layout in the Playwright build', () => {
           host.dataset.glideColumnWidth = '[10,20,30,40,50,60,70,80]'
           host.dataset.rowMarkerWidth = '32'
           host.getBoundingClientRect = () =>
-            ({
-              x: 100,
-              y: 200,
-              top: 200,
-              left: 100,
-              right: 900,
-              bottom: 500,
-              width: 800,
-              height: 300,
-              toJSON: () => ({}),
-            }) as DOMRect
+            domRect({ left: 100, top: 200, width: 800, height: 300 })
 
           const scroller = findGlideScroller(host)
           if (!scroller) return
 
-          Object.defineProperty(scroller, 'scrollLeft', {
-            configurable: true,
-            value: 15,
-            writable: true,
-          })
-          Object.defineProperty(scroller, 'scrollTop', {
-            configurable: true,
-            value: 5,
-            writable: true,
-          })
+          defineScrollMetric(scroller, 'scrollLeft', 15)
+          defineScrollMetric(scroller, 'scrollTop', 5)
         })
 
         return (
           <div
             data-testid="mock-canvas-grid"
-            data-row-count={(props.rows as unknown[])?.length ?? 0}
+            data-row-count={props.rows?.length ?? 0}
             ref={hostRef}
           >
             <div className={GLIDE_SCROLLER_CLASS} />
           </div>
         )
-      }),
-      writable: true,
-      configurable: true,
-    })
+      })
+    )
   }
 
   function applyInfoCellPopoverMock(module: typeof InfoCellPopoverModule) {
@@ -312,11 +287,6 @@ describe('column layout in the Playwright build', () => {
     afterEach(() => {
       vi.unstubAllEnvs()
       vi.restoreAllMocks()
-      Object.defineProperty(CanvasBaseGridViewModule, 'CanvasBaseGridView', {
-        value: originalCanvasBaseGridView,
-        writable: true,
-        configurable: true,
-      })
       delete (window as typeof window & { __processListTestApi__?: ProcessListTestApi })
         .__processListTestApi__
     })

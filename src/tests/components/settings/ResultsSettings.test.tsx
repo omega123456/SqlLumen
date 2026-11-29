@@ -2,18 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ResultsSettings } from '../../../components/settings/ResultsSettings'
-import { SETTINGS_DEFAULTS, useSettingsStore } from '../../../stores/settings-store'
+import { useSettingsStore } from '../../../stores/settings-store'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
+import { checkboxIn } from '../../helpers/dom-test-utils'
 
 describe('ResultsSettings', () => {
   beforeEach(() => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS },
-      pendingChanges: {},
-      validationErrors: {},
-      isDirty: false,
-      isLoading: false,
-      activeSection: 'results',
-    })
+    resetSettingsStore(settingsWith())
   })
 
   it('renders the results settings defaults', () => {
@@ -155,16 +150,11 @@ describe('ResultsSettings', () => {
 
   describe('tableTabsInBottomPanel toggle', () => {
     it('renders as unchecked by default when no persisted value', () => {
-      useSettingsStore.setState({
-        settings: {},
-        pendingChanges: {},
-        isDirty: false,
-      })
+      resetSettingsStore()
 
       render(<ResultsSettings />)
 
-      const toggle = screen.getByTestId('settings-table-tabs-bottom')
-      const checkbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement
+      const checkbox = checkboxIn('settings-table-tabs-bottom')
       expect(checkbox).not.toBeChecked()
     })
 
@@ -178,23 +168,17 @@ describe('ResultsSettings', () => {
 
       render(<ResultsSettings />)
 
-      const toggle = screen.getByTestId('settings-table-tabs-bottom')
-      const checkbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement
+      const checkbox = checkboxIn('settings-table-tabs-bottom')
       expect(checkbox).toBeChecked()
     })
 
     it('toggling it updates pending settings change', async () => {
       const user = userEvent.setup()
-      useSettingsStore.setState({
-        settings: {},
-        pendingChanges: {},
-        isDirty: false,
-      })
+      resetSettingsStore()
 
       render(<ResultsSettings />)
 
-      const toggle = screen.getByTestId('settings-table-tabs-bottom')
-      const checkbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement
+      const checkbox = checkboxIn('settings-table-tabs-bottom')
 
       await user.click(checkbox)
 
@@ -206,16 +190,11 @@ describe('ResultsSettings', () => {
 
     it('toggling off sets pending value to "false"', async () => {
       const user = userEvent.setup()
-      useSettingsStore.setState({
-        settings: { 'results.tableTabsInBottomPanel': 'true' },
-        pendingChanges: {},
-        isDirty: false,
-      })
+      resetSettingsStore({ 'results.tableTabsInBottomPanel': 'true' })
 
       render(<ResultsSettings />)
 
-      const toggle = screen.getByTestId('settings-table-tabs-bottom')
-      const checkbox = toggle.querySelector('input[type="checkbox"]') as HTMLInputElement
+      const checkbox = checkboxIn('settings-table-tabs-bottom')
 
       await user.click(checkbox)
 

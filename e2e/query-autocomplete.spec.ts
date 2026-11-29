@@ -1,5 +1,11 @@
 import { test, expect, type Page } from '@playwright/test'
-import { APP_READY_MS, connectToSample, waitForApp } from './helpers'
+import {
+  APP_READY_MS,
+  connectToSample,
+  deleteWindowGlobal,
+  setWindowGlobal,
+  waitForApp,
+} from './helpers'
 import {
   activePanel,
   focusMonacoEditor,
@@ -126,11 +132,7 @@ async function selectDatabaseInObjectBrowser(page: Page, databaseName: string) {
 }
 
 async function injectMalformedSchemaMetadata(page: Page) {
-  await page.evaluate((schemaMetadata) => {
-    ;(
-      window as unknown as { __PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__: unknown }
-    ).__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__ = schemaMetadata
-  }, MALFORMED_SCHEMA_METADATA)
+  await setWindowGlobal(page, '__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__', MALFORMED_SCHEMA_METADATA)
 }
 
 async function clearSchemaMetadataOverride(page: Page) {
@@ -139,10 +141,7 @@ async function clearSchemaMetadataOverride(page: Page) {
   }
 
   try {
-    await page.evaluate(() => {
-      delete (window as unknown as { __PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__?: unknown })
-        .__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__
-    })
+    await deleteWindowGlobal(page, '__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__')
   } catch {
     // Context may have been destroyed by test timeout or navigation — non-fatal cleanup.
   }

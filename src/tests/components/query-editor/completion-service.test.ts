@@ -1,14 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { languages } from 'monaco-editor'
 
-// Use vi.spyOn to install per-test mock implementations without vi.mock().
-// IPC commands are handled via fixtures in setup.ts.
-// mysql-language-setup is side-effect-only calling already-mocked Monaco APIs — no mock needed.
-
 import * as SchemaMetadataCacheModule from '../../../components/query-editor/schema-metadata-cache'
 import * as SchemaStoreModule from '../../../stores/schema-store'
 import * as ConnectionStoreModule from '../../../stores/connection-store'
-import { useSettingsStore } from '../../../stores/settings-store'
+import { resetConnectionStore } from '../../helpers/connection-test-utils'
+import {
+  makeFakeMonacoModel,
+  makeParsedEntity,
+  spiedFn,
+  spyOnEmptySchemaCache,
+} from '../../helpers/monaco-fakes'
 
 import {
   completionService,
@@ -20,6 +22,7 @@ import {
 import { EntityContextType } from 'dt-sql-parser'
 import type { CompletionService, ICompletionItem } from 'monaco-sql-languages'
 import type { NodeType } from '../../../types/schema'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
 
 // ---------------------------------------------------------------------------
 // Helpers for working with completion items
@@ -42,31 +45,7 @@ function unwrapResult(result: CompletionResult): ICompletionItem[] {
 // ---------------------------------------------------------------------------
 
 function createMockModel(text: string, uri = 'inmemory://model/1') {
-  const lines = text.split('\n')
-  return {
-    uri: { toString: () => uri },
-    getValue: () => text,
-    getLineContent: (lineNumber: number) => lines[lineNumber - 1] ?? '',
-    getOffsetAt: (position: { lineNumber: number; column: number }) => {
-      let offset = 0
-      for (let i = 0; i < position.lineNumber - 1; i++) {
-        offset += lines[i].length + 1 // +1 for newline
-      }
-      offset += position.column - 1
-      return offset
-    },
-    getWordUntilPosition: (position: { lineNumber: number; column: number }) => {
-      const line = lines[position.lineNumber - 1] ?? ''
-      const before = line.substring(0, position.column - 1)
-      const match = before.match(/(\w*)$/)
-      const word = match ? match[1] : ''
-      return {
-        word,
-        startColumn: position.column - word.length,
-        endColumn: position.column,
-      }
-    },
-  }
+  return makeFakeMonacoModel(text, { uri: uri })
 }
 
 function pos(lineNumber: number, column: number) {
@@ -93,73 +72,33 @@ function buildSuggestions(
   }
 }
 
-function buildEntity(type: string, text: string, isContainCaret = false) {
-  return {
+function buildEntity(type: EntityContextType, text: string, isContainCaret = false) {
+  return makeParsedEntity({
     entityContextType: type,
-    text,
-    position: {
-      line: 1,
-      startIndex: 0,
-      endIndex: text.length,
-      startColumn: 1,
-      endColumn: text.length + 1,
-    },
-    belongStmt: {
-      stmtContextType: 'selectStmt',
-      position: {
-        startIndex: 0,
-        endIndex: 100,
-        startLine: 1,
-        endLine: 1,
-        startColumn: 1,
-        endColumn: 100,
-      },
-      rootStmt: null,
-      parentStmt: null,
-      isContainCaret,
-    },
-    _comment: null,
-  }
+    text: text,
+    isContainCaret: isContainCaret,
+  })
 }
 
-function buildEntityWithAlias(
-  type: string,
-  text: string,
-  aliasText: string,
-  isContainCaret = false
-) {
-  return {
-    ...buildEntity(type, text, isContainCaret),
-    _alias: {
-      text: aliasText,
-      line: 1,
-      startIndex: 0,
-      endIndex: aliasText.length,
-      startColumn: text.length + 2,
-      endColumn: text.length + 2 + aliasText.length,
-    },
-  }
+interface CallServiceOptions {
+  text: string
+  position: { lineNumber: number; column: number }
+  suggestions: unknown
+  entities?: unknown
+  triggerChar?: string
+  snippets?: CompletionServiceArguments[5]
+  uri?: string
 }
 
-// Shorthand to call completionService with common mocking patterns
-
-async function callService(
-  text: string,
-  position: { lineNumber: number; column: number },
-  suggestions: unknown,
-  entities: unknown = null,
-  triggerChar?: string,
-  snippets?: CompletionServiceArguments[5],
-  uri = 'inmemory://model/1'
-): Promise<ICompletionItem[]> {
-  const model = createMockModel(text, uri)
+async function callService(options: CallServiceOptions): Promise<ICompletionItem[]> {
+  const model = createMockModel(options.text, options.uri ?? 'inmemory://model/1')
   const result = await completionService(
     model as unknown as CompletionServiceArguments[0],
-    position as CompletionServiceArguments[1],
-    ctx(triggerChar) as CompletionServiceArguments[2],
-    suggestions as CompletionServiceArguments[3],
-    entities as CompletionServiceArguments[4],
-    snippets
+    options.position as CompletionServiceArguments[1],
+    ctx(options.triggerChar) as CompletionServiceArguments[2],
+    options.suggestions as CompletionServiceArguments[3],
+    (options.entities ?? null) as CompletionServiceArguments[4],
+    options.snippets
   )
   return unwrapResult(result)
 }
@@ -308,36 +247,28 @@ const EMPTY_CACHE = {
 // ---------------------------------------------------------------------------
 
 function mockGetCache() {
-  return SchemaMetadataCacheModule.getCache as ReturnType<typeof vi.fn>
+  return spiedFn(SchemaMetadataCacheModule, 'getCache')
 }
 
 function mockGetPendingLoad() {
-  return SchemaMetadataCacheModule.getPendingLoad as ReturnType<typeof vi.fn>
+  return spiedFn(SchemaMetadataCacheModule, 'getPendingLoad')
 }
 
 function mockLoadCache() {
-  return SchemaMetadataCacheModule.loadCache as ReturnType<typeof vi.fn>
+  return spiedFn(SchemaMetadataCacheModule, 'loadCache')
 }
 
 function mockUseSchemaStoreGetState() {
-  return SchemaStoreModule.useSchemaStore.getState as ReturnType<typeof vi.fn>
+  return spiedFn(SchemaStoreModule.useSchemaStore, 'getState')
 }
 
 function mockParseNodeId() {
-  return SchemaStoreModule.parseNodeId as ReturnType<typeof vi.fn>
+  return spiedFn(SchemaStoreModule, 'parseNodeId')
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
-  // Spy on schema-metadata-cache exports
-  vi.spyOn(SchemaMetadataCacheModule, 'getCache').mockReturnValue(EMPTY_CACHE as never)
-  vi.spyOn(SchemaMetadataCacheModule, 'getPendingLoad').mockReturnValue(null)
-  vi.spyOn(SchemaMetadataCacheModule, 'loadCache').mockResolvedValue(undefined)
+  spyOnEmptySchemaCache()
 
-  // Spy on schema-store exports
   vi.spyOn(SchemaStoreModule.useSchemaStore, 'getState').mockReturnValue({
     connectionStates: {},
   } as never)
@@ -350,10 +281,7 @@ beforeEach(() => {
     }
   })
 
-  // Reset connection store to empty state
-  ConnectionStoreModule.useConnectionStore.setState({
-    activeConnections: {},
-  } as never)
+  resetConnectionStore()
 })
 
 afterEach(() => {
@@ -377,7 +305,11 @@ describe('Model-URI registry', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService('SEL', pos(1, 4), buildSuggestions({ keywords: ['SELECT'] }))
+    const items = await callService({
+      text: 'SEL',
+      position: pos(1, 4),
+      suggestions: buildSuggestions({ keywords: ['SELECT'] }),
+    })
     expect(items.map(getLabel)).toContain('SELECT')
   })
 
@@ -386,11 +318,11 @@ describe('Model-URI registry', () => {
     unregisterModelConnection('inmemory://model/1')
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SEL',
-      pos(1, 4),
-      buildSuggestions({ keywords: ['SELECT', 'SET'] })
-    )
+    const items = await callService({
+      text: 'SEL',
+      position: pos(1, 4),
+      suggestions: buildSuggestions({ keywords: ['SELECT', 'SET'] }),
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('SELECT')
     expect(labels).toContain('SET')
@@ -405,7 +337,11 @@ describe('Model-URI registry', () => {
     resetModelConnections()
 
     mockGetCache().mockReturnValue(READY_CACHE)
-    const items = await callService('SE', pos(1, 3), buildSuggestions({ keywords: ['SELECT'] }))
+    const items = await callService({
+      text: 'SE',
+      position: pos(1, 3),
+      suggestions: buildSuggestions({ keywords: ['SELECT'] }),
+    })
     // No schema items since no connectionId after reset
     const moduleItems = items.filter((i) => i.kind === languages.CompletionItemKind.Module)
     expect(moduleItems).toHaveLength(0)
@@ -414,11 +350,11 @@ describe('Model-URI registry', () => {
 
 describe('completionService — no connectionId', () => {
   it('returns only keyword suggestions when no model-connection mapping exists', async () => {
-    const items = await callService(
-      'SEL',
-      pos(1, 4),
-      buildSuggestions({ keywords: ['SELECT', 'SET'] })
-    )
+    const items = await callService({
+      text: 'SEL',
+      position: pos(1, 4),
+      suggestions: buildSuggestions({ keywords: ['SELECT', 'SET'] }),
+    })
     expect(items).toHaveLength(2)
     expect(items.every((i) => i.kind === languages.CompletionItemKind.Keyword)).toBe(true)
     expect(items.map(getLabel)).toEqual(['SELECT', 'SET'])
@@ -430,7 +366,11 @@ describe('completionService — parse-failure fallback', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService('SELECT * FRM', pos(1, 13), null)
+    const items = await callService({
+      text: 'SELECT * FRM',
+      position: pos(1, 13),
+      suggestions: null,
+    })
     const labels = items.map(getLabel)
 
     // Basic SQL keywords
@@ -458,7 +398,7 @@ describe('completionService — parse-failure fallback', () => {
   })
 
   it('returns only basic keywords when suggestions is null and no connectionId', async () => {
-    const items = await callService('broken sql', pos(1, 11), null)
+    const items = await callService({ text: 'broken sql', position: pos(1, 11), suggestions: null })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('SELECT')
@@ -477,7 +417,11 @@ describe('completionService — parse-failure fallback', () => {
     mockGetCache().mockReturnValue(READY_CACHE)
 
     const sql = 'SELECT smp.active, '
-    const items = await callService(sql, pos(1, sql.length + 1), buildSuggestions())
+    const items = await callService({
+      text: sql,
+      position: pos(1, sql.length + 1),
+      suggestions: buildSuggestions(),
+    })
     const labels = items.map(getLabel)
 
     // Basic SQL keywords come back instead of nothing
@@ -494,11 +438,11 @@ describe('completionService — loading cache', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue({ ...EMPTY_CACHE, status: 'loading' })
 
-    const items = await callService(
-      '',
-      pos(1, 1),
-      buildSuggestions({ keywords: ['SELECT', 'UPDATE'] })
-    )
+    const items = await callService({
+      text: '',
+      position: pos(1, 1),
+      suggestions: buildSuggestions({ keywords: ['SELECT', 'UPDATE'] }),
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('SELECT')
@@ -516,7 +460,11 @@ describe('completionService — error cache', () => {
       error: 'Connection failed',
     })
 
-    const items = await callService('', pos(1, 1), buildSuggestions({ keywords: ['SELECT'] }))
+    const items = await callService({
+      text: '',
+      position: pos(1, 1),
+      suggestions: buildSuggestions({ keywords: ['SELECT'] }),
+    })
     expect(items).toHaveLength(1)
     expect(getLabel(items[0])).toBe('Schema unavailable')
     expect(items[0].kind).toBe(languages.CompletionItemKind.Text)
@@ -528,11 +476,11 @@ describe('completionService — keyword suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SE',
-      pos(1, 3),
-      buildSuggestions({ keywords: ['SELECT', 'SET', 'SHOW'] })
-    )
+    const items = await callService({
+      text: 'SE',
+      position: pos(1, 3),
+      suggestions: buildSuggestions({ keywords: ['SELECT', 'SET', 'SHOW'] }),
+    })
     const kwItems = items.filter((i) => i.kind === languages.CompletionItemKind.Keyword)
     const labels = kwItems.map(getLabel)
     expect(labels).toContain('SELECT')
@@ -546,14 +494,14 @@ describe('completionService — database suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'USE ',
-      pos(1, 5),
-      buildSuggestions({
+    const items = await callService({
+      text: 'USE ',
+      position: pos(1, 5),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.DATABASE, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
     const dbItems = items.filter((i) => i.kind === languages.CompletionItemKind.Module)
     expect(dbItems.map(getLabel)).toContain('app_db')
     expect(dbItems.map(getLabel)).toContain('analytics_db')
@@ -565,14 +513,14 @@ describe('completionService — table suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('app_db')
     expect(labels).toContain('analytics_db')
@@ -585,14 +533,14 @@ describe('completionService — table suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: ['FROM', 'WHERE', 'SELECT'],
-      })
-    )
+      }),
+    })
 
     const dbItems = items.filter(
       (item) =>
@@ -624,14 +572,14 @@ describe('completionService — table suggestions', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
 
     const tableItems = items.filter((i) => i.kind === languages.CompletionItemKind.Class)
     const labels = tableItems.map(getLabel)
@@ -651,14 +599,14 @@ describe('completionService — table suggestions', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: ['LATERAL', 'SELECT'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
     expect(labels).toContain('analytics_db')
@@ -691,14 +639,14 @@ describe('completionService — table suggestions', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
     expect(labels).toContain('app_db')
@@ -719,14 +667,14 @@ describe('completionService — table suggestions', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
     expect(labels).toContain('analytics_db')
@@ -741,15 +689,15 @@ describe('completionService — column suggestions scoped', () => {
     mockGetCache().mockReturnValue(READY_CACHE)
 
     const entities = [buildEntity(EntityContextType.TABLE, 'users', true)]
-    const items = await callService(
-      'SELECT  FROM users',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT  FROM users',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      entities
-    )
+      entities: entities,
+    })
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
     // Should include columns from 'users' table only
@@ -767,15 +715,15 @@ describe('completionService — column suggestions scoped', () => {
 
     // Entity text is "analytics_db.events" — a qualified table reference
     const entities = [buildEntity(EntityContextType.TABLE, 'analytics_db.events', true)]
-    const items = await callService(
-      'SELECT  FROM analytics_db.events WHERE id =',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT  FROM analytics_db.events WHERE id =',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      entities
-    )
+      entities: entities,
+    })
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
     // Should include columns from analytics_db.events
@@ -793,15 +741,15 @@ describe('completionService — column suggestions broad fallback', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      []
-    )
+      entities: [],
+    })
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
     // Should include columns from all tables
@@ -815,15 +763,15 @@ describe('completionService — column suggestions broad fallback', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT * ',
-      pos(1, 10),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * ',
+      position: pos(1, 10),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [{ text: '*' }] }],
         keywords: ['FROM'],
       }),
-      null
-    )
+      entities: null,
+    })
 
     const labels = items.map(getLabel)
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
@@ -836,15 +784,15 @@ describe('completionService — column suggestions broad fallback', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT users.* ',
-      pos(1, 16),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT users.* ',
+      position: pos(1, 16),
+      suggestions: buildSuggestions({
         syntax: [],
         keywords: ['FROM'],
       }),
-      null
-    )
+      entities: null,
+    })
 
     const labels = items.map(getLabel)
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
@@ -857,15 +805,15 @@ describe('completionService — column suggestions broad fallback', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT app_db.users.* ',
-      pos(1, 23),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT app_db.users.* ',
+      position: pos(1, 23),
+      suggestions: buildSuggestions({
         syntax: [],
         keywords: ['FROM'],
       }),
-      null
-    )
+      entities: null,
+    })
 
     const labels = items.map(getLabel)
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
@@ -888,15 +836,15 @@ describe('completionService — column suggestions broad fallback', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null
-    )
+      entities: null,
+    })
 
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
@@ -913,15 +861,15 @@ describe('completionService — column suggestions broad fallback', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null
-    )
+      entities: null,
+    })
 
     const labels = items.map(getLabel)
 
@@ -948,15 +896,15 @@ describe('completionService — column suggestions broad fallback', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null
-    )
+      entities: null,
+    })
 
     const labels = items.map(getLabel)
 
@@ -991,14 +939,14 @@ describe('completionService — column suggestions broad fallback', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('event_id')
@@ -1030,15 +978,15 @@ describe('completionService — column suggestions broad fallback', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null
-    )
+      entities: null,
+    })
 
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
@@ -1063,15 +1011,15 @@ describe('completionService — column suggestions broad fallback', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT  FROM users u',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT  FROM users u',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null
-    )
+      entities: null,
+    })
 
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
@@ -1089,14 +1037,14 @@ describe('completionService — function suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.FUNCTION, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
     const fnItems = items.filter((i) => i.kind === languages.CompletionItemKind.Function)
     expect(fnItems.map(getLabel)).toContain('get_user_count')
     // PROCEDURE should NOT be included in FUNCTION context
@@ -1107,14 +1055,14 @@ describe('completionService — function suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.FUNCTION, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
 
     const fnLabels = items
       .filter((i) => i.kind === languages.CompletionItemKind.Function)
@@ -1130,14 +1078,14 @@ describe('completionService — function suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.FUNCTION, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
 
     const fnLabels = items
       .filter((i) => i.kind === languages.CompletionItemKind.Function)
@@ -1154,14 +1102,14 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CALL ',
-      pos(1, 6),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CALL ',
+      position: pos(1, 6),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.PROCEDURE, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
     // Procedures use Module kind per the implementation
     const procItems = items.filter(
       (i) => i.kind === languages.CompletionItemKind.Module && getLabel(i) === 'sp_cleanup'
@@ -1178,14 +1126,14 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
 
-    const items = await callService(
-      'CALL ',
-      pos(1, 6),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CALL ',
+      position: pos(1, 6),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.PROCEDURE, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1208,14 +1156,14 @@ describe('completionService — procedure suggestions', () => {
       },
     } as never)
 
-    const items = await callService(
-      'CALL ',
-      pos(1, 6),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CALL ',
+      position: pos(1, 6),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.PROCEDURE, wordRanges: [] }],
         keywords: [],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1248,14 +1196,14 @@ describe('completionService — procedure suggestions', () => {
       },
     } as never)
 
-    const items = await callService(
-      'CALL ',
-      pos(1, 6),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CALL ',
+      position: pos(1, 6),
+      suggestions: buildSuggestions({
         syntax: [],
         keywords: [],
-      })
-    )
+      }),
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('sp_archive_events')
@@ -1267,14 +1215,14 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
 
-    const items = await callService(
-      'CALL ',
-      pos(1, 6),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CALL ',
+      position: pos(1, 6),
+      suggestions: buildSuggestions({
         syntax: [],
         keywords: [],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1288,13 +1236,13 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CREATE PROCEDURE test()\nBEGIN\n  DECL\nEND',
-      pos(3, 7),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CREATE PROCEDURE test()\nBEGIN\n  DECL\nEND',
+      position: pos(3, 7),
+      suggestions: buildSuggestions({
         keywords: ['SELECT', 'SET'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1321,13 +1269,13 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CREATE PROCEDURE test()\n-- BEGIN later\nSELECT ',
-      pos(3, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CREATE PROCEDURE test()\n-- BEGIN later\nSELECT ',
+      position: pos(3, 8),
+      suggestions: buildSuggestions({
         keywords: ['SELECT', 'SET'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1340,14 +1288,14 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CREATE PROCEDURE test()\nBEGIN\n  SELECT * FROM users WHERE \nEND',
-      pos(3, 29),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CREATE PROCEDURE test()\nBEGIN\n  SELECT * FROM users WHERE \nEND',
+      position: pos(3, 29),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: ['WHERE'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1360,13 +1308,13 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      "CREATE PROCEDURE test()\n-- comment with ' quote\nBEGIN\n  SET @value = 'x'\n  DECL\nEND",
-      pos(5, 7),
-      buildSuggestions({
+    const items = await callService({
+      text: "CREATE PROCEDURE test()\n-- comment with ' quote\nBEGIN\n  SET @value = 'x'\n  DECL\nEND",
+      position: pos(5, 7),
+      suggestions: buildSuggestions({
         keywords: ['SELECT', 'SET'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1378,13 +1326,13 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CREATE PROCEDURE test()\nBEGIN\n  SELECT 1;\nEND\nSEL',
-      pos(5, 4),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CREATE PROCEDURE test()\nBEGIN\n  SELECT 1;\nEND\nSEL',
+      position: pos(5, 4),
+      suggestions: buildSuggestions({
         keywords: ['SELECT', 'SET'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1397,13 +1345,13 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CREATE PROCEDURE test()\nBEGIN\n  SET @value = 1;\n  DECL\nEND',
-      pos(4, 7),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CREATE PROCEDURE test()\nBEGIN\n  SET @value = 1;\n  DECL\nEND',
+      position: pos(4, 7),
+      suggestions: buildSuggestions({
         keywords: ['SELECT', 'SET'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1416,8 +1364,8 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      [
+    const items = await callService({
+      text: [
         'CREATE PROCEDURE test()',
         'BEGIN',
         '  IF 1 = 1 THEN',
@@ -1426,11 +1374,11 @@ describe('completionService — procedure suggestions', () => {
         '  DECL',
         'END',
       ].join('\n'),
-      pos(6, 7),
-      buildSuggestions({
+      position: pos(6, 7),
+      suggestions: buildSuggestions({
         keywords: ['SELECT', 'SET'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1442,8 +1390,8 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      [
+    const items = await callService({
+      text: [
         'USE app_db;',
         'DELIMITER $$',
         'CREATE PROCEDURE test()',
@@ -1453,11 +1401,11 @@ describe('completionService — procedure suggestions', () => {
         'END$$',
         'DELIMITER ;',
       ].join('\n'),
-      pos(6, 7),
-      buildSuggestions({
+      position: pos(6, 7),
+      suggestions: buildSuggestions({
         keywords: ['SELECT', 'SET'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1469,14 +1417,14 @@ describe('completionService — procedure suggestions', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CREATE PROCEDURE test()\nBEGIN\n  DECL\nEND',
-      pos(3, 7),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CREATE PROCEDURE test()\nBEGIN\n  DECL\nEND',
+      position: pos(3, 7),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: ['SELECT', 'SET'],
-      })
-    )
+      }),
+    })
 
     const labels = items.map(getLabel)
 
@@ -1491,16 +1439,16 @@ describe('completionService — dot notation (db.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT app_db.',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT app_db.',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
 
     const labels = items.map(getLabel)
 
@@ -1514,16 +1462,16 @@ describe('completionService — dot notation (db.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CALL app_db.',
-      pos(1, 13),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CALL app_db.',
+      position: pos(1, 13),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.PROCEDURE, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
 
     const labels = items.map(getLabel)
 
@@ -1537,16 +1485,16 @@ describe('completionService — dot notation (db.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_EMPTY_DB)
 
-    const items = await callService(
-      'CALL empty_db.',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CALL empty_db.',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.PROCEDURE, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
 
     expect(items).toEqual([])
   })
@@ -1557,7 +1505,7 @@ describe('completionService — parse fallback statement-aware routine filtering
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE_WITH_SCOPED_OBJECTS)
 
-    const items = await callService('SELECT ', pos(1, 8), null)
+    const items = await callService({ text: 'SELECT ', position: pos(1, 8), suggestions: null })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('get_user_count')
@@ -1577,7 +1525,7 @@ describe('completionService — parse fallback statement-aware routine filtering
       },
     } as never)
 
-    const items = await callService('CALL ', pos(1, 6), null)
+    const items = await callService({ text: 'CALL ', position: pos(1, 6), suggestions: null })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('app_db')
@@ -1611,7 +1559,7 @@ describe('completionService — parse fallback statement-aware routine filtering
       },
     } as never)
 
-    const items = await callService('CALL ', pos(1, 6), null)
+    const items = await callService({ text: 'CALL ', position: pos(1, 6), suggestions: null })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('sp_archive_events')
@@ -1623,7 +1571,7 @@ describe('completionService — parse fallback statement-aware routine filtering
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService('CALL ', pos(1, 6), null)
+    const items = await callService({ text: 'CALL ', position: pos(1, 6), suggestions: null })
     const schemaLabels = ['app_db', 'analytics_db', 'sp_cleanup']
     const keywordLabels = ['SELECT']
 
@@ -1657,7 +1605,7 @@ describe('completionService — parse fallback statement-aware routine filtering
       },
     } as never)
 
-    const items = await callService('SELECT ', pos(1, 8), null)
+    const items = await callService({ text: 'SELECT ', position: pos(1, 8), suggestions: null })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('app_db')
@@ -1685,7 +1633,7 @@ describe('completionService — parse fallback statement-aware routine filtering
       },
     } as never)
 
-    const items = await callService('CALL ', pos(1, 6), null)
+    const items = await callService({ text: 'CALL ', position: pos(1, 6), suggestions: null })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('app_db')
@@ -1702,16 +1650,16 @@ describe('completionService — dot notation (table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT * FROM users.',
-      pos(1, 21),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM users.',
+      position: pos(1, 21),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
 
     expect(items.map(getLabel)).toEqual([])
   })
@@ -1731,14 +1679,13 @@ describe('completionService — snippet handling', () => {
         description: 'Basic SELECT',
       },
     ]
-    const items = await callService(
-      'SE',
-      pos(1, 3),
-      buildSuggestions({ keywords: ['SELECT'] }),
-      null,
-      undefined,
-      snippets
-    )
+    const items = await callService({
+      text: 'SE',
+      position: pos(1, 3),
+      suggestions: buildSuggestions({ keywords: ['SELECT'] }),
+      entities: null,
+      snippets: snippets,
+    })
     const snippetItems = items.filter((i) => i.kind === languages.CompletionItemKind.Snippet)
     expect(snippetItems).toHaveLength(1)
     expect(getLabel(snippetItems[0])).toBe('SELECT statement')
@@ -1760,14 +1707,13 @@ describe('completionService — snippet handling', () => {
         description: 'INSERT template',
       },
     ]
-    const items = await callService(
-      'SE',
-      pos(1, 3),
-      buildSuggestions({ keywords: [] }),
-      null,
-      undefined,
-      snippets
-    )
+    const items = await callService({
+      text: 'SE',
+      position: pos(1, 3),
+      suggestions: buildSuggestions({ keywords: [] }),
+      entities: null,
+      snippets: snippets,
+    })
     const snippetItems = items.filter((i) => i.kind === languages.CompletionItemKind.Snippet)
     expect(snippetItems).toHaveLength(1)
     expect(snippetItems[0].insertText).toBe(
@@ -1794,14 +1740,13 @@ describe('completionService — snippet handling', () => {
       },
     ]
 
-    const items = await callService(
-      'selec',
-      pos(1, 6),
-      buildSuggestions({ keywords: ['SELECT'] }),
-      null,
-      undefined,
-      snippets
-    )
+    const items = await callService({
+      text: 'selec',
+      position: pos(1, 6),
+      suggestions: buildSuggestions({ keywords: ['SELECT'] }),
+      entities: null,
+      snippets: snippets,
+    })
 
     const labels = items.map(getLabel)
     expect(labels).toContain('SELECT')
@@ -1815,11 +1760,11 @@ describe('completionService — empty/ready cache with no syntax matches', () =>
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(EMPTY_CACHE)
 
-    const items = await callService(
-      'SE',
-      pos(1, 3),
-      buildSuggestions({ keywords: ['SELECT', 'SET'] })
-    )
+    const items = await callService({
+      text: 'SE',
+      position: pos(1, 3),
+      suggestions: buildSuggestions({ keywords: ['SELECT', 'SET'] }),
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('SELECT')
     expect(labels).toContain('SET')
@@ -1831,17 +1776,17 @@ describe('completionService — multiple syntax types', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [
           { syntaxContextType: EntityContextType.DATABASE, wordRanges: [] },
           { syntaxContextType: EntityContextType.TABLE, wordRanges: [] },
         ],
         keywords: ['FROM'],
-      })
-    )
+      }),
+    })
     const labels = items.map(getLabel)
     // Databases
     expect(labels).toContain('app_db')
@@ -1856,14 +1801,14 @@ describe('completionService — no range set on items', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: ['SELECT'],
-      })
-    )
+      }),
+    })
     for (const item of items) {
       expect(item.range).toBeUndefined()
     }
@@ -1889,14 +1834,21 @@ describe('completionService — alias resolution via dot notation', () => {
       },
     } as never)
 
-    const entities = [buildEntityWithAlias(EntityContextType.TABLE, 'users', 't', true)]
-    const items = await callService(
-      'SELECT * FROM users t WHERE t.',
-      pos(1, 31),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      entities,
-      '.'
-    )
+    const entities = [
+      makeParsedEntity({
+        entityContextType: EntityContextType.TABLE,
+        text: 'users',
+        aliasText: 't',
+        isContainCaret: true,
+      }),
+    ]
+    const items = await callService({
+      text: 'SELECT * FROM users t WHERE t.',
+      position: pos(1, 31),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: entities,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('id')
     expect(labels).toContain('email')
@@ -1921,15 +1873,20 @@ describe('completionService — alias resolution via dot notation', () => {
     } as never)
 
     const entities = [
-      buildEntityWithAlias(EntityContextType.TABLE, 'analytics_db.events', 'e', true),
+      makeParsedEntity({
+        entityContextType: EntityContextType.TABLE,
+        text: 'analytics_db.events',
+        aliasText: 'e',
+        isContainCaret: true,
+      }),
     ]
-    const items = await callService(
-      'SELECT * FROM analytics_db.events e WHERE e.',
-      pos(1, 46),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      entities,
-      '.'
-    )
+    const items = await callService({
+      text: 'SELECT * FROM analytics_db.events e WHERE e.',
+      position: pos(1, 46),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: entities,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('event_id')
     expect(labels).toContain('event_type')
@@ -1953,14 +1910,21 @@ describe('completionService — alias resolution via dot notation', () => {
     } as never)
 
     // Entity with alias 't', but we type 'app_db.' — should suggest tables, not alias columns
-    const entities = [buildEntityWithAlias(EntityContextType.TABLE, 'users', 't', true)]
-    const items = await callService(
-      'SELECT * FROM app_db.',
-      pos(1, 22),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      entities,
-      '.'
-    )
+    const entities = [
+      makeParsedEntity({
+        entityContextType: EntityContextType.TABLE,
+        text: 'users',
+        aliasText: 't',
+        isContainCaret: true,
+      }),
+    ]
+    const items = await callService({
+      text: 'SELECT * FROM app_db.',
+      position: pos(1, 22),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: entities,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     // Should suggest tables from app_db, not columns
     expect(labels).toContain('users')
@@ -1982,14 +1946,21 @@ describe('completionService — alias resolution via dot notation', () => {
     } as never)
 
     // Entity references a table not in the cache
-    const entities = [buildEntityWithAlias(EntityContextType.TABLE, 'missing_table', 't', true)]
-    const items = await callService(
-      'SELECT t.',
-      pos(1, 10),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      entities,
-      '.'
-    )
+    const entities = [
+      makeParsedEntity({
+        entityContextType: EntityContextType.TABLE,
+        text: 'missing_table',
+        aliasText: 't',
+        isContainCaret: true,
+      }),
+    ]
+    const items = await callService({
+      text: 'SELECT t.',
+      position: pos(1, 10),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: entities,
+      triggerChar: '.',
+    })
     // No columns found for nonexistent_db.missing_table, falls through
     expect(items).toHaveLength(0)
   })
@@ -2013,7 +1984,12 @@ describe('completionService — derived-table alias via dot notation', () => {
 
   function cteEntity(columnTexts: string[]) {
     return {
-      ...buildEntityWithAlias(EntityContextType.TABLE, 'recent', 'r', true),
+      ...makeParsedEntity({
+        entityContextType: EntityContextType.TABLE,
+        text: 'recent',
+        aliasText: 'r',
+        isContainCaret: true,
+      }),
       declareType: 1,
       relatedEntities: [
         {
@@ -2030,13 +2006,13 @@ describe('completionService — derived-table alias via dot notation', () => {
     connectToAppDb()
 
     const sql = 'WITH recent AS (SELECT id, email FROM users) SELECT * FROM recent r WHERE r.'
-    const items = await callService(
-      sql,
-      pos(1, sql.length + 1),
-      buildSuggestions(),
-      [cteEntity(['id', 'email'])],
-      '.'
-    )
+    const items = await callService({
+      text: sql,
+      position: pos(1, sql.length + 1),
+      suggestions: buildSuggestions(),
+      entities: [cteEntity(['id', 'email'])],
+      triggerChar: '.',
+    })
 
     expect(items.map(getLabel)).toEqual(['id', 'email'])
   })
@@ -2045,13 +2021,13 @@ describe('completionService — derived-table alias via dot notation', () => {
     connectToAppDb()
 
     const sql = 'WITH recent AS (SELECT id, * FROM users) SELECT * FROM recent r WHERE r.'
-    const items = await callService(
-      sql,
-      pos(1, sql.length + 1),
-      buildSuggestions(),
-      [cteEntity(['id', '*'])],
-      '.'
-    )
+    const items = await callService({
+      text: sql,
+      position: pos(1, sql.length + 1),
+      suggestions: buildSuggestions(),
+      entities: [cteEntity(['id', '*'])],
+      triggerChar: '.',
+    })
 
     expect(items.map(getLabel)).toEqual(['id', 'email', 'name'])
   })
@@ -2073,13 +2049,13 @@ describe('completionService — text-based alias fallback (entities null)', () =
     } as never)
 
     // entities is null (parser didn't produce entities) but SQL text has alias
-    const items = await callService(
-      'SELECT * FROM users t WHERE t.',
-      pos(1, 31),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      null, // entities null — triggers text-based fallback
-      '.'
-    )
+    const items = await callService({
+      text: 'SELECT * FROM users t WHERE t.',
+      position: pos(1, 31),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: null,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('id')
     expect(labels).toContain('email')
@@ -2100,13 +2076,13 @@ describe('completionService — text-based alias fallback (entities null)', () =
       },
     } as never)
 
-    const items = await callService(
-      'SELECT * FROM analytics_db.events e WHERE e.',
-      pos(1, 46),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      null, // entities null
-      '.'
-    )
+    const items = await callService({
+      text: 'SELECT * FROM analytics_db.events e WHERE e.',
+      position: pos(1, 46),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: null,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('event_id')
     expect(labels).toContain('event_type')
@@ -2126,16 +2102,16 @@ describe('completionService — text-based alias fallback (entities null)', () =
       },
     } as never)
 
-    const items = await callService(
-      'SELECT u. FROM users u',
-      pos(1, 10),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT u. FROM users u',
+      position: pos(1, 10),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
 
     const labels = items.map(getLabel)
     expect(labels).toContain('id')
@@ -2155,15 +2131,15 @@ describe('completionService — context-aware ranking', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT * FROM users WHERE ',
-      pos(1, 27),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM users WHERE ',
+      position: pos(1, 27),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: ['AND', 'OR', 'LIKE'],
       }),
-      [buildEntity(EntityContextType.TABLE, 'users', true)]
-    )
+      entities: [buildEntity(EntityContextType.TABLE, 'users', true)],
+    })
 
     // Column items should have '0_' prefix
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
@@ -2191,14 +2167,14 @@ describe('completionService — context-aware ranking', () => {
       },
     } as never)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: ['FROM', 'WHERE'],
-      })
-    )
+      }),
+    })
 
     // Table items should have '0_' prefix in table-reference context
     const tableItems = items.filter((i) => i.kind === languages.CompletionItemKind.Class)
@@ -2219,14 +2195,14 @@ describe('completionService — context-aware ranking', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'CALL ',
-      pos(1, 6),
-      buildSuggestions({
+    const items = await callService({
+      text: 'CALL ',
+      position: pos(1, 6),
+      suggestions: buildSuggestions({
         syntax: [],
         keywords: ['ARCHIVE', 'CONNECT', 'COUNT'],
-      })
-    )
+      }),
+    })
 
     const schemaLabels = ['app_db', 'analytics_db', 'sp_cleanup']
     const keywordLabels = ['ARCHIVE', 'CONNECT', 'COUNT']
@@ -2250,15 +2226,15 @@ describe('completionService — context-aware ranking', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT * FROM users WHERE ',
-      pos(1, 27),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM users WHERE ',
+      position: pos(1, 27),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: ['AND', 'OR', 'NOT', 'BETWEEN', 'LIKE'],
       }),
-      [buildEntity(EntityContextType.TABLE, 'users', true)]
-    )
+      entities: [buildEntity(EntityContextType.TABLE, 'users', true)],
+    })
 
     const labels = items.map(getLabel)
     // Keywords should be present (not hidden)
@@ -2278,18 +2254,18 @@ describe('completionService — context-aware ranking', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT  FROM users',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT  FROM users',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [
           { syntaxContextType: EntityContextType.COLUMN, wordRanges: [] },
           { syntaxContextType: EntityContextType.FUNCTION, wordRanges: [] },
         ],
         keywords: ['SELECT', 'DISTINCT'],
       }),
-      [buildEntity(EntityContextType.TABLE, 'users', true)]
-    )
+      entities: [buildEntity(EntityContextType.TABLE, 'users', true)],
+    })
 
     // Column items → '0_'
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
@@ -2314,7 +2290,11 @@ describe('completionService — context-aware ranking', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService('SELECT * FRM', pos(1, 13), null)
+    const items = await callService({
+      text: 'SELECT * FRM',
+      position: pos(1, 13),
+      suggestions: null,
+    })
 
     // All items should have neutral '1_' prefix
     for (const item of items) {
@@ -2332,7 +2312,11 @@ describe('completionService — parse-failure fallback while cache is unavailabl
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(EMPTY_CACHE)
 
-    const items = await callService('SELECT * FRM', pos(1, 13), null)
+    const items = await callService({
+      text: 'SELECT * FRM',
+      position: pos(1, 13),
+      suggestions: null,
+    })
     const labels = items.map(getLabel)
 
     expect(mockLoadCache()).not.toHaveBeenCalled()
@@ -2349,11 +2333,11 @@ describe('completionService — parse-failure fallback while cache is unavailabl
     const neverSettlingLoad = new Promise<void>(() => undefined)
     mockGetPendingLoad().mockReturnValueOnce(neverSettlingLoad)
 
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({ keywords: ['SELECT', 'UPDATE'], syntax: [] })
-    )
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({ keywords: ['SELECT', 'UPDATE'], syntax: [] }),
+    })
     const labels = items.map(getLabel)
 
     expect(mockGetPendingLoad()).not.toHaveBeenCalled()
@@ -2369,11 +2353,11 @@ describe('completionService — parse-failure fallback while cache is unavailabl
 
 describe('completionService — empty keywords fallback', () => {
   it('falls back to SQL_KEYWORDS + SQL_BUILTIN_FUNCTIONS when suggestions.keywords is empty and no connectionId', async () => {
-    const items = await callService(
-      'SE',
-      pos(1, 3),
-      buildSuggestions({ keywords: [] }) // empty keywords from parser
-    )
+    const items = await callService({
+      text: 'SE',
+      position: pos(1, 3),
+      suggestions: buildSuggestions({ keywords: [] }),
+    })
     const labels = items.map(getLabel)
 
     const expectedCoreKeywords = ['SELECT', 'FROM', 'WHERE', 'INSERT']
@@ -2423,11 +2407,11 @@ describe('completionService — empty keywords fallback', () => {
   })
 
   it('uses parser-provided keywords when they are non-empty', async () => {
-    const items = await callService(
-      'SE',
-      pos(1, 3),
-      buildSuggestions({ keywords: ['SELECT', 'SET'] })
-    )
+    const items = await callService({
+      text: 'SE',
+      position: pos(1, 3),
+      suggestions: buildSuggestions({ keywords: ['SELECT', 'SET'] }),
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toEqual(['SELECT', 'SET'])
@@ -2444,16 +2428,16 @@ describe('completionService — dot notation (db.table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT analytics_db.events.',
-      pos(1, 29),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT analytics_db.events.',
+      position: pos(1, 29),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     // Should include columns from analytics_db.events (exact lookup)
     expect(labels).toContain('event_id')
@@ -2468,16 +2452,16 @@ describe('completionService — dot notation (db.table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT nonexistent_db.fake_table.',
-      pos(1, 34),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT nonexistent_db.fake_table.',
+      position: pos(1, 34),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
     // Dot notation returns empty (no match), so normal column flow takes over.
     // With no scoped tables (entities is null), broad fallback returns all columns.
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
@@ -2488,16 +2472,16 @@ describe('completionService — dot notation (db.table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT * FROM app_db.',
-      pos(1, 22),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM app_db.',
+      position: pos(1, 22),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('users')
     expect(labels).toContain('products')
@@ -2508,16 +2492,16 @@ describe('completionService — dot notation (db.table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService(
-      'SELECT users.',
-      pos(1, 14),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT users.',
+      position: pos(1, 14),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      '.'
-    )
+      entities: null,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('id')
     expect(labels).toContain('email')
@@ -2528,7 +2512,11 @@ describe('completionService — dot notation (db.table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService('SELECT * FROM app_db.', pos(1, 22), null)
+    const items = await callService({
+      text: 'SELECT * FROM app_db.',
+      position: pos(1, 22),
+      suggestions: null,
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('users')
@@ -2540,7 +2528,11 @@ describe('completionService — dot notation (db.table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService('SELECT * FROM ', pos(1, 15), null)
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: null,
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('app_db')
@@ -2554,7 +2546,11 @@ describe('completionService — dot notation (db.table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService('SELECT * FROM ', pos(1, 15), null)
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: null,
+    })
     const dbItems = items.filter(
       (item) =>
         item.kind === languages.CompletionItemKind.Module &&
@@ -2585,7 +2581,11 @@ describe('completionService — dot notation (db.table.)', () => {
       },
     } as never)
 
-    const items = await callService('SELECT * FROM ', pos(1, 15), null)
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: null,
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('users')
@@ -2605,7 +2605,11 @@ describe('completionService — dot notation (db.table.)', () => {
       },
     } as never)
 
-    const items = await callService('SELECT * FROM ', pos(1, 15), null)
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: null,
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('analytics_db')
@@ -2636,7 +2640,11 @@ describe('completionService — dot notation (db.table.)', () => {
       },
     } as never)
 
-    const items = await callService('SELECT * FROM ', pos(1, 15), null)
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: null,
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('app_db')
@@ -2667,7 +2675,11 @@ describe('completionService — dot notation (db.table.)', () => {
       },
     } as never)
 
-    const items = await callService('SELECT * FROM ', pos(1, 15), null)
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: null,
+    })
     const labels = items.map(getLabel)
 
     expect(labels).toContain('events')
@@ -2696,14 +2708,21 @@ describe('completionService — dot notation (db.table.)', () => {
       },
     } as never)
 
-    const entities = [buildEntityWithAlias(EntityContextType.TABLE, 'users', 'u', true)]
-    const items = await callService(
-      'SELECT * FROM users u WHERE u.',
-      pos(1, 31),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      entities,
-      '.'
-    )
+    const entities = [
+      makeParsedEntity({
+        entityContextType: EntityContextType.TABLE,
+        text: 'users',
+        aliasText: 'u',
+        isContainCaret: true,
+      }),
+    ]
+    const items = await callService({
+      text: 'SELECT * FROM users u WHERE u.',
+      position: pos(1, 31),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: entities,
+      triggerChar: '.',
+    })
 
     const labels = items.map(getLabel)
     expect(labels).toContain('id')
@@ -2733,14 +2752,21 @@ describe('completionService — dot notation (db.table.)', () => {
       },
     } as never)
 
-    const entities = [buildEntityWithAlias(EntityContextType.TABLE, 'events', 'e', true)]
-    const items = await callService(
-      'SELECT * FROM events e WHERE e.',
-      pos(1, 32),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      entities,
-      '.'
-    )
+    const entities = [
+      makeParsedEntity({
+        entityContextType: EntityContextType.TABLE,
+        text: 'events',
+        aliasText: 'e',
+        isContainCaret: true,
+      }),
+    ]
+    const items = await callService({
+      text: 'SELECT * FROM events e WHERE e.',
+      position: pos(1, 32),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: entities,
+      triggerChar: '.',
+    })
 
     const labels = items.map(getLabel)
     expect(labels).toContain('event_id')
@@ -2752,7 +2778,11 @@ describe('completionService — dot notation (db.table.)', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: 'conn-1' })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    const items = await callService('SELECT * FROM users.', pos(1, 21), null)
+    const items = await callService({
+      text: 'SELECT * FROM users.',
+      position: pos(1, 21),
+      suggestions: null,
+    })
 
     expect(items).toEqual([])
   })
@@ -2805,13 +2835,13 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
 
     // Type "users." — both db_alpha and db_beta have a "users" table.
     // With activeDatabase = db_beta, columns from db_beta.users should be returned.
-    const items = await callService(
-      'SELECT users.',
-      pos(1, 14),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      null,
-      '.'
-    )
+    const items = await callService({
+      text: 'SELECT users.',
+      position: pos(1, 14),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: null,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     expect(labels).toContain('beta_id')
     expect(labels).toContain('beta_name')
@@ -2826,13 +2856,13 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
     // No activeDatabase set
     ConnectionStoreModule.useConnectionStore.setState({ activeConnections: {} } as never)
 
-    const items = await callService(
-      'SELECT users.',
-      pos(1, 14),
-      buildSuggestions({ syntax: [], keywords: [] }),
-      null,
-      '.'
-    )
+    const items = await callService({
+      text: 'SELECT users.',
+      position: pos(1, 14),
+      suggestions: buildSuggestions({ syntax: [], keywords: [] }),
+      entities: null,
+      triggerChar: '.',
+    })
     const labels = items.map(getLabel)
     // Should return columns from the first database in the list (db_alpha)
     expect(labels).toContain('alpha_id')
@@ -2857,15 +2887,15 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
 
     // Entity references unqualified "users" table in caret statement
     const entities = [buildEntity(EntityContextType.TABLE, 'users', true)]
-    const items = await callService(
-      'SELECT  FROM users',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT  FROM users',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      entities
-    )
+      entities: entities,
+    })
     const colItems = items.filter((i) => i.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
     // activeDatabase is db_beta, so db_beta.users columns should come first
@@ -2889,16 +2919,15 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
     // User typed "users.em" and then pressed Ctrl+Space (no triggerCharacter).
     // The cursor is at col 9 ("users.em|"), triggerCharacter is undefined.
     // hasDottedPrefixBeforeWord should detect "users." before "em".
-    const items = await callService(
-      'SELECT users.em',
-      pos(1, 16), // cursor at end of "em"
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT users.em',
+      position: pos(1, 16),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      undefined // no triggerCharacter — manual invocation
-    )
+      entities: null,
+    })
     const labels = items.map(getLabel)
     // Should still resolve "users." columns via dot-notation
     expect(labels).toContain('id')
@@ -2914,16 +2943,15 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
     mockGetCache().mockReturnValue(READY_CACHE)
 
     // User typed "app_db.us" and hit Ctrl+Space
-    const items = await callService(
-      'SELECT * FROM app_db.us',
-      pos(1, 24), // cursor at end of "us"
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT * FROM app_db.us',
+      position: pos(1, 24),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: [],
       }),
-      null,
-      undefined // manual invoke
-    )
+      entities: null,
+    })
     const labels = items.map(getLabel)
     // Should resolve "app_db." → tables from app_db
     expect(labels).toContain('users')
@@ -2943,16 +2971,15 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
     } as never)
 
     // User typed "SELECT " and hit Ctrl+Space — no dot in the text
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
         keywords: ['FROM'],
       }),
-      null,
-      undefined // manual invoke
-    )
+      entities: null,
+    })
     const labels = items.map(getLabel)
     // Should return normal table suggestions + keywords (not dot-notation)
     expect(labels).toContain('users')
@@ -2985,56 +3012,52 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
       return { type: type as NodeType, database: database ?? '', name: name ?? '' }
     })
     // Enable backtick quoting
-    useSettingsStore.setState({
-      settings: { 'editor.autocompleteBackticks': 'true' },
-      pendingChanges: {},
-    })
+    resetSettingsStore({ 'editor.autocompleteBackticks': 'true' })
   })
 
   afterEach(() => {
     // Reset store so other tests are unaffected
-    useSettingsStore.setState({
-      settings: {},
-      pendingChanges: {},
-    })
+    resetSettingsStore()
     resetModelConnections()
   })
 
   it('wraps table, column, database, routine and dot-notation column names in backticks', async () => {
-    const tableItems = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({ syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }] })
-    )
-    const columnItems = await callService(
-      'SELECT  FROM users',
-      pos(1, 8),
-      buildSuggestions({
+    const tableItems = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
+        syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
+      }),
+    })
+    const columnItems = await callService({
+      text: 'SELECT  FROM users',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.COLUMN, wordRanges: [] }],
       }),
-      [buildEntity(EntityContextType.TABLE, 'users', true)]
-    )
-    const databaseItems = await callService(
-      'USE ',
-      pos(1, 5),
-      buildSuggestions({
+      entities: [buildEntity(EntityContextType.TABLE, 'users', true)],
+    })
+    const databaseItems = await callService({
+      text: 'USE ',
+      position: pos(1, 5),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.DATABASE, wordRanges: [] }],
-      })
-    )
-    const routineItems = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({
+      }),
+    })
+    const routineItems = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({
         syntax: [{ syntaxContextType: EntityContextType.FUNCTION, wordRanges: [] }],
-      })
-    )
-    const dotNotationItems = await callService(
-      'SELECT users.',
-      pos(1, 14),
-      buildSuggestions(),
-      null,
-      '.'
-    )
+      }),
+    })
+    const dotNotationItems = await callService({
+      text: 'SELECT users.',
+      position: pos(1, 14),
+      suggestions: buildSuggestions(),
+      entities: null,
+      triggerChar: '.',
+    })
 
     assertQuotedItem(
       tableItems.find((item) => getLabel(item) === 'users'),
@@ -3059,11 +3082,11 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
   })
 
   it('does NOT wrap SQL keywords', async () => {
-    const items = await callService(
-      'SELECT ',
-      pos(1, 8),
-      buildSuggestions({ keywords: ['SELECT', 'FROM', 'WHERE'] })
-    )
+    const items = await callService({
+      text: 'SELECT ',
+      position: pos(1, 8),
+      suggestions: buildSuggestions({ keywords: ['SELECT', 'FROM', 'WHERE'] }),
+    })
     const kwItem = items.find((i) => getLabel(i) === 'SELECT')
     expect(kwItem).toBeDefined()
     expect(kwItem!.insertText).toBe('SELECT')
@@ -3090,11 +3113,13 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
     }
     mockGetCache().mockReturnValue(cacheWithBacktick)
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({ syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }] })
-    )
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
+        syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
+      }),
+    })
     const tblItem = items.find((i) => getLabel(i) === 'weird`table')
     expect(tblItem).toBeDefined()
     expect(tblItem!.insertText).toBe('`weird``table`')
@@ -3103,16 +3128,15 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
 
   it('does NOT wrap items when quoteIdentifiers is false (default)', async () => {
     // Override store back to false
-    useSettingsStore.setState({
-      settings: { 'editor.autocompleteBackticks': 'false' },
-      pendingChanges: {},
-    })
+    resetSettingsStore({ 'editor.autocompleteBackticks': 'false' })
 
-    const items = await callService(
-      'SELECT * FROM ',
-      pos(1, 15),
-      buildSuggestions({ syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }] })
-    )
+    const items = await callService({
+      text: 'SELECT * FROM ',
+      position: pos(1, 15),
+      suggestions: buildSuggestions({
+        syntax: [{ syntaxContextType: EntityContextType.TABLE, wordRanges: [] }],
+      }),
+    })
     const tableItem = items.find((i) => getLabel(i) === 'users')
     expect(tableItem).toBeDefined()
     expect(tableItem!.insertText).toBeUndefined()

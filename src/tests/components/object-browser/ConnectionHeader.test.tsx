@@ -4,50 +4,24 @@ import userEvent from '@testing-library/user-event'
 import { ConnectionHeader } from '../../../components/object-browser/ConnectionHeader'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useSchemaStore } from '../../../stores/schema-store'
+import {
+  makeActiveConnection as makeBaseActiveConnection,
+  makeSavedConnection as makeBaseSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import type { ActiveConnection, SavedConnection } from '../../../types/connection'
 
 function makeSavedConnection(overrides: Partial<SavedConnection> = {}): SavedConnection {
-  return {
-    id: 'conn-1',
-    name: 'Production DB',
-    host: '127.0.0.1',
-    port: 3306,
-    username: 'root',
-    hasPassword: true,
-    defaultDatabase: null,
-    sslMode: 'disabled',
-    lastConnectedAt: null,
-    sslCaPath: null,
-    sslCertPath: null,
-    sslKeyPath: null,
-    color: '#3b82f6',
-    groupId: null,
-    readOnly: false,
-    sortOrder: 0,
-    connectTimeoutSecs: 10,
-    keepaliveIntervalSecs: 30,
-    createdAt: '2025-01-01T00:00:00Z',
-    updatedAt: '2025-01-01T00:00:00Z',
-    ...overrides,
-  }
+  return makeBaseSavedConnection({ name: 'Production DB', ...overrides })
 }
 
 function makeActiveConnection(overrides: Partial<ActiveConnection> = {}): ActiveConnection {
-  return {
-    id: 'conn-1',
-    profile: makeSavedConnection(),
-    status: 'connected',
-    serverVersion: '8.0.35',
-    ...overrides,
-  }
+  return makeBaseActiveConnection({ profile: makeSavedConnection(), ...overrides })
 }
 
 beforeEach(() => {
-  useConnectionStore.setState({
-    activeConnections: {},
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   useSchemaStore.setState({
     connectionStates: {},
   })
@@ -56,7 +30,7 @@ beforeEach(() => {
 describe('ConnectionHeader', () => {
   it('renders data-testid="connection-header"', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection() },
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection() },
     })
 
     render(

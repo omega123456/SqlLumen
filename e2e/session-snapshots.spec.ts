@@ -1,20 +1,17 @@
 import { test, expect, type Page } from '@playwright/test'
-import { APP_READY_MS, waitForApp } from './helpers'
+import { APP_READY_MS, overrideFixture, waitForApp } from './helpers'
 
 /**
  * Override the snapshot list fixture (e.g. to an empty array for the empty state)
  * through the fixture registry — never inline in the mock router.
  */
 async function overrideSnapshotList(page: Page, list: unknown): Promise<void> {
-  await page.evaluate((data) => {
-    const registry = (window as unknown as Record<string, unknown>)
-      .__PLAYWRIGHT_FIXTURE_REGISTRY__ as {
-      resetFixtureOverrides: () => void
-      overrideFixture: (domain: string, key: string, data: unknown) => void
-    }
-    registry.resetFixtureOverrides()
-    registry.overrideFixture('snapshotList', 'default', data)
-  }, list)
+  await overrideFixture(page, {
+    domain: 'snapshotList',
+    key: 'default',
+    data: list,
+    resetFirst: true,
+  })
 }
 
 /** Open the Session Snapshots dialog from the toolbar button and wait for it to mount. */

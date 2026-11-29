@@ -61,9 +61,9 @@ describe('AlterDatabaseDialog', () => {
     render(<AlterDatabaseDialog {...defaultProps} />)
 
     await waitFor(() => {
-      const calls = ipc.payloads('get_database_details')
+      const calls = ipc.payloads<Record<string, unknown>>('get_database_details')
       expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
+      const args = calls[0]
       expect(args).toMatchObject({ connectionId: 'conn-1', database: 'test_db' })
     })
     await waitForAlterDatabaseDialogIdle()
@@ -105,9 +105,9 @@ describe('AlterDatabaseDialog', () => {
     await user.click(screen.getByTestId('alter-db-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.payloads('alter_database')
+      const calls = ipc.payloads<Record<string, unknown>>('alter_database')
       expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
+      const args = calls[0]
       expect(args).toMatchObject({
         connectionId: 'conn-1',
         name: 'test_db',

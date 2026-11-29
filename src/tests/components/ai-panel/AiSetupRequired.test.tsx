@@ -1,27 +1,15 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiSetupRequired } from '../../../components/ai-panel/AiSetupRequired'
 import { useSettingsStore } from '../../../stores/settings-store'
-
-let consoleSpy: ReturnType<typeof vi.spyOn>
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
 
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole('error')
   vi.clearAllMocks()
-  useSettingsStore.setState({
-    settings: {},
-    pendingChanges: {},
-    isDirty: false,
-    isLoading: false,
-    activeSection: 'general',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
+  resetSettingsStore({})
 })
 
 describe('AiSetupRequired', () => {

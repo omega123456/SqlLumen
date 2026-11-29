@@ -24,8 +24,10 @@ import { useConnectionStore } from '../../../../stores/connection-store'
 import { makeNodeId, useSchemaStore } from '../../../../stores/schema-store'
 import { EditorMySQLParser } from '../../../../workers/editor-mysql-parser'
 import { classifySqlIdentifiers } from '../../../../workers/sql-identifier-classifier'
+import { makeFakeMonacoModel } from '../../../helpers/monaco-fakes'
+import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
-const CONNECTION_ID = 'conn-1'
+const CONNECTION_ID = TEST_CONNECTION_ID
 
 const SCHEMA_SNAPSHOT = JSON.stringify({
   databases: ['shop', 'analytics'],
@@ -55,12 +57,11 @@ function createModel(content: string): FakeModel {
   modelCounter += 1
   const uriText = `inmemory://model/${modelCounter}`
   let disposed = false
-  const uri = { toString: () => uriText } as unknown as Uri
+  const baseModel = makeFakeMonacoModel(content, { uri: uriText, versionId: MODEL_VERSION_ID })
+  const uri = baseModel.uri as unknown as Uri
   const model = {
-    uri: uri,
-    getValue: () => content,
+    ...baseModel,
     getValueLength: () => content.length,
-    getVersionId: () => MODEL_VERSION_ID,
     isDisposed: () => disposed,
   } as unknown as editor.ITextModel
   return { uri: uri, model: model, dispose: () => (disposed = true) }

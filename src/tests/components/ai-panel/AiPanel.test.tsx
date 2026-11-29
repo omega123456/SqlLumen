@@ -1,45 +1,33 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiPanel } from '../../../components/ai-panel/AiPanel'
 import { useAiStore } from '../../../stores/ai-store'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
 import { useAiMemoryStore } from '../../../stores/ai-memory-store'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 
 /** Convenience: panel-open tab state (AiPanel tests render with the panel open). */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
 }
 
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   vi.clearAllMocks()
 
-  useSettingsStore.setState({
-    settings: {
-      ...SETTINGS_DEFAULTS,
+  resetSettingsStore(
+    settingsWith({
       'ai.enabled': 'true',
       'ai.endpoint': 'http://localhost:11434/v1',
       'ai.model': 'llama3',
       'ai.embeddingModel': 'nomic-embed-text',
-    },
-    pendingChanges: {},
-    isDirty: false,
-    isLoading: false,
-    activeSection: 'ai',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
+    })
+  )
 
   useAiStore.setState({ tabs: { 'tab-1': emptyTabState() } })
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
 })
 
 describe('AiPanel', () => {
@@ -159,16 +147,14 @@ describe('AiPanel', () => {
 
 describe('AiPanel — setup required state', () => {
   it('shows AiSetupRequired when AI is enabled but embedding model is empty and still shows the header when setup required', () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': 'http://localhost:11434/v1',
         'ai.model': 'llama3',
         'ai.embeddingModel': '',
-      },
-      pendingChanges: {},
-    })
+      })
+    )
 
     render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
     expect(screen.getByTestId('ai-setup-required')).toBeInTheDocument()
@@ -181,16 +167,14 @@ describe('AiPanel — setup required state', () => {
   })
 
   it('does not show messages area when setup required but shows disabled input', () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': 'http://localhost:11434/v1',
         'ai.model': 'llama3',
         'ai.embeddingModel': '',
-      },
-      pendingChanges: {},
-    })
+      })
+    )
 
     render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
     expect(screen.queryByTestId('ai-chat-messages')).not.toBeInTheDocument()
@@ -202,45 +186,34 @@ describe('AiPanel — setup required state', () => {
   })
 
   it('does not show setup required when AI is disabled', () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'false',
-        'ai.embeddingModel': '',
-      },
-      pendingChanges: {},
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'false', 'ai.embeddingModel': '' }))
 
     render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
     expect(screen.queryByTestId('ai-setup-required')).not.toBeInTheDocument()
   })
 
   it('AiSetupRequired disappears when embedding model is configured reactively', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': 'http://localhost:11434/v1',
         'ai.model': 'llama3',
         'ai.embeddingModel': '',
-      },
-      pendingChanges: {},
-    })
+      })
+    )
 
     render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
     expect(screen.getByTestId('ai-setup-required')).toBeInTheDocument()
 
     // Simulate user configuring the embedding model
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': 'http://localhost:11434/v1',
         'ai.model': 'llama3',
         'ai.embeddingModel': 'nomic-embed-text',
-      },
-      pendingChanges: {},
-    })
+      })
+    )
 
     await waitFor(() => {
       expect(screen.queryByTestId('ai-setup-required')).not.toBeInTheDocument()

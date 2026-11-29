@@ -6,6 +6,8 @@ import { BaseFormView } from '../../../components/shared/BaseFormView'
 import type { BaseFormViewProps } from '../../../types/shared-data-view'
 import { bytesEnvelope } from '../../../lib/blob-utils'
 import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { stubClipboard } from '../../helpers/dom-test-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -171,13 +173,7 @@ const fkColumns: GridColumnDescriptor[] = [
 
 beforeEach(() => {
   vi.clearAllMocks()
-  Object.defineProperty(navigator, 'clipboard', {
-    value: {
-      writeText: vi.fn().mockResolvedValue(undefined),
-    },
-    writable: true,
-    configurable: true,
-  })
+  stubClipboard()
 })
 
 describe('BaseFormView — basic rendering', () => {
@@ -801,13 +797,11 @@ describe('BaseFormView — copy button', () => {
   })
 
   it('copy button logs error on clipboard failure', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        writeText: vi.fn().mockRejectedValue(new Error('Clipboard denied')),
-      },
-      writable: true,
-      configurable: true,
+    const consoleError = silenceConsole()
+    stubClipboard({
+      writeText: vi
+        .fn<(text: string) => Promise<void>>()
+        .mockRejectedValue(new Error('Clipboard denied')),
     })
     renderForm()
     fireEvent.click(screen.getByTestId('btn-copy-name'))
@@ -816,7 +810,6 @@ describe('BaseFormView — copy button', () => {
     await vi.waitFor(() => {
       expect(consoleError).not.toHaveBeenCalled()
     })
-    consoleError.mockRestore()
   })
 
   it('each column has a copy button', () => {

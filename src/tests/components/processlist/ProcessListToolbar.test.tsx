@@ -4,49 +4,21 @@ import userEvent from '@testing-library/user-event'
 import { ProcessListToolbar } from '../../../components/processlist/ProcessListToolbar'
 import { useProcessListStore } from '../../../stores/processlist-store'
 import { useConnectionStore } from '../../../stores/connection-store'
-import type { ActiveConnection, SavedConnection } from '../../../types/connection'
+import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { ipc, expectToast } from '../../ipc-mock'
 
-function makeSavedConnection(overrides: Partial<SavedConnection> = {}): SavedConnection {
-  return {
-    id: 'profile-1',
-    name: 'Test DB',
-    host: '127.0.0.1',
-    port: 3306,
-    username: 'root',
-    hasPassword: true,
-    defaultDatabase: null,
-    sslMode: 'disabled',
-    lastConnectedAt: null,
-    sslCaPath: null,
-    sslCertPath: null,
-    sslKeyPath: null,
-    color: '#3b82f6',
-    groupId: null,
-    readOnly: false,
-    sortOrder: 0,
-    connectTimeoutSecs: 10,
-    keepaliveIntervalSecs: 30,
-    createdAt: '2025-01-01T00:00:00Z',
-    updatedAt: '2025-01-01T00:00:00Z',
-    ...overrides,
-  }
-}
-
 beforeEach(() => {
-  // Default: kill_queries returns empty (no processes killed)
   ipc.override('kill_queries', () => [])
 
-  const conn: ActiveConnection = {
-    id: 'conn-1',
-    profile: makeSavedConnection(),
-    status: 'connected',
-    serverVersion: '8.0.35',
-  }
+  const connection = makeActiveConnection({
+    id: TEST_CONNECTION_ID,
+    profile: makeSavedConnection({ id: 'profile-1' }),
+  })
   act(() => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: connection },
+      activeTabId: TEST_CONNECTION_ID,
     })
   })
 
@@ -96,12 +68,10 @@ describe('ProcessListToolbar', () => {
   })
 
   it('shows read-only badge when connection is read-only', () => {
-    const conn: ActiveConnection = {
+    const conn = makeActiveConnection({
       id: 'conn-1',
       profile: makeSavedConnection({ readOnly: true }),
-      status: 'connected',
-      serverVersion: '8.0.35',
-    }
+    })
     act(() => {
       useConnectionStore.setState({ activeConnections: { 'conn-1': conn } })
     })
@@ -136,12 +106,10 @@ describe('ProcessListToolbar', () => {
   })
 
   it('enables kill button when a row is selected on a read-only connection', () => {
-    const conn: ActiveConnection = {
+    const conn = makeActiveConnection({
       id: 'conn-1',
       profile: makeSavedConnection({ readOnly: true }),
-      status: 'connected',
-      serverVersion: '8.0.35',
-    }
+    })
     act(() => {
       useConnectionStore.setState({ activeConnections: { 'conn-1': conn } })
       useProcessListStore.setState({

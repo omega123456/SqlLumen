@@ -11,6 +11,17 @@ import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { makeNodeId, useSchemaStore } from '../../../stores/schema-store'
 import { DEFAULT_SHORTCUTS, useShortcutStore } from '../../../stores/shortcut-store'
 import type { TreeNode as TreeNodeType } from '../../../types/schema'
+import { domRect } from '../../helpers/dom-test-utils'
+import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
+import {
+  CONNECTION_ID,
+  designerTabInput,
+  objectEditorTabInput,
+  openTableDataTab,
+  queryTab,
+  schemaInfoTabInput,
+  tableTab,
+} from '../../helpers/workspace-tab-fixtures'
 
 beforeEach(() => {
   resetWorkspaceStore()
@@ -36,22 +47,10 @@ describe('WorkspaceTabs', () => {
   })
 
   it('renders tabs for the active connection', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
-    useWorkspaceStore.getState().openTab({
-      type: 'schema-info',
-      label: 'orders',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'orders',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
+    useWorkspaceStore
+      .getState()
+      .openTab(schemaInfoTabInput({ label: 'orders', databaseName: 'mydb', objectName: 'orders' }))
 
     render(<WorkspaceTabs connectionId="conn-1" />)
 
@@ -67,14 +66,9 @@ describe('WorkspaceTabs', () => {
   it('lists every group with its tab count in the rail', () => {
     useWorkspaceStore.getState().openQueryTab('conn-1', 'Query A')
     useWorkspaceStore.getState().openQueryTab('conn-1', 'Query B')
-    useWorkspaceStore.getState().openTab({
-      type: 'schema-info',
-      label: 'orders',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'orders',
-      objectType: 'table',
-    })
+    useWorkspaceStore
+      .getState()
+      .openTab(schemaInfoTabInput({ label: 'orders', databaseName: 'mydb', objectName: 'orders' }))
 
     render(<WorkspaceTabs connectionId="conn-1" />)
 
@@ -97,22 +91,8 @@ describe('WorkspaceTabs', () => {
   it('clicking a tab activates it', async () => {
     const user = userEvent.setup()
 
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'orders',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
+    openTableDataTab({ label: 'orders', databaseName: 'mydb', objectName: 'orders' })
 
     render(<WorkspaceTabs connectionId="conn-1" />)
 
@@ -129,14 +109,7 @@ describe('WorkspaceTabs', () => {
   it('clicking close button (×) closes the tab', async () => {
     const user = userEvent.setup()
 
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
 
     render(<WorkspaceTabs connectionId="conn-1" />)
 
@@ -147,14 +120,7 @@ describe('WorkspaceTabs', () => {
   })
 
   it('middle-click (aux click) on a tab closes it', async () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
 
     render(<WorkspaceTabs connectionId="conn-1" />)
@@ -168,14 +134,7 @@ describe('WorkspaceTabs', () => {
 
   it('middle-click on History tab does not close it', async () => {
     useWorkspaceStore.getState().openHistoryTab('conn-1', true)
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
     const historyTab = tabs.find((t) => t.type === 'history')
     expect(historyTab).toBeDefined()
@@ -194,14 +153,7 @@ describe('WorkspaceTabs', () => {
 
   it('middle-click on Process List tab does not close it', async () => {
     useWorkspaceStore.getState().openProcessListTab('conn-1')
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
     const processListTab = tabs.find((t) => t.type === 'processlist')
     expect(processListTab).toBeDefined()
@@ -229,40 +181,25 @@ describe('WorkspaceTabs', () => {
 
   it('shows distinct icons for other tab types', async () => {
     const user = userEvent.setup()
-    useWorkspaceStore.getState().openTab({
-      type: 'schema-info',
-      label: 'orders',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'orders',
-      objectType: 'table',
-    })
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    useWorkspaceStore
+      .getState()
+      .openTab(schemaInfoTabInput({ label: 'orders', databaseName: 'mydb', objectName: 'orders' }))
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     useWorkspaceStore.getState().openQueryTab('conn-1')
-    useWorkspaceStore.getState().openTab({
-      type: 'table-designer',
-      label: 'users (design)',
-      connectionId: 'conn-1',
-      mode: 'alter',
-      databaseName: 'mydb',
-      objectName: 'users',
-    })
-    useWorkspaceStore.getState().openTab({
-      type: 'object-editor',
-      label: 'Stored Procedure: my_proc',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'my_proc',
-      objectType: 'procedure',
-      mode: 'alter',
-    })
+    useWorkspaceStore.getState().openTab(
+      designerTabInput({
+        label: 'users (design)',
+        databaseName: 'mydb',
+      })
+    )
+    useWorkspaceStore.getState().openTab(
+      objectEditorTabInput({
+        label: 'Stored Procedure: my_proc',
+        databaseName: 'mydb',
+        objectName: 'my_proc',
+        objectType: 'procedure',
+      })
+    )
 
     render(<WorkspaceTabs connectionId="conn-1" />)
 
@@ -289,14 +226,7 @@ describe('WorkspaceTabs', () => {
   })
 
   it('shows correct tab labels', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'mydb.users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'mydb.users', databaseName: 'mydb', objectName: 'users' })
 
     render(<WorkspaceTabs connectionId="conn-1" />)
 
@@ -304,13 +234,11 @@ describe('WorkspaceTabs', () => {
   })
 
   it('"+" button renders even with no tabs for a different connection', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
+    openTableDataTab({
       label: 'users',
       connectionId: 'conn-2',
       databaseName: 'mydb',
       objectName: 'users',
-      objectType: 'table',
     })
 
     render(<WorkspaceTabs connectionId="conn-1" />)
@@ -352,14 +280,7 @@ describe('WorkspaceTabs', () => {
   it('hides the tab strip while a pinned tab in the rail is selected', async () => {
     const user = userEvent.setup()
     act(() => {
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
       useWorkspaceStore.getState().openHistoryTab('conn-1', false)
     })
 
@@ -449,14 +370,7 @@ describe('WorkspaceTabs', () => {
   })
 
   it('shows dirty indicator on table-designer tabs', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-designer',
-      label: 'users',
-      connectionId: 'conn-1',
-      mode: 'alter',
-      databaseName: 'mydb',
-      objectName: 'users',
-    })
+    useWorkspaceStore.getState().openTab(designerTabInput({ databaseName: 'mydb' }))
 
     const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
     useTableDesignerStore.getState().initTab(tabId, {
@@ -481,15 +395,14 @@ describe('WorkspaceTabs', () => {
   })
 
   it('shows dirty indicator on object-editor tabs when content changes', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'object-editor',
-      label: 'Stored Procedure: my_proc',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'my_proc',
-      objectType: 'procedure',
-      mode: 'alter',
-    })
+    useWorkspaceStore.getState().openTab(
+      objectEditorTabInput({
+        label: 'Stored Procedure: my_proc',
+        databaseName: 'mydb',
+        objectName: 'my_proc',
+        objectType: 'procedure',
+      })
+    )
 
     const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
     useObjectEditorStore.setState({
@@ -519,15 +432,14 @@ describe('WorkspaceTabs', () => {
   })
 
   it('does not show dirty indicator for object-editor tabs without editor state', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'object-editor',
-      label: 'Stored Procedure: my_proc',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'my_proc',
-      objectType: 'procedure',
-      mode: 'alter',
-    })
+    useWorkspaceStore.getState().openTab(
+      objectEditorTabInput({
+        label: 'Stored Procedure: my_proc',
+        databaseName: 'mydb',
+        objectName: 'my_proc',
+        objectType: 'procedure',
+      })
+    )
 
     const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
     render(<WorkspaceTabs connectionId="conn-1" />)
@@ -536,15 +448,14 @@ describe('WorkspaceTabs', () => {
   })
 
   it('does not show dirty indicator when object-editor content is unchanged', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'object-editor',
-      label: 'Stored Procedure: my_proc',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'my_proc',
-      objectType: 'procedure',
-      mode: 'alter',
-    })
+    useWorkspaceStore.getState().openTab(
+      objectEditorTabInput({
+        label: 'Stored Procedure: my_proc',
+        databaseName: 'mydb',
+        objectName: 'my_proc',
+        objectType: 'procedure',
+      })
+    )
 
     const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
     useObjectEditorStore.setState({
@@ -572,14 +483,7 @@ describe('WorkspaceTabs', () => {
   })
 
   it('right-click (auxclick button 2) on a tab does NOT close it', async () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
 
     render(<WorkspaceTabs connectionId="conn-1" />)
@@ -599,22 +503,8 @@ describe('WorkspaceTabs', () => {
     Element.prototype.scrollIntoView = scrollIntoViewMock
 
     // Open two tabs
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'orders',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
+    openTableDataTab({ label: 'orders', databaseName: 'mydb', objectName: 'orders' })
 
     render(<WorkspaceTabs connectionId="conn-1" />)
 
@@ -630,22 +520,8 @@ describe('WorkspaceTabs', () => {
   })
 
   it('suppresses the active-tab scroll-into-view lookup while the connection is inactive', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'orders',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
+    openTableDataTab({ label: 'orders', databaseName: 'mydb', objectName: 'orders' })
 
     render(<WorkspaceTabs connectionId="conn-1" connectionActive={false} />)
 
@@ -671,22 +547,8 @@ describe('WorkspaceTabs', () => {
     const scrollIntoViewMock = vi.fn()
     Element.prototype.scrollIntoView = scrollIntoViewMock
 
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'orders',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
+    openTableDataTab({ label: 'orders', databaseName: 'mydb', objectName: 'orders' })
 
     render(<WorkspaceTabs connectionId="conn-1" connectionActive={true} />)
 
@@ -701,14 +563,7 @@ describe('WorkspaceTabs', () => {
   })
 
   it('prevents browser autoscroll by calling preventDefault on middle-button mousedown', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
 
     render(<WorkspaceTabs connectionId="conn-1" />)
 
@@ -804,14 +659,7 @@ describe('WorkspaceTabs', () => {
     const user = userEvent.setup()
 
     const queryA = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query A')
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const queryB = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query B')
 
     render(<WorkspaceTabs connectionId="conn-1" />)
@@ -857,14 +705,7 @@ describe('WorkspaceTabs', () => {
 
     const activeQueryId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query A')
     const tableTabId = (() => {
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
       return useWorkspaceStore.getState().activeTabByConnection['conn-1']
     })()
     act(() => {
@@ -897,14 +738,7 @@ describe('WorkspaceTabs', () => {
   })
 
   it('shows move actions disabled when movement is not possible', async () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
 
     render(<WorkspaceTabs connectionId="conn-1" onRequestMoveTab={vi.fn()} />)
@@ -975,17 +809,9 @@ describe('WorkspaceTabs', () => {
     render(<WorkspaceTabs connectionId="conn-1" />)
 
     const tabEl = screen.getByTestId(`workspace-tab-${tabId}`)
-    vi.spyOn(tabEl, 'getBoundingClientRect').mockReturnValue({
-      left: 44,
-      top: 22,
-      right: 144,
-      bottom: 66,
-      width: 100,
-      height: 44,
-      x: 44,
-      y: 22,
-      toJSON: () => ({}),
-    })
+    vi.spyOn(tabEl, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 44, top: 22, width: 100, height: 44 })
+    )
 
     const tabButton = tabEl.querySelector('[role="button"]') as HTMLElement
     tabButton.focus()
@@ -1058,14 +884,9 @@ describe('WorkspaceTabs', () => {
 
   it('closes tabs to the left and right within the visible group via context menu', async () => {
     const user = userEvent.setup()
-    useWorkspaceStore.getState().openTab({
-      type: 'schema-info',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    useWorkspaceStore
+      .getState()
+      .openTab(schemaInfoTabInput({ label: 'users', databaseName: 'mydb', objectName: 'users' }))
     const schemaTabId = useWorkspaceStore.getState().activeTabByConnection['conn-1']!
     const q1 = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
     const q2 = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q2')
@@ -1098,17 +919,9 @@ describe('WorkspaceTabs', () => {
 
     const draggingTab = screen.getByTestId(`workspace-tab-${q3}`)
     const targetTab = screen.getByTestId(`workspace-tab-${q1}`)
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue({
-      left: 100,
-      top: 0,
-      right: 200,
-      bottom: 30,
-      width: 100,
-      height: 30,
-      x: 100,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 100, top: 0, width: 100, height: 30 })
+    )
 
     fireEvent.pointerDown(draggingTab, { button: 0, clientX: 260, clientY: 15 })
     fireEvent.pointerMove(window, { clientX: 198, clientY: 15 })
@@ -1145,17 +958,9 @@ describe('WorkspaceTabs', () => {
 
     const tab = screen.getByTestId(`workspace-tab-${q1}`)
     const targetTab = screen.getByTestId(`workspace-tab-${q2}`)
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue({
-      left: 220,
-      top: 0,
-      right: 320,
-      bottom: 30,
-      width: 100,
-      height: 30,
-      x: 220,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 220, top: 0, width: 100, height: 30 })
+    )
 
     fireEvent.pointerDown(tab, { button: 0, clientX: 180, clientY: 15 })
     fireEvent.pointerMove(window, { clientX: 222, clientY: 15 })
@@ -1181,41 +986,19 @@ describe('WorkspaceTabs', () => {
       tabsByConnection: {
         ...state.tabsByConnection,
         'conn-1': [
-          {
-            id: 'query-a',
-            type: 'query-editor',
-            label: 'Query A',
-            connectionId: 'conn-1',
-          },
-          {
-            id: 'scoped-users',
-            type: 'table-data',
-            label: 'users',
-            connectionId: 'conn-1',
-            databaseName: 'mydb',
-            objectName: 'users',
-            objectType: 'table',
-            parentQueryTabId: 'query-a',
-          },
-          {
-            id: 'scoped-orders',
-            type: 'table-data',
+          queryTab('query-a', 'Query A'),
+          tableTab('scoped-users', { databaseName: 'mydb', parentQueryTabId: 'query-a' }),
+          tableTab('scoped-orders', {
             label: 'orders',
-            connectionId: 'conn-1',
             databaseName: 'mydb',
             objectName: 'orders',
-            objectType: 'table',
             parentQueryTabId: 'query-a',
-          },
-          {
-            id: 'table-data-products-standalone',
-            type: 'table-data',
+          }),
+          tableTab('table-data-products-standalone', {
             label: 'products',
-            connectionId: 'conn-1',
             databaseName: 'mydb',
             objectName: 'products',
-            objectType: 'table',
-          },
+          }),
         ],
       },
     }))
@@ -1267,14 +1050,7 @@ describe('WorkspaceTabRail — filtered visible group rendering', () => {
   it('renders only the tabs passed in the visible group', () => {
     const q1 = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
     useWorkspaceStore.getState().openQueryTab('conn-1', 'Q2')
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const allTabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
     // Only pass the first tab (Q1) as the visible group
     const visibleGroup = allTabs.filter((t) => t.id === q1)
@@ -1365,17 +1141,9 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const draggingTab = screen.getByTestId(`workspace-tab-${c}`)
     const targetTab = screen.getByTestId(`workspace-tab-${a}`)
 
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue({
-      left: 100,
-      top: 0,
-      right: 200,
-      bottom: 30,
-      width: 100,
-      height: 30,
-      x: 100,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 100, top: 0, width: 100, height: 30 })
+    )
 
     // Drag C over the left half of A → drop before A → subsetInsertIndex=0 → fullInsertIndex=0
     fireEvent.pointerDown(draggingTab, { button: 0, clientX: 260, clientY: 15 })
@@ -1409,17 +1177,9 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const draggingTab = screen.getByTestId(`workspace-tab-${a}`)
     const targetTab = screen.getByTestId(`workspace-tab-${b}`)
 
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue({
-      left: 200,
-      top: 0,
-      right: 300,
-      bottom: 30,
-      width: 100,
-      height: 30,
-      x: 200,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 200, top: 0, width: 100, height: 30 })
+    )
 
     // Drag A over right half of B → drop after B → subsetInsertIndex=2 → fullInsertIndex=2
     // (after B, before C — C must stay after B in the full list)
@@ -1456,17 +1216,9 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const draggingTab = screen.getByTestId(`workspace-tab-${c}`)
     const targetTab = screen.getByTestId(`workspace-tab-${a}`)
 
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue({
-      left: 100,
-      top: 0,
-      right: 200,
-      bottom: 30,
-      width: 100,
-      height: 30,
-      x: 100,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 100, top: 0, width: 100, height: 30 })
+    )
 
     // Drag C before A → subsetInsertIndex=0 → should translate to fullInsertIndex=0
     fireEvent.pointerDown(draggingTab, { button: 0, clientX: 260, clientY: 15 })
@@ -1510,15 +1262,10 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       useSchemaStore.setState({
         revealRequest: null,
         connectionStates: {
-          'conn-1': {
-            nodes,
+          [CONNECTION_ID]: connectionStateWith({
+            nodes: nodes,
             childIdsByParentId: { __root__: [dbId], [dbId]: [catId], [catId]: [usersId] },
-            expandedNodes: new Set(),
-            loadingNodes: new Set(),
-            selectedNodeId: null,
-            filterText: '',
-            loadGeneration: 0,
-          },
+          }),
         },
       })
       return usersId
@@ -1531,14 +1278,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     it('reveals a table tab object and shows the shortcut', async () => {
       const user = userEvent.setup()
       const usersId = seedUsersTree()
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
       const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
 
       render(<WorkspaceTabs connectionId="conn-1" />)
@@ -1571,14 +1311,11 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       useShortcutStore.setState({
         shortcuts: { ...DEFAULT_SHORTCUTS, 'reveal-in-object-browser': { key: '', modifiers: [] } },
       })
-      useWorkspaceStore.getState().openTab({
-        type: 'schema-info',
-        label: 'orders',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'orders',
-        objectType: 'table',
-      })
+      useWorkspaceStore
+        .getState()
+        .openTab(
+          schemaInfoTabInput({ label: 'orders', databaseName: 'mydb', objectName: 'orders' })
+        )
       const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
 
       render(<WorkspaceTabs connectionId="conn-1" />)
@@ -1592,14 +1329,14 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     })
 
     it('is disabled for a table being created', () => {
-      useWorkspaceStore.getState().openTab({
-        type: 'table-designer',
-        mode: 'create',
-        label: 'New table',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: '__new_table__',
-      })
+      useWorkspaceStore.getState().openTab(
+        designerTabInput({
+          mode: 'create',
+          label: 'New table',
+          databaseName: 'mydb',
+          objectName: '__new_table__',
+        })
+      )
       const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
 
       render(<WorkspaceTabs connectionId="conn-1" />)

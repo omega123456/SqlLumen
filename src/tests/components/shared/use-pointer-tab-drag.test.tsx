@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
+import { domRect } from '../../helpers/dom-test-utils'
 import {
   isDragHandleBlocked,
   usePointerTabDrag,
@@ -51,17 +52,7 @@ function mockTabRects(): void {
     vi.spyOn(
       screen.getByTestId(`${TAB_TEST_ID_PREFIX}${tabId}`),
       'getBoundingClientRect'
-    ).mockReturnValue({
-      left: left,
-      right: left + TAB_WIDTH,
-      top: TAB_TOP,
-      bottom: TAB_BOTTOM,
-      width: TAB_WIDTH,
-      height: TAB_BOTTOM,
-      x: left,
-      y: TAB_TOP,
-      toJSON: () => ({}),
-    } as DOMRect)
+    ).mockReturnValue(domRect({ left: left, top: TAB_TOP, width: TAB_WIDTH, height: TAB_BOTTOM }))
   })
 }
 

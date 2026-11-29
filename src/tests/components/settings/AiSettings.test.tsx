@@ -1,10 +1,13 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, act, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiSettings } from '../../../components/settings/AiSettings'
 import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
 import { useSchemaIndexStore } from '../../../stores/schema-index-store'
 import { ipc } from '../../ipc-mock'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { checkboxIn } from '../../helpers/dom-test-utils'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 
 const MOCK_MODELS_WITH_CATEGORIES = [
   { id: 'llama3', name: 'llama3:latest', category: 'chat' },
@@ -21,22 +24,10 @@ async function renderAiSettings() {
   return result
 }
 
-function toggleCheckbox(testId: string): HTMLInputElement {
-  return screen.getByTestId(testId).querySelector('input[type="checkbox"]') as HTMLInputElement
-}
-
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
 
-  useSettingsStore.setState({
-    settings: { ...SETTINGS_DEFAULTS },
-    pendingChanges: {},
-    isDirty: false,
-    isLoading: false,
-    activeSection: 'ai',
-  })
+  resetSettingsStore(settingsWith())
 
   useSchemaIndexStore.setState({
     connections: {},
@@ -46,10 +37,6 @@ beforeEach(() => {
 
   // Default: empty models list
   ipc.override('list_ai_models', () => ({ models: [] }))
-})
-
-afterEach(() => {
-  consoleSpy?.mockRestore()
 })
 
 describe('AiSettings', () => {
@@ -68,9 +55,9 @@ describe('AiSettings', () => {
     expect(screen.getByText('Temperature')).toBeInTheDocument()
     expect(screen.getByText('Max tokens')).toBeInTheDocument()
 
-    expect(toggleCheckbox('settings-ai-enabled')).not.toBeChecked()
-    expect(toggleCheckbox('settings-ai-enable-reasoning')).toBeChecked()
-    expect(toggleCheckbox('settings-ai-prefer-responses-api')).not.toBeChecked()
+    expect(checkboxIn('settings-ai-enabled')).not.toBeChecked()
+    expect(checkboxIn('settings-ai-enable-reasoning')).toBeChecked()
+    expect(checkboxIn('settings-ai-prefer-responses-api')).not.toBeChecked()
 
     expect(screen.getByTestId('settings-ai-endpoint')).toBeDisabled()
     expect(screen.getByTestId('settings-ai-temperature')).toBeDisabled()
@@ -82,15 +69,9 @@ describe('AiSettings', () => {
   })
 
   it('renders the enabled AI section with editable fields, helper text and the model list', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -108,14 +89,10 @@ describe('AiSettings', () => {
 
   it('toggling AI off disables the other fields and toggling it on enables them again', async () => {
     const user = userEvent.setup()
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true' },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
     await renderAiSettings()
     expect(screen.getByTestId('settings-ai-endpoint')).not.toBeDisabled()
-    const checkbox = toggleCheckbox('settings-ai-enabled')
+    const checkbox = checkboxIn('settings-ai-enabled')
 
     await user.click(checkbox)
 
@@ -136,11 +113,7 @@ describe('AiSettings', () => {
 
   it('sets pending changes when the endpoint, temperature and max tokens are modified', async () => {
     const user = userEvent.setup()
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true' },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
     await renderAiSettings()
 
     const endpointInput = screen.getByTestId('settings-ai-endpoint')
@@ -160,19 +133,16 @@ describe('AiSettings', () => {
   })
 
   it('reset section restores AI defaults', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': 'https://custom.api.com',
         'ai.model': 'custom-model',
         'ai.embeddingModel': 'custom-embed',
         'ai.temperature': '1.0',
         'ai.maxTokens': '8192',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+      })
+    )
 
     useSettingsStore.getState().resetSection('ai')
 
@@ -193,8 +163,8 @@ describe('AiSettings', () => {
     })
     await renderAiSettings()
 
-    await user.click(toggleCheckbox('settings-ai-enable-reasoning'))
-    await user.click(toggleCheckbox('settings-ai-prefer-responses-api'))
+    await user.click(checkboxIn('settings-ai-enable-reasoning'))
+    await user.click(checkboxIn('settings-ai-prefer-responses-api'))
 
     const { pendingChanges } = useSettingsStore.getState()
     expect(pendingChanges['ai.enableReasoning']).toBe('false')
@@ -220,11 +190,7 @@ describe('AiSettings', () => {
 
 describe('AiSettings - Model Categories', () => {
   it('does not show model list section when endpoint is empty', async () => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true', 'ai.endpoint': '' },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
 
     await renderAiSettings()
     expect(screen.queryByTestId('ai-model-list-section')).not.toBeInTheDocument()
@@ -233,15 +199,9 @@ describe('AiSettings - Model Categories', () => {
   it('auto-fetches models when AI is enabled and endpoint is set', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
     expect(ipc.calls('list_ai_models')).toHaveLength(1)
@@ -250,15 +210,9 @@ describe('AiSettings - Model Categories', () => {
   it('shows loading state automatically during model fetch', async () => {
     ipc.override('list_ai_models', () => new Promise(() => {}))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
     expect(screen.getByTestId('ai-models-loading')).toBeInTheDocument()
@@ -267,15 +221,9 @@ describe('AiSettings - Model Categories', () => {
   it('auto-shows model categories after fetching', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -291,15 +239,9 @@ describe('AiSettings - Model Categories', () => {
       throw new Error('Connection refused')
     })
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -311,30 +253,16 @@ describe('AiSettings - Model Categories', () => {
   })
 
   it('does not auto-fetch when AI is disabled', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'false',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'false', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
     expect(ipc.calls('list_ai_models')).toHaveLength(0)
   })
 
   it('does not auto-fetch when endpoint is empty', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': '',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
 
     await renderAiSettings()
     expect(ipc.calls('list_ai_models')).toHaveLength(0)
@@ -343,15 +271,9 @@ describe('AiSettings - Model Categories', () => {
   it('re-fetches models when endpoint changes', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -361,15 +283,9 @@ describe('AiSettings - Model Categories', () => {
 
     // Change endpoint via store
     act(() => {
-      useSettingsStore.setState({
-        settings: {
-          ...SETTINGS_DEFAULTS,
-          'ai.enabled': 'true',
-          'ai.endpoint': 'http://localhost:9999/v1',
-        },
-        pendingChanges: {},
-        isDirty: false,
-      })
+      resetSettingsStore(
+        settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:9999/v1' })
+      )
     })
 
     await waitFor(() => {
@@ -380,15 +296,9 @@ describe('AiSettings - Model Categories', () => {
   it('renders two category sections after fetching models', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -402,17 +312,14 @@ describe('AiSettings - Model Categories', () => {
 
   it('renders the chat and embedding models in labelled radio groups with the selected cards checked', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': 'http://localhost:11434/v1',
         'ai.model': 'llama3',
         'ai.embeddingModel': 'nomic-embed-text',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+      })
+    )
 
     await renderAiSettings()
 
@@ -450,15 +357,9 @@ describe('AiSettings - Model Categories', () => {
     const user = userEvent.setup()
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -477,15 +378,9 @@ describe('AiSettings - Model Categories', () => {
     const user = userEvent.setup()
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -508,15 +403,9 @@ describe('AiSettings - Model Categories', () => {
       ],
     }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -535,15 +424,9 @@ describe('AiSettings - Model Categories', () => {
       models: [{ id: 'nomic-embed-text', name: 'nomic-embed-text', category: 'embedding' }],
     }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -563,15 +446,9 @@ describe('AiSettings - Model Categories', () => {
       ],
     }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -586,15 +463,9 @@ describe('AiSettings - Model Categories', () => {
   it('shows error when no models are returned', async () => {
     ipc.override('list_ai_models', () => ({ models: [] }))
 
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
 
     await renderAiSettings()
 
@@ -614,15 +485,9 @@ describe('AiSettings - Model Categories', () => {
 
 describe('AiSettings - Force Reindex', () => {
   it('shows Force Reindex button when AI is enabled and endpoint is set', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     expect(screen.getByTestId('ai-reindex-row')).toBeInTheDocument()
     expect(screen.getByTestId('ai-force-reindex-btn')).toBeInTheDocument()
@@ -634,26 +499,16 @@ describe('AiSettings - Force Reindex', () => {
   })
 
   it('does not show Force Reindex button when endpoint is empty', async () => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true', 'ai.endpoint': '' },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
     await renderAiSettings()
     expect(screen.queryByTestId('ai-force-reindex-btn')).not.toBeInTheDocument()
   })
 
   it('clicking Force Reindex button opens confirm dialog', async () => {
     const user = userEvent.setup()
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
@@ -667,15 +522,9 @@ describe('AiSettings - Force Reindex', () => {
       sessionToProfile: { 'session-1': 'profile-1' },
       forceRebuild: mockForceRebuild,
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     await user.click(screen.getByTestId('confirm-cancel-button'))
@@ -693,15 +542,9 @@ describe('AiSettings - Force Reindex', () => {
       },
       forceRebuild: mockForceRebuild,
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     await user.click(screen.getByTestId('confirm-confirm-button'))
@@ -718,15 +561,9 @@ describe('AiSettings - Force Reindex', () => {
       sessionToProfile: { 'session-1': 'profile-1' },
       forceRebuild: mockForceRebuild,
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     await user.click(screen.getByTestId('confirm-confirm-button'))
@@ -742,15 +579,9 @@ describe('AiSettings - Force Reindex', () => {
       sessionToProfile: {},
       forceRebuild: mockForceRebuild,
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     await user.click(screen.getByTestId('confirm-confirm-button'))
@@ -772,15 +603,9 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     const btn = screen.getByTestId('ai-force-reindex-btn')
     expect(btn).toBeDisabled()
@@ -799,15 +624,9 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     const status = screen.getByTestId('ai-reindex-status')
     expect(status).toHaveTextContent('Indexing 7/20 tables (1 connection)...')
@@ -832,15 +651,9 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     expect(screen.getByTestId('ai-reindex-status')).toHaveTextContent(
       'Reading schema (5 tables, 2 connections)...'
@@ -859,15 +672,9 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     expect(screen.getByTestId('ai-reindex-status')).toHaveTextContent(
       'Finalizing 20/20 steps (1 connection)...'
@@ -886,15 +693,9 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
+    )
     await renderAiSettings()
     expect(screen.queryByTestId('ai-reindex-status')).not.toBeInTheDocument()
     expect(screen.getByTestId('ai-force-reindex-btn')).not.toBeDisabled()
@@ -939,33 +740,21 @@ describe('AiSettings - Embedding Base URL', () => {
     expect(screen.getByTestId('settings-ai-embedding-endpoint')).toBeDisabled()
 
     act(() => {
-      useSettingsStore.setState({
-        settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true' },
-        pendingChanges: {},
-        isDirty: false,
-      })
+      resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
     })
     rerender(<AiSettings />)
     expect(screen.getByTestId('settings-ai-embedding-endpoint')).not.toBeDisabled()
   })
 
   it('mirrors the typed chat URL as the embedding placeholder', async () => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true', 'ai.endpoint': CHAT_URL },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': CHAT_URL }))
     await renderAiSettings()
     const embedInput = screen.getByTestId('settings-ai-embedding-endpoint') as HTMLInputElement
     expect(embedInput).toHaveAttribute('placeholder', CHAT_URL)
   })
 
   it('falls back to the default example placeholder when the chat URL is empty', async () => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true', 'ai.endpoint': '' },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
     await renderAiSettings()
     const embedInput = screen.getByTestId('settings-ai-embedding-endpoint') as HTMLInputElement
     expect(embedInput).toHaveAttribute('placeholder', 'http://localhost:11434/v1')
@@ -973,11 +762,7 @@ describe('AiSettings - Embedding Base URL', () => {
 
   it('editing the embedding field calls setPendingChange for ai.embeddingEndpoint', async () => {
     const user = userEvent.setup()
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true' },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
     await renderAiSettings()
     const embedInput = screen.getByTestId('settings-ai-embedding-endpoint') as HTMLInputElement
     await user.clear(embedInput)
@@ -987,16 +772,9 @@ describe('AiSettings - Embedding Base URL', () => {
 
   it('renders the model picker for an embedding-only configuration (chat URL blank)', async () => {
     ipc.override('list_ai_models', () => ({ models: EMBED_FETCH_MODELS }))
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': '',
-        'ai.embeddingEndpoint': EMBED_URL,
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '', 'ai.embeddingEndpoint': EMBED_URL })
+    )
     await renderAiSettings()
     expect(screen.getByTestId('ai-model-list-section')).toBeInTheDocument()
     await waitFor(() => {
@@ -1012,16 +790,13 @@ describe('AiSettings - Embedding Base URL', () => {
       if (endpoint === EMBED_URL) return { models: EMBED_FETCH_MODELS }
       return { models: CHAT_FETCH_MODELS }
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': CHAT_URL,
         'ai.embeddingEndpoint': EMBED_URL,
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+      })
+    )
     await renderAiSettings()
 
     await waitFor(() => {
@@ -1041,16 +816,13 @@ describe('AiSettings - Embedding Base URL', () => {
       if (endpoint === EMBED_URL) return new Promise(() => {})
       return { models: CHAT_FETCH_MODELS }
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': CHAT_URL,
         'ai.embeddingEndpoint': EMBED_URL,
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+      })
+    )
     await renderAiSettings()
     expect(screen.getByTestId('ai-embedding-models-loading')).toBeInTheDocument()
     // The embedding loading state lives inside the dedicated embedding region.
@@ -1065,16 +837,13 @@ describe('AiSettings - Embedding Base URL', () => {
       if (endpoint === EMBED_URL) throw new Error('Embedding endpoint unreachable')
       return { models: CHAT_FETCH_MODELS }
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': CHAT_URL,
         'ai.embeddingEndpoint': EMBED_URL,
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+      })
+    )
     await renderAiSettings()
 
     await waitFor(() => {
@@ -1094,16 +863,13 @@ describe('AiSettings - Embedding Base URL', () => {
       if (endpoint === EMBED_URL) return { models: EMBED_FETCH_MODELS }
       return { models: CHAT_FETCH_MODELS }
     })
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'ai.enabled': 'true',
         'ai.endpoint': CHAT_URL,
         'ai.embeddingEndpoint': EMBED_URL,
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+      })
+    )
     await renderAiSettings()
 
     await waitFor(() => {
@@ -1114,16 +880,9 @@ describe('AiSettings - Embedding Base URL', () => {
 
     // Clear the embedding URL.
     act(() => {
-      useSettingsStore.setState({
-        settings: {
-          ...SETTINGS_DEFAULTS,
-          'ai.enabled': 'true',
-          'ai.endpoint': CHAT_URL,
-          'ai.embeddingEndpoint': '',
-        },
-        pendingChanges: {},
-        isDirty: false,
-      })
+      resetSettingsStore(
+        settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': CHAT_URL, 'ai.embeddingEndpoint': '' })
+      )
     })
 
     // Embedding grid reverts to the chat-fetch embedding model with no new fetch.
@@ -1139,16 +898,9 @@ describe('AiSettings - Embedding Base URL', () => {
 
   it('does not fetch embedding models when the embedding URL is blank', async () => {
     ipc.override('list_ai_models', () => ({ models: CHAT_FETCH_MODELS }))
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.endpoint': CHAT_URL,
-        'ai.embeddingEndpoint': '',
-      },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': CHAT_URL, 'ai.embeddingEndpoint': '' })
+    )
     await renderAiSettings()
     // Only the chat fetch ran.
     expect(ipc.calls('list_ai_models')).toHaveLength(1)
@@ -1169,11 +921,7 @@ describe('AiSettings - Embedding Base URL', () => {
 
     it('changing the dropdown sets the ai.rememberScope pending value', async () => {
       const user = userEvent.setup()
-      useSettingsStore.setState({
-        settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true' },
-        pendingChanges: {},
-        isDirty: false,
-      })
+      resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
 
       await renderAiSettings()
       await user.click(screen.getByTestId('settings-ai-remember-scope'))
@@ -1185,11 +933,7 @@ describe('AiSettings - Embedding Base URL', () => {
     })
 
     it('reflects the saved scope value as "Always ask"', async () => {
-      useSettingsStore.setState({
-        settings: { ...SETTINGS_DEFAULTS, 'ai.rememberScope': 'ask' },
-        pendingChanges: {},
-        isDirty: false,
-      })
+      resetSettingsStore(settingsWith({ 'ai.rememberScope': 'ask' }))
       await renderAiSettings()
       expect(screen.getByTestId('settings-ai-remember-scope')).toHaveTextContent('Always ask')
     })

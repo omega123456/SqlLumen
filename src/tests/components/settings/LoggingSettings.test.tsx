@@ -1,30 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { LoggingSettings } from '../../../components/settings/LoggingSettings'
-import { SETTINGS_DEFAULTS, useSettingsStore } from '../../../stores/settings-store'
+import { useSettingsStore } from '../../../stores/settings-store'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
 import { ipc } from '../../ipc-mock'
+import { DEFAULT_APP_INFO } from '../../helpers/shared-ipc-fixtures'
 
 describe('LoggingSettings', () => {
   beforeEach(() => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS },
-      pendingChanges: {},
-      isDirty: false,
-      isLoading: false,
-      activeSection: 'logging',
-    })
-    // Default: version 1.2.3 with no rust log override
-    ipc.override('get_app_info', () => ({
-      rustLogOverride: false,
-      appVersion: '1.2.3',
-    }))
+    resetSettingsStore()
+    useSettingsStore.setState({ activeSection: 'logging' })
   })
 
   it('renders app info, the current log level, and the embedded log viewer', async () => {
     render(<LoggingSettings />)
 
-    expect(await screen.findByText('1.2.3')).toBeInTheDocument()
+    expect(await screen.findByText(DEFAULT_APP_INFO.appVersion)).toBeInTheDocument()
     expect(screen.getByTestId('settings-log-level-dropdown')).toHaveTextContent('Info')
     expect(screen.getByTestId('log-viewer')).toBeInTheDocument()
     expect(screen.getByTestId('log-viewer-count-summary')).toHaveTextContent('1-2 of 2')
@@ -32,10 +25,7 @@ describe('LoggingSettings', () => {
   })
 
   it('disables the log level dropdown when RUST_LOG overrides settings', async () => {
-    ipc.override('get_app_info', () => ({
-      rustLogOverride: true,
-      appVersion: '2.0.0',
-    }))
+    ipc.override('get_app_info', () => ({ ...DEFAULT_APP_INFO, rustLogOverride: true }))
 
     render(<LoggingSettings />)
 
@@ -48,7 +38,7 @@ describe('LoggingSettings', () => {
     const user = userEvent.setup()
     render(<LoggingSettings />)
 
-    await screen.findByText('1.2.3')
+    await screen.findByText(DEFAULT_APP_INFO.appVersion)
     await user.click(screen.getByTestId('settings-log-level-dropdown'))
     await user.click(screen.getByTestId('settings-log-level-dropdown-option-debug'))
 
@@ -62,15 +52,13 @@ describe('LoggingSettings', () => {
     render(<LoggingSettings />)
 
     await waitFor(() => {
-      const logCalls = ipc.payloads('log_frontend')
-      const matched = logCalls.some((call) => {
-        const args = call as Record<string, unknown>
-        return (
+      const logCalls = ipc.payloads<Record<string, unknown>>('log_frontend')
+      const matched = logCalls.some(
+        (args) =>
           args.level === 'error' &&
           typeof args.message === 'string' &&
           args.message.includes('[settings] Failed to load app info:')
-        )
-      })
+      )
       expect(matched).toBe(true)
     })
 
@@ -79,9 +67,7 @@ describe('LoggingSettings', () => {
   })
 
   it('suppresses console.error for expected IPC failures', async () => {
-    // Suppress console.error because the IPC throw causes logFrontend to log
-    // an "[app-log]" prefix error for the logFrontend invoke failure itself
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    silenceConsole('error')
     ipc.override('get_app_info', () => {
       throw new Error('boom')
     })
@@ -90,15 +76,13 @@ describe('LoggingSettings', () => {
     await waitFor(() => {
       expect(screen.getByText('...')).toBeInTheDocument()
     })
-
-    consoleSpy.mockRestore()
   })
 
   it('opens the export dialog from the embedded log viewer', async () => {
     const user = userEvent.setup()
     render(<LoggingSettings />)
 
-    await screen.findByText('1.2.3')
+    await screen.findByText(DEFAULT_APP_INFO.appVersion)
     await user.click(screen.getByTestId('log-viewer-export'))
 
     expect(screen.getByTestId('log-export-dialog')).toBeInTheDocument()

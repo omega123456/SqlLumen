@@ -2,32 +2,17 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { reportInvalidTemporalValue } from '../../../components/shared/row-save-feedback'
 import { useToastStore } from '../../../stores/toast-store'
 import type { RowEditState, TableDataColumnMeta } from '../../../types/schema'
+import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 
 const COLUMNS: TableDataColumnMeta[] = [
-  {
+  makeTableColumnMeta({
     name: 'id',
     dataType: 'bigint',
     isNullable: false,
     isPrimaryKey: true,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isBooleanAlias: false,
     isAutoIncrement: true,
-  },
-  {
-    name: 'created_at',
-    dataType: 'date',
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isBooleanAlias: false,
-    isAutoIncrement: false,
-  },
+  }),
+  makeTableColumnMeta({ name: 'created_at', dataType: 'date' }),
 ]
 
 function buildEditState(createdAt: string): RowEditState {

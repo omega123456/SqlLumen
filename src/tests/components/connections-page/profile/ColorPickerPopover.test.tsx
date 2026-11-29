@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
 import { ColorPickerPopover } from '../../../../components/connections-page/profile/ColorPickerPopover'
+import { domRect } from '../../../helpers/dom-test-utils'
 
 describe('ColorPickerPopover', () => {
   it('should flip popover upward when near the bottom of the viewport', async () => {
@@ -13,17 +14,9 @@ describe('ColorPickerPopover', () => {
     const swatch = screen.getByRole('button', { name: 'Choose color' })
 
     // Mock getBoundingClientRect to simulate the swatch being near the bottom of viewport
-    vi.spyOn(swatch, 'getBoundingClientRect').mockReturnValue({
-      top: 750,
-      bottom: 766,
-      left: 100,
-      right: 116,
-      width: 16,
-      height: 16,
-      x: 100,
-      y: 750,
-      toJSON: () => {},
-    })
+    vi.spyOn(swatch, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 100, top: 750, width: 16, height: 16 })
+    )
 
     // Mock window.innerHeight
     Object.defineProperty(window, 'innerHeight', { value: 800, writable: true })

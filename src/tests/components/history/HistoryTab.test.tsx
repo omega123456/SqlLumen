@@ -7,8 +7,9 @@ import { useHistoryStore } from '../../../stores/history-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { useQueryStore } from '../../../stores/query-store'
-import type { HistoryTab as HistoryTabType, HistoryEntry } from '../../../types/schema'
-import { makeActiveConnection } from '../../helpers/connection-test-utils'
+import type { HistoryEntry } from '../../../types/schema'
+import { makeActiveConnection, resetConnectionStore } from '../../helpers/connection-test-utils'
+import { historyTab } from '../../helpers/workspace-tab-fixtures'
 
 function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   return {
@@ -26,12 +27,7 @@ function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   }
 }
 
-const TAB: HistoryTabType = {
-  id: 'tab-1',
-  type: 'history',
-  label: 'History',
-  connectionId: 'conn-1',
-}
+const TAB = historyTab('tab-1')
 
 beforeEach(() => {
   useHistoryStore.setState({
@@ -45,11 +41,7 @@ beforeEach(() => {
     errorByConnection: {},
     pageSize: 50,
   })
-  useConnectionStore.setState({
-    activeConnections: {},
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
   useQueryStore.setState({ tabs: {} })
   vi.clearAllMocks()

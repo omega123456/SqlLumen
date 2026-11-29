@@ -7,7 +7,21 @@ import ExportDialog from '../../../components/dialogs/ExportDialog'
 import { useQueryStore, activeQuerySurfaceRef, type ResultPatch } from '../../../stores/query-store'
 import { useToastStore } from '../../../stores/toast-store'
 import { ipc, expectToast } from '../../ipc-mock'
+import { setInputValue } from '../../helpers/dom-test-utils'
+import {
+  openListbox as openDropdownListbox,
+  pickDropdownOptionByName,
+} from '../../helpers/dropdown-test-utils'
 import { makeTabState } from '../../helpers/query-test-utils'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+
+interface ExportResultsCallPayload {
+  connectionId?: string
+  tabId?: string
+  resultIndex?: number
+  rowIndices?: number[]
+  options?: Record<string, unknown>
+}
 
 beforeEach(() => {
   // Default: export_results returns success; plugin:dialog|save returns a path
@@ -38,58 +52,18 @@ const EXPORT_FORMAT_DESCRIPTIONS = [
 ] as const
 
 async function pickExportFormat(
-  user: ReturnType<typeof userEvent.setup>,
+  _user: ReturnType<typeof userEvent.setup>,
   formatKey: keyof typeof EXPORT_FORMAT_REGEX
 ) {
-  const listbox = await openExportFormatListbox(user)
-  fireEvent.click(within(listbox).getByRole('option', { name: EXPORT_FORMAT_REGEX[formatKey] }))
+  await pickDropdownOptionByName('export-format-select', EXPORT_FORMAT_REGEX[formatKey])
 }
 
-async function openExportFormatListbox(user: ReturnType<typeof userEvent.setup>) {
-  // Get the trigger before clicking; check if already expanded to avoid toggle-close.
-  let trigger = screen.getByTestId('export-format-select')
-
-  if (trigger.getAttribute('aria-expanded') !== 'true') {
-    await user.click(trigger)
-  }
-
-  // After user.click, React has processed the click handler synchronously (state: open=true).
-  // Wrap in act() to flush all pending state updates and layout effects, ensuring the portal
-  // <ul> is committed to document.body before we access it. This avoids the race where
-  // aria-expanded becomes 'true' but the portal hasn't been committed yet under CPU load.
-  await act(async () => {})
-
-  // Re-query after act() in case the component re-mounted
-  trigger = screen.getByTestId('export-format-select')
-
-  if (trigger.getAttribute('aria-expanded') !== 'true') {
-    // Retry once if the dropdown didn't open (very rare under extreme CPU pressure)
-    await user.click(trigger)
-    await act(async () => {})
-    trigger = screen.getByTestId('export-format-select')
-  }
-
-  // Use aria-controls to get the listbox ID and retrieve the element directly.
-  // getElementById is O(1) and avoids findByRole's setInterval polling which can race
-  // under parallel load.
-  const listboxId = trigger.getAttribute('aria-controls')
-  if (!listboxId) {
-    throw new Error('Export format trigger has no aria-controls attribute')
-  }
-
-  const listbox = document.getElementById(listboxId)
-  if (!listbox) {
-    // Fallback to findByRole in case of portal timing edge case
-    return await screen.findByRole('listbox', undefined, { timeout: 3_000 })
-  }
-
-  return listbox
+async function openExportFormatListbox(_user: ReturnType<typeof userEvent.setup>) {
+  return await openDropdownListbox('export-format-select')
 }
 
-/** jsdom + focus trap: keyboard typing into the destination field is unreliable; drive controlled input directly. */
 function setExportDestinationPath(path: string) {
-  const input = screen.getByTestId('export-file-path-input')
-  fireEvent.change(input, { target: { value: path } })
+  setInputValue('export-file-path-input', path)
 }
 
 describe('ExportDialog', () => {
@@ -158,9 +132,9 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads('export_results')
+        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
         expect(calls).toHaveLength(1)
-        const args = calls[0] as Record<string, unknown>
+        const args = calls[0]
         expect(args).toMatchObject({
           connectionId: 'conn-1',
           tabId: 'tab-1',
@@ -190,10 +164,10 @@ describe('ExportDialog', () => {
     fireEvent.submit(screen.getByTestId('export-dialog-panel'))
 
     await waitFor(() => {
-      const calls = ipc.payloads('export_results')
+      const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
       expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
-      const options = args.options as Record<string, unknown>
+      const args = calls[0]
+      const options = args.options ?? {}
       expect(options.filePath).toBe('/tmp/export.csv')
     })
   })
@@ -212,10 +186,10 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads('export_results')
+        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
         expect(calls).toHaveLength(1)
-        const args = calls[0] as Record<string, unknown>
-        const options = args.options as Record<string, unknown>
+        const args = calls[0]
+        const options = args.options ?? {}
         expect(options).toMatchObject({
           format: 'sql-insert',
           tableName: 'exported_results',
@@ -258,14 +232,10 @@ describe('ExportDialog', () => {
     })
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: makeTabState({
           content: 'SELECT 1; SELECT 2;',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               resultStatus: 'success',
@@ -278,13 +248,7 @@ describe('ExportDialog', () => {
               view: { slot: { queryId: 'q-2' } },
             }),
           ],
-          activeResultIndex: 0,
-          activeBottomPanelItem: { type: 'result' },
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-        },
+        }),
       },
     })
     const user = userEvent.setup()
@@ -367,10 +331,10 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads('export_results')
+        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
         expect(calls).toHaveLength(1)
-        const args = calls[0] as Record<string, unknown>
-        const options = args.options as Record<string, unknown>
+        const args = calls[0]
+        const options = args.options ?? {}
         expect(options).toMatchObject({ includeHeaders: false })
       },
       { timeout: 5000 }
@@ -510,9 +474,9 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads('export_results')
+        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
         expect(calls).toHaveLength(1)
-        const options = (calls[0] as Record<string, unknown>).options as Record<string, unknown>
+        const options = calls[0].options ?? {}
         expect(options).toMatchObject({
           format: 'sql-insert',
           tableName: 'my_table',
@@ -591,9 +555,9 @@ describe('ExportDialog', () => {
 
     await waitFor(
       () => {
-        const calls = ipc.payloads('export_results')
+        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
         expect(calls).toHaveLength(1)
-        const args = calls[0] as Record<string, unknown>
+        const args = calls[0]
         expect(args.options).toMatchObject({ format: 'csv' })
         expect('rowIndices' in args).toBe(false)
       },
@@ -667,22 +631,12 @@ describe('ExportDialog — full export of truncated results', () => {
     )
   }
 
-  async function openListbox(user: ReturnType<typeof userEvent.setup>, testId: string) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (screen.getByTestId(testId).getAttribute('aria-expanded') !== 'true') {
-        await user.click(screen.getByTestId(testId))
-      }
-      await act(async () => {})
-      const listboxId = screen.getByTestId(testId).getAttribute('aria-controls')
-      const listbox = listboxId ? document.getElementById(listboxId) : null
-      if (listbox) return listbox
-    }
-    return await screen.findByRole('listbox')
+  async function openListbox(_user: ReturnType<typeof userEvent.setup>, testId: string) {
+    return await openDropdownListbox(testId)
   }
 
-  async function pick(user: ReturnType<typeof userEvent.setup>, testId: string, name: RegExp) {
-    const listbox = await openListbox(user, testId)
-    fireEvent.click(within(listbox).getByRole('option', { name }))
+  async function pick(_user: ReturnType<typeof userEvent.setup>, testId: string, name: RegExp) {
+    await pickDropdownOptionByName(testId, name)
   }
 
   async function startAllRowsExport(user: ReturnType<typeof userEvent.setup>) {
@@ -740,7 +694,7 @@ describe('ExportDialog — full export of truncated results', () => {
     expect(listbox).toHaveTextContent(
       'Streams every row to file. Sort and filter are not applied. Not limited by the row ceiling.'
     )
-    fireEvent.click(within(listbox).getByRole('option', { name: /All rows · re-runs the query/ }))
+    await pick(user, 'export-rows-select', /All rows · re-runs the query/)
     expect(screen.getByTestId('export-rows-select')).toHaveTextContent(
       'All rows · re-runs the query'
     )

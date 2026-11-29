@@ -7,16 +7,13 @@ import { useSessionRestoreStore } from '../../../stores/session-restore-store'
 import {
   makeActiveConnection,
   markSessionRestoreSettled,
+  resetConnectionStore,
 } from '../../helpers/connection-test-utils'
 
 beforeEach(() => {
   useSessionRestoreStore.setState({ isRestoring: false, hasRestoreSettled: false })
   useConnectionsPageStore.getState().closePage()
-  useConnectionStore.setState({
-    activeConnections: {},
-    activeConnectionOrder: [],
-    activeTabId: null,
-  })
+  resetConnectionStore()
 })
 
 describe('AppBody', () => {

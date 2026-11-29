@@ -1,22 +1,17 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SlashCommandDropdown } from '../../../components/ai-panel/SlashCommandDropdown'
 import type { SlashCommand } from '../../../lib/slash-commands'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 const COMMANDS: SlashCommand[] = [
   { name: 'remember', description: 'Save a note to memory', execute: vi.fn() },
   { name: 'recall', description: 'Search memories', execute: vi.fn() },
 ]
 
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
+  silenceConsole()
 })
 
 describe('SlashCommandDropdown', () => {

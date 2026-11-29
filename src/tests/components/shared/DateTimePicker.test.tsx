@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import { DateTimePicker } from '../../../components/shared/DateTimePicker'
 import type { TemporalColumnType } from '../../../lib/date-utils'
 import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-activity-events'
+import { domRect } from '../../helpers/dom-test-utils'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -11,17 +12,7 @@ import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-acti
 
 function createAnchorEl() {
   const div = document.createElement('div')
-  div.getBoundingClientRect = () => ({
-    top: 100,
-    left: 100,
-    bottom: 150,
-    right: 300,
-    width: 200,
-    height: 50,
-    x: 100,
-    y: 100,
-    toJSON: () => {},
-  })
+  div.getBoundingClientRect = () => domRect({ left: 100, top: 100, width: 200, height: 50 })
   document.body.appendChild(div)
   return div
 }

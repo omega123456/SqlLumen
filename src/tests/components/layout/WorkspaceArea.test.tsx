@@ -5,27 +5,30 @@ import { useConnectionStore } from '../../../stores/connection-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { useQueryStore } from '../../../stores/query-store'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
 import { useTableDataStore } from '../../../stores/table-data-store'
 import type { ActiveConnection } from '../../../types/connection'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
-import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
+import {
+  designerTabInput,
+  openTableDataTab,
+  schemaInfoTabInput,
+} from '../../helpers/workspace-tab-fixtures'
 
 function makeActiveConnectionFor(sessionId: string): ActiveConnection {
-  return {
+  return makeActiveConnection({
     id: sessionId,
     profile: makeSavedConnection({ id: sessionId, name: `DB ${sessionId}` }),
-    status: 'connected',
-    serverVersion: '8.0.35',
-  }
+  })
 }
 
 beforeEach(() => {
-  useConnectionStore.setState({
-    activeConnections: {},
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   resetWorkspaceStore()
   useQueryStore.setState({ tabs: {} })
   useTableDataStore.setState({ tabs: {} })
@@ -83,14 +86,7 @@ describe('WorkspaceArea', () => {
       activeTabId: 'conn-1',
     })
 
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ databaseName: 'mydb' })
 
     render(<WorkspaceArea />)
 
@@ -107,14 +103,7 @@ describe('WorkspaceArea', () => {
       activeTabId: 'conn-1',
     })
 
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ databaseName: 'mydb' })
     useWorkspaceStore.getState().openQueryTab('conn-1')
 
     render(<WorkspaceArea />)
@@ -133,14 +122,7 @@ describe('WorkspaceArea', () => {
       activeTabId: 'conn-1',
     })
 
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ databaseName: 'mydb' })
     const tableTabId = useWorkspaceStore.getState().activeTabByConnection['conn-1']!
     const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
     useWorkspaceStore.getState().setActiveTab('conn-1', queryTabId)
@@ -241,14 +223,12 @@ describe('WorkspaceArea', () => {
       activeTabId: 'conn-1',
     })
 
-    useWorkspaceStore.getState().openTab({
-      type: 'schema-info',
-      label: 'users info',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    useWorkspaceStore.getState().openTab(
+      schemaInfoTabInput({
+        label: 'users info',
+        databaseName: 'mydb',
+      })
+    )
 
     render(<WorkspaceArea />)
 
@@ -276,19 +256,9 @@ describe('WorkspaceArea', () => {
   })
 
   it('shows the workspace AI panel host when AI is enabled and a query tab is active', () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'ai.enabled': 'true',
-        'ai.embeddingModel': 'nomic-embed-text',
-      },
-      pendingChanges: {},
-      isDirty: false,
-      isLoading: false,
-      activeSection: 'ai',
-      isDialogOpen: false,
-      dialogSection: undefined,
-    })
+    resetSettingsStore(
+      settingsWith({ 'ai.enabled': 'true', 'ai.embeddingModel': 'nomic-embed-text' })
+    )
 
     const conn = makeActiveConnection()
     useConnectionStore.setState({
@@ -310,14 +280,7 @@ describe('WorkspaceArea', () => {
       activeTabId: 'conn-1',
     })
 
-    useWorkspaceStore.getState().openTab({
-      type: 'table-designer',
-      label: 'users',
-      connectionId: 'conn-1',
-      mode: 'alter',
-      databaseName: 'mydb',
-      objectName: 'users',
-    })
+    useWorkspaceStore.getState().openTab(designerTabInput({ databaseName: 'mydb' }))
 
     render(<WorkspaceArea />)
 
@@ -463,33 +426,11 @@ describe('WorkspaceArea', () => {
 
   describe('table-data tab placement', () => {
     function enableBottomTableTabs() {
-      useSettingsStore.setState({
-        settings: {
-          ...SETTINGS_DEFAULTS,
-          'results.tableTabsInBottomPanel': 'true',
-        },
-        pendingChanges: {},
-        isDirty: false,
-        isLoading: false,
-        activeSection: 'general',
-        isDialogOpen: false,
-        dialogSection: undefined,
-      })
+      resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'true' }))
     }
 
     function disableBottomTableTabs() {
-      useSettingsStore.setState({
-        settings: {
-          ...SETTINGS_DEFAULTS,
-          'results.tableTabsInBottomPanel': 'false',
-        },
-        pendingChanges: {},
-        isDirty: false,
-        isLoading: false,
-        activeSection: 'general',
-        isDialogOpen: false,
-        dialogSection: undefined,
-      })
+      resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'false' }))
     }
 
     it('with setting off (default): table-data tabs appear in the workspace stack and top rail', async () => {
@@ -501,14 +442,7 @@ describe('WorkspaceArea', () => {
         activeTabId: 'conn-1',
       })
 
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ databaseName: 'mydb' })
 
       render(<WorkspaceArea />)
 
@@ -529,14 +463,7 @@ describe('WorkspaceArea', () => {
         activeTabId: 'conn-1',
       })
 
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ databaseName: 'mydb' })
 
       render(<WorkspaceArea />)
 
@@ -555,14 +482,7 @@ describe('WorkspaceArea', () => {
         activeTabId: 'conn-1',
       })
 
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ databaseName: 'mydb' })
       useWorkspaceStore.getState().openQueryTab('conn-1')
 
       render(<WorkspaceArea />)
@@ -596,14 +516,7 @@ describe('WorkspaceArea', () => {
         activeTabId: 'conn-1',
       })
 
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ databaseName: 'mydb' })
 
       render(<WorkspaceArea />)
 
@@ -627,20 +540,13 @@ describe('WorkspaceArea', () => {
     it('with setting on and AI enabled: AI panel host still appears for active query tab', async () => {
       enableBottomTableTabs()
 
-      useSettingsStore.setState({
-        settings: {
-          ...SETTINGS_DEFAULTS,
+      resetSettingsStore(
+        settingsWith({
           'results.tableTabsInBottomPanel': 'true',
           'ai.enabled': 'true',
           'ai.embeddingModel': 'nomic-embed-text',
-        },
-        pendingChanges: {},
-        isDirty: false,
-        isLoading: false,
-        activeSection: 'ai',
-        isDialogOpen: false,
-        dialogSection: undefined,
-      })
+        })
+      )
 
       const conn = makeActiveConnection()
       useConnectionStore.setState({
@@ -649,14 +555,7 @@ describe('WorkspaceArea', () => {
       })
 
       // Add a scoped table-data tab and a query tab.
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ databaseName: 'mydb' })
       useWorkspaceStore.getState().openQueryTab('conn-1')
 
       render(<WorkspaceArea />)
@@ -675,14 +574,7 @@ describe('WorkspaceArea', () => {
       })
 
       const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
-      useWorkspaceStore.getState().openTab({
-        type: 'table-data',
-        label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'mydb',
-        objectName: 'users',
-        objectType: 'table',
-      })
+      openTableDataTab({ databaseName: 'mydb' })
 
       render(<WorkspaceArea />)
 

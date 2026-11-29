@@ -134,7 +134,7 @@ describe('DataTextView', () => {
     await user.click(button)
     await waitFor(() => expect(writeText).toHaveBeenCalled())
     expect(String(writeText.mock.calls[0][0]).split('\n')).toHaveLength(5002)
-    const calls = ipc.payloads('fetch_result_window') as Array<Record<string, number>>
+    const calls = ipc.payloads<Record<string, number>>('fetch_result_window')
     expect(calls.reduce((sum, call) => sum + call.limit, 0)).toBe(5000)
     expect(Math.max(...calls.map((call) => call.limit))).toBeLessThanOrEqual(2000)
   })

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import {
   activeConnectionWorkspace,
   activePinnedTab,
@@ -9,9 +9,7 @@ import {
   waitForGlideGrid,
 } from './helpers'
 import { clickGlideRowMarker, getGlideGridGeometry } from './glide-grid-helpers'
-
-const activePanel = (page: Page) =>
-  page.locator('[data-testid="workspace-panel"][data-active="true"]')
+import { activePanel } from './query-editor-helpers'
 
 test.describe('Process List tab', () => {
   test.beforeEach(async ({ page }) => {
@@ -100,7 +98,11 @@ test.describe('Process List tab', () => {
     await waitForGlideGrid(page, 'processlist-grid')
 
     const geometry = await getGlideGridGeometry(page, 'processlist-grid')
-    await clickGlideRowMarker(page, 'processlist-grid', 0, geometry)
+    await clickGlideRowMarker(page, {
+      testId: 'processlist-grid',
+      rowIdx: 0,
+      geometry: geometry,
+    })
 
     await expect(
       activePanel(page).getByTestId('processlist-grid').locator('canvas').first()

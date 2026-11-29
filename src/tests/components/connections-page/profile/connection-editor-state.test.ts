@@ -19,6 +19,7 @@ import {
 import { useSettingsStore } from '../../../../stores/settings-store'
 import type { ConnectionFormData } from '../../../../types/connection'
 import { makeSavedConnection } from '../../../helpers/connection-test-utils'
+import { resetSettingsStore } from '../../../helpers/settings-test-utils'
 
 function validFormData(overrides: Partial<ConnectionFormData> = {}): ConnectionFormData {
   return {
@@ -35,7 +36,7 @@ function editorWith(overrides: Partial<ConnectionEditorState>): ConnectionEditor
 }
 
 beforeEach(() => {
-  useSettingsStore.setState({ settings: {}, pendingChanges: {} })
+  resetSettingsStore()
 })
 
 describe('getDefaultFormData', () => {

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import SqlImportDialog from '../../../components/dialogs/SqlImportDialog'
 import type { ImportJobProgress } from '../../../lib/sql-dump-commands'
 import { ipc, expectToast } from '../../ipc-mock'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 // ---------------------------------------------------------------------------
 // Test data
@@ -377,7 +378,7 @@ describe('SqlImportDialog', () => {
 
   it('logs error when startSqlImport fails', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const consoleSpy = silenceConsole()
     ipc.override('start_sql_import', () => {
       throw new Error('File not found')
     })
@@ -394,7 +395,6 @@ describe('SqlImportDialog', () => {
       expect(screen.getByTestId('import-submit-button')).toBeEnabled()
       expect(screen.getByTestId('import-submit-button')).toHaveTextContent('Import')
     })
-    consoleSpy.mockRestore()
   })
 
   it('error items display SQL preview when available', async () => {

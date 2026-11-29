@@ -1,17 +1,12 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThinkingBlock } from '../../../components/ai-panel/ThinkingBlock'
-
-let consoleSpy: ReturnType<typeof vi.spyOn>
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   vi.clearAllMocks()
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
 })
 
 describe('ThinkingBlock', () => {

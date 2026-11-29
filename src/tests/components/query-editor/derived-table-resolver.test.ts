@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { EntityContext } from 'monaco-sql-languages'
 import { EntityContextType } from 'dt-sql-parser'
 import { buildDerivedTableMap } from '../../../components/query-editor/derived-table-resolver'
+import { makeParsedEntity } from '../../helpers/monaco-fakes'
 
 const LITERAL_TABLE = 0
 const TABLE_DECLARED_BY_EXPRESSION = 1
@@ -24,10 +25,6 @@ function wordRange(text: string) {
   return { text: text, line: 1, startIndex: 0, endIndex: text.length, startColumn: 1, endColumn: 1 }
 }
 
-function belongStmt(isContainCaret: boolean) {
-  return { stmtContextType: 'selectStmt', rootStmt: null, parentStmt: null, isContainCaret }
-}
-
 function columnEntity(column: ColumnSpec) {
   return {
     entityContextType: EntityContextType.COLUMN,
@@ -41,6 +38,11 @@ function tableEntity(text: string) {
 }
 
 function derivedTableEntity(spec: DerivedTableSpec): EntityContext {
+  const baseEntity = makeParsedEntity({
+    text: spec.text,
+    aliasText: spec.alias ?? null,
+    isContainCaret: spec.isContainCaret ?? true,
+  })
   const queryResult = {
     entityContextType: EntityContextType.QUERY_RESULT,
     text: spec.columns.map((column) => column.text).join(', '),
@@ -48,12 +50,9 @@ function derivedTableEntity(spec: DerivedTableSpec): EntityContext {
     relatedEntities: (spec.sourceTables ?? []).map(tableEntity),
   }
   return {
-    entityContextType: EntityContextType.TABLE,
-    text: spec.text,
+    ...baseEntity,
     declareType: spec.declareType ?? TABLE_DECLARED_BY_EXPRESSION,
-    belongStmt: belongStmt(spec.isContainCaret ?? true),
     relatedEntities: [queryResult],
-    _alias: spec.alias ? wordRange(spec.alias) : null,
   } as unknown as EntityContext
 }
 

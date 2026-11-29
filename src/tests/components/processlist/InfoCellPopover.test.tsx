@@ -3,23 +3,14 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InfoCellPopover } from '../../../components/processlist/InfoCellPopover'
 import { expectToast } from '../../ipc-mock'
+import { domRect } from '../../helpers/dom-test-utils'
 
 describe('InfoCellPopover', () => {
   let anchor: HTMLDivElement
 
   beforeEach(() => {
     anchor = document.createElement('div')
-    anchor.getBoundingClientRect = () => ({
-      top: 100,
-      bottom: 120,
-      left: 50,
-      right: 200,
-      width: 150,
-      height: 20,
-      x: 50,
-      y: 100,
-      toJSON: () => {},
-    })
+    anchor.getBoundingClientRect = () => domRect({ left: 50, top: 100, width: 150, height: 20 })
     document.body.appendChild(anchor)
   })
 

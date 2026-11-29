@@ -13,9 +13,18 @@ import { useUpdateStore } from '../../../stores/update-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
-import type { ObjectEditorTab, TableDataTab, TableDesignerTab } from '../../../types/schema'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
+import { makeTabState } from '../../helpers/query-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { designerTab, objectEditorTab, tableTab } from '../../helpers/workspace-tab-fixtures'
 import type { ActiveConnection } from '../../../types/connection'
 import { ipc } from '../../ipc-mock'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
+import { DEFAULT_APP_INFO } from '../../helpers/shared-ipc-fixtures'
 
 const mockCheckForUpdate = vi.fn<(manual: boolean) => Promise<void>>()
 const mockDownloadAndInstall = vi.fn<() => Promise<void>>()
@@ -48,49 +57,24 @@ function makeActiveConnections(count: number): Record<string, ActiveConnection> 
       const id = `conn${index + 1}`
       return [
         id,
-        {
-          id,
-          profile: {
+        makeActiveConnection({
+          id: id,
+          profile: makeSavedConnection({
             id: `profile-${index + 1}`,
             name: `Test ${index + 1}`,
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: null,
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
             color: null,
-            groupId: null,
-            readOnly: false,
             sortOrder: index,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2025-01-01T00:00:00Z',
-            updatedAt: '2025-01-01T00:00:00Z',
-          },
+          }),
           sessionDatabase: null,
-          status: 'connected' as const,
           serverVersion: '8.0.0',
-        },
+        }),
       ]
     })
   )
 }
 
 function resetStores(): void {
-  useSettingsStore.setState({
-    settings: { 'updates.checkInterval': '1d' },
-    pendingChanges: {},
-    isLoading: false,
-    isDirty: false,
-    activeSection: 'updates',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
+  resetSettingsStore({ 'updates.checkInterval': '1d' })
 
   useUpdateStore.setState({
     status: 'idle',
@@ -106,11 +90,7 @@ function resetStores(): void {
     restartApp: mockRestartApp,
   })
 
-  useConnectionStore.setState({
-    activeConnections: {},
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   resetWorkspaceStore()
   useQueryStore.setState({ tabs: {} })
   useTableDataStore.setState({ tabs: {} })
@@ -124,18 +104,15 @@ describe('UpdatesSettings', () => {
     mockCheckForUpdate.mockReset()
     mockDownloadAndInstall.mockReset().mockResolvedValue(undefined)
     mockRestartApp.mockReset().mockResolvedValue(undefined)
-    // Default: version 1.2.3 for most tests
-    ipc.override('get_app_info', () => ({
-      rustLogOverride: false,
-      appVersion: '1.2.3',
-    }))
   })
 
   it('renders idle state with Check for Updates button', async () => {
     render(<UpdatesSettings />)
 
     await waitFor(() => {
-      expect(screen.getByTestId('updates-app-version')).toHaveTextContent('1.2.3')
+      expect(screen.getByTestId('updates-app-version')).toHaveTextContent(
+        DEFAULT_APP_INFO.appVersion
+      )
     })
     expect(screen.getByTestId('updates-check-button')).toHaveTextContent('Check for Updates')
   })
@@ -260,15 +237,13 @@ describe('UpdatesSettings', () => {
 
     expect(await screen.findByTestId('updates-app-version')).toHaveTextContent('Unavailable')
     await waitFor(() => {
-      const logCalls = ipc.payloads('log_frontend')
-      const matched = logCalls.some((call) => {
-        const args = call as Record<string, unknown>
-        return (
+      const logCalls = ipc.payloads<Record<string, unknown>>('log_frontend')
+      const matched = logCalls.some(
+        (args) =>
           args.level === 'error' &&
           typeof args.message === 'string' &&
           args.message.includes('Failed to load app version')
-        )
-      })
+      )
       expect(matched).toBe(true)
     })
   })
@@ -358,14 +333,9 @@ describe('UpdatesSettings', () => {
     useConnectionStore.setState({ activeConnections: makeActiveConnections(2) })
     useQueryStore.setState({
       tabs: {
-        'query-1': {
-          content: '',
-          selectedText: '',
-          filePath: null,
+        'query-1': makeTabState({
           tabStatus: 'running',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               resultStatus: 'running',
@@ -374,28 +344,17 @@ describe('UpdatesSettings', () => {
               view: { slot: { queryId: 'q1' } },
             }),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
-        'query-2': {
-          content: '',
-          selectedText: '',
-          filePath: null,
+        }),
+        'query-2': makeTabState({
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               resultStatus: 'success',
               rowLimit: 100,
               lastExecutedSql: 'select 2',
               view: {
-                slot: { connectionId: 'conn-1', totalRows: 1, queryId: 'q2' },
+                slot: { connectionId: TEST_CONNECTION_ID, totalRows: 1, queryId: 'q2' },
                 edit: {
                   state: {
                     rowKey: { id: 1 },
@@ -410,50 +369,27 @@ describe('UpdatesSettings', () => {
               },
             }),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
     useWorkspaceStore.setState({
       tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'table-tab',
-            type: 'table-data',
-            label: 'users',
-            connectionId: 'conn-1',
-            databaseName: 'db',
-            objectName: 'users',
-            objectType: 'table',
-          } as TableDataTab,
-          {
-            id: 'designer-tab',
-            type: 'table-designer',
+        [TEST_CONNECTION_ID]: [
+          tableTab('table-tab', { label: 'users', databaseName: 'db', objectName: 'users' }),
+          designerTab('designer-tab', {
             label: 'orders',
-            connectionId: 'conn-1',
             databaseName: 'db',
             objectName: 'orders',
-            mode: 'alter',
-          } as TableDesignerTab,
-          {
-            id: 'object-tab',
-            type: 'object-editor',
+          }),
+          objectEditorTab('object-tab', {
             label: 'View: v_users',
-            connectionId: 'conn-1',
             databaseName: 'db',
             objectName: 'v_users',
-            objectType: 'view',
-            mode: 'alter',
-          } as ObjectEditorTab,
+          }),
         ],
       },
-      activeTabByConnection: { 'conn-1': 'table-tab' },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: 'table-tab' },
     })
 
     useTableDataStore.setState({
@@ -554,6 +490,8 @@ describe('UpdatesSettings', () => {
 
   it('version display shows app info version', async () => {
     render(<UpdatesSettings />)
-    expect(await screen.findByTestId('updates-app-version')).toHaveTextContent('1.2.3')
+    expect(await screen.findByTestId('updates-app-version')).toHaveTextContent(
+      DEFAULT_APP_INFO.appVersion
+    )
   })
 })

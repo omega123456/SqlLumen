@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeHorizontalTabReorderTarget } from '../../../components/shared/use-tab-reorder'
+import { domRect } from '../../helpers/dom-test-utils'
 
 describe('computeHorizontalTabReorderTarget', () => {
   it('returns before target when pointer is on left half', () => {
@@ -7,7 +8,7 @@ describe('computeHorizontalTabReorderTarget', () => {
       draggingIndex: 3,
       targetIndex: 1,
       pointerClientX: 120,
-      targetRect: { left: 100, width: 80 } as DOMRect,
+      targetRect: domRect({ left: 100, width: 80 }),
     })
 
     expect(target).toEqual({
@@ -22,7 +23,7 @@ describe('computeHorizontalTabReorderTarget', () => {
       draggingIndex: 0,
       targetIndex: 1,
       pointerClientX: 170,
-      targetRect: { left: 100, width: 80 } as DOMRect,
+      targetRect: domRect({ left: 100, width: 80 }),
     })
 
     expect(target).toEqual({

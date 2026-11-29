@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SqlDumpDialog from '../../../components/dialogs/SqlDumpDialog'
 import type { ExportableDatabase, DumpJobProgress } from '../../../lib/sql-dump-commands'
 import { ipc, expectToast } from '../../ipc-mock'
+import { setInputValue } from '../../helpers/dom-test-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 // ---------------------------------------------------------------------------
 // Test data
@@ -40,10 +42,8 @@ const MOCK_PROGRESS_COMPLETED: DumpJobProgress = {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** jsdom + focus trap: keyboard typing into file path is unreliable; drive controlled input directly. */
 function setFilePath(path: string) {
-  const input = screen.getByTestId('dump-file-path-input')
-  fireEvent.change(input, { target: { value: path } })
+  setInputValue('dump-file-path-input', path)
 }
 
 /** Wait until async object list load completes so subsequent updates run inside RTL act boundaries. */
@@ -99,7 +99,7 @@ describe('SqlDumpDialog', () => {
   })
 
   it('shows error when object loading fails', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    silenceConsole()
     ipc.override('list_exportable_objects', () => {
       throw new Error('Connection lost')
     })
@@ -108,7 +108,6 @@ describe('SqlDumpDialog', () => {
     await waitFor(() => {
       expect(screen.getByTestId('dump-load-error')).toHaveTextContent('Connection lost')
     })
-    consoleSpy.mockRestore()
   })
 
   it('renders object tree with databases and tables after loading', async () => {
@@ -514,7 +513,7 @@ describe('SqlDumpDialog', () => {
 
   it('shows error toast when dump fails', async () => {
     const user = userEvent.setup()
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    silenceConsole()
     ipc.override('get_dump_progress', () => ({
       jobId: 'job-1',
       status: 'failed',
@@ -533,6 +532,5 @@ describe('SqlDumpDialog', () => {
     await waitFor(async () => {
       await expectToast('error', 'Export failed')
     })
-    consoleSpy.mockRestore()
   })
 })

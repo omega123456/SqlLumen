@@ -8,9 +8,10 @@ import {
 import type { RoutineParameter } from '../../../types/schema'
 import type { RoutineParametersWithFoundResponse } from '../../../lib/object-editor-commands'
 
-// Use vi.spyOn to install per-test mock implementations without vi.mock().
 import * as ObjectEditorCommandsModule from '../../../lib/object-editor-commands'
 import * as AppLogCommandsModule from '../../../lib/app-log-commands'
+import { spiedFn } from '../../helpers/monaco-fakes'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 /** Helper to wrap parameters in the { parameters, found } response shape. */
 function foundResponse(parameters: RoutineParameter[]): RoutineParametersWithFoundResponse {
@@ -32,7 +33,7 @@ beforeEach(() => {
 })
 
 function mockGetRoutineParams() {
-  return ObjectEditorCommandsModule.getRoutineParametersWithReturnType as ReturnType<typeof vi.fn>
+  return spiedFn(ObjectEditorCommandsModule, 'getRoutineParametersWithReturnType')
 }
 
 describe('routine-parameter-cache', () => {
@@ -122,7 +123,7 @@ describe('routine-parameter-cache', () => {
   })
 
   it('should succeed on retry after a transient IPC failure', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    silenceConsole()
 
     // First call fails (transient error)
     mockGetRoutineParams().mockRejectedValueOnce(new Error('Connection refused'))
@@ -157,8 +158,6 @@ describe('routine-parameter-cache', () => {
     })
     expect(entry3).toBe(entry2)
     expect(mockGetRoutineParams()).toHaveBeenCalledTimes(2)
-
-    consoleSpy.mockRestore()
   })
 
   it('should not repopulate cache if invalidation occurs during fetch', async () => {
@@ -392,7 +391,7 @@ describe('routine-parameter-cache', () => {
     expect(cached!.routineType).toBe('FUNCTION')
   })
   it('getCachedRoutineParameters returns undefined after a failed fetch (errors are not cached)', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    silenceConsole()
     mockGetRoutineParams().mockRejectedValue(new Error('not found'))
 
     await getRoutineParameters({
@@ -404,7 +403,6 @@ describe('routine-parameter-cache', () => {
 
     const cached = getCachedRoutineParameters('conn1', 'mydb', 'missing')
     expect(cached).toBeUndefined()
-    consoleSpy.mockRestore()
   })
 
   // -------------------------------------------------------------------------

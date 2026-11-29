@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { tableSurfaceRef, useTableDataStore } from '../../../stores/table-data-store'
-import { useConnectionStore } from '../../../stores/connection-store'
 import { openExportDialog } from '../../../stores/data-view/view-actions'
 import { updateView } from '../../../stores/data-view/route-registry'
 import { ipc } from '../../ipc-mock'
@@ -12,22 +11,15 @@ import {
   type TablePageFixture,
 } from '../../helpers/table-data-test-utils'
 import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { resetConnectionStore } from '../../helpers/connection-test-utils'
 import { TableDataTab } from '../../../components/table-data/TableDataTab'
 import type { TableDataTab as TableDataTabType } from '../../../types/schema'
+import { tableTab } from '../../helpers/workspace-tab-fixtures'
 
 const TAB_ID = 'tab-1'
 
 function makeTab(overrides: Partial<TableDataTabType> = {}): TableDataTabType {
-  return {
-    id: TAB_ID,
-    type: 'table-data',
-    label: 'users',
-    connectionId: 'conn-1',
-    databaseName: 'mydb',
-    objectName: 'users',
-    objectType: 'table',
-    ...overrides,
-  }
+  return tableTab(TAB_ID, { databaseName: 'mydb', ...overrides })
 }
 
 const KEYED_PAGE: TablePageFixture = {
@@ -62,7 +54,7 @@ function servePage(page: TablePageFixture) {
 
 beforeEach(() => {
   useTableDataStore.setState({ tabs: {} })
-  useConnectionStore.setState({ activeConnections: {}, activeTabId: null })
+  resetConnectionStore()
   servePage(KEYED_PAGE)
   ipc.override('get_table_foreign_keys', () => [])
   ipc.override('export_table_data', () => undefined)

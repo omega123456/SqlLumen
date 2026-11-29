@@ -1,49 +1,44 @@
 import { expect, test, type Page } from '@playwright/test'
-import { APP_READY_MS, connectToSample, openSampleProfile, waitForApp } from './helpers'
+import {
+  APP_READY_MS,
+  callWindowStore,
+  connectToSample,
+  getStaticFixture,
+  openSampleProfile,
+  overrideSavedConnections,
+  overrideStaticFixture,
+  waitForApp,
+} from './helpers'
 
 async function denyLoginsWithoutPassword(page: Page) {
-  await page.evaluate(() => {
-    const registry = (window as unknown as Record<string, unknown>)
-      .__PLAYWRIGHT_FIXTURE_REGISTRY__ as {
-      overrideStaticFixture: (name: string, value: unknown) => void
-      getStaticFixture: (name: string) => Array<Record<string, unknown>>
-    }
-    registry.overrideStaticFixture('openConnectionDenial', {
-      kind: 'accessDenied',
-      message: "Access denied for user 'appuser'",
-    })
-    const withoutPassword = registry
-      .getStaticFixture('savedConnections')
-      .map((profile) => ({ ...profile, hasPassword: false }))
-    registry.overrideStaticFixture('savedConnections', withoutPassword)
+  await overrideStaticFixture(page, 'openConnectionDenial', {
+    kind: 'accessDenied',
+    message: "Access denied for user 'appuser'",
   })
+  const saved = await getStaticFixture<Array<Record<string, unknown>>>(page, 'savedConnections')
+  const withoutPassword = saved.map((profile) => ({ ...profile, hasPassword: false }))
+  await overrideStaticFixture(page, 'savedConnections', withoutPassword)
 }
 
 /** The mock list is static, so list the profile that save_connection is about to create. */
 async function listNextSavedProfile(page: Page, name: string) {
-  await page.evaluate((profileName) => {
-    const registry = (window as unknown as Record<string, unknown>)
-      .__PLAYWRIGHT_FIXTURE_REGISTRY__ as {
-      overrideStaticFixture: (fixtureName: string, value: unknown) => void
-      getStaticFixture: (fixtureName: string) => unknown
-    }
-    const saved = registry.getStaticFixture('savedConnections') as Array<Record<string, unknown>>
-    const newId = registry.getStaticFixture('newConnectionId')
-    registry.overrideStaticFixture('savedConnections', [
-      ...saved,
-      { ...saved[0], id: newId, name: profileName },
-    ])
-  }, name)
+  const saved = await getStaticFixture<Array<Record<string, unknown>>>(page, 'savedConnections')
+  const newId = await getStaticFixture(page, 'newConnectionId')
+  await overrideStaticFixture(page, 'savedConnections', [
+    ...saved,
+    { ...saved[0], id: newId, name: name },
+  ])
 }
 
 async function putSampleInGroup(page: Page) {
-  await page.evaluate(async () => {
-    const registry = (window as unknown as Record<string, unknown>)
-      .__PLAYWRIGHT_FIXTURE_REGISTRY__ as {
-      overrideStaticFixture: (name: string, value: unknown) => void
-      getStaticFixture: (name: string) => Array<Record<string, unknown>>
-    }
-    registry.overrideStaticFixture('connectionGroups', [
+  const saved = await getStaticFixture<Array<Record<string, unknown>>>(page, 'savedConnections')
+  const grouped = saved.map((profile) => ({
+    ...profile,
+    groupId: 'grp-production',
+    color: null,
+  }))
+  await overrideSavedConnections(page, {
+    connectionGroups: [
       {
         id: 'grp-production',
         name: 'Production',
@@ -52,15 +47,8 @@ async function putSampleInGroup(page: Page) {
         createdAt: '2025-01-01T00:00:00.000Z',
         color: '#e0474c',
       },
-    ])
-    const grouped = registry
-      .getStaticFixture('savedConnections')
-      .map((profile) => ({ ...profile, groupId: 'grp-production', color: null }))
-    registry.overrideStaticFixture('savedConnections', grouped)
-    const store = (window as unknown as Record<string, unknown>).__connectionStore__ as {
-      getState: () => { fetchSavedConnections: () => Promise<void> }
-    }
-    await store.getState().fetchSavedConnections()
+    ],
+    savedConnections: grouped,
   })
 }
 
@@ -126,11 +114,9 @@ test.describe('Connections page', () => {
     page,
   }) => {
     await denyLoginsWithoutPassword(page)
-    await page.evaluate(async () => {
-      const store = (window as unknown as Record<string, unknown>).__connectionStore__ as {
-        getState: () => { fetchSavedConnections: () => Promise<void> }
-      }
-      await store.getState().fetchSavedConnections()
+    await callWindowStore(page, {
+      storeName: '__connectionStore__',
+      action: 'fetchSavedConnections',
     })
 
     await page.getByRole('button', { name: 'Connect to Sample MySQL' }).click()

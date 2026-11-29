@@ -1,14 +1,55 @@
+import React from 'react'
 import { vi, type MockInstance } from 'vitest'
 import { EntityContextType, StmtContextType } from 'dt-sql-parser'
 import type { CommonEntityContext } from 'monaco-sql-languages'
 import * as SchemaMetadataCacheModule from '../../components/query-editor/schema-metadata-cache'
 import type { SchemaCache } from '../../components/query-editor/schema-metadata-cache'
 import type { CellEditorBaseProps } from '../../components/shared/grid-cell-editors'
+import type { TableDataColumnMeta } from '../../types/schema'
 import { makeTableColumnMeta } from './column-meta-fixtures'
 
 const DEFAULT_MODEL_URI = 'inmemory://model/1'
 const DEFAULT_STATEMENT_END_INDEX = 100
 const DEFAULT_SCROLL_LINE_HEIGHT_PX = 20
+
+export const MONACO_KEY_CODES = {
+  F9: 78,
+  F12: 81,
+  KeyH: 38,
+  KeyN: 49,
+  KeyR: 48,
+  KeyT: 52,
+  Enter: 3,
+  Tab: 2,
+  Comma: 6,
+} as const
+
+export const MONACO_KEY_MODS = {
+  CtrlCmd: 2048,
+  Shift: 1024,
+  Alt: 512,
+  WinCtrl: 256,
+} as const
+
+export const DEFAULT_MONACO_SELECTION: {
+  startLineNumber: number
+  startColumn: number
+  endLineNumber: number
+  endColumn: number
+} = {
+  startLineNumber: 1,
+  startColumn: 1,
+  endLineNumber: 1,
+  endColumn: 1,
+}
+
+export const DEFAULT_MONACO_POSITION: {
+  lineNumber: number
+  column: number
+} = {
+  lineNumber: 1,
+  column: 1,
+}
 
 export const EMPTY_SCHEMA_CACHE: SchemaCache = {
   status: 'empty',
@@ -56,6 +97,18 @@ export function makeFakeMonacoModel(text: string, options: FakeMonacoModelOption
         offset += lines[lineIndex].length + 1
       }
       return offset + position.column - 1
+    },
+    getPositionAt: (offset: number) => {
+      const clamped = Math.min(offset, text.length)
+      let lineNumber = 1
+      let lastNewline = -1
+      for (let index = 0; index < clamped; index += 1) {
+        if (text[index] === '\n') {
+          lineNumber += 1
+          lastNewline = index
+        }
+      }
+      return { lineNumber: lineNumber, column: offset - lastNewline }
     },
     getWordUntilPosition: (position: { lineNumber: number; column: number }) => {
       const line = lines[position.lineNumber - 1] ?? ''
@@ -157,7 +210,7 @@ export function makeParsedEntity(options: ParsedEntityOptions): CommonEntityCont
 
 export function makeCellEditorProps(
   overrides: Partial<CellEditorBaseProps> = {}
-): CellEditorBaseProps {
+): CellEditorBaseProps & { isNullable: boolean; columnMeta: TableDataColumnMeta } {
   return {
     row: { col_0: 1, col_1: 'original' },
     column: { key: 'col_1' },
@@ -166,5 +219,73 @@ export function makeCellEditorProps(
     isNullable: true,
     columnMeta: makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
     ...overrides,
+  }
+}
+
+export interface RichMonacoEditorMockOptions {
+  editorInstance: Record<string, unknown>
+  defineTheme?: ReturnType<typeof vi.fn>
+  setTheme?: ReturnType<typeof vi.fn>
+  onRenderProps?: (props: Record<string, unknown>) => void
+  readOnly?: boolean
+}
+
+export function createMonacoEditorFake(overrides: Record<string, unknown> = {}) {
+  return {
+    focus: vi.fn(),
+    layout: vi.fn(),
+    setPosition: vi.fn(),
+    revealPositionInCenter: vi.fn(),
+    getSelection: vi.fn(() => ({ ...DEFAULT_MONACO_SELECTION })),
+    onDidChangeCursorPosition: vi.fn(() => ({ dispose: vi.fn() })),
+    onDidChangeCursorSelection: vi.fn(() => ({ dispose: vi.fn() })),
+    onDidChangeModelContent: vi.fn(() => ({ dispose: vi.fn() })),
+    onDidDispose: vi.fn(),
+    getModel: vi.fn(() => makeFakeMonacoModel('SELECT 1')),
+    getContainerDomNode: () => document.createElement('div'),
+    addCommand: vi.fn(),
+    addAction: vi.fn(() => ({ dispose: vi.fn() })),
+    getPosition: vi.fn(() => ({ ...DEFAULT_MONACO_POSITION })),
+    getAction: vi.fn(() => null),
+    updateOptions: vi.fn(),
+    createDecorationsCollection: vi.fn(() => ({ set: vi.fn(), clear: vi.fn() })),
+    ...overrides,
+  }
+}
+
+export function createRichMonacoEditorMock(options: RichMonacoEditorMockOptions) {
+  const defineTheme = options.defineTheme ?? vi.fn()
+  const setTheme = options.setTheme ?? vi.fn()
+  return function RichMonacoEditorMock(props: Record<string, unknown>) {
+    options.onRenderProps?.(props)
+    const onMountRef = React.useRef(props.onMount)
+    React.useEffect(() => {
+      const onMount = onMountRef.current as
+        ((editor: Record<string, unknown>, monaco: Record<string, unknown>) => void) | undefined
+      onMount?.(options.editorInstance, {
+        editor: { defineTheme: defineTheme, setTheme: setTheme },
+        languages: {},
+        KeyCode: MONACO_KEY_CODES,
+        KeyMod: MONACO_KEY_MODS,
+      })
+    }, [])
+
+    if (options.readOnly) {
+      return React.createElement('textarea', {
+        'data-testid': 'monaco-editor',
+        value: (props.value as string) ?? '',
+        readOnly: true,
+      })
+    }
+
+    return React.createElement('textarea', {
+      'data-testid': 'monaco-editor',
+      value: (props.value as string) ?? '',
+      onChange: (event: { target: { value: string } }) => {
+        const handleValueChange = props.onChange as
+          ((value: string | undefined) => void) | undefined
+        handleValueChange?.(event.target.value)
+      },
+    })
   }
 }

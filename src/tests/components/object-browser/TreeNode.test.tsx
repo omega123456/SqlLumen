@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { TreeNode } from '../../../components/object-browser/TreeNode'
 import { useSchemaStore, makeNodeId } from '../../../stores/schema-store'
 import type { TreeNode as TreeNodeType } from '../../../types/schema'
+import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
 
 function makeTreeNode(overrides: Partial<TreeNodeType> = {}): TreeNodeType {
   return {
@@ -23,33 +24,13 @@ function setNodes(
   nodes: Record<string, TreeNodeType>,
   opts?: { expanded?: Set<string>; loading?: Set<string> }
 ) {
-  // Build childIdsByParentId index
-  const childIdsByParentId: Record<string, string[]> = {}
-  for (const [id, node] of Object.entries(nodes)) {
-    const parentId = node.parentId ?? '__root__'
-    if (!childIdsByParentId[parentId]) childIdsByParentId[parentId] = []
-    childIdsByParentId[parentId].push(id)
-  }
-  for (const parentId of Object.keys(childIdsByParentId)) {
-    childIdsByParentId[parentId].sort((a, b) => {
-      const nodeA = nodes[a]
-      const nodeB = nodes[b]
-      if (!nodeA || !nodeB) return 0
-      return nodeA.label.localeCompare(nodeB.label)
-    })
-  }
-
   useSchemaStore.setState({
     connectionStates: {
-      [CONN_ID]: {
-        nodes,
-        childIdsByParentId,
+      [CONN_ID]: connectionStateWith({
+        nodes: nodes,
         expandedNodes: opts?.expanded ?? new Set(),
         loadingNodes: opts?.loading ?? new Set(),
-        selectedNodeId: null,
-        filterText: '',
-        loadGeneration: 0,
-      },
+      }),
     },
   })
 }
@@ -737,25 +718,12 @@ describe('selection scroll', () => {
   const CONNECTION_ID = 'conn-test'
 
   function setNodes(nodes: Record<string, TreeNodeType>, selectedNodeId: string | null = null) {
-    const childIdsByParentId: Record<string, string[]> = {}
-
-    for (const [id, node] of Object.entries(nodes)) {
-      const parentId = node.parentId ?? '__root__'
-      if (!childIdsByParentId[parentId]) childIdsByParentId[parentId] = []
-      childIdsByParentId[parentId].push(id)
-    }
-
     useSchemaStore.setState({
       connectionStates: {
-        [CONNECTION_ID]: {
-          nodes,
-          childIdsByParentId,
-          expandedNodes: new Set(),
-          loadingNodes: new Set(),
-          selectedNodeId,
-          filterText: '',
-          loadGeneration: 0,
-        },
+        [CONNECTION_ID]: connectionStateWith({
+          nodes: nodes,
+          selectedNodeId: selectedNodeId,
+        }),
       },
     })
   }

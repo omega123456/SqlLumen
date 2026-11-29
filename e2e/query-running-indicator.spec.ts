@@ -1,53 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
-import { APP_READY_MS, connectToSample, waitForApp } from './helpers'
-
-function activePanel(page: Page) {
-  return page.locator('[data-testid="workspace-panel"][data-active="true"]')
-}
-
-async function openQueryEditorTab(page: Page) {
-  // A new connection opens with one blank, active query tab
-  await connectToSample(page)
-  await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-  await expect(activePanel(page).getByTestId('editor-toolbar')).toBeVisible()
-}
-
-/** Set SQL content in the active query tab. */
-async function setQueryContent(page: Page, sql: string) {
-  await page.evaluate((content) => {
-    const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        tabsByConnection: Record<string, { id: string; type: string }[]>
-      }
-    }
-    const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-    const queryTab = activeTabs.find((t) => t.type === 'query-editor')
-    if (queryTab) {
-      const qStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-        getState: () => { setContent: (id: string, c: string) => void }
-      }
-      qStore.getState().setContent(queryTab.id, content)
-    }
-  }, sql)
-}
-
-/** Set the mock query delay via window.__mockQueryDelay__. */
-async function setMockQueryDelay(page: Page, delayMs: number) {
-  await page.evaluate((ms) => {
-    ;(window as unknown as Record<string, unknown>).__mockQueryDelay__ = ms
-  }, delayMs)
-}
+import { APP_READY_MS, deleteWindowGlobal, setWindowGlobal, waitForApp } from './helpers'
+import { openQueryEditorTab, setActiveQueryContent } from './query-editor-helpers'
 
 /** Clear the mock query delay. */
 async function clearMockQueryDelay(page: Page) {
   if (page.isClosed()) return
   try {
-    await page.evaluate(() => {
-      delete (window as unknown as Record<string, unknown>).__mockQueryDelay__
-      delete (window as unknown as Record<string, unknown>).__pendingQueryReject__
-    })
+    await deleteWindowGlobal(page, '__mockQueryDelay__')
+    await deleteWindowGlobal(page, '__pendingQueryReject__')
   } catch {
     // Context may have been destroyed — non-fatal cleanup.
   }
@@ -59,9 +19,9 @@ test.describe('Query running indicator', () => {
   }) => {
     await waitForApp(page)
     await openQueryEditorTab(page)
-    await setQueryContent(page, 'SELECT * FROM users;')
+    await setActiveQueryContent(page, 'SELECT * FROM users;')
 
-    await setMockQueryDelay(page, 100)
+    await setWindowGlobal(page, '__mockQueryDelay__', 100)
 
     try {
       // Execute via F9 shortcut (Execute Query button was removed — run is via CodeLens/F9)
@@ -87,10 +47,10 @@ test.describe('Query running indicator', () => {
   test('cancel button terminates running query', async ({ page }) => {
     await waitForApp(page)
     await openQueryEditorTab(page)
-    await setQueryContent(page, 'SELECT * FROM users;')
+    await setActiveQueryContent(page, 'SELECT * FROM users;')
 
     // Set a long delay so the query won't complete naturally
-    await setMockQueryDelay(page, 10_000)
+    await setWindowGlobal(page, '__mockQueryDelay__', 10_000)
 
     try {
       // Execute via F9 shortcut
@@ -115,9 +75,9 @@ test.describe('Query running indicator', () => {
   test('overlay blocks interactions while running', async ({ page }) => {
     await waitForApp(page)
     await openQueryEditorTab(page)
-    await setQueryContent(page, 'SELECT * FROM users;')
+    await setActiveQueryContent(page, 'SELECT * FROM users;')
 
-    await setMockQueryDelay(page, 100)
+    await setWindowGlobal(page, '__mockQueryDelay__', 100)
 
     try {
       // Execute via F9 shortcut

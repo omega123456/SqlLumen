@@ -4,53 +4,28 @@ import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as canvasGridModule from '../../../components/shared/glide/CanvasBaseGridView'
 import { FkLookupDialog } from '../../../components/shared/FkLookupDialog'
+import { makePrimaryKey, makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { replaceModuleExport } from '../../helpers/dom-test-utils'
 import { ipc } from '../../ipc-mock'
 
 const originalCanvasBaseGridView = canvasGridModule.CanvasBaseGridView
 
 const response = {
   columns: [
-    {
+    makeTableColumnMeta({
       name: 'id',
       dataType: 'int',
-      isBooleanAlias: false,
       isNullable: false,
       isPrimaryKey: true,
       isUniqueKey: true,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
-      isAutoIncrement: false,
-    },
-    {
-      name: 'label',
-      dataType: 'varchar',
-      isBooleanAlias: false,
-      isNullable: true,
-      isPrimaryKey: false,
-      isUniqueKey: false,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
-      isAutoIncrement: false,
-    },
-    {
-      name: 'enabled',
-      dataType: 'tinyint',
-      isBooleanAlias: false,
-      isNullable: false,
-      isPrimaryKey: false,
-      isUniqueKey: false,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
-      isAutoIncrement: false,
-    },
+    }),
+    makeTableColumnMeta({ name: 'label', dataType: 'varchar' }),
+    makeTableColumnMeta({ name: 'enabled', dataType: 'tinyint', isNullable: false }),
   ],
   rows: [[1, 'One', '\u0001']],
   currentPage: 1,
   pageSize: 100,
-  primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
+  primaryKey: makePrimaryKey(['id']),
   executionTimeMs: 12,
 }
 
@@ -68,22 +43,26 @@ const props = {
   isReadOnly: false,
 }
 
+type CanvasGridProps = React.ComponentPropsWithoutRef<typeof canvasGridModule.CanvasBaseGridView>
+type CanvasGridRef = React.ComponentRef<typeof canvasGridModule.CanvasBaseGridView>
+
 const canvasCalls: unknown[] = []
 
 describe('FkLookupDialog', () => {
   beforeEach(() => {
     ipc.override('fetch_table_data', () => response)
     canvasCalls.length = 0
-    Object.defineProperty(canvasGridModule, 'CanvasBaseGridView', {
-      configurable: true,
-      value: React.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
+    replaceModuleExport(
+      canvasGridModule,
+      'CanvasBaseGridView',
+      React.forwardRef<CanvasGridRef, CanvasGridProps>((props, ref) => {
         canvasCalls.push(props)
-        return React.createElement(originalCanvasBaseGridView as never, {
+        return React.createElement(originalCanvasBaseGridView, {
           ...props,
           ref,
         })
-      }),
-    })
+      })
+    )
   })
 
   it('renders FK lookup results', async () => {

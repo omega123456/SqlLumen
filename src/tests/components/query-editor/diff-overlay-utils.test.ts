@@ -15,15 +15,12 @@ import { useToastStore } from '../../../stores/toast-store'
 import { _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 import type * as MonacoType from 'monaco-editor'
 
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   useToastStore.setState({ toasts: [] })
 })
 
 afterEach(() => {
-  consoleSpy.mockRestore()
   _resetToastTimeoutsForTests()
 })
 
@@ -192,6 +189,7 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
 // ---------------------------------------------------------------------------
 
 import { computeUpdatedRange } from '../../../components/query-editor/diff-overlay-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 describe('computeUpdatedRange', () => {
   it('handles single-line replacement: end col = startColumn + sql.length', () => {

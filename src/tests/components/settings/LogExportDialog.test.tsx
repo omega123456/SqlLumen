@@ -3,11 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { LogExportDialog } from '../../../components/settings/LogExportDialog'
 import { expectToast, ipc } from '../../ipc-mock'
+import { setInputValue } from '../../helpers/dom-test-utils'
 import { _resetToastTimeoutsForTests, useToastStore } from '../../../stores/toast-store'
-
-function setDateInput(testId: string, value: string) {
-  fireEvent.change(screen.getByTestId(testId), { target: { value } })
-}
 
 async function pickDate(
   user: ReturnType<typeof userEvent.setup>,
@@ -46,15 +43,15 @@ describe('LogExportDialog', () => {
       'Select both a start and end date.'
     )
 
-    setDateInput('log-export-from-input', '2026-06-01')
-    setDateInput('log-export-to-input', '2026-06-08')
+    setInputValue('log-export-from-input', '2026-06-01')
+    setInputValue('log-export-to-input', '2026-06-08')
 
     expect(exportButton).toBeDisabled()
     expect(screen.getByTestId('log-export-validation')).toHaveTextContent(
       'Select a date range of 7 days or fewer.'
     )
 
-    setDateInput('log-export-to-input', '2026-06-07')
+    setInputValue('log-export-to-input', '2026-06-07')
 
     expect(exportButton).toBeEnabled()
     expect(screen.getByTestId('log-export-validation')).toHaveTextContent('Up to 7 days inclusive.')
@@ -150,8 +147,8 @@ describe('LogExportDialog', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     render(<LogExportDialog isOpen={true} onClose={vi.fn()} />)
 
-    setDateInput('log-export-from-input', '2026-06-01')
-    setDateInput('log-export-to-input', '2026-06-07')
+    setInputValue('log-export-from-input', '2026-06-01')
+    setInputValue('log-export-to-input', '2026-06-07')
 
     await user.click(screen.getByTestId('log-export-submit-button'))
 
@@ -159,7 +156,7 @@ describe('LogExportDialog', () => {
       expect(ipc.payloads('export_logs')).toHaveLength(1)
     })
 
-    const [call] = ipc.payloads('export_logs') as Array<Record<string, string>>
+    const [call] = ipc.payloads<Record<string, string>>('export_logs')
     expect(call.startTimestamp).toBe('2026-06-01')
     expect(call.endTimestamp).toBe('2026-06-07')
   })

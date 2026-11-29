@@ -6,20 +6,18 @@ import { useConnectionStore } from '../../../stores/connection-store'
 import type { ActiveConnection } from '../../../types/connection'
 import type { CopyableObjects, CopyProgress } from '../../../lib/copy-to-host-commands'
 import { expectToast, ipc } from '../../ipc-mock'
-import { makeSavedConnection } from '../../helpers/connection-test-utils'
-
-// ---------------------------------------------------------------------------
-// Test data
-// ---------------------------------------------------------------------------
+import {
+  makeActiveConnection as makeBaseActiveConnection,
+  makeSavedConnection,
+} from '../../helpers/connection-test-utils'
+import { pickDropdownOption, withOpenDropdown } from '../../helpers/dropdown-test-utils'
 
 function makeActiveConnection(overrides: Partial<ActiveConnection> = {}): ActiveConnection {
-  return {
+  return makeBaseActiveConnection({
     id: 'session-source',
     profile: makeSavedConnection({ id: 'source-profile', host: 'source-host' }),
-    status: 'connected',
-    serverVersion: '8.0.35',
     ...overrides,
-  }
+  })
 }
 
 const MOCK_OBJECTS: CopyableObjects = {
@@ -111,34 +109,7 @@ async function waitForLoaded() {
 }
 
 async function selectFromDropdown(_user: UserEvent, triggerTestId: string, optionValue: string) {
-  const trigger = screen.getByTestId(triggerTestId)
-  const optionTestId = `${triggerTestId}-option-${optionValue}`
-  // The shared Dropdown focuses its listbox on open and closes on blur. Under suite
-  // load jsdom can spuriously bounce focus during an await, closing the panel. Drive
-  // open + select synchronously inside a single waitFor tick so no async boundary lets
-  // the panel blur, while still retrying until async-loaded options appear.
-  await waitFor(() => {
-    if (trigger.getAttribute('aria-expanded') !== 'true') {
-      fireEvent.click(trigger)
-    }
-    fireEvent.click(screen.getByTestId(optionTestId))
-  })
-  await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
-}
-
-/** Open a dropdown, run sync assertions while options are visible, then close and settle. */
-async function withOpenDropdown(triggerTestId: string, run: () => void) {
-  const trigger = screen.getByTestId(triggerTestId)
-  await waitFor(() => {
-    if (trigger.getAttribute('aria-expanded') !== 'true') {
-      fireEvent.click(trigger)
-    }
-    run()
-  })
-  if (trigger.getAttribute('aria-expanded') === 'true') {
-    fireEvent.click(trigger)
-  }
-  await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
+  await pickDropdownOption(triggerTestId, optionValue)
 }
 
 async function chooseTarget(user: UserEvent, connectionValue: string, databaseValue: string) {

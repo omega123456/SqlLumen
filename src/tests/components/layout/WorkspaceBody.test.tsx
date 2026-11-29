@@ -4,46 +4,29 @@ import { WorkspaceBody } from '../../../components/layout/WorkspaceBody'
 import { WORKSPACE_LAYOUT_EVENT } from '../../../lib/workspace-layout-events'
 import { useAiStore } from '../../../stores/ai-store'
 import { useQueryStore } from '../../../stores/query-store'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
+import { useSettingsStore } from '../../../stores/settings-store'
 import type { WorkspaceTab } from '../../../types/schema'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
+import { queryTab, tableTab } from '../../helpers/workspace-tab-fixtures'
 
-const queryTabOne: WorkspaceTab = {
-  id: 'query-1',
-  type: 'query-editor',
-  label: 'Query 1',
-  connectionId: 'conn-1',
-}
+const queryTabOne = queryTab('query-1', 'Query 1')
 
-const queryTabTwo: WorkspaceTab = {
-  id: 'query-2',
-  type: 'query-editor',
-  label: 'Query 2',
-  connectionId: 'conn-1',
-}
+const queryTabTwo = queryTab('query-2', 'Query 2')
 
-const tableTab: WorkspaceTab = {
-  id: 'table-1',
-  type: 'table-data',
-  label: 'users',
-  connectionId: 'conn-1',
+const usersTableTab = tableTab('table-1', { databaseName: 'app' })
+
+const scopedTableTab = tableTab('table-scoped-1', {
   databaseName: 'app',
-  objectName: 'users',
-  objectType: 'table',
-}
-
-const scopedTableTab: WorkspaceTab = {
-  ...tableTab,
-  id: 'table-scoped-1',
   parentQueryTabId: 'query-1',
-}
+})
 
 const emptyAiTabState = makeAiTabState
 
 function renderWorkspaceBody(activeTabId: string | null) {
   return render(
     <WorkspaceBody
-      tabs={[queryTabOne, queryTabTwo, tableTab]}
+      tabs={[queryTabOne, queryTabTwo, usersTableTab]}
       activeTabId={activeTabId}
       connectionId="conn-1"
       renderTabStack={() => <div data-testid="tab-stack-slot">tab stack</div>}
@@ -77,15 +60,7 @@ beforeEach(() => {
       },
     })
     useQueryStore.setState({ tabs: {} })
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true' },
-      pendingChanges: {},
-      isDirty: false,
-      isLoading: false,
-      activeSection: 'general',
-      isDialogOpen: false,
-      dialogSection: undefined,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
   })
 })
 
@@ -112,13 +87,13 @@ describe('WorkspaceBody', () => {
 
   it('shows the AI rail and open AI panel when AI is enabled after mount', async () => {
     act(() => {
-      useSettingsStore.setState({ settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'false' } })
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.enabled': 'false' }) })
     })
     renderWorkspaceBody('query-1')
     expect(screen.queryByTestId('ai-workspace-rail')).not.toBeInTheDocument()
 
     act(() => {
-      useSettingsStore.setState({ settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true' } })
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.enabled': 'true' }) })
     })
 
     expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
@@ -154,7 +129,7 @@ describe('WorkspaceBody', () => {
 
     rerender(
       <WorkspaceBody
-        tabs={[queryTabOne, queryTabTwo, tableTab]}
+        tabs={[queryTabOne, queryTabTwo, usersTableTab]}
         activeTabId="table-1"
         connectionId="conn-1"
         renderTabStack={() => <div data-testid="tab-stack-slot">tab stack</div>}

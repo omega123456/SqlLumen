@@ -2,17 +2,14 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorSettings } from '../../../components/settings/EditorSettings'
-import { SETTINGS_DEFAULTS, useSettingsStore } from '../../../stores/settings-store'
+import { useSettingsStore } from '../../../stores/settings-store'
+import { checkboxIn } from '../../helpers/dom-test-utils'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
 
 describe('EditorSettings', () => {
   beforeEach(() => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS },
-      pendingChanges: {},
-      isDirty: false,
-      isLoading: false,
-      activeSection: 'editor',
-    })
+    resetSettingsStore()
+    useSettingsStore.setState({ activeSection: 'editor' })
   })
 
   it('renders the editor settings defaults', () => {
@@ -22,12 +19,10 @@ describe('EditorSettings', () => {
     expect(screen.getByTestId('settings-font-family-dropdown')).toHaveTextContent('JetBrains Mono')
     expect(screen.getByTestId('settings-font-size')).toHaveValue(14)
     expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '1.6')
-    expect(screen.getByTestId('settings-word-wrap').querySelector('input')).not.toBeChecked()
-    expect(screen.getByTestId('settings-minimap').querySelector('input')).not.toBeChecked()
-    expect(screen.getByTestId('settings-line-numbers').querySelector('input')).toBeChecked()
-    expect(
-      screen.getByTestId('settings-autocomplete-backticks').querySelector('input')
-    ).not.toBeChecked()
+    expect(checkboxIn('settings-word-wrap')).not.toBeChecked()
+    expect(checkboxIn('settings-minimap')).not.toBeChecked()
+    expect(checkboxIn('settings-line-numbers')).toBeChecked()
+    expect(checkboxIn('settings-autocomplete-backticks')).not.toBeChecked()
   })
 
   it('uses pending values when present', () => {
@@ -49,12 +44,10 @@ describe('EditorSettings', () => {
     expect(screen.getByTestId('settings-font-family-dropdown')).toHaveTextContent('Fira Code')
     expect(screen.getByTestId('settings-font-size')).toHaveValue(18)
     expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '2.1')
-    expect(screen.getByTestId('settings-word-wrap').querySelector('input')).toBeChecked()
-    expect(screen.getByTestId('settings-minimap').querySelector('input')).toBeChecked()
-    expect(screen.getByTestId('settings-line-numbers').querySelector('input')).not.toBeChecked()
-    expect(
-      screen.getByTestId('settings-autocomplete-backticks').querySelector('input')
-    ).toBeChecked()
+    expect(checkboxIn('settings-word-wrap')).toBeChecked()
+    expect(checkboxIn('settings-minimap')).toBeChecked()
+    expect(checkboxIn('settings-line-numbers')).not.toBeChecked()
+    expect(checkboxIn('settings-autocomplete-backticks')).toBeChecked()
   })
 
   it('updates font family, font size, and line height', async () => {
@@ -79,23 +72,10 @@ describe('EditorSettings', () => {
     const user = userEvent.setup()
     render(<EditorSettings />)
 
-    const wordWrap = screen
-      .getByTestId('settings-word-wrap')
-      .querySelector('input') as HTMLInputElement
-    const minimap = screen
-      .getByTestId('settings-minimap')
-      .querySelector('input') as HTMLInputElement
-    const lineNumbers = screen
-      .getByTestId('settings-line-numbers')
-      .querySelector('input') as HTMLInputElement
-    const autocompleteBackticks = screen
-      .getByTestId('settings-autocomplete-backticks')
-      .querySelector('input') as HTMLInputElement
-
-    await user.click(wordWrap)
-    await user.click(minimap)
-    await user.click(lineNumbers)
-    await user.click(autocompleteBackticks)
+    await user.click(checkboxIn('settings-word-wrap'))
+    await user.click(checkboxIn('settings-minimap'))
+    await user.click(checkboxIn('settings-line-numbers'))
+    await user.click(checkboxIn('settings-autocomplete-backticks'))
 
     expect(useSettingsStore.getState().pendingChanges['editor.wordWrap']).toBe('true')
     expect(useSettingsStore.getState().pendingChanges['editor.minimap']).toBe('true')

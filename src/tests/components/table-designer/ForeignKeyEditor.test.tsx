@@ -1,10 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { ForeignKeyEditor } from '../../../components/table-designer/ForeignKeyEditor'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { ipc } from '../../ipc-mock'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
   return {
@@ -433,7 +434,7 @@ describe('ForeignKeyEditor', () => {
 
   it('logs and recovers when referenced tables fail to load', async () => {
     const user = userEvent.setup()
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const errorSpy = silenceConsole()
     ipc.override('list_schema_objects', () => {
       throw new Error('tables failed')
     })
@@ -450,7 +451,7 @@ describe('ForeignKeyEditor', () => {
   })
 
   it('logs and falls back when referenced columns fail to load', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const errorSpy = silenceConsole()
     ipc.override('list_columns', () => {
       throw new Error('columns failed')
     })

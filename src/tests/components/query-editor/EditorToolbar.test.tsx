@@ -9,24 +9,26 @@ import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useSettingsStore } from '../../../stores/settings-store'
 import { useAiStore } from '../../../stores/ai-store'
-
-// IPC fixtures in setup.ts handle plugin:dialog|save and plugin:dialog|open (return null = cancelled)
-// For tests that need a specific path returned, use ipc.override('plugin:dialog|save', () => '/path')
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
+import { ID_INT_COLUMNS } from '../../helpers/query-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
   resetWorkspaceStore()
-  useConnectionStore.setState({ activeConnections: {} })
+  resetConnectionStore()
   useAiStore.setState({ tabs: {} })
-  // Default AI to disabled
   useSettingsStore.setState({
     settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
   })
 
-  // Override execute commands to return realistic results
   ipc.override('execute_query', () => ({
     queryId: 'q1',
-    columns: [{ name: 'id', dataType: 'INT' }],
+    columns: ID_INT_COLUMNS,
     totalRows: 1,
     executionTimeMs: 10,
     affectedRows: 0,
@@ -38,7 +40,7 @@ beforeEach(() => {
       {
         queryId: 'q1',
         sourceSql: 'SELECT 1',
-        columns: [{ name: 'id', dataType: 'INT' }],
+        columns: ID_INT_COLUMNS,
         totalRows: 1,
         executionTimeMs: 5,
         affectedRows: 0,
@@ -50,7 +52,7 @@ beforeEach(() => {
       {
         queryId: 'q2',
         sourceSql: 'SELECT 2',
-        columns: [{ name: 'id', dataType: 'INT' }],
+        columns: ID_INT_COLUMNS,
         totalRows: 1,
         executionTimeMs: 5,
         affectedRows: 0,
@@ -93,36 +95,12 @@ describe('EditorToolbar', () => {
   })
 
   it('import SQL button is disabled for read-only connections', () => {
-    // Set up a read-only active connection in the store
     useConnectionStore.setState({
       activeConnections: {
-        'conn-1': {
-          id: 'conn-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test',
-            host: 'localhost',
-            port: 3306,
-            username: 'root',
-            hasPassword: false,
-            defaultDatabase: null,
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: true,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '',
-            updatedAt: '',
-          },
-          status: 'connected' as const,
-          serverVersion: '8.0.0',
-        },
+        [TEST_CONNECTION_ID]: makeActiveConnection({
+          id: TEST_CONNECTION_ID,
+          profile: makeSavedConnection({ id: 'profile-1', name: 'Test', readOnly: true }),
+        }),
       },
     })
     renderToolbar()

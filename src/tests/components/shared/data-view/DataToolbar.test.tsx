@@ -9,6 +9,7 @@ import { useQueryStore, querySurfaceRef, getActiveResult } from '../../../../sto
 import { useToastStore } from '../../../../stores/toast-store'
 import { useConnectionStore } from '../../../../stores/connection-store'
 import {
+  ID_INT_COLUMNS,
   makeTabState,
   flat,
   type MakeTabStateOverrides,
@@ -20,7 +21,11 @@ import {
   tablePageResponse,
   type TablePageFixture,
 } from '../../../helpers/table-data-test-utils'
-import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
+import {
+  makeEditTable,
+  makePrimaryKey,
+  makeTableColumnMeta,
+} from '../../../helpers/column-meta-fixtures'
 import { useTableDataViewSource } from '../../../../components/table-data/table-data-tab/table-data-view-source'
 import { tableSurfaceRef, useTableDataStore } from '../../../../stores/table-data-store'
 import { insertDraftRow, updateCellValue } from '../../../../stores/data-view/edit-actions'
@@ -76,7 +81,7 @@ describe('DataToolbar', () => {
   it('renders with data-testid="result-toolbar"', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { totalRows: 10, columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { totalRows: 10, columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     expect(screen.getByTestId('result-toolbar')).toBeInTheDocument()
@@ -85,7 +90,7 @@ describe('DataToolbar', () => {
   it('leaves the row count, timing and errors to the status bar', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { totalRows: 42, columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { totalRows: 42, columns: ID_INT_COLUMNS } },
       totalTimeMs: 51,
       autoLimitApplied: true,
       appliedRowLimit: 500,
@@ -101,7 +106,7 @@ describe('DataToolbar', () => {
   it('does not render pagination controls', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     expect(screen.queryByLabelText('Previous page')).not.toBeInTheDocument()
@@ -112,7 +117,7 @@ describe('DataToolbar', () => {
   it('disables copying when no rows are checked', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
       rows: [[1]],
       checkedRowIndices: [],
     })
@@ -176,7 +181,7 @@ describe('DataToolbar', () => {
       .mockRejectedValue(new Error('clipboard denied'))
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
       rows: [[1]],
       checkedRowIndices: [0],
     })
@@ -195,7 +200,7 @@ describe('DataToolbar', () => {
   it('renders view mode toggle buttons', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     expect(screen.getByTestId('view-mode-grid')).toBeInTheDocument()
@@ -206,7 +211,7 @@ describe('DataToolbar', () => {
   it('sets view mode to form when form button clicked', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     fireEvent.click(screen.getByTestId('view-mode-form'))
@@ -216,7 +221,7 @@ describe('DataToolbar', () => {
   it('sets view mode to text when text button clicked', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     fireEvent.click(screen.getByTestId('view-mode-text'))
@@ -228,7 +233,7 @@ describe('DataToolbar', () => {
   it('renders export button', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     expect(screen.getByTestId('export-button')).toBeInTheDocument()
@@ -238,7 +243,7 @@ describe('DataToolbar', () => {
   it('export button is enabled when results exist', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     expect(screen.getByTestId('export-button')).not.toBeDisabled()
@@ -253,7 +258,7 @@ describe('DataToolbar', () => {
   it('opens export dialog when export button clicked', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     fireEvent.click(screen.getByTestId('export-button'))
@@ -265,7 +270,7 @@ describe('DataToolbar', () => {
   it('has correct data-testid attributes', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+      view: { slot: { columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     expect(screen.getByTestId('result-toolbar')).toBeInTheDocument()
@@ -374,7 +379,7 @@ describe('DataToolbar', () => {
       status: 'success',
       view: {
         mode: 'text',
-        slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+        slot: { columns: ID_INT_COLUMNS },
         selection: { rowIndex: 0 },
         editTarget: { tableName: 'users' },
       },
@@ -417,41 +422,21 @@ describe('DataToolbar', () => {
                 ['name', 1],
               ]),
               tables: {
-                users: {
+                users: makeEditTable({
                   database: 'app',
                   table: 'users',
                   columns: [
-                    {
+                    makeTableColumnMeta({
                       name: 'id',
                       dataType: 'INT',
-                      isBooleanAlias: false,
                       isNullable: false,
                       isPrimaryKey: true,
-                      isUniqueKey: false,
-                      hasDefault: false,
-                      columnDefault: null,
-                      isBinary: false,
                       isAutoIncrement: true,
-                    },
-                    {
-                      name: 'name',
-                      dataType: 'VARCHAR',
-                      isBooleanAlias: false,
-                      isNullable: true,
-                      isPrimaryKey: false,
-                      isUniqueKey: false,
-                      hasDefault: false,
-                      columnDefault: null,
-                      isBinary: false,
-                      isAutoIncrement: false,
-                    },
+                    }),
+                    makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
                   ],
-                  primaryKey: {
-                    keyColumns: ['id'],
-                    hasAutoIncrement: false,
-                    isUniqueKeyFallback: false,
-                  },
-                },
+                  primaryKey: makePrimaryKey(['id'], { hasAutoIncrement: false }),
+                }),
               },
             },
           },
@@ -493,18 +478,7 @@ describe('DataToolbar', () => {
   })
 
   it('blocks Save with the invalid date toast when an edited date is invalid', async () => {
-    const createdAtColumn = {
-      name: 'created_at',
-      dataType: 'date',
-      isBooleanAlias: false,
-      isNullable: true,
-      isPrimaryKey: false,
-      isUniqueKey: false,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
-      isAutoIncrement: false,
-    }
+    const createdAtColumn = makeTableColumnMeta({ name: 'created_at', dataType: 'date' })
     setupInsertableTab({
       view: {
         slot: {
@@ -559,14 +533,8 @@ describe('DataToolbar', () => {
 
   describe('delete checked rows (edit-mode DB delete)', () => {
     const editMetadata = {
-      users: {
-        database: 'testdb',
-        table: 'users',
-        columns: [],
-        primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
-        foreignKeys: [],
-      },
-    } as unknown as Record<string, import('../../../../types/schema').QueryTableEditInfo>
+      users: makeEditTable({ table: 'users' }),
+    }
 
     /** Edit-mode result bound to `users` with `id` (result index 0) as its key. */
     function setupDeletableTab(overrides: MakeTabStateOverrides = {}) {
@@ -646,7 +614,7 @@ describe('DataToolbar', () => {
       fireEvent.click(screen.getByTestId('confirm-confirm-button'))
 
       await waitFor(() => expect(flat(tabId).view.slot.totalRows).toBe(2))
-      const calls = ipc.payloads('delete_table_row') as Array<Record<string, unknown>>
+      const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
       expect(calls.map((call) => call.primaryKeyValues)).toEqual([{ id: 2 }])
     })
 
@@ -674,7 +642,7 @@ describe('DataToolbar', () => {
       fireEvent.click(screen.getByTestId('confirm-confirm-button'))
 
       await waitFor(() => expect(flat(tabId).view.slot.totalRows).toBe(1))
-      const calls = ipc.payloads('delete_table_row') as Array<Record<string, unknown>>
+      const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
       expect(calls.map((c) => c.primaryKeyValues)).toEqual([{ id: 1 }, { id: 3 }])
       expect(ipc.payloads('remove_result_rows')[0]).toMatchObject({ baseIndices: [0, 2] })
       expect(ipc.payloads('execute_query')).toHaveLength(0)
@@ -765,7 +733,7 @@ describe('DataToolbar', () => {
             cancellable: false,
             visible: true,
           },
-          slot: { totalRows: 4200, columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { totalRows: 4200, columns: ID_INT_COLUMNS },
         },
       })
       renderToolbar()
@@ -780,7 +748,7 @@ describe('DataToolbar', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }], viewRowCount: 3000, totalRows: 3000 },
+          slot: { columns: ID_INT_COLUMNS, viewRowCount: 3000, totalRows: 3000 },
           checked: { ranges: [[0, 3000]] },
         },
         rows: [[0]],
@@ -802,9 +770,7 @@ describe('DataToolbar', () => {
       await waitFor(() => expect(writeText).toHaveBeenCalled())
       const csv = writeText.mock.lastCall?.[0] as string
       expect(csv.split('\r\n').filter(Boolean)).toHaveLength(3001)
-      const limits = (ipc.payloads('fetch_result_window') as Array<{ limit: number }>).map(
-        (c) => c.limit
-      )
+      const limits = ipc.payloads<{ limit: number }>('fetch_result_window').map((c) => c.limit)
       expect(Math.max(...limits)).toBeLessThanOrEqual(2000)
       writeText.mockRestore()
     })
@@ -814,7 +780,7 @@ describe('DataToolbar', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }], viewRowCount: 3000, totalRows: 3000 },
+          slot: { columns: ID_INT_COLUMNS, viewRowCount: 3000, totalRows: 3000 },
           checked: { ranges: [[0, 3000]] },
         },
         rows: [],
@@ -832,7 +798,7 @@ describe('DataToolbar', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }], viewRowCount: 3000, totalRows: 3000 },
+          slot: { columns: ID_INT_COLUMNS, viewRowCount: 3000, totalRows: 3000 },
           checked: { ranges: [[0, 3000]] },
         },
         rows: [],
@@ -849,7 +815,7 @@ describe('DataToolbar', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }], viewVersion: 2 },
+          slot: { columns: ID_INT_COLUMNS, viewVersion: 2 },
           checked: { ranges: [[0, 1]], viewVersion: 1 },
         },
         rows: [[1]],
@@ -890,7 +856,7 @@ describe('DataToolbar paging on the table route', () => {
   }
 
   function lastRequestedPage() {
-    const requests = ipc.payloads('fetch_table_page') as { page: number; pageSize: number }[]
+    const requests = ipc.payloads<{ page: number; pageSize: number }>('fetch_table_page')
     return requests[requests.length - 1]
   }
 

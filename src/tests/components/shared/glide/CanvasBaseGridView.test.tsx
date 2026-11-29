@@ -12,13 +12,10 @@ import * as GlideDataGridModule from '../../../../components/shared/glide/GlideD
 import type { GridHandle } from '../../../../components/shared/glide/glide-grid-types'
 import { expectToast } from '../../../ipc-mock'
 import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
+import { lastGridProps } from '../../../helpers/component-stub-utils'
+import { replaceModuleExport, stubClipboard } from '../../../helpers/dom-test-utils'
 import type { GridRowSource, RowRange } from '../../../../components/shared/glide/grid-row-source'
 import { useToastStore } from '../../../../stores/toast-store'
-
-// GlideDataGrid is a forwardRef object — vi.spyOn can't intercept it.
-// Use Object.defineProperty to replace it per-test (same pattern as ResultGridView.test.tsx).
-
-const originalGlideDataGrid = GlideDataGridModule.GlideDataGrid
 
 const mockGlideDataGrid = vi.fn()
 
@@ -61,10 +58,11 @@ beforeEach(() => {
   mockSelectCell.mockClear()
   mockScrollToCell.mockClear()
 
-  const mockFn = mockGlideDataGrid
-  Object.defineProperty(GlideDataGridModule, 'GlideDataGrid', {
-    value: React.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
-      mockFn(props)
+  replaceModuleExport(
+    GlideDataGridModule,
+    'GlideDataGrid',
+    React.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
+      mockGlideDataGrid(props)
       React.useImperativeHandle(ref, () => ({
         selectCell: mockSelectCell,
         scrollToCell: mockScrollToCell,
@@ -75,18 +73,8 @@ beforeEach(() => {
         { 'data-testid': props['data-testid'] as string | undefined },
         'glide'
       )
-    }),
-    writable: true,
-    configurable: true,
-  })
-})
-
-afterEach(() => {
-  Object.defineProperty(GlideDataGridModule, 'GlideDataGrid', {
-    value: originalGlideDataGrid,
-    writable: true,
-    configurable: true,
-  })
+    }) as typeof GlideDataGridModule.GlideDataGrid
+  )
 })
 
 function mockCanvasContext(): CanvasRenderingContext2D {
@@ -116,10 +104,10 @@ describe('CanvasBaseGridView', () => {
       <CanvasBaseGridView rows={rows} columns={columns} editState={null} testId="canvas-grid" />
     )
     expect(screen.getByTestId('canvas-grid')).toBeInTheDocument()
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       rows: unknown[]
       columns: Array<{ title: string }>
-    }
+    }>(mockGlideDataGrid)
     expect(props.rows).toBe(rows)
     expect(props.columns.map((column) => column.title)).toEqual(['Name'])
   })
@@ -128,7 +116,7 @@ describe('CanvasBaseGridView', () => {
     render(
       <CanvasBaseGridView rows={rows} columns={columns} editState={null} showInfoColumn={true} />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as { columns: Array<{ title: string }> }
+    const props = lastGridProps<{ columns: Array<{ title: string }> }>(mockGlideDataGrid)
     expect(props.columns.map((column) => column.title)).toEqual(['Name', 'Info'])
   })
 
@@ -142,27 +130,27 @@ describe('CanvasBaseGridView', () => {
         onColumnResize={onColumnResize}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onColumnResize: (columnIndex: number, width: number) => void
-    }
+    }>(mockGlideDataGrid)
     props.onColumnResize(0, 222)
     expect(onColumnResize).toHaveBeenCalledWith('name', 222)
   })
 
   it('keeps columns resizable when no consumer resize callback is supplied', () => {
     render(<CanvasBaseGridView rows={rows} columns={columns} editState={null} />)
-    const initialProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const initialProps = lastGridProps<{
       columns: Array<{ width: number }>
       onColumnResize: (columnIndex: number, width: number) => void
-    }
+    }>(mockGlideDataGrid)
 
     expect(initialProps.columns[0].width).not.toBe(222)
 
     act(() => initialProps.onColumnResize(0, 222))
 
-    const updatedProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const updatedProps = lastGridProps<{
       columns: Array<{ width: number }>
-    }
+    }>(mockGlideDataGrid)
     expect(updatedProps.columns[0].width).toBe(222)
   })
 
@@ -188,10 +176,10 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => unknown
       provideEditor: (cell: unknown) => { editor?: ComponentType<TestEditorProps> } | undefined
-    }
+    }>(mockGlideDataGrid)
 
     const editorConfig = props.provideEditor(props.getCellContent([0, 0]))
     const Editor = editorConfig?.editor
@@ -220,7 +208,7 @@ describe('CanvasBaseGridView', () => {
         autoSizeConfig={{ enabled: true, computeWidth: () => 321 }}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as { columns: Array<{ width: number }> }
+    const props = lastGridProps<{ columns: Array<{ width: number }> }>(mockGlideDataGrid)
     expect(props.columns[0].width).toBe(321)
   })
 
@@ -234,7 +222,7 @@ describe('CanvasBaseGridView', () => {
         onSortChange={onSortChange}
       />
     )
-    let props = mockGlideDataGrid.mock.lastCall?.[0] as { onHeaderClicked: (index: number) => void }
+    let props = lastGridProps<{ onHeaderClicked: (index: number) => void }>(mockGlideDataGrid)
     props.onHeaderClicked(0)
     expect(onSortChange).toHaveBeenLastCalledWith('name', 'ASC')
 
@@ -248,7 +236,7 @@ describe('CanvasBaseGridView', () => {
         onSortChange={onSortChange}
       />
     )
-    props = mockGlideDataGrid.mock.lastCall?.[0] as { onHeaderClicked: (index: number) => void }
+    props = lastGridProps<{ onHeaderClicked: (index: number) => void }>(mockGlideDataGrid)
     props.onHeaderClicked(0)
     expect(onSortChange).toHaveBeenLastCalledWith('name', 'DESC')
 
@@ -262,7 +250,7 @@ describe('CanvasBaseGridView', () => {
         onSortChange={onSortChange}
       />
     )
-    props = mockGlideDataGrid.mock.lastCall?.[0] as { onHeaderClicked: (index: number) => void }
+    props = lastGridProps<{ onHeaderClicked: (index: number) => void }>(mockGlideDataGrid)
     props.onHeaderClicked(0)
     expect(onSortChange).toHaveBeenLastCalledWith(null, null)
   })
@@ -279,9 +267,9 @@ describe('CanvasBaseGridView', () => {
         onSelectedRowChange={onSelectedRowChange}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellClicked: (cell: readonly [number, number], event: unknown) => void
-    }
+    }>(mockGlideDataGrid)
     act(() => props.onCellClicked([0, 0], {}))
     await waitFor(() =>
       expect(onCellSelectionChange).toHaveBeenCalledWith({
@@ -299,9 +287,9 @@ describe('CanvasBaseGridView', () => {
     render(
       <CanvasBaseGridView rows={rows} columns={columns} editState={null} onRowClick={onRowClick} />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellContextMenu: (cell: readonly [number, number], event: unknown) => void
-    }
+    }>(mockGlideDataGrid)
     act(() => props.onCellContextMenu([0, 0], {}))
     await waitFor(() => {
       expect(onRowClick).toHaveBeenCalledWith(rows[0], 'name')
@@ -319,12 +307,12 @@ describe('CanvasBaseGridView', () => {
         showInfoColumn={true}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellClicked: (
         cell: readonly [number, number],
         event: { bounds: { x: number; y: number; width: number; height: number } }
       ) => void
-    }
+    }>(mockGlideDataGrid)
     act(() => props.onCellClicked([1, 0], { bounds: { x: 1, y: 2, width: 3, height: 4 } }))
     expect(onInfoCellClick).toHaveBeenCalledWith(rows[0], expect.any(DOMRect))
   })
@@ -348,7 +336,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellClicked: (
         cell: readonly [number, number],
         event: {
@@ -356,7 +344,7 @@ describe('CanvasBaseGridView', () => {
           localEventX?: number
         }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() =>
       props.onCellClicked([1, 0], {
@@ -375,7 +363,7 @@ describe('CanvasBaseGridView', () => {
     render(
       <CanvasBaseGridView rows={rows} columns={columns} editState={null} rowMarkers="checkbox" />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as { rowMarkers: string }
+    const props = lastGridProps<{ rowMarkers: string }>(mockGlideDataGrid)
     expect(props.rowMarkers).toBe('checkbox')
   })
 
@@ -400,10 +388,10 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => unknown
       onCellEdited: (cell: readonly [number, number], value: unknown) => void
-    }
+    }>(mockGlideDataGrid)
 
     expect(props.getCellContent([0, 0])).toEqual(
       expect.objectContaining({
@@ -431,7 +419,7 @@ describe('CanvasBaseGridView', () => {
       <CanvasBaseGridView rows={rows} columns={columns} editState={null} showInfoColumn={true} />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       drawCell: (
         args: {
           row: number
@@ -442,7 +430,7 @@ describe('CanvasBaseGridView', () => {
         },
         drawContent: () => void
       ) => void
-    }
+    }>(mockGlideDataGrid)
     const ctx = mockCanvasContext()
     const drawContent = vi.fn()
 
@@ -479,9 +467,9 @@ describe('CanvasBaseGridView', () => {
         onSelectedRowChange={onSelectedRowChange}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellDoubleClicked: (cell: readonly [number, number]) => void
-    }
+    }>(mockGlideDataGrid)
     act(() => props.onCellDoubleClicked([0, 0]))
     expect(onRowDoubleClicked).toHaveBeenCalledWith(rows[0])
     expect(onRowClick).not.toHaveBeenCalled()
@@ -498,7 +486,7 @@ describe('CanvasBaseGridView', () => {
         highlightColumnKey="name"
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => {
         kind: GridCellKind
         displayData?: string
@@ -518,7 +506,7 @@ describe('CanvasBaseGridView', () => {
         },
         drawContent: () => void
       ) => void
-    }
+    }>(mockGlideDataGrid)
     expect(props.getCellContent([0, 0])).toMatchObject({
       kind: GridCellKind.Text,
       displayData: 'alpha',
@@ -553,7 +541,7 @@ describe('CanvasBaseGridView', () => {
         highlightColumnKey="name"
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       drawHeader: (
         args: {
           columnIndex: number
@@ -571,7 +559,7 @@ describe('CanvasBaseGridView', () => {
         },
         drawContent: () => void
       ) => void
-    }
+    }>(mockGlideDataGrid)
     const ctx = mockCanvasContext()
     const theme = {
       bgSearchResult: 'highlight',
@@ -629,9 +617,9 @@ describe('CanvasBaseGridView', () => {
         onRowDoubleClicked={onRowDoubleClicked}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: { key: string; preventDefault: () => void }) => void
-    }
+    }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     props.onKeyDown({ key: 'Enter', preventDefault })
     expect(preventDefault).toHaveBeenCalled()
@@ -659,7 +647,7 @@ describe('CanvasBaseGridView', () => {
         onRowMarkersChange={onRowMarkersChange}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellEdited: (
         cell: readonly [number, number],
         value: { kind: GridCellKind; data: string; copyData?: string }
@@ -687,7 +675,7 @@ describe('CanvasBaseGridView', () => {
         }
       ) => void
       onSelectionChange: (selection: { rows: Iterable<number> }) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() => {
       props.onCellEdited([0, 0], { kind: GridCellKind.Text, data: '', copyData: 'NULL' })
@@ -767,16 +755,16 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    let props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    let props = lastGridProps<{
       onCellClicked: (cell: readonly [number, number], event: unknown) => void
       selection?: { rows: { length: number } }
-    }
+    }>(mockGlideDataGrid)
 
     act(() => props.onCellClicked([0, 0], {}))
 
     await waitFor(() => expect(onSelectedRowChange).toHaveBeenCalledWith(rows[0], 0))
 
-    props = mockGlideDataGrid.mock.lastCall?.[0] as typeof props
+    props = lastGridProps<typeof props>(mockGlideDataGrid)
     expect(props.selection?.rows.length ?? 0).toBe(0)
     expect(onRowMarkersChange).not.toHaveBeenCalled()
   })
@@ -799,10 +787,10 @@ describe('CanvasBaseGridView', () => {
     )
 
     const captureProps = () =>
-      mockGlideDataGrid.mock.lastCall?.[0] as {
+      lastGridProps<{
         onSelectionChange: (selection: GridSelection) => void
         selection?: GridSelection
-      }
+      }>(mockGlideDataGrid)
 
     // Simulate the user checking both row markers via the grid.
     act(() => {
@@ -839,13 +827,13 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onVisibleRegionChanged: (
         range: { x: number; y: number; width: number; height: number },
         tx: number,
         ty: number
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     props.onVisibleRegionChanged({ x: 2, y: 7, width: 4, height: 3 }, 128, 512)
 
@@ -872,13 +860,13 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
       onCellEdited: (
         cell: readonly [number, number],
         value: { kind: GridCellKind; data: string; copyData?: string }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     props.onCellActivated([0, 0])
     props.onCellEdited([0, 0], { kind: GridCellKind.Text, data: 'alpha', copyData: 'alpha' })
@@ -909,9 +897,9 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const initialProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const initialProps = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
-    }
+    }>(mockGlideDataGrid)
     initialProps.onCellActivated([0, 0])
 
     rerender(
@@ -930,12 +918,12 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const updatedProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const updatedProps = lastGridProps<{
       onCellEdited: (
         cell: readonly [number, number],
         value: { kind: GridCellKind; data: string; copyData?: string }
       ) => void
-    }
+    }>(mockGlideDataGrid)
     updatedProps.onCellEdited([0, 0], { kind: GridCellKind.Text, data: 'alpha', copyData: 'alpha' })
 
     expect(onCellValueChange).not.toHaveBeenCalled()
@@ -965,13 +953,13 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
       onCellEdited: (
         cell: readonly [number, number],
         value: { kind: GridCellKind; data: string; copyData?: string }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     props.onCellActivated([0, 0])
     props.onCellEdited([0, 0], { kind: GridCellKind.Text, data: 'beta', copyData: 'beta' })
@@ -1004,13 +992,13 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
       onCellEdited: (
         cell: readonly [number, number],
         value: { kind: GridCellKind; data: string; copyData?: string }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     props.onCellActivated([0, 0])
     props.onCellEdited([0, 0], { kind: GridCellKind.Text, data: 'dirty', copyData: 'dirty' })
@@ -1024,11 +1012,8 @@ describe('CanvasBaseGridView', () => {
 
   it('copies, cuts, pastes, and dismisses the grid clipboard context menu', async () => {
     const user = userEvent.setup()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    const readText = vi.fn().mockResolvedValue('pasted')
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText, readText },
+    const { writeText, readText } = stubClipboard({
+      readText: vi.fn<() => Promise<string>>().mockResolvedValue('pasted'),
     })
     const onCellValueChange = vi.fn()
     const onCellClipboardEdit = vi.fn(async () => true)
@@ -1094,12 +1079,12 @@ describe('CanvasBaseGridView', () => {
         onCellClipboardEdit={onCellClipboardEdit}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onPaste: (
         target: readonly [number, number],
         values: readonly (readonly string[])[]
       ) => boolean
-    }
+    }>(mockGlideDataGrid)
     let accepted = true
     await act(async () => {
       accepted = props.onPaste(
@@ -1125,11 +1110,7 @@ describe('CanvasBaseGridView', () => {
   })
 
   it('cuts selection with Ctrl+X keyboard shortcut', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    })
+    const { writeText } = stubClipboard()
     const onCellValueChange = vi.fn()
     render(
       <CanvasBaseGridView
@@ -1140,14 +1121,14 @@ describe('CanvasBaseGridView', () => {
         onCellValueChange={onCellValueChange}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: {
         key: string
         ctrlKey: boolean
         metaKey?: boolean
         preventDefault: () => void
       }) => void
-    }
+    }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     await act(async () => props.onKeyDown({ key: 'x', ctrlKey: true, preventDefault }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('alpha'))
@@ -1169,11 +1150,11 @@ describe('CanvasBaseGridView', () => {
         selectedCellPosition={{ rowIdx: 0, idx: 99 }}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => unknown
       customRenderers: unknown[]
       provideEditor: (cell: unknown) => unknown
-    }
+    }>(mockGlideDataGrid)
     const cell = props.getCellContent([0, 0])
     expect(props.customRenderers).toHaveLength(2)
     expect(cell).toMatchObject({
@@ -1203,9 +1184,9 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => { activationBehaviorOverride?: unknown }
-    }
+    }>(mockGlideDataGrid)
     const cell = props.getCellContent([0, 0])
     expect(cell.activationBehaviorOverride).toBeUndefined()
   })
@@ -1230,7 +1211,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => {
         copyData?: string
         data?: {
@@ -1238,7 +1219,7 @@ describe('CanvasBaseGridView', () => {
           allowedValues?: Array<string | { value: string; label: string }>
         }
       }
-    }
+    }>(mockGlideDataGrid)
     const cell = props.getCellContent([0, 0])
     const nullOption = cell.data?.allowedValues?.[0]
     expect(nullOption).toEqual({ value: expect.any(String), label: 'NULL' })
@@ -1266,11 +1247,11 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => {
         data?: { allowedValues?: Array<string | { value: string; label: string }> }
       }
-    }
+    }>(mockGlideDataGrid)
     const cell = props.getCellContent([0, 0])
     const nullOption = cell.data?.allowedValues?.[0]
     expect(nullOption).toEqual({ value: '\0NULL0', label: 'NULL' })
@@ -1302,10 +1283,10 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => unknown
       provideEditor: (cell: unknown) => unknown
-    }
+    }>(mockGlideDataGrid)
     const cell = props.getCellContent([0, 0])
     expect(cell).toMatchObject({ kind: GridCellKind.Custom, data: { kind: 'dropdown-cell' } })
     expect(props.provideEditor(cell)).toBeUndefined()
@@ -1333,7 +1314,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       drawCell: (
         args: {
           row: number
@@ -1352,7 +1333,7 @@ describe('CanvasBaseGridView', () => {
         }
       ) => void
       onKeyDown: (event: { key: string; preventDefault: () => void; cancel?: () => void }) => void
-    }
+    }>(mockGlideDataGrid)
     const ctx = mockCanvasContext()
     props.drawCell(
       {
@@ -1397,9 +1378,9 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
-    }
+    }>(mockGlideDataGrid)
     act(() => props.onCellActivated([0, 0]))
 
     await Promise.resolve()
@@ -1425,9 +1406,9 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: { key: string; preventDefault: () => void; cancel?: () => void }) => void
-    }
+    }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     const cancel = vi.fn()
     props.onKeyDown({ key: 'Enter', preventDefault, cancel })
@@ -1452,7 +1433,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => {
         kind: GridCellKind
         displayData?: string
@@ -1464,7 +1445,7 @@ describe('CanvasBaseGridView', () => {
         glideEditorData?: { row: unknown; columnKey: string; isNullable: boolean }
       }
       provideEditor: (cell: unknown) => unknown
-    }
+    }>(mockGlideDataGrid)
     const cell = props.getCellContent([0, 0])
 
     expect(cell).toMatchObject({
@@ -1492,7 +1473,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    let props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    let props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => {
         displayData?: string
         readonly?: boolean
@@ -1500,7 +1481,7 @@ describe('CanvasBaseGridView', () => {
         glideEditorData?: unknown
       }
       provideEditor: (cell: unknown) => unknown
-    }
+    }>(mockGlideDataGrid)
     let cell = props.getCellContent([0, 0])
     expect(cell).toMatchObject({ displayData: 'NULL', readonly: true, allowOverlay: false })
     expect(cell.glideEditorData).toBeUndefined()
@@ -1515,7 +1496,7 @@ describe('CanvasBaseGridView', () => {
         editableColumnKeys={new Set(['name'])}
       />
     )
-    props = mockGlideDataGrid.mock.lastCall?.[0] as typeof props
+    props = lastGridProps<typeof props>(mockGlideDataGrid)
     cell = props.getCellContent([0, 0])
     expect(cell).toMatchObject({ displayData: 'NULL', readonly: true, allowOverlay: false })
     expect(cell.glideEditorData).toBeUndefined()
@@ -1537,7 +1518,7 @@ describe('CanvasBaseGridView', () => {
         getRowClass={() => 'grid-editing-row grid-new-row'}
       />
     )
-    props = mockGlideDataGrid.mock.lastCall?.[0] as typeof props
+    props = lastGridProps<typeof props>(mockGlideDataGrid)
     expect(props.getCellContent([0, 0])).toMatchObject({
       displayData: 'Generated on save',
       copyData: '',
@@ -1553,7 +1534,7 @@ describe('CanvasBaseGridView', () => {
         editableColumnKeys={new Set(['name'])}
       />
     )
-    props = mockGlideDataGrid.mock.lastCall?.[0] as typeof props
+    props = lastGridProps<typeof props>(mockGlideDataGrid)
     expect(props.getCellContent([0, 0])).toMatchObject({ displayData: 'NULL' })
   })
 
@@ -1578,9 +1559,9 @@ describe('CanvasBaseGridView', () => {
         onRowsChange={onRowsChange}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellEdited: (cell: readonly [number, number], value: unknown) => void
-    }
+    }>(mockGlideDataGrid)
     props.onCellEdited([0, 0], {
       kind: GridCellKind.Custom,
       data: { kind: 'dropdown-cell', value: 'beta', allowedValues: ['alpha', 'beta'] },
@@ -1617,12 +1598,12 @@ describe('CanvasBaseGridView', () => {
         onRowsChange={onRowsChange}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       getCellContent: (cell: readonly [number, number]) => {
         data?: { allowedValues?: Array<{ value: string; label: string } | string> }
       }
       onCellEdited: (cell: readonly [number, number], value: unknown) => void
-    }
+    }>(mockGlideDataGrid)
     const renderedCell = props.getCellContent([0, 0])
     const nullOption = renderedCell.data?.allowedValues?.[0]
     const nullSentinel = typeof nullOption === 'object' ? nullOption.value : ''
@@ -1664,13 +1645,13 @@ describe('CanvasBaseGridView', () => {
         onCellValueChange={onCellValueChange}
       />
     )
-    let props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    let props = lastGridProps<{
       onDelete: (selection: {
         current: { range: { x: number; y: number; width: number; height: number }; rangeStack: [] }
         rows: []
         columns: []
       }) => boolean
-    }
+    }>(mockGlideDataGrid)
     props.onDelete({
       current: { range: { x: 0, y: 0, width: 1, height: 1 }, rangeStack: [] },
       rows: [],
@@ -1694,7 +1675,7 @@ describe('CanvasBaseGridView', () => {
         onCellValueChange={onCellValueChange}
       />
     )
-    props = mockGlideDataGrid.mock.lastCall?.[0] as typeof props
+    props = lastGridProps<typeof props>(mockGlideDataGrid)
     props.onDelete({
       current: { range: { x: 0, y: 0, width: 1, height: 1 }, rangeStack: [] },
       rows: [],
@@ -1723,12 +1704,12 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onPaste: (
         target: readonly [number, number],
         values: readonly (readonly string[])[]
       ) => boolean
-    }
+    }>(mockGlideDataGrid)
 
     expect(props.onPaste([0, 0], [['beta']])).toBe(false)
     expect(onCellClipboardEdit).not.toHaveBeenCalled()
@@ -1751,13 +1732,13 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
       onCellEdited: (
         cell: readonly [number, number],
         value: { kind: GridCellKind; data: string; copyData?: string }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     props.onCellActivated([0, 0])
     props.onCellEdited([0, 0], { kind: GridCellKind.Text, data: '', copyData: 'NULL' })
@@ -1786,13 +1767,13 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
       onCellEdited: (
         cell: readonly [number, number],
         value: { kind: GridCellKind; data: string; copyData?: string }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     props.onCellActivated([0, 0])
     props.onCellEdited([0, 0], { kind: GridCellKind.Text, data: '1', copyData: '1' })
@@ -1832,7 +1813,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
       onCellEdited: (
         cell: readonly [number, number],
@@ -1841,7 +1822,7 @@ describe('CanvasBaseGridView', () => {
           data: { kind: 'multi-select-cell'; values: string[] }
         }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     props.onCellActivated([0, 0])
     props.onCellEdited([0, 0], {
@@ -1884,7 +1865,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellActivated: (cell: readonly [number, number]) => void
       onCellEdited: (
         cell: readonly [number, number],
@@ -1893,7 +1874,7 @@ describe('CanvasBaseGridView', () => {
           data: { kind: 'multi-select-cell'; values: string[] }
         }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     props.onCellActivated([0, 0])
     props.onCellEdited([0, 0], {
@@ -1927,9 +1908,9 @@ describe('CanvasBaseGridView', () => {
         onSelectedCellChange={onSelectedCellChange}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellClicked: (cell: readonly [number, number], event: unknown) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() => props.onCellClicked([0, 0], {}))
     await waitFor(() => expect(onCellClickGuard).toHaveBeenCalled())
@@ -1950,9 +1931,9 @@ describe('CanvasBaseGridView', () => {
         onFkCellAction={onFkCellAction}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: { key: string; preventDefault: () => void; cancel?: () => void }) => void
-    }
+    }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     const cancel = vi.fn()
     act(() => props.onKeyDown({ key: 'ArrowDown', preventDefault, cancel }))
@@ -2017,14 +1998,14 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: {
         key: string
         shiftKey?: boolean
         preventDefault: () => void
         cancel?: () => void
       }) => void
-    }
+    }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     const cancel = vi.fn()
 
@@ -2052,11 +2033,9 @@ describe('CanvasBaseGridView', () => {
     act(() => props.onKeyDown({ key: 'Tab', shiftKey: true, preventDefault, cancel }))
     expect(onSelectedCellChange).toHaveBeenLastCalledWith({ rowIdx: 0, idx: 0 })
 
-    const finishEditing = (
-      mockGlideDataGrid.mock.lastCall?.[0] as {
-        onFinishedEditing: (value: undefined, movement: readonly [number, number]) => void
-      }
-    ).onFinishedEditing
+    const finishEditing = lastGridProps<{
+      onFinishedEditing: (value: undefined, movement: readonly [number, number]) => void
+    }>(mockGlideDataGrid).onFinishedEditing
     onSelectedCellChange.mockClear()
     act(() => finishEditing(undefined, [0, 0]))
     expect(onSelectedCellChange).not.toHaveBeenCalled()
@@ -2078,9 +2057,9 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: { key: string; preventDefault: () => void; cancel?: () => void }) => void
-    }
+    }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     const cancel = vi.fn()
 
@@ -2123,7 +2102,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: {
         key: string
         preventDefault: () => void
@@ -2132,7 +2111,7 @@ describe('CanvasBaseGridView', () => {
         ctrlKey?: boolean
         metaKey?: boolean
       }) => void
-    }
+    }>(mockGlideDataGrid)
 
     const preventDefault = vi.fn()
     const cancel = vi.fn()
@@ -2183,7 +2162,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: {
         key: string
         preventDefault: () => void
@@ -2192,7 +2171,7 @@ describe('CanvasBaseGridView', () => {
         ctrlKey?: boolean
         metaKey?: boolean
       }) => void
-    }
+    }>(mockGlideDataGrid)
     const preventDefault = vi.fn()
     const cancel = vi.fn()
 
@@ -2233,9 +2212,9 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellDoubleClicked: (cell: readonly [number, number]) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() => props.onCellDoubleClicked([0, 0]))
 
@@ -2266,13 +2245,13 @@ describe('CanvasBaseGridView', () => {
     expect(mockScrollToCell).toHaveBeenCalledTimes(1)
     expect(mockScrollToCell).toHaveBeenCalledWith({ rowIdx: 7, idx: 0 })
 
-    const firstProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const firstProps = lastGridProps<{
       onVisibleRegionChanged: (
         range: { x: number; y: number; width: number; height: number },
         tx: number,
         ty: number
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() => firstProps.onVisibleRegionChanged({ x: 0, y: 7, width: 10, height: 5 }, 11, 22))
 
@@ -2330,13 +2309,13 @@ describe('CanvasBaseGridView', () => {
       await Promise.resolve()
     })
 
-    const firstProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const firstProps = lastGridProps<{
       onVisibleRegionChanged: (
         range: { x: number; y: number; width: number; height: number },
         tx: number,
         ty: number
       ) => void
-    }
+    }>(mockGlideDataGrid)
     act(() => firstProps.onVisibleRegionChanged({ x: 0, y: 7, width: 10, height: 5 }, 3, 7))
 
     rerender(
@@ -2409,13 +2388,13 @@ describe('CanvasBaseGridView', () => {
       expect(mockScrollToCell).toHaveBeenCalledTimes(1)
       expect(mockScrollToCell).toHaveBeenLastCalledWith({ rowIdx: 7, idx: 2 })
 
-      const firstProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+      const firstProps = lastGridProps<{
         onVisibleRegionChanged: (
           range: { x: number; y: number; width: number; height: number },
           tx: number,
           ty: number
         ) => void
-      }
+      }>(mockGlideDataGrid)
 
       act(() => firstProps.onVisibleRegionChanged({ x: 2, y: 7, width: 10, height: 5 }, 0, 0))
       unmount()
@@ -2461,13 +2440,13 @@ describe('CanvasBaseGridView', () => {
         />
       )
 
-      const firstProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+      const firstProps = lastGridProps<{
         onVisibleRegionChanged: (
           range: { x: number; y: number; width: number; height: number },
           tx: number,
           ty: number
         ) => void
-      }
+      }>(mockGlideDataGrid)
 
       act(() => firstProps.onVisibleRegionChanged({ x: 0, y: 0, width: 10, height: 5 }, 0, 0))
       expect(onScrollCellChange).not.toHaveBeenCalled()
@@ -2531,13 +2510,13 @@ describe('CanvasBaseGridView', () => {
 
       // Now simulate the DataEditor becoming ready — it fires onVisibleRegionChanged
       // at position (0,0) since it just rendered fresh
-      const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+      const props = lastGridProps<{
         onVisibleRegionChanged: (
           range: { x: number; y: number; width: number; height: number },
           tx: number,
           ty: number
         ) => void
-      }
+      }>(mockGlideDataGrid)
 
       act(() => props.onVisibleRegionChanged({ x: 0, y: 0, width: 10, height: 5 }, 0, 0))
 
@@ -2639,13 +2618,13 @@ describe('CanvasBaseGridView', () => {
         await Promise.resolve()
       })
 
-      const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+      const props = lastGridProps<{
         onVisibleRegionChanged: (
           range: { x: number; y: number; width: number; height: number },
           tx: number,
           ty: number
         ) => void
-      }
+      }>(mockGlideDataGrid)
 
       act(() => props.onVisibleRegionChanged({ x: 0, y: 7, width: 10, height: 5 }, 0, 0))
 
@@ -2700,9 +2679,9 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: { key: string; preventDefault: () => void; cancel?: () => void }) => void
-    }
+    }>(mockGlideDataGrid)
 
     const preventDefault = vi.fn()
     const cancel = vi.fn()
@@ -2742,13 +2721,13 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onKeyDown: (event: { key: string; preventDefault: () => void }) => void
       onSelectionChange: (selection: {
         rows: Iterable<number>
         current?: { cell: readonly [number, number]; range: unknown; rangeStack: [] }
       }) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() =>
       props.onSelectionChange({
@@ -2761,9 +2740,9 @@ describe('CanvasBaseGridView', () => {
       })
     )
 
-    const updatedProps = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const updatedProps = lastGridProps<{
       onKeyDown: (event: { key: string; preventDefault: () => void }) => void
-    }
+    }>(mockGlideDataGrid)
 
     const preventDefault = vi.fn()
     act(() => updatedProps.onKeyDown({ key: 'F4', preventDefault }))
@@ -2792,12 +2771,12 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onSelectionChange: (selection: {
         rows: Iterable<number>
         current?: { cell: readonly [number, number]; range: unknown; rangeStack: [] }
       }) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() =>
       props.onSelectionChange({
@@ -2845,9 +2824,9 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellClicked: (cell: readonly [number, number], event: unknown) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() => {
       props.onCellClicked([0, 0], {})
@@ -2881,7 +2860,7 @@ describe('CanvasBaseGridView', () => {
       />
     )
 
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onCellClicked: (
         cell: readonly [number, number],
         event: {
@@ -2890,7 +2869,7 @@ describe('CanvasBaseGridView', () => {
           preventDefault: () => void
         }
       ) => void
-    }
+    }>(mockGlideDataGrid)
 
     act(() =>
       props.onCellClicked([0, 0], {
@@ -2927,13 +2906,13 @@ describe('CanvasBaseGridView', () => {
         onRowsChange={onRowsChange}
       />
     )
-    const props = mockGlideDataGrid.mock.lastCall?.[0] as {
+    const props = lastGridProps<{
       onDelete: (selection: {
         current?: { range: { x: number; y: number; width: number; height: number }; rangeStack: [] }
         rows: Iterable<number>
         columns: Iterable<number>
       }) => boolean
-    }
+    }>(mockGlideDataGrid)
 
     act(() => {
       props.onDelete({
@@ -2965,8 +2944,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
    */
 
   type Row = Record<string, unknown>
-
-  const originalGlideDataGrid = GlideDataGridModule.GlideDataGrid
 
   const mockGlideDataGrid = vi.fn()
 
@@ -3050,7 +3027,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
   }
 
   function gridProps(): GridProps {
-    return mockGlideDataGrid.mock.lastCall?.[0] as GridProps
+    return lastGridProps<GridProps>(mockGlideDataGrid)
   }
 
   function selection(rows: CompactSelection, current?: GridSelection['current']): GridSelection {
@@ -3080,8 +3057,10 @@ describe('windowed rendering and actions over unloaded rows', () => {
     mockGlideDataGrid.mockClear()
     mockUpdateCells.mockClear()
     useToastStore.setState({ toasts: [] })
-    Object.defineProperty(GlideDataGridModule, 'GlideDataGrid', {
-      value: React.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
+    replaceModuleExport(
+      GlideDataGridModule,
+      'GlideDataGrid',
+      React.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
         mockGlideDataGrid(props)
         React.useImperativeHandle(ref, () => ({
           selectCell: vi.fn(),
@@ -3090,19 +3069,12 @@ describe('windowed rendering and actions over unloaded rows', () => {
           element: null,
         }))
         return React.createElement('div', { 'data-testid': 'glide' }, 'glide')
-      }),
-      writable: true,
-      configurable: true,
-    })
+      }) as typeof GlideDataGridModule.GlideDataGrid
+    )
   })
 
   afterEach(() => {
     vi.useRealTimers()
-    Object.defineProperty(GlideDataGridModule, 'GlideDataGrid', {
-      value: originalGlideDataGrid,
-      writable: true,
-      configurable: true,
-    })
   })
 
   function renderWindowed(

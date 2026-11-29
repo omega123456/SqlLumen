@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, vi } from 'vitest'
 import { overrideIpcCommands, overrideNamedIpcCommands } from '../ipc-mock'
+import type { IpcHandler } from '../fixtures'
 import {
   DEFAULT_RESULT_STATE,
   activeQuerySurfaceRef,
@@ -257,6 +258,37 @@ export function registerQueryEditStoreSetup() {
   })
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+}
+
+export function overrideQueryResultCommands(overrides: Record<string, IpcHandler> = {}): void {
+  overrideIpcCommands({
+    execute_query: () => ({
+      queryId: 'q1',
+      columns: [],
+      totalRows: 0,
+      executionTimeMs: 0,
+      affectedRows: 0,
+      autoLimitApplied: false,
+      rows: [],
+    }),
+    fetch_cached_rows: () => ({ rows: [], columns: [] }),
+    evict_results: () => undefined,
+    sort_results: () => ({ rows: [] }),
+    export_results: () => ({ bytesWritten: 1024, rowsExported: 5 }),
+    fetch_table_data: () => ({
+      columns: [],
+      rows: [],
+      currentPage: 1,
+      pageSize: 100,
+      primaryKey: null,
+      executionTimeMs: 0,
+    }),
+    update_table_row: () => undefined,
+    insert_table_row: () => [],
+    delete_table_row: () => undefined,
+    export_table_data: () => undefined,
+    ...overrides,
   })
 }
 

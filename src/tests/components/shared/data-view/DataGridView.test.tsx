@@ -14,6 +14,8 @@ import { AUTO_SIZE_SAMPLE_LIMIT, getAutoSizedColumnWidth } from '../../../../lib
 import type { ColumnMeta, RowEditState, TableDataColumnMeta } from '../../../../types/schema'
 import { expectToast, ipc } from '../../../ipc-mock'
 import { makeForeignKeyColumn, makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
+import { lastGridProps } from '../../../helpers/component-stub-utils'
+import { replaceModuleExport } from '../../../helpers/dom-test-utils'
 import {
   dataViewResult,
   seedDataView,
@@ -85,9 +87,16 @@ interface CapturedGridProps {
   testId: string
 }
 
-const originalCanvasBaseGridView = CanvasBaseGridViewModule.CanvasBaseGridView
-let mockCanvasBaseGridView: ReturnType<typeof vi.fn>
-let capturedBlobDialogProps: Record<string, unknown> | null = null
+type CanvasGridProps = React.ComponentPropsWithoutRef<
+  typeof CanvasBaseGridViewModule.CanvasBaseGridView
+>
+type CanvasGridRef = React.ComponentRef<typeof CanvasBaseGridViewModule.CanvasBaseGridView>
+type BlobDialogProps = React.ComponentProps<typeof blobViewerDialogModule.BlobViewerDialog>
+
+let mockCanvasBaseGridView: ReturnType<
+  typeof vi.fn<(props: CanvasGridProps & { ref?: React.Ref<CanvasGridRef> }) => React.JSX.Element>
+>
+let capturedBlobDialogProps: BlobDialogProps | null = null
 
 function rowsFromSource(source: GridRowSource<Row> | undefined): Row[] {
   if (!source) return []
@@ -95,14 +104,12 @@ function rowsFromSource(source: GridRowSource<Row> | undefined): Row[] {
 }
 
 function gridProps(): CapturedGridProps {
-  const captured = mockCanvasBaseGridView.mock.lastCall?.[0] as Record<string, unknown>
-  const rowSource = captured.rowSource as GridRowSource<Row>
-  return { ...captured, rows: rowsFromSource(rowSource) } as unknown as CapturedGridProps
+  const captured = lastGridProps<CapturedGridProps>(mockCanvasBaseGridView)
+  return { ...captured, rows: rowsFromSource(captured.rowSource) }
 }
 
 function lastSetResultViewPayload(): unknown {
-  const payloads = ipc.payloads('set_result_view')
-  return payloads[payloads.length - 1]
+  return ipc.lastPayload('set_result_view')
 }
 
 function renderGrid(fixture: DataViewFixture) {
@@ -193,46 +200,26 @@ function failRowSaves() {
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
   useToastStore.setState({ toasts: [] })
-  mockCanvasBaseGridView = vi.fn(
-    (props: Record<string, unknown>) =>
-      (
-        <div
-          data-testid="mock-grid"
-          data-row-count={(props.rowSource as { rowCount?: number })?.rowCount ?? 0}
-        />
-      ) as unknown as React.ReactElement
+  mockCanvasBaseGridView = vi.fn((props: CanvasGridProps & { ref?: React.Ref<CanvasGridRef> }) => (
+    <div data-testid="mock-grid" data-row-count={props.rowSource?.rowCount ?? 0} />
+  ))
+  replaceModuleExport(
+    CanvasBaseGridViewModule,
+    'CanvasBaseGridView',
+    React.forwardRef<CanvasGridRef, CanvasGridProps>((props, ref) =>
+      mockCanvasBaseGridView({ ...props, ref })
+    )
   )
-  const mockFn = mockCanvasBaseGridView as unknown as (
-    props: Record<string, unknown>
-  ) => React.ReactElement
-  Object.defineProperty(CanvasBaseGridViewModule, 'CanvasBaseGridView', {
-    value: React.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) =>
-      mockFn({ ...props, ref })
-    ),
-    writable: true,
-    configurable: true,
-  })
   capturedBlobDialogProps = null
-  Object.defineProperty(blobViewerDialogModule, 'BlobViewerDialog', {
-    value: (props: Record<string, unknown>) => {
-      capturedBlobDialogProps = props
-      return props.isOpen
-        ? ((<div data-testid="blob-viewer-dialog" />) as unknown as React.ReactElement)
-        : null
-    },
-    writable: true,
-    configurable: true,
+  replaceModuleExport(blobViewerDialogModule, 'BlobViewerDialog', (props: BlobDialogProps) => {
+    capturedBlobDialogProps = props
+    return props.isOpen ? <div data-testid="blob-viewer-dialog" /> : null
   })
 })
 
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
-  Object.defineProperty(CanvasBaseGridViewModule, 'CanvasBaseGridView', {
-    value: originalCanvasBaseGridView,
-    writable: true,
-    configurable: true,
-  })
 })
 
 describe('DataGridView rows', () => {

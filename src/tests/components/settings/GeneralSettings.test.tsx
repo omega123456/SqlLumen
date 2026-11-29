@@ -2,20 +2,16 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { GeneralSettings } from '../../../components/settings/GeneralSettings'
-import { SETTINGS_DEFAULTS, useSettingsStore } from '../../../stores/settings-store'
+import { useSettingsStore } from '../../../stores/settings-store'
 import { currentTheme } from '../../../lib/theme-tokens'
 import { useThemeStore } from '../../../stores/theme-store'
 import { useZoomStore, ZOOM_LEVELS } from '../../../stores/zoom-store'
+import { checkboxIn } from '../../helpers/dom-test-utils'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
 
 describe('GeneralSettings', () => {
   beforeEach(() => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS },
-      pendingChanges: {},
-      isDirty: false,
-      isLoading: false,
-      activeSection: 'general',
-    })
+    resetSettingsStore()
     useThemeStore.setState({ theme: 'system', resolvedTheme: 'light', _previewSnapshot: null })
     useZoomStore.setState({ zoomLevel: 100, previewSnapshot: null })
     document.documentElement.classList.remove('dark')
@@ -26,7 +22,7 @@ describe('GeneralSettings', () => {
 
     expect(screen.getByTestId('settings-general')).toBeInTheDocument()
     expect(screen.getByTestId('settings-theme-dropdown')).toHaveTextContent('System')
-    expect(screen.getByTestId('settings-session-restore').querySelector('input')).toBeChecked()
+    expect(checkboxIn('settings-session-restore')).toBeChecked()
     expect(screen.getByTestId('settings-connection-timeout')).toHaveValue(10)
     expect(screen.getByTestId('settings-keepalive')).toHaveValue(60)
   })
@@ -45,7 +41,7 @@ describe('GeneralSettings', () => {
     render(<GeneralSettings />)
 
     expect(screen.getByTestId('settings-theme-dropdown')).toHaveTextContent('Dark')
-    expect(screen.getByTestId('settings-session-restore').querySelector('input')).not.toBeChecked()
+    expect(checkboxIn('settings-session-restore')).not.toBeChecked()
     expect(screen.getByTestId('settings-connection-timeout')).toHaveValue(25)
     expect(screen.getByTestId('settings-keepalive')).toHaveValue(120)
   })
@@ -68,9 +64,7 @@ describe('GeneralSettings', () => {
     const user = userEvent.setup()
     render(<GeneralSettings />)
 
-    const sessionRestore = screen
-      .getByTestId('settings-session-restore')
-      .querySelector('input') as HTMLInputElement
+    const sessionRestore = checkboxIn('settings-session-restore')
     const connectionTimeout = screen.getByTestId('settings-connection-timeout') as HTMLInputElement
     const keepalive = screen.getByTestId('settings-keepalive') as HTMLInputElement
 

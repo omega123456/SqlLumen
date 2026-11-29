@@ -1,5 +1,4 @@
-import { resultWith } from '../../../helpers/query-store-fixtures'
-import React from 'react'
+import { overrideQueryResultCommands, resultWith } from '../../../helpers/query-store-fixtures'
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ipc, expectToast } from '../../../ipc-mock'
@@ -21,6 +20,12 @@ import {
   mergedTabStateOverrides,
   type MakeTabStateOverrides,
 } from '../../../helpers/query-test-utils'
+import {
+  makeEditTable,
+  makePrimaryKey,
+  makeTableColumnMeta,
+} from '../../../helpers/column-meta-fixtures'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
 import type { DataViewSource } from '../../../../components/shared/data-view/data-view-source'
 import * as DataGridViewModule from '../../../../components/shared/data-view/DataGridView'
 import * as DataFormViewModule from '../../../../components/shared/data-view/DataFormView'
@@ -31,8 +36,7 @@ import { tableSurfaceRef, useTableDataStore } from '../../../../stores/table-dat
 import { setViewMode } from '../../../../stores/data-view/view-actions'
 import { useTableDataViewSource } from '../../../../components/table-data/table-data-tab/table-data-view-source'
 import { loadTablePage, setupTestConnection } from '../../../helpers/table-data-test-utils'
-import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
-import type { SingleResultState, TabQueryState } from '../../../../stores/query-store'
+import type { SingleResultState } from '../../../../stores/query-store'
 
 const BODY_TAB_ID = 'tab-1'
 
@@ -93,22 +97,19 @@ describe('DataViewBody', () => {
     useQueryStore.setState({ tabs: {} })
     useToastStore.setState({ toasts: [] })
     vi.spyOn(DataGridViewModule.DataGridView, 'type').mockImplementation(
-      ({ source }: { source: DataViewSource }) =>
-        (
-          <div data-testid="grid-view">Grid surface: {source.ref.tabId}</div>
-        ) as unknown as React.ReactElement
+      ({ source }: { source: DataViewSource }) => (
+        <div data-testid="grid-view">Grid surface: {source.ref.tabId}</div>
+      )
     )
     vi.spyOn(DataFormViewModule, 'DataFormView').mockImplementation(
-      ({ source }: { source: DataViewSource }) =>
-        (
-          <div data-testid="form-view">Form surface: {source.ref.tabId}</div>
-        ) as unknown as React.ReactElement
+      ({ source }: { source: DataViewSource }) => (
+        <div data-testid="form-view">Form surface: {source.ref.tabId}</div>
+      )
     )
     vi.spyOn(DataTextViewModule, 'DataTextView').mockImplementation(
-      ({ source }: { source: DataViewSource }) =>
-        (
-          <div data-testid="text-view">Text surface: {source.ref.tabId}</div>
-        ) as unknown as React.ReactElement
+      ({ source }: { source: DataViewSource }) => (
+        <div data-testid="text-view">Text surface: {source.ref.tabId}</div>
+      )
     )
   })
 
@@ -153,24 +154,20 @@ describe('DataViewBody', () => {
   it('applies and cancels filter dialog interactions', async () => {
     const user = userEvent.setup()
     vi.spyOn(FilterDialogModule, 'FilterDialog').mockImplementation((props) => {
-      const p = props as unknown as Record<string, unknown>
-      if (!p.isOpen) return null as unknown as React.ReactElement
+      if (!props.isOpen) return <></>
       const applyConditions: FilterCondition[] = [
         { column: 'name', operator: '==', value: 'Alice' },
       ]
       return (
         <div data-testid="filter-dialog-mock">
-          <button
-            data-testid="filter-dialog-apply"
-            onClick={() => (p.onApply as (conditions: FilterCondition[]) => void)(applyConditions)}
-          >
+          <button data-testid="filter-dialog-apply" onClick={() => props.onApply(applyConditions)}>
             Apply
           </button>
-          <button data-testid="filter-dialog-cancel" onClick={p.onCancel as () => void}>
+          <button data-testid="filter-dialog-cancel" onClick={props.onCancel}>
             Cancel
           </button>
         </div>
-      ) as unknown as React.ReactElement
+      )
     })
     setupBodyTab()
     renderBody()
@@ -208,29 +205,12 @@ describe('DataViewBody', () => {
         editTarget: {
           tableName: 'users',
           tables: {
-            users: {
+            users: makeEditTable({
               database: 'app',
               table: 'users',
-              columns: [
-                {
-                  name: 'created_at',
-                  dataType: 'date',
-                  isBooleanAlias: false,
-                  isNullable: true,
-                  isPrimaryKey: false,
-                  isUniqueKey: false,
-                  hasDefault: false,
-                  columnDefault: null,
-                  isBinary: false,
-                  isAutoIncrement: false,
-                },
-              ],
-              primaryKey: {
-                keyColumns: ['id'],
-                hasAutoIncrement: false,
-                isUniqueKeyFallback: false,
-              },
-            },
+              columns: [makeTableColumnMeta({ name: 'created_at', dataType: 'date' })],
+              primaryKey: makePrimaryKey(['id'], { hasAutoIncrement: false }),
+            }),
           },
         },
         edit: {
@@ -276,52 +256,18 @@ describe('filter button and dialog', () => {
     vi.restoreAllMocks()
   })
 
-  // Use vi.spyOn to install per-test mock implementations without vi.mock().
-  // ResultGridView is stubbed to avoid rendering the real grid canvas.
-  // FkLookupDialog is stubbed to null (no dialog needed for filter tests).
-  // Real FilterDialog is used — the tests assert on its real rendered output.
-  // IPC fixtures in setup.ts handle log_frontend. Per-test ipc.override() covers
-  // query and table-data commands.
-
   beforeEach(() => {
     useQueryStore.setState({ tabs: {} })
     useToastStore.setState({ toasts: [] })
     vi.clearAllMocks()
 
-    ipc.override('execute_query', () => ({
-      queryId: 'q1',
-      columns: [],
-      totalRows: 0,
-      executionTimeMs: 0,
-      affectedRows: 0,
-      autoLimitApplied: false,
-      rows: [],
-    }))
-    ipc.override('fetch_cached_rows', () => ({ rows: [], columns: [] }))
-    ipc.override('evict_results', () => undefined)
-    ipc.override('sort_results', () => ({ rows: [] }))
-    ipc.override('fetch_table_data', () => ({
-      columns: [],
-      rows: [],
-      currentPage: 1,
-      pageSize: 100,
-      primaryKey: null,
-      executionTimeMs: 0,
-    }))
-    ipc.override('update_table_row', () => undefined)
-    ipc.override('insert_table_row', () => [])
-    ipc.override('delete_table_row', () => undefined)
-    ipc.override('export_table_data', () => undefined)
-    ipc.override('export_results', () => ({ bytesWritten: 1024, rowsExported: 5 }))
+    overrideQueryResultCommands()
 
-    vi.spyOn(DataGridViewModule.DataGridView, 'type').mockImplementation(
-      () => (<div data-testid="grid-view">Grid Mock</div>) as unknown as React.ReactElement
-    )
+    vi.spyOn(DataGridViewModule.DataGridView, 'type').mockImplementation(() => (
+      <div data-testid="grid-view">Grid Mock</div>
+    ))
   })
 
-  /**
-   * Set up a tab in the query store with success status and filter-relevant state.
-   */
   function setupQueryTab(resultOverrides: object = {}) {
     const result: SingleResultState = resultWith(
       resultOverrides,
@@ -344,24 +290,15 @@ describe('filter button and dialog', () => {
       })
     )
 
-    const tab: TabQueryState = {
-      content: '',
-      selectedText: '',
-      filePath: null,
-      tabStatus: 'success',
-      prevTabStatus: 'idle',
-      cursorPosition: null,
-      connectionId: 'conn-1',
-      results: [result],
-      activeResultIndex: 0,
-      executionStartedAt: null,
-      isCancelling: false,
-      wasCancelled: false,
-      runExport: null,
-      activeBottomPanelItem: { type: 'result' },
-    }
-
-    useQueryStore.setState({ tabs: { 'tab-1': tab } })
+    useQueryStore.setState({
+      tabs: {
+        [TEST_TAB_ID]: makeTabState({
+          tabStatus: 'success',
+          connectionId: TEST_CONNECTION_ID,
+          results: [result],
+        }),
+      },
+    })
   }
 
   describe('Filter button state', () => {
@@ -393,10 +330,7 @@ describe('filter button and dialog', () => {
       })
 
       // Toast should be shown via real toast store
-      const toasts = useToastStore.getState().toasts
-      expect(toasts.some((t) => t.variant === 'success' && t.title === 'Filters cleared')).toBe(
-        true
-      )
+      await expectToast('success', 'Filters cleared')
 
       // No confirm dialog should appear
       expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()

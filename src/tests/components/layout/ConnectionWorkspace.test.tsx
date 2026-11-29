@@ -10,15 +10,17 @@ import { useTableDataStore } from '../../../stores/table-data-store'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { useFavoritesStore } from '../../../stores/favorites-store'
 import type { ActiveConnection } from '../../../types/connection'
-import { makeSavedConnection } from '../../helpers/connection-test-utils'
+import {
+  makeActiveConnection as makeBaseActiveConnection,
+  makeSavedConnection,
+} from '../../helpers/connection-test-utils'
+import { openTableDataTab } from '../../helpers/workspace-tab-fixtures'
 
 function makeActiveConnection(sessionId: string): ActiveConnection {
-  return {
+  return makeBaseActiveConnection({
     id: sessionId,
     profile: makeSavedConnection({ id: sessionId }),
-    status: 'connected',
-    serverVersion: '8.0.35',
-  }
+  })
 }
 
 beforeEach(() => {
@@ -106,14 +108,7 @@ describe('ConnectionWorkspace', () => {
   })
 
   it('suppresses the tab-rail active-tab scroll lookup while the connection is inactive', () => {
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'session-a',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ connectionId: 'session-a', databaseName: 'mydb' })
     const tableTabId = useWorkspaceStore.getState().activeTabByConnection['session-a']!
 
     const querySpy = vi.spyOn(document, 'querySelector')
@@ -155,23 +150,14 @@ describe('ConnectionWorkspace', () => {
     })
 
     useWorkspaceStore.getState().openQueryTab('session-a', 'A Query')
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'session-a',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    openTableDataTab({ connectionId: 'session-a', databaseName: 'mydb' })
 
     useWorkspaceStore.getState().openQueryTab('session-b', 'B Query')
-    useWorkspaceStore.getState().openTab({
-      type: 'table-data',
+    openTableDataTab({
       label: 'orders',
       connectionId: 'session-b',
       databaseName: 'mydb',
       objectName: 'orders',
-      objectType: 'table',
     })
 
     render(

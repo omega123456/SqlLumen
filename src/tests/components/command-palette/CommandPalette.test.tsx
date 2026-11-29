@@ -14,52 +14,50 @@ import { useCommandPaletteRecentsStore } from '../../../stores/command-palette-r
 import { useQueryStore } from '../../../stores/query-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import type { ActiveConnection } from '../../../types/connection'
+import type { TableDataTab } from '../../../types/schema'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
 import { makeTabState } from '../../helpers/query-test-utils'
-import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { resetWorkspaceStore, seedActiveWorkspaceTab } from '../../helpers/workspace-test-utils'
+import { queryTab, tableTab } from '../../helpers/workspace-tab-fixtures'
 import { ipc } from '../../ipc-mock'
 import * as ObjectActivationModule from '../../../lib/object-activation'
 import type { PaletteColumnTarget, PaletteObjectTarget } from '../../../lib/object-activation'
 
-// Use vi.spyOn (not vi.mock) to stub the shared object-activation module per-test, so the
-// palette's selection flow is exercised without driving the real tab-open + tree-reveal.
 const activateObjectFromPaletteMock = vi.fn<(target: PaletteObjectTarget) => Promise<void>>(() =>
   Promise.resolve()
 )
 const activateColumnFromPaletteMock = vi.fn<(target: PaletteColumnTarget) => void>()
 
-function makeActiveConnection(): ActiveConnection {
-  return {
+function ordersTableTab(overrides: Partial<TableDataTab> = {}): TableDataTab {
+  return tableTab('orders-tab', {
+    label: 'orders',
+    connectionId: 'session-1',
+    databaseName: 'analytics',
+    objectName: 'orders',
+    ...overrides,
+  })
+}
+
+function makePaletteConnection(): ActiveConnection {
+  return makeActiveConnection({
     id: 'session-1',
-    profile: {
+    profile: makeSavedConnection({
       id: 'profile-1',
       name: 'Local',
-      host: '127.0.0.1',
-      port: 3306,
-      username: 'root',
       hasPassword: false,
-      defaultDatabase: null,
-      sslMode: 'disabled',
-      lastConnectedAt: null,
-      sslCaPath: null,
-      sslCertPath: null,
-      sslKeyPath: null,
       color: null,
-      groupId: null,
-      readOnly: false,
-      sortOrder: 0,
-      connectTimeoutSecs: 10,
-      keepaliveIntervalSecs: 60,
-      createdAt: '2026-06-06T12:00:00.000Z',
-      updatedAt: '2026-06-06T12:00:00.000Z',
-    },
+    }),
     sessionDatabase: null,
-    status: 'connected',
     serverVersion: '8.0.36',
-  }
+  })
 }
 
 function seedOrdersConnection() {
-  const activeConnection = makeActiveConnection()
+  const activeConnection = makePaletteConnection()
   useConnectionStore.setState({
     activeConnections: { 'session-1': activeConnection },
     activeConnectionOrder: ['session-1'],
@@ -107,12 +105,7 @@ describe('CommandPalette', () => {
       activateColumnFromPaletteMock
     )
     useCommandPaletteStore.setState({ isOpen: false, scopeToTable: false })
-    useConnectionStore.setState({
-      activeConnections: {},
-      activeConnectionOrder: [],
-      activeTabId: null,
-      error: null,
-    })
+    resetConnectionStore()
     useCommandPaletteRecentsStore.setState({
       recentsByProfile: {},
       isInitialized: true,
@@ -157,7 +150,7 @@ describe('CommandPalette', () => {
       indexes: {},
     }))
     useConnectionStore.setState({
-      activeConnections: { 'session-1': makeActiveConnection() },
+      activeConnections: { 'session-1': makePaletteConnection() },
       activeConnectionOrder: ['session-1'],
       activeTabId: 'session-1',
     })
@@ -174,22 +167,7 @@ describe('CommandPalette', () => {
 
   it('starts scoped to the active standalone table', async () => {
     seedOrdersConnection()
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'session-1': [
-          {
-            id: 'orders-tab',
-            type: 'table-data',
-            label: 'orders',
-            connectionId: 'session-1',
-            databaseName: 'analytics',
-            objectName: 'orders',
-            objectType: 'table',
-          },
-        ],
-      },
-      activeTabByConnection: { 'session-1': 'orders-tab' },
-    })
+    seedActiveWorkspaceTab(ordersTableTab())
     useCommandPaletteStore.setState({ isOpen: true, scopeToTable: true })
 
     render(<CommandPalette />)
@@ -205,22 +183,7 @@ describe('CommandPalette', () => {
 
   it('starts unscoped on a table view when not opened in table scope', async () => {
     seedOrdersConnection()
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'session-1': [
-          {
-            id: 'orders-tab',
-            type: 'table-data',
-            label: 'orders',
-            connectionId: 'session-1',
-            databaseName: 'analytics',
-            objectName: 'orders',
-            objectType: 'table',
-          },
-        ],
-      },
-      activeTabByConnection: { 'session-1': 'orders-tab' },
-    })
+    seedActiveWorkspaceTab(ordersTableTab())
     useCommandPaletteStore.setState({ isOpen: true })
 
     render(<CommandPalette />)
@@ -235,22 +198,8 @@ describe('CommandPalette', () => {
     useWorkspaceStore.setState({
       tabsByConnection: {
         'session-1': [
-          {
-            id: 'query-tab',
-            type: 'query-editor',
-            label: 'Query',
-            connectionId: 'session-1',
-          },
-          {
-            id: 'orders-tab',
-            type: 'table-data',
-            label: 'orders',
-            connectionId: 'session-1',
-            databaseName: 'analytics',
-            objectName: 'orders',
-            objectType: 'table',
-            parentQueryTabId: 'query-tab',
-          },
+          queryTab('query-tab', 'Query', { connectionId: 'session-1' }),
+          ordersTableTab({ parentQueryTabId: 'query-tab' }),
         ],
       },
       activeTabByConnection: { 'session-1': 'query-tab' },
@@ -299,7 +248,7 @@ describe('CommandPalette', () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 
-    const activeConnection = makeActiveConnection()
+    const activeConnection = makePaletteConnection()
     useConnectionStore.setState({
       activeConnections: { 'session-1': activeConnection },
       activeConnectionOrder: ['session-1'],
@@ -377,7 +326,7 @@ describe('CommandPalette', () => {
   it('scopes a table result to columns with Tab and activates a column without a recent', async () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const activeConnection = makeActiveConnection()
+    const activeConnection = makePaletteConnection()
     useConnectionStore.setState({
       activeConnections: { 'session-1': activeConnection },
       activeConnectionOrder: ['session-1'],
@@ -491,7 +440,7 @@ describe('CommandPalette', () => {
   it('creates pills from inline slash commands and removes the rightmost pill on backspace', async () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const activeConnection = makeActiveConnection()
+    const activeConnection = makePaletteConnection()
 
     useConnectionStore.setState({
       activeConnections: { 'session-1': activeConnection },
@@ -543,7 +492,7 @@ describe('CommandPalette', () => {
   it('removes pills one at a time on Escape before closing', async () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const activeConnection = makeActiveConnection()
+    const activeConnection = makePaletteConnection()
 
     useConnectionStore.setState({
       activeConnections: { 'session-1': activeConnection },
@@ -595,7 +544,7 @@ describe('CommandPalette', () => {
 
   it('shows the slash dropdown and applies a selected database pill', async () => {
     const user = userEvent.setup()
-    const activeConnection = makeActiveConnection()
+    const activeConnection = makePaletteConnection()
 
     useConnectionStore.setState({
       activeConnections: { 'session-1': activeConnection },
@@ -633,7 +582,7 @@ describe('CommandPalette', () => {
   it('applies the highlighted database pill on Enter from the filtered slash dropdown', async () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const activeConnection = makeActiveConnection()
+    const activeConnection = makePaletteConnection()
 
     useConnectionStore.setState({
       activeConnections: { 'session-1': activeConnection },

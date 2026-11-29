@@ -6,26 +6,28 @@ import { useSettingsStore } from '../../../stores/settings-store'
 import { useAiStore } from '../../../stores/ai-store'
 import { useFavoritesStore } from '../../../stores/favorites-store'
 import { DEFAULT_SHORTCUTS, useShortcutStore } from '../../../stores/shortcut-store'
-import * as SchemaMetadataCacheModule from '../../../components/query-editor/schema-metadata-cache'
 import * as CompletionServiceModule from '../../../components/query-editor/completion-service'
 import * as MonacoEditorReactModule from '@monaco-editor/react'
 import {
   clearSemanticHighlightingStatus,
   markSemanticHighlightingApplied,
 } from '../../../components/query-editor/semantic-highlighting/semantic-highlighting-status'
+import {
+  createMonacoEditorFake,
+  createRichMonacoEditorMock,
+  DEFAULT_MONACO_POSITION,
+  DEFAULT_MONACO_SELECTION,
+  makeFakeMonacoModel,
+  spiedFn,
+  spyOnEmptySchemaCache,
+} from '../../helpers/monaco-fakes'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
 
-// Use vi.spyOn to install per-test mock implementations without vi.mock().
-// Monaco, monaco-sql-languages, and monaco-sql-languages/esm are globally mocked in setup.ts.
-// mysql-language-setup and signature-help-provider are side-effect-only imports whose
-// side effects call already-globally-mocked Monaco APIs (safe without mocking).
-
-// Override the useMonaco mock to return a functional Monaco instance
 const mockSetTheme = vi.fn()
 const mockDefineTheme = vi.fn()
 const mockCursorPositionDispose = vi.fn()
 const mockOnDidDispose = vi.fn()
 const registeredDisposeHandlers: Array<() => void> = []
-const mockModelUri = { toString: () => 'inmemory://model/1' }
 let mockModelVersionId = 1
 const mockContentChangeDispose = vi.fn()
 const mockSelectionDispose = vi.fn()
@@ -43,30 +45,18 @@ let capturedSelectionChangeHandler:
 const capturedAddCommandHandlers: Record<number, () => void> = {}
 const capturedActions: Record<
   string,
-  { id: string; keybindings?: number[]; run: (ed: unknown) => void }
+  { id: string; keybindings?: number[]; run: (editor: unknown) => void }
 > = {}
 const mockFindReplaceRun = vi.fn()
 
 function createMockModel(selectedText = '') {
-  return {
-    uri: mockModelUri,
-    getVersionId: () => mockModelVersionId,
-    getValue: () => 'SELECT 1',
-    getValueInRange: () => selectedText,
-    getLineCount: () => 1,
-    getLineLength: () => 8,
-  }
+  return makeFakeMonacoModel('SELECT 1', {
+    versionId: mockModelVersionId,
+    selectedText: selectedText,
+  })
 }
 
-const mockEditorInstance = {
-  setPosition: vi.fn(),
-  revealPositionInCenter: vi.fn(),
-  getSelection: vi.fn(() => ({
-    startLineNumber: 1,
-    startColumn: 1,
-    endLineNumber: 1,
-    endColumn: 1,
-  })),
+const mockEditorInstance = createMonacoEditorFake({
   onDidChangeCursorPosition: vi.fn(() => ({ dispose: mockCursorPositionDispose })),
   onDidChangeCursorSelection: vi.fn(
     (
@@ -92,81 +82,21 @@ const mockEditorInstance = {
     registeredDisposeHandlers.push(handler)
   }),
   getModel: vi.fn(() => createMockModel()),
-  getContainerDomNode: () => document.createElement('div'),
   addCommand: vi.fn((keyCode: number, handler: () => void) => {
     capturedAddCommandHandlers[keyCode] = handler
   }),
-  addAction: vi.fn((action: { id: string; run: (ed: unknown) => void }) => {
+  addAction: vi.fn((action: { id: string; run: (editor: unknown) => void }) => {
     capturedActions[action.id] = action
     return { dispose: vi.fn() }
   }),
-  getPosition: vi.fn(() => ({ lineNumber: 1, column: 1 })),
   getAction: vi.fn((id: string) =>
     id === 'editor.action.startFindReplaceAction' ? { run: mockFindReplaceRun } : null
   ),
-  updateOptions: vi.fn(),
-  createDecorationsCollection: vi.fn(() => ({ set: vi.fn(), clear: vi.fn() })),
-}
+})
 
-// Track props passed to the mock Editor component
 const mockEditorComponent = vi.fn()
 
-import React from 'react'
-
-function createRichMonacoEditorMock() {
-  return function RichMonacoEditorMock(props: Record<string, unknown>) {
-    mockEditorComponent(props)
-    const onMountRef = React.useRef(props.onMount)
-    React.useEffect(() => {
-      const onMount = onMountRef.current as
-        ((editor: typeof mockEditorInstance, monaco: Record<string, unknown>) => void) | undefined
-      onMount?.(mockEditorInstance, {
-        editor: {
-          defineTheme: mockDefineTheme,
-          setTheme: mockSetTheme,
-        },
-        languages: {},
-        KeyCode: {
-          F9: 78,
-          F12: 81,
-          KeyH: 38,
-          KeyN: 49,
-          KeyR: 48,
-          KeyT: 52,
-          Enter: 3,
-          Tab: 2,
-          Comma: 6,
-        },
-        KeyMod: { CtrlCmd: 2048, Shift: 1024, Alt: 512, WinCtrl: 256 },
-      })
-    }, [])
-
-    return React.createElement('textarea', {
-      'data-testid': 'monaco-editor',
-      value: (props.value as string) ?? '',
-      onChange: (e: { target: { value: string } }) => {
-        const fn = props.onChange as ((v: string | undefined) => void) | undefined
-        fn?.(e.target.value)
-      },
-    })
-  }
-}
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  useQueryStore.setState({ tabs: {} })
-  useShortcutStore.setState({
-    shortcuts: { ...DEFAULT_SHORTCUTS },
-    recordingActionId: null,
-    conflictActionId: null,
-    _pendingBinding: null,
-    _pendingActionId: null,
-    _actions: {},
-  })
-  // Reset AI store tabs to prevent state leaking between tests
-  useAiStore.setState({ tabs: {} })
-  // Reset settings store to defaults (no loaded settings)
-  useSettingsStore.setState({ settings: {}, pendingChanges: {}, isDirty: false })
+function resetMonacoEditorFake() {
   mockSetTheme.mockClear()
   mockDefineTheme.mockClear()
   mockCursorPositionDispose.mockClear()
@@ -187,53 +117,54 @@ beforeEach(() => {
   capturedContentChangeHandler = null
   capturedSelectionChangeHandler = null
   Object.keys(capturedAddCommandHandlers).forEach(
-    (k) => delete capturedAddCommandHandlers[Number(k)]
+    (key) => delete capturedAddCommandHandlers[Number(key)]
   )
-  Object.keys(capturedActions).forEach((k) => delete capturedActions[k])
+  Object.keys(capturedActions).forEach((key) => delete capturedActions[key])
   mockEditorInstance.addAction.mockClear()
   mockEditorInstance.getPosition.mockClear()
-  mockEditorInstance.getPosition.mockImplementation(() => ({ lineNumber: 1, column: 1 }))
+  mockEditorInstance.getPosition.mockImplementation(() => ({ ...DEFAULT_MONACO_POSITION }))
   registeredDisposeHandlers.length = 0
-  // Reset getModel to its default implementation
   mockEditorInstance.getModel.mockImplementation(() => createMockModel())
-  mockEditorInstance.getSelection.mockImplementation(() => ({
-    startLineNumber: 1,
-    startColumn: 1,
-    endLineNumber: 1,
-    endColumn: 1,
-  }))
+  mockEditorInstance.getSelection.mockImplementation(() => ({ ...DEFAULT_MONACO_SELECTION }))
+}
 
-  // Override @monaco-editor/react default export with a richer mock that calls onMount
-  vi.spyOn(MonacoEditorReactModule, 'default').mockImplementation(createRichMonacoEditorMock())
-
-  // Spy on schema-metadata-cache — loadCache resolves immediately, getCache returns empty cache
-  vi.spyOn(SchemaMetadataCacheModule, 'loadCache').mockResolvedValue(undefined)
-  vi.spyOn(SchemaMetadataCacheModule, 'getCache').mockReturnValue({
-    status: 'empty',
-    databases: [],
-    tables: {},
-    views: {},
-    columns: {},
-    routines: {},
-    triggers: {},
-    foreignKeys: {},
-    indexes: {},
+beforeEach(() => {
+  vi.clearAllMocks()
+  useQueryStore.setState({ tabs: {} })
+  useShortcutStore.setState({
+    shortcuts: { ...DEFAULT_SHORTCUTS },
+    recordingActionId: null,
+    conflictActionId: null,
+    _pendingBinding: null,
+    _pendingActionId: null,
+    _actions: {},
   })
-  vi.spyOn(SchemaMetadataCacheModule, 'getPendingLoad').mockReturnValue(null)
+  useAiStore.setState({ tabs: {} })
+  resetSettingsStore({})
+  resetMonacoEditorFake()
 
-  // Spy on completion-service — track model connection registration
+  vi.spyOn(MonacoEditorReactModule, 'default').mockImplementation(
+    createRichMonacoEditorMock({
+      editorInstance: mockEditorInstance,
+      defineTheme: mockDefineTheme,
+      setTheme: mockSetTheme,
+      onRenderProps: (props) => mockEditorComponent(props),
+    })
+  )
+
+  spyOnEmptySchemaCache()
+
   vi.spyOn(CompletionServiceModule, 'registerModelConnection')
   vi.spyOn(CompletionServiceModule, 'unregisterModelConnection')
   vi.spyOn(CompletionServiceModule, 'getModelConnectionId').mockReturnValue(undefined)
   vi.spyOn(CompletionServiceModule, 'resetModelConnections')
 })
 
-// Convenience accessors for spy call tracking
 function mockRegisterModelConnection() {
-  return CompletionServiceModule.registerModelConnection as ReturnType<typeof vi.fn>
+  return spiedFn(CompletionServiceModule, 'registerModelConnection')
 }
 function mockUnregisterModelConnection() {
-  return CompletionServiceModule.unregisterModelConnection as ReturnType<typeof vi.fn>
+  return spiedFn(CompletionServiceModule, 'unregisterModelConnection')
 }
 
 describe('MonacoEditorWrapper', () => {

@@ -1,17 +1,12 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { AiMessageBubble } from '../../../components/ai-panel/AiMessageBubble'
 import type { AiMessage } from '../../../stores/ai-store'
-
-let consoleSpy: ReturnType<typeof vi.spyOn>
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   vi.clearAllMocks()
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
 })
 
 const makeMessage = (overrides: Partial<AiMessage> = {}): AiMessage => ({

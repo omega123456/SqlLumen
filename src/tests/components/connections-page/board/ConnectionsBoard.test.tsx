@@ -6,7 +6,11 @@ import { useConnectionStore } from '../../../../stores/connection-store'
 import { useConnectionsPageStore } from '../../../../stores/connections-page-store'
 import type { ConnectionGroup, SavedConnection } from '../../../../types/connection'
 import { ipc } from '../../../ipc-mock'
-import { makeActiveConnection, makeSavedConnection } from '../../../helpers/connection-test-utils'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../../helpers/connection-test-utils'
 
 const ORDERS = makeSavedConnection({
   id: 'orders',
@@ -46,11 +50,7 @@ function tileOf(name: string): HTMLElement {
 beforeEach(() => {
   act(() => {
     useConnectionsPageStore.getState().openPage()
-    useConnectionStore.setState({
-      activeConnections: {},
-      activeConnectionOrder: [],
-      activeTabId: null,
-    })
+    resetConnectionStore()
   })
 })
 

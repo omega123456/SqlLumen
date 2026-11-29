@@ -13,35 +13,17 @@ import userEvent from '@testing-library/user-event'
 import { NullableCellEditor, EnumCellEditor } from '../../../components/shared/grid-cell-editors'
 import type { CellEditorBaseProps } from '../../../components/shared/grid-cell-editors'
 import { FkLookupProvider } from '../../../components/shared/fk-lookup-context'
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { makeCellEditorProps } from '../../helpers/monaco-fakes'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 
 function makeEditorProps(overrides: Partial<CellEditorBaseProps> = {}): CellEditorBaseProps {
-  return {
-    row: { col_0: 1, col_1: 'original' },
-    column: { key: 'col_1' },
-    onRowChange: vi.fn(),
-    onClose: vi.fn(),
-    isNullable: true,
-    columnMeta: {
-      name: 'name',
-      dataType: 'VARCHAR',
-      isNullable: true,
-      isPrimaryKey: false,
-      isUniqueKey: false,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
-      isBooleanAlias: false,
-      isAutoIncrement: false,
-    },
-    tabId: 'tab-1',
+  return makeCellEditorProps({
+    tabId: TEST_TAB_ID,
     updateCellValue: vi.fn(),
     syncCellValue: vi.fn(),
     ...overrides,
-  }
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -350,30 +332,19 @@ describe('EnumCellEditor — store syncing', () => {
   })
 
   function makeEnumProps(overrides: Partial<CellEditorBaseProps> = {}): CellEditorBaseProps {
-    return {
+    return makeCellEditorProps({
       row: { col_0: 1, col_2: 'active' },
       column: { key: 'col_2' },
-      onRowChange: vi.fn(),
-      onClose: vi.fn(),
-      isNullable: true,
-      columnMeta: {
+      columnMeta: makeTableColumnMeta({
         name: 'status',
         dataType: 'ENUM',
         enumValues: ['active', 'inactive', 'pending'],
-        isNullable: true,
-        isPrimaryKey: false,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: false,
-        isBooleanAlias: false,
-        isAutoIncrement: false,
-      },
-      tabId: 'tab-1',
+      }),
+      tabId: TEST_TAB_ID,
       updateCellValue: vi.fn(),
       syncCellValue: vi.fn(),
       ...overrides,
-    }
+    })
   }
 
   it('shows the FK trigger next to the enum trigger', () => {

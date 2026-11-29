@@ -72,8 +72,8 @@ function renderTableBlobViewer() {
 }
 
 function lastFetchKeyPairs(): [string, unknown][] {
-  const requests = ipc.payloads('fetch_blob_value') as { primaryKeyPairs: [string, unknown][] }[]
-  return requests[requests.length - 1].primaryKeyPairs
+  const request = ipc.lastPayload<{ primaryKeyPairs: [string, unknown][] }>('fetch_blob_value')
+  return request!.primaryKeyPairs
 }
 
 function bytesOfEnvelope(value: unknown): number[] {

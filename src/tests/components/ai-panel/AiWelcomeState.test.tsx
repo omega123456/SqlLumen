@@ -1,17 +1,12 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiWelcomeState } from '../../../components/ai-panel/AiWelcomeState'
-
-let consoleSpy: ReturnType<typeof vi.spyOn>
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   vi.clearAllMocks()
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
 })
 
 describe('AiWelcomeState', () => {

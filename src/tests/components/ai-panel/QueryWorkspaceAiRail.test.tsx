@@ -4,17 +4,12 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryWorkspaceAiRail } from '../../../components/ai-panel/QueryWorkspaceAiRail'
 import { AiDiffBridgeProvider } from '../../../components/query-editor/ai-diff-bridge-context'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
 import { useAiStore } from '../../../stores/ai-store'
-import type { QueryEditorTab as QueryEditorTabType } from '../../../types/schema'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
+import { queryTab } from '../../helpers/workspace-tab-fixtures'
 
-const mockTab: QueryEditorTabType = {
-  id: 'tab-1',
-  type: 'query-editor',
-  label: 'Query 1',
-  connectionId: 'conn-1',
-}
+const mockTab = queryTab('tab-1', 'Query 1')
 
 function renderWithBridge(ui: ReactElement) {
   return render(<AiDiffBridgeProvider>{ui}</AiDiffBridgeProvider>)
@@ -22,18 +17,7 @@ function renderWithBridge(ui: ReactElement) {
 
 beforeEach(() => {
   useAiStore.setState({ tabs: {} })
-  useSettingsStore.setState({
-    settings: {
-      ...SETTINGS_DEFAULTS,
-      'ai.enabled': 'true',
-    },
-    pendingChanges: {},
-    isDirty: false,
-    isLoading: false,
-    activeSection: 'ai',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
+  resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
 })
 
 describe('QueryWorkspaceAiRail', () => {

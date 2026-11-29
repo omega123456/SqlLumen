@@ -9,18 +9,43 @@ import { useConnectionStore } from '../../../stores/connection-store'
 import { useConnectionsPageStore } from '../../../stores/connections-page-store'
 import { useCommandPaletteStore } from '../../../stores/command-palette-store'
 import { setupMatchMedia } from '../../helpers/mock-match-media'
-import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
+import { domRect } from '../../helpers/dom-test-utils'
+import type { ActiveConnection } from '../../../types/connection'
+
+const SESSION_TABS: Record<string, ActiveConnection> = {
+  'sess-1': makeActiveConnection({
+    id: 'sess-1',
+    profile: makeSavedConnection({ name: 'One' }),
+  }),
+  'sess-2': makeActiveConnection({
+    id: 'sess-2',
+    profile: makeSavedConnection({ id: 'conn-2', name: 'Two' }),
+  }),
+  'sess-3': makeActiveConnection({
+    id: 'sess-3',
+    profile: makeSavedConnection({ id: 'conn-3', name: 'Three' }),
+  }),
+}
+
+function seedSessionTabs(activeConnectionOrder: string[]): void {
+  const activeConnections = Object.fromEntries(
+    activeConnectionOrder.map((sessionId) => [sessionId, SESSION_TABS[sessionId]])
+  )
+  useConnectionStore.setState({
+    activeConnections: activeConnections,
+    activeConnectionOrder: activeConnectionOrder,
+    activeTabId: 'sess-1',
+  })
+}
 
 beforeEach(() => {
   useThemeStore.setState({ theme: 'light', resolvedTheme: 'light' })
-  useConnectionStore.setState({
-    savedConnections: [],
-    connectionGroups: [],
-    activeConnections: {},
-    activeConnectionOrder: [],
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   useConnectionsPageStore.getState().closePage()
   document.documentElement.classList.remove('dark')
   setupMatchMedia(false)
@@ -380,24 +405,7 @@ describe('ConnectionTabBar', () => {
   })
 
   it('renders connection tabs using explicit connection order', () => {
-    const conn1 = makeActiveConnection({
-      id: 'sess-1',
-      profile: makeSavedConnection({ name: 'One' }),
-    })
-    const conn2 = makeActiveConnection({
-      id: 'sess-2',
-      profile: makeSavedConnection({ id: 'conn-2', name: 'Two' }),
-    })
-    const conn3 = makeActiveConnection({
-      id: 'sess-3',
-      profile: makeSavedConnection({ id: 'conn-3', name: 'Three' }),
-    })
-
-    useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2, 'sess-3': conn3 },
-      activeConnectionOrder: ['sess-3', 'sess-1', 'sess-2'],
-      activeTabId: 'sess-1',
-    })
+    seedSessionTabs(['sess-3', 'sess-1', 'sess-2'])
 
     render(<ConnectionTabBar />)
 
@@ -408,40 +416,15 @@ describe('ConnectionTabBar', () => {
   })
 
   it('supports pointer-driven reorder without changing active tab', async () => {
-    const conn1 = makeActiveConnection({
-      id: 'sess-1',
-      profile: makeSavedConnection({ name: 'One' }),
-    })
-    const conn2 = makeActiveConnection({
-      id: 'sess-2',
-      profile: makeSavedConnection({ id: 'conn-2', name: 'Two' }),
-    })
-    const conn3 = makeActiveConnection({
-      id: 'sess-3',
-      profile: makeSavedConnection({ id: 'conn-3', name: 'Three' }),
-    })
-
-    useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2, 'sess-3': conn3 },
-      activeConnectionOrder: ['sess-1', 'sess-2', 'sess-3'],
-      activeTabId: 'sess-1',
-    })
+    seedSessionTabs(['sess-1', 'sess-2', 'sess-3'])
 
     render(<ConnectionTabBar />)
 
     const from = screen.getByTestId('connection-session-tab-sess-3')
     const to = screen.getByTestId('connection-session-tab-sess-1')
-    vi.spyOn(to, 'getBoundingClientRect').mockReturnValue({
-      left: 100,
-      width: 100,
-      right: 200,
-      top: 0,
-      bottom: 30,
-      height: 30,
-      x: 100,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(to, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 100, top: 0, width: 100, height: 30 })
+    )
 
     fireEvent.pointerDown(from, { button: 0, clientX: 280, clientY: 15 })
     fireEvent.pointerMove(window, { clientX: 198, clientY: 15 })
@@ -457,20 +440,7 @@ describe('ConnectionTabBar', () => {
   })
 
   it('does not initiate pointer reorder from the close button', () => {
-    const conn1 = makeActiveConnection({
-      id: 'sess-1',
-      profile: makeSavedConnection({ name: 'One' }),
-    })
-    const conn2 = makeActiveConnection({
-      id: 'sess-2',
-      profile: makeSavedConnection({ id: 'conn-2', name: 'Two' }),
-    })
-
-    useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2 },
-      activeConnectionOrder: ['sess-1', 'sess-2'],
-      activeTabId: 'sess-1',
-    })
+    seedSessionTabs(['sess-1', 'sess-2'])
 
     render(<ConnectionTabBar />)
 
@@ -483,34 +453,14 @@ describe('ConnectionTabBar', () => {
   })
 
   it('starts pointer reorder from the connection tab container body (not only label hotspot)', async () => {
-    const conn1 = makeActiveConnection({
-      id: 'sess-1',
-      profile: makeSavedConnection({ name: 'One' }),
-    })
-    const conn2 = makeActiveConnection({
-      id: 'sess-2',
-      profile: makeSavedConnection({ id: 'conn-2', name: 'Two' }),
-    })
-    useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2 },
-      activeConnectionOrder: ['sess-1', 'sess-2'],
-      activeTabId: 'sess-1',
-    })
+    seedSessionTabs(['sess-1', 'sess-2'])
 
     render(<ConnectionTabBar />)
     const tab = screen.getByTestId('connection-session-tab-sess-1')
     const targetTab = screen.getByTestId('connection-session-tab-sess-2')
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue({
-      left: 220,
-      width: 100,
-      right: 320,
-      top: 0,
-      bottom: 30,
-      height: 30,
-      x: 220,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 220, top: 0, width: 100, height: 30 })
+    )
 
     fireEvent.pointerDown(tab, { button: 0, clientX: 180, clientY: 15 })
     fireEvent.pointerMove(window, { clientX: 222, clientY: 15 })
@@ -523,20 +473,7 @@ describe('ConnectionTabBar', () => {
 
   it('opens context menu from right-click and supports move actions', async () => {
     const user = userEvent.setup()
-    const conn1 = makeActiveConnection({
-      id: 'sess-1',
-      profile: makeSavedConnection({ name: 'One' }),
-    })
-    const conn2 = makeActiveConnection({
-      id: 'sess-2',
-      profile: makeSavedConnection({ id: 'conn-2', name: 'Two' }),
-    })
-
-    useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2 },
-      activeConnectionOrder: ['sess-1', 'sess-2'],
-      activeTabId: 'sess-1',
-    })
+    seedSessionTabs(['sess-1', 'sess-2'])
 
     render(<ConnectionTabBar />)
 
@@ -583,17 +520,9 @@ describe('ConnectionTabBar', () => {
     render(<ConnectionTabBar />)
 
     const tab = screen.getByTestId('connection-session-tab-sess-1')
-    vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue({
-      left: 123,
-      width: 100,
-      right: 223,
-      top: 10,
-      bottom: 34,
-      height: 24,
-      x: 123,
-      y: 10,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 123, top: 10, width: 100, height: 24 })
+    )
 
     fireEvent.keyDown(tab.querySelector('[role="button"]') ?? tab, { key: 'F10', shiftKey: true })
     const menu = screen.getByTestId('tab-context-menu')
@@ -608,20 +537,7 @@ describe('ConnectionTabBar', () => {
 
   it('restores focus to invoker tab after context-menu action, or active tab when invoker is missing', async () => {
     const user = userEvent.setup()
-    const conn1 = makeActiveConnection({
-      id: 'sess-1',
-      profile: makeSavedConnection({ name: 'One' }),
-    })
-    const conn2 = makeActiveConnection({
-      id: 'sess-2',
-      profile: makeSavedConnection({ id: 'conn-2', name: 'Two' }),
-    })
-
-    useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2 },
-      activeConnectionOrder: ['sess-1', 'sess-2'],
-      activeTabId: 'sess-1',
-    })
+    seedSessionTabs(['sess-1', 'sess-2'])
 
     render(<ConnectionTabBar />)
 
@@ -637,11 +553,7 @@ describe('ConnectionTabBar', () => {
       clientY: 20,
     })
     act(() => {
-      useConnectionStore.setState({
-        activeConnections: { 'sess-1': conn1 },
-        activeConnectionOrder: ['sess-1'],
-        activeTabId: 'sess-1',
-      })
+      seedSessionTabs(['sess-1'])
     })
     fireEvent.keyDown(document, { key: 'Escape' })
     const tab1Label = screen

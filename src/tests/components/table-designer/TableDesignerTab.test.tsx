@@ -7,6 +7,7 @@ import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { useThemeStore } from '../../../stores/theme-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { designerTab, designerTabInput } from '../../helpers/workspace-tab-fixtures'
 import { ipc } from '../../ipc-mock'
 import type {
   TableDesignerColumnDef,
@@ -28,16 +29,7 @@ function makeColumn(name: string): TableDesignerColumnDef {
 }
 
 function makeTab(overrides: Partial<TableDesignerTabType> = {}): TableDesignerTabType {
-  return {
-    id: 'tab-1',
-    type: 'table-designer',
-    label: 'users',
-    connectionId: 'conn-1',
-    mode: 'alter',
-    databaseName: 'app_db',
-    objectName: 'users',
-    ...overrides,
-  }
+  return designerTab('tab-1', { databaseName: 'app_db', ...overrides })
 }
 
 beforeEach(() => {
@@ -482,14 +474,14 @@ describe('TableDesignerTab', () => {
       refreshCategory,
     })
 
-    useWorkspaceStore.getState().openTab({
-      type: 'table-designer',
-      label: '__new_table__',
-      connectionId: 'conn-1',
-      mode: 'create',
-      databaseName: 'app_db',
-      objectName: '__new_table__',
-    })
+    useWorkspaceStore.getState().openTab(
+      designerTabInput({
+        label: '__new_table__',
+        mode: 'create',
+        databaseName: 'app_db',
+        objectName: '__new_table__',
+      })
+    )
 
     const workspaceTab = useWorkspaceStore.getState().tabsByConnection[
       'conn-1'
@@ -580,15 +572,12 @@ describe('TableDesignerTab', () => {
 
 describe('create flow', () => {
   function makeCreateTab(): TableDesignerTabType {
-    return {
-      id: 'tab-create',
-      type: 'table-designer',
+    return designerTab('tab-create', {
       label: '__new_table__',
-      connectionId: 'conn-1',
       mode: 'create',
       databaseName: 'app_db',
       objectName: '__new_table__',
-    }
+    })
   }
 
   describe('TableDesignerTab create flow', () => {

@@ -5,69 +5,47 @@ import { EditModeDropdown } from '../../../components/query-editor/EditModeDropd
 import { useQueryStore, querySurfaceRef } from '../../../stores/query-store'
 import { useConnectionStore } from '../../../stores/connection-store'
 import type { QueryTableEditInfo } from '../../../types/schema'
-import { makeTabState, type MakeTabStateOverrides } from '../../helpers/query-test-utils'
+import { makeEditTable, makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
+import {
+  ID_INT_COLUMNS,
+  makeTabState,
+  type MakeTabStateOverrides,
+} from '../../helpers/query-test-utils'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
-const MOCK_TABLE_INFO: QueryTableEditInfo = {
+const MOCK_TABLE_INFO: QueryTableEditInfo = makeEditTable({
   database: 'test_db',
   table: 'users',
   columns: [
-    {
+    makeTableColumnMeta({
       name: 'id',
       dataType: 'INT',
-      isBooleanAlias: false,
       isNullable: false,
       isPrimaryKey: true,
-      isUniqueKey: false,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
       isAutoIncrement: true,
-    },
-    {
-      name: 'name',
-      dataType: 'VARCHAR',
-      isBooleanAlias: false,
-      isNullable: true,
-      isPrimaryKey: false,
-      isUniqueKey: false,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
-      isAutoIncrement: false,
-    },
+    }),
+    makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
   ],
-  primaryKey: {
-    keyColumns: ['id'],
-    hasAutoIncrement: true,
-    isUniqueKeyFallback: false,
-  },
-  foreignKeys: [],
-}
+})
 
-const MOCK_TABLE_INFO_2: QueryTableEditInfo = {
+const MOCK_TABLE_INFO_2: QueryTableEditInfo = makeEditTable({
   database: 'other_db',
   table: 'orders',
   columns: [
-    {
+    makeTableColumnMeta({
       name: 'id',
       dataType: 'INT',
-      isBooleanAlias: false,
       isNullable: false,
       isPrimaryKey: true,
-      isUniqueKey: false,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
       isAutoIncrement: true,
-    },
+    }),
   ],
-  primaryKey: {
-    keyColumns: ['id'],
-    hasAutoIncrement: true,
-    isUniqueKeyFallback: false,
-  },
-  foreignKeys: [],
-}
+})
 
 function setupTabState(tabId: string, overrides: MakeTabStateOverrides = {}) {
   useQueryStore.setState({
@@ -80,45 +58,28 @@ function setupTabState(tabId: string, overrides: MakeTabStateOverrides = {}) {
 function setupConnectionStore(connectionId: string, readOnly = false) {
   useConnectionStore.setState({
     activeConnections: {
-      [connectionId]: {
+      [connectionId]: makeActiveConnection({
         id: connectionId,
-        profile: {
+        profile: makeSavedConnection({
           id: 'profile-1',
           name: 'Test connection',
-          host: '127.0.0.1',
-          port: 3306,
           username: 'test',
-          hasPassword: true,
           defaultDatabase: 'test_db',
-          sslMode: 'disabled',
-          lastConnectedAt: null,
-          sslCaPath: null,
-          sslCertPath: null,
-          sslKeyPath: null,
-          color: '#2563eb',
-          groupId: null,
-          readOnly,
-          sortOrder: 0,
-          connectTimeoutSecs: 10,
-          keepaliveIntervalSecs: 60,
-          createdAt: '2025-01-01T00:00:00.000Z',
-          updatedAt: '2025-01-01T00:00:00.000Z',
-        },
-        status: 'connected',
-        serverVersion: '8.0.33',
-      },
+          readOnly: readOnly,
+        }),
+      }),
     },
   })
 }
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
-  useConnectionStore.setState({ activeConnections: {} })
+  resetConnectionStore()
 })
 
 describe('EditModeDropdown', () => {
-  const tabId = 'tab-1'
-  const connectionId = 'conn-1'
+  const tabId = TEST_TAB_ID
+  const connectionId = TEST_CONNECTION_ID
 
   describe('visibility', () => {
     it('is hidden when status is idle', () => {
@@ -134,7 +95,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'error',
         errorMessage: 'Some error',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
       })
       setupConnectionStore(connectionId)
       const { container } = render(
@@ -158,7 +119,7 @@ describe('EditModeDropdown', () => {
     it('is hidden when connection is read-only', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
       })
       setupConnectionStore(connectionId, true)
       const { container } = render(
@@ -170,7 +131,7 @@ describe('EditModeDropdown', () => {
     it('is visible when status is success with columns and not read-only', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
         lastExecutedSql: 'SELECT * FROM users',
       })
       setupConnectionStore(connectionId)
@@ -209,7 +170,7 @@ describe('EditModeDropdown', () => {
     it('is hidden for EXPLAIN statements even with columns', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
         lastExecutedSql: 'EXPLAIN SELECT * FROM users',
       })
       setupConnectionStore(connectionId)
@@ -222,7 +183,7 @@ describe('EditModeDropdown', () => {
     it('is hidden when lastExecutedSql is null', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
         lastExecutedSql: null,
       })
       setupConnectionStore(connectionId)
@@ -237,7 +198,7 @@ describe('EditModeDropdown', () => {
     it('renders with data-testid="edit-mode-dropdown"', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
         lastExecutedSql: 'SELECT * FROM users',
       })
       setupConnectionStore(connectionId)
@@ -250,7 +211,7 @@ describe('EditModeDropdown', () => {
     it('renders with data-testid="edit-mode-group"', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
         lastExecutedSql: 'SELECT * FROM users',
       })
       setupConnectionStore(connectionId)
@@ -263,7 +224,7 @@ describe('EditModeDropdown', () => {
     it('shows "Read only" as default option', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
         lastExecutedSql: 'SELECT * FROM users',
       })
       setupConnectionStore(connectionId)
@@ -278,7 +239,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { columns: ID_INT_COLUMNS },
           editTarget: { tables: { 'test_db.users': MOCK_TABLE_INFO } },
         },
         lastExecutedSql: 'SELECT * FROM users',
@@ -298,7 +259,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { columns: ID_INT_COLUMNS },
           editTarget: {
             tables: {
               'test_db.users': MOCK_TABLE_INFO,
@@ -325,7 +286,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { columns: ID_INT_COLUMNS },
           editTarget: {
             tables: {
               'test_db.users': MOCK_TABLE_INFO,
@@ -348,7 +309,7 @@ describe('EditModeDropdown', () => {
     it('is disabled when isAnalyzingQuery is true', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
         isAnalyzingQuery: true,
         lastExecutedSql: 'SELECT * FROM users',
       })
@@ -363,7 +324,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { columns: ID_INT_COLUMNS },
           editTarget: { tables: { 'test_db.users': MOCK_TABLE_INFO }, tableName: 'test_db.users' },
         },
         lastExecutedSql: 'SELECT * FROM users',
@@ -382,7 +343,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { columns: ID_INT_COLUMNS },
           editTarget: { tables: { 'test_db.users': MOCK_TABLE_INFO } },
         },
         lastExecutedSql: 'SELECT * FROM users',
@@ -406,7 +367,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { columns: ID_INT_COLUMNS },
           editTarget: { tables: { 'test_db.users': MOCK_TABLE_INFO }, tableName: 'test_db.users' },
         },
         lastExecutedSql: 'SELECT * FROM users',
@@ -430,7 +391,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { columns: ID_INT_COLUMNS },
           editTarget: { tables: { 'test_db.users': MOCK_TABLE_INFO }, tableName: 'test_db.users' },
           edit: {
             state: {
@@ -463,7 +424,7 @@ describe('EditModeDropdown', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: [{ name: 'id', dataType: 'INT' }] },
+          slot: { columns: ID_INT_COLUMNS },
           editTarget: { tables: { 'test_db.users': MOCK_TABLE_INFO }, tableName: 'test_db.users' },
           edit: {
             state: {
@@ -499,7 +460,7 @@ describe('EditModeDropdown', () => {
     it('has aria-label="Edit mode"', () => {
       setupTabState(tabId, {
         status: 'success',
-        view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+        view: { slot: { columns: ID_INT_COLUMNS } },
         lastExecutedSql: 'SELECT * FROM users',
       })
       setupConnectionStore(connectionId)

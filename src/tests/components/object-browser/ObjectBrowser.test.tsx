@@ -8,31 +8,22 @@ import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-st
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { ipc } from '../../ipc-mock'
-import type { ActiveConnection, SavedConnection } from '../../../types/connection'
-import type { TreeNode as TreeNodeType, WorkspaceTab } from '../../../types/schema'
+import type { SavedConnection } from '../../../types/connection'
+import type { TreeNode as TreeNodeType } from '../../../types/schema'
+import { tableTab } from '../../helpers/workspace-tab-fixtures'
 import * as objectActivation from '../../../lib/object-activation'
-import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
+import { domRect } from '../../helpers/dom-test-utils'
+import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
-const CONN_ID = 'conn-1'
-
-/** Build childIdsByParentId index from a nodes map. */
-function buildChildIndex(nodes: Record<string, TreeNodeType>): Record<string, string[]> {
-  const index: Record<string, string[]> = {}
-  for (const [id, node] of Object.entries(nodes)) {
-    const parentId = node.parentId ?? '__root__'
-    if (!index[parentId]) index[parentId] = []
-    index[parentId].push(id)
-  }
-  for (const parentId of Object.keys(index)) {
-    index[parentId].sort((a, b) => {
-      const nodeA = nodes[a]
-      const nodeB = nodes[b]
-      if (!nodeA || !nodeB) return 0
-      return nodeA.label.localeCompare(nodeB.label)
-    })
-  }
-  return index
-}
+const CONN_ID = TEST_CONNECTION_ID
 
 function setupConnectedState(overrides: Partial<SavedConnection> = {}) {
   act(() => {
@@ -133,15 +124,7 @@ function setupDatabaseNodes() {
   act(() => {
     useSchemaStore.setState({
       connectionStates: {
-        [CONN_ID]: {
-          nodes,
-          childIdsByParentId: buildChildIndex(nodes),
-          expandedNodes: new Set(),
-          loadingNodes: new Set(),
-          selectedNodeId: null,
-          filterText: '',
-          loadGeneration: 0,
-        },
+        [CONN_ID]: connectionStateWith({ nodes: nodes }),
       },
     })
   })
@@ -197,15 +180,10 @@ function setupCopyableObjectNodes(nodeType: 'procedure' | 'function' | 'trigger'
   act(() => {
     useSchemaStore.setState({
       connectionStates: {
-        [CONN_ID]: {
-          nodes,
-          childIdsByParentId: buildChildIndex(nodes),
+        [CONN_ID]: connectionStateWith({
+          nodes: nodes,
           expandedNodes: new Set([databaseId, categoryId]),
-          loadingNodes: new Set(),
-          selectedNodeId: null,
-          filterText: '',
-          loadGeneration: 0,
-        },
+        }),
       },
     })
   })
@@ -279,15 +257,12 @@ function setupFilteredTableNodes() {
   act(() => {
     useSchemaStore.setState({
       connectionStates: {
-        [CONN_ID]: {
-          nodes,
-          childIdsByParentId: buildChildIndex(nodes),
+        [CONN_ID]: connectionStateWith({
+          nodes: nodes,
           expandedNodes: new Set([dbId, tablesId]),
-          loadingNodes: new Set(),
           selectedNodeId: tablesId,
           filterText: 'user',
-          loadGeneration: 0,
-        },
+        }),
       },
     })
   })
@@ -322,12 +297,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   act(() => {
     resetWorkspaceStore({ visibleConnectionSessionId: CONN_ID })
-    useConnectionStore.setState({
-      activeConnections: {},
-      activeTabId: null,
-      error: null,
-    })
-    // Mock loadDatabases to prevent real IPC calls in tests
+    resetConnectionStore()
     useSchemaStore.setState({
       connectionStates: {},
       revealRequest: null,
@@ -335,15 +305,7 @@ beforeEach(() => {
       refreshDatabase: vi.fn().mockResolvedValue(undefined),
       refreshAll: vi.fn().mockResolvedValue(undefined),
     })
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS },
-      pendingChanges: {},
-      isDirty: false,
-      isLoading: false,
-      activeSection: 'general',
-      isDialogOpen: false,
-      dialogSection: undefined,
-    })
+    resetSettingsStore()
   })
 })
 
@@ -369,15 +331,7 @@ describe('ObjectBrowser', () => {
     // Set empty nodes to prevent loadDatabases from overwriting
     useSchemaStore.setState({
       connectionStates: {
-        [CONN_ID]: {
-          nodes: {},
-          childIdsByParentId: {},
-          expandedNodes: new Set(),
-          loadingNodes: new Set(),
-          selectedNodeId: null,
-          filterText: '',
-          loadGeneration: 0,
-        },
+        [CONN_ID]: connectionStateWith(),
       },
     })
     render(
@@ -1136,15 +1090,10 @@ describe('ObjectBrowser', () => {
 
     setSchemaState({
       connectionStates: {
-        [CONN_ID]: {
-          nodes,
-          childIdsByParentId: buildChildIndex(nodes),
+        [CONN_ID]: connectionStateWith({
+          nodes: nodes,
           expandedNodes: new Set([db1Id, viewCatId]),
-          loadingNodes: new Set(),
-          selectedNodeId: null,
-          filterText: '',
-          loadGeneration: 0,
-        },
+        }),
       },
     })
 
@@ -1166,12 +1115,27 @@ describe('ObjectBrowser', () => {
   })
 
   it.each([
-    ['view', 'user_stats', 'table-data', 'view'],
-    ['procedure', 'sp_test', 'schema-info', 'procedure'],
-    ['function', 'fn_test', 'schema-info', 'function'],
-  ] as const)(
-    'single-clicking a %s node opens the expected workspace tab',
-    async (nodeType, objectName, expectedTabType, expectedObjectType) => {
+    {
+      nodeType: 'view' as const,
+      objectName: 'user_stats',
+      expectedTabType: 'table-data' as const,
+      expectedObjectType: 'view' as const,
+    },
+    {
+      nodeType: 'procedure' as const,
+      objectName: 'sp_test',
+      expectedTabType: 'schema-info' as const,
+      expectedObjectType: 'procedure' as const,
+    },
+    {
+      nodeType: 'function' as const,
+      objectName: 'fn_test',
+      expectedTabType: 'schema-info' as const,
+      expectedObjectType: 'function' as const,
+    },
+  ])(
+    'single-clicking a $nodeType node opens the expected workspace tab',
+    async ({ nodeType, objectName, expectedTabType, expectedObjectType }) => {
       const user = userEvent.setup()
       setupConnectedState()
 
@@ -1210,15 +1174,10 @@ describe('ObjectBrowser', () => {
 
       setSchemaState({
         connectionStates: {
-          [CONN_ID]: {
-            nodes,
-            childIdsByParentId: buildChildIndex(nodes),
+          [CONN_ID]: connectionStateWith({
+            nodes: nodes,
             expandedNodes: new Set([databaseId, categoryId]),
-            loadingNodes: new Set(),
-            selectedNodeId: null,
-            filterText: '',
-            loadGeneration: 0,
-          },
+          }),
         },
       })
 
@@ -1485,35 +1444,31 @@ describe('ObjectBrowser', () => {
       const user = userEvent.setup()
       setupConnectedState()
       setupDatabaseNodes()
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleErrorSpy = silenceConsole()
 
-      try {
-        render(
-          <ObjectBrowser
-            connectionId={CONN_ID}
-            favouritesOpen={false}
-            onToggleFavourites={() => {}}
-          />
-        )
-        await openContextMenu(user, 'ecommerce_db')
-        await user.click(screen.getByText('Create database...'))
+      render(
+        <ObjectBrowser
+          connectionId={CONN_ID}
+          favouritesOpen={false}
+          onToggleFavourites={() => {}}
+        />
+      )
+      await openContextMenu(user, 'ecommerce_db')
+      await user.click(screen.getByText('Create database...'))
 
-        await waitFor(() => {
-          expect(screen.getByTestId('create-database-dialog')).toBeInTheDocument()
-        })
+      await waitFor(() => {
+        expect(screen.getByTestId('create-database-dialog')).toBeInTheDocument()
+      })
 
-        await user.click(screen.getByTestId('create-db-cancel-button'))
+      await user.click(screen.getByTestId('create-db-cancel-button'))
 
-        await waitFor(() => {
-          expect(screen.queryByTestId('create-database-dialog')).not.toBeInTheDocument()
-        })
+      await waitFor(() => {
+        expect(screen.queryByTestId('create-database-dialog')).not.toBeInTheDocument()
+      })
 
-        expect(consoleErrorSpy).not.toHaveBeenCalledWith(
-          expect.stringContaining('React has detected a change in the order of Hooks called')
-        )
-      } finally {
-        consoleErrorSpy.mockRestore()
-      }
+      expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining('React has detected a change in the order of Hooks called')
+      )
     })
   })
 
@@ -1586,15 +1541,12 @@ describe('ObjectBrowser', () => {
       setWorkspaceState({
         tabsByConnection: {
           [CONN_ID]: [
-            {
-              id: 'tab-view-1',
-              type: 'table-data',
+            tableTab('tab-view-1', {
               label: 'user_stats',
-              connectionId: CONN_ID,
               databaseName: 'ecommerce_db',
               objectName: 'user_stats',
               objectType: 'view',
-            } as WorkspaceTab,
+            }),
           ],
         },
         activeTabByConnection: {
@@ -1620,15 +1572,12 @@ describe('ObjectBrowser', () => {
       setWorkspaceState({
         tabsByConnection: {
           [CONN_ID]: [
-            {
-              id: 'tab-table-1',
-              type: 'table-data',
+            tableTab('tab-table-1', {
               label: 'shared_name',
-              connectionId: CONN_ID,
               databaseName: 'ecommerce_db',
               objectName: 'shared_name',
               objectType: 'table',
-            } as WorkspaceTab,
+            }),
           ],
         },
         activeTabByConnection: {
@@ -1859,24 +1808,17 @@ describe('ObjectBrowser', () => {
     // Connection B: Tables category selected (scope = tablesId), keyword "orders".
     setSchemaState({
       connectionStates: {
-        [CONN_A]: {
-          nodes,
-          childIdsByParentId: buildChildIndex(nodes),
+        [CONN_A]: connectionStateWith({
+          nodes: nodes,
           expandedNodes: new Set([dbId, tablesId]),
-          loadingNodes: new Set(),
-          selectedNodeId: null,
           filterText: 'users',
-          loadGeneration: 0,
-        },
-        [CONN_B]: {
-          nodes,
-          childIdsByParentId: buildChildIndex(nodes),
+        }),
+        [CONN_B]: connectionStateWith({
+          nodes: nodes,
           expandedNodes: new Set([dbId, tablesId]),
-          loadingNodes: new Set(),
           selectedNodeId: tablesId,
           filterText: 'orders',
-          loadGeneration: 0,
-        },
+        }),
       },
     })
 
@@ -2042,8 +1984,8 @@ describe('ObjectBrowser pinned database row and reveal requests', () => {
 
     const scroller = screen.getByTestId('object-browser-scroll')
     const section = screen.getByTestId(`tree-node-sticky-${db1Id}`).parentElement as HTMLElement
-    scroller.getBoundingClientRect = () => ({ top: 100, bottom: 400, height: 300 }) as DOMRect
-    section.getBoundingClientRect = () => ({ top: 40, bottom: 300, height: 260 }) as DOMRect
+    scroller.getBoundingClientRect = () => domRect({ top: 100, bottom: 400, height: 300 })
+    section.getBoundingClientRect = () => domRect({ top: 40, bottom: 300, height: 260 })
     const scrollTo = vi.fn()
     scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo
     scroller.scrollTop = 200
@@ -2064,60 +2006,17 @@ describe('ObjectBrowser pinned database row and reveal requests', () => {
 })
 
 describe('activation', () => {
-  const CONNECTION_ID = 'conn-1'
-
-  function makeSavedConnection(overrides: Partial<SavedConnection> = {}): SavedConnection {
-    return {
-      id: CONNECTION_ID,
-      name: 'Test DB',
-      host: '127.0.0.1',
-      port: 3306,
-      username: 'root',
-      hasPassword: true,
-      defaultDatabase: null,
-      sslMode: 'disabled',
-      lastConnectedAt: null,
-      sslCaPath: null,
-      sslCertPath: null,
-      sslKeyPath: null,
-      color: '#3b82f6',
-      groupId: null,
-      readOnly: false,
-      sortOrder: 0,
-      connectTimeoutSecs: 10,
-      keepaliveIntervalSecs: 30,
-      createdAt: '2025-01-01T00:00:00Z',
-      updatedAt: '2025-01-01T00:00:00Z',
-      ...overrides,
-    }
-  }
-
-  function makeActiveConnection(overrides: Partial<ActiveConnection> = {}): ActiveConnection {
-    return {
-      id: CONNECTION_ID,
-      profile: makeSavedConnection(),
-      status: 'connected',
-      serverVersion: '8.0.35',
-      ...overrides,
-    }
-  }
-
-  function buildChildIndex(nodes: Record<string, TreeNodeType>): Record<string, string[]> {
-    const index: Record<string, string[]> = {}
-    for (const [id, node] of Object.entries(nodes)) {
-      const parentId = node.parentId ?? '__root__'
-      if (!index[parentId]) index[parentId] = []
-      index[parentId].push(id)
-    }
-    return index
-  }
+  const CONNECTION_ID = TEST_CONNECTION_ID
 
   describe('ObjectBrowser activation delegation', () => {
     beforeEach(() => {
       act(() => {
         useConnectionStore.setState({
           activeConnections: {
-            [CONNECTION_ID]: makeActiveConnection(),
+            [CONNECTION_ID]: makeActiveConnection({
+              id: CONNECTION_ID,
+              profile: makeSavedConnection({ id: CONNECTION_ID }),
+            }),
           },
           activeTabId: CONNECTION_ID,
         })
@@ -2170,15 +2069,10 @@ describe('activation', () => {
         useSchemaStore.setState({
           loadDatabases,
           connectionStates: {
-            [CONNECTION_ID]: {
-              nodes,
-              childIdsByParentId: buildChildIndex(nodes),
+            [CONNECTION_ID]: connectionStateWith({
+              nodes: nodes,
               expandedNodes: new Set([databaseId, categoryId]),
-              loadingNodes: new Set(),
-              selectedNodeId: null,
-              filterText: '',
-              loadGeneration: 0,
-            },
+            }),
           },
         })
       })

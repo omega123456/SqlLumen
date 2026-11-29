@@ -1,21 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { buildColumnDescriptors } from '../../../../components/shared/fk-lookup-dialog/fk-lookup-columns'
 import type { TableDataColumnMeta } from '../../../../types/schema'
+import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
 
 function makeColumn(overrides: Partial<TableDataColumnMeta> = {}): TableDataColumnMeta {
-  return {
-    name: 'payload',
-    dataType: 'JSON',
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isBooleanAlias: false,
-    isAutoIncrement: false,
-    ...overrides,
-  }
+  return makeTableColumnMeta({ name: 'payload', dataType: 'JSON', ...overrides })
 }
 
 describe('buildColumnDescriptors', () => {

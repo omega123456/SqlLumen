@@ -6,18 +6,24 @@ import {
   activeWorkspaceTabMembers,
   activeWorkspaceTabs,
   APP_READY_MS,
+  callWindowStore,
   connectToSample,
   dismissAllToasts,
+  openWorkspaceTab,
   overrideSavedConnections,
+  readActiveTabId,
+  readWindowStore,
+  SAMPLE_DATABASE,
+  SAMPLE_SESSION_ID,
   waitForApp,
 } from './helpers'
 import { getGridScroller, readGridScrollOffsets } from './glide-grid-helpers'
+import { activePanel } from './query-editor-helpers'
 import {
   PLAYWRIGHT_MOCK_CONNECTION,
   STAGING_MOCK_CONNECTION,
 } from '../src/tests/playwright-fixtures/connections'
 
-const PRIMARY_SESSION_ID = 'session-playwright-1'
 const ANIMATED_PROBE_TEST_ID = 'animated-probe'
 const ANIMATED_PROBE_CLASS_NAME = 'animate-spin-700ms window-blurred:animate-spin-700ms-paused'
 
@@ -34,40 +40,12 @@ async function appendAnimatedProbe(host: Locator): Promise<Locator> {
   return host.getByTestId(ANIMATED_PROBE_TEST_ID)
 }
 
-function activePanel(page: Page): Locator {
-  return activeConnectionWorkspace(page).locator(
-    '[data-testid="workspace-panel"][data-active="true"]'
-  )
-}
-
-async function openWorkspaceTab(
-  page: Page,
-  tab: Record<string, unknown>,
-  sessionId: string = PRIMARY_SESSION_ID
-): Promise<string> {
-  return page.evaluate(
-    ({ workspaceTab, ownerSessionId }) => {
-      const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => {
-          activeTabByConnection: Record<string, string | null>
-          openTab: (tab: Record<string, unknown>) => void
-        }
-      }
-      store.getState().openTab(workspaceTab)
-      const activeTabId = store.getState().activeTabByConnection[ownerSessionId]
-      if (!activeTabId) throw new Error('No active workspace tab after opening tab')
-      return activeTabId
-    },
-    { workspaceTab: tab, ownerSessionId: sessionId }
-  )
-}
-
 async function openScrollTableDataTab(page: Page): Promise<string> {
   const tabId = await openWorkspaceTab(page, {
     type: 'table-data',
     label: 'scroll_test',
-    connectionId: 'session-playwright-1',
-    databaseName: 'ecommerce_db',
+    connectionId: SAMPLE_SESSION_ID,
+    databaseName: SAMPLE_DATABASE,
     objectName: 'scroll_test',
     objectType: 'table',
   })
@@ -86,17 +64,11 @@ async function openScrollTableDataTab(page: Page): Promise<string> {
   return tabId
 }
 
-async function openQueryEditorTab(page: Page): Promise<string> {
+async function openNewQueryEditorTab(page: Page): Promise<string> {
   await page.getByTestId('new-query-tab-button').click()
 
-  const tabId = await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { activeTabByConnection: Record<string, string | null> }
-    }
-    const activeTabId = store.getState().activeTabByConnection['session-playwright-1']
-    if (!activeTabId) throw new Error('No active query tab')
-    return activeTabId
-  })
+  const tabId = await readActiveTabId(page)
+  if (!tabId) throw new Error('No active query tab')
 
   await expect(
     page.locator(`[data-testid="workspace-panel"][data-tab-id="${tabId}"]`)
@@ -109,18 +81,17 @@ async function openQueryEditorTab(page: Page): Promise<string> {
 }
 
 async function openQueryEditorWithScrollableResults(page: Page): Promise<string> {
-  const tabId = await openQueryEditorTab(page)
+  const tabId = await openNewQueryEditorTab(page)
 
   await expect(
     page.locator(`[data-testid="workspace-panel"][data-tab-id="${tabId}"]`)
   ).toHaveAttribute('data-active', 'true', { timeout: APP_READY_MS })
 
-  await page.evaluate((queryTabId) => {
-    const queryStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-      getState: () => { setContent: (id: string, content: string) => void }
-    }
-    queryStore.getState().setContent(queryTabId, 'SELECT * FROM scroll_test;')
-  }, tabId)
+  await callWindowStore(page, {
+    storeName: '__queryStore__',
+    action: 'setContent',
+    args: [tabId, 'SELECT * FROM scroll_test;'],
+  })
 
   await page.keyboard.press('F9')
   await expect(activePanel(page).getByTestId('result-grid')).toBeVisible({ timeout: APP_READY_MS })
@@ -131,34 +102,24 @@ async function openQueryEditorWithScrollableResults(page: Page): Promise<string>
 }
 
 async function activateWorkspaceTab(page: Page, tabId: string): Promise<void> {
-  const stackKey = await page.evaluate((targetTabId) => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        tabsByConnection: Record<string, Array<{ id: string; type: string }>>
-      }
-    }
-    const tab = (store.getState().tabsByConnection['session-playwright-1'] ?? []).find(
-      (candidate) => candidate.id === targetTabId
-    )
-    if (!tab) {
-      throw new Error(`Missing workspace tab ${targetTabId}`)
-    }
+  const workspace = await readWindowStore<{
+    tabsByConnection: Record<string, Array<{ id: string; type: string }>>
+  }>(page, '__workspaceStore__')
+  const tab = (workspace.tabsByConnection[SAMPLE_SESSION_ID] ?? []).find(
+    (candidate) => candidate.id === tabId
+  )
+  if (!tab) {
+    throw new Error(`Missing workspace tab ${tabId}`)
+  }
 
-    switch (tab.type) {
-      case 'query-editor':
-        return 'queries'
-      case 'table-data':
-        return 'tables'
-      case 'table-designer':
-        return 'designers'
-      case 'schema-info':
-        return 'schema'
-      case 'object-editor':
-        return 'objects'
-      default:
-        return null
-    }
-  }, tabId)
+  const stackKeyByType: Record<string, string> = {
+    'query-editor': 'queries',
+    'table-data': 'tables',
+    'table-designer': 'designers',
+    'schema-info': 'schema',
+    'object-editor': 'objects',
+  }
+  const stackKey = stackKeyByType[tab.type] ?? null
 
   // Only the shown group's tabs are rendered; switch groups through the rail first.
   const memberTab = activeWorkspaceTabMembers(page).getByTestId(`workspace-tab-${tabId}`)
@@ -211,7 +172,7 @@ test.describe('Workspace tab persistence', () => {
     const scrolledTop = await scrollGrid(tableGrid, 900)
     expect(scrolledTop).toBeGreaterThan(0)
 
-    const queryTabId = await openQueryEditorTab(page)
+    const queryTabId = await openNewQueryEditorTab(page)
     await activateWorkspaceTab(page, queryTabId)
     await activateWorkspaceTab(page, tableTabId)
 
@@ -237,7 +198,7 @@ test.describe('Workspace tab persistence', () => {
 
   test('keeps multiple workspace panels mounted with one active panel', async ({ page }) => {
     await openScrollTableDataTab(page)
-    await openQueryEditorTab(page)
+    await openNewQueryEditorTab(page)
 
     // History, Process list, the connection's blank query tab, the table and the new query tab
     const panels = page.getByTestId('workspace-panel')
@@ -252,8 +213,8 @@ test.describe('Workspace tab persistence', () => {
     const tableTabId = await openWorkspaceTab(page, {
       type: 'table-data',
       label: 'orders',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
+      connectionId: SAMPLE_SESSION_ID,
+      databaseName: SAMPLE_DATABASE,
       objectName: 'orders',
       objectType: 'table',
     })
@@ -264,7 +225,7 @@ test.describe('Workspace tab persistence', () => {
       timeout: APP_READY_MS,
     })
 
-    await openQueryEditorTab(page)
+    await openNewQueryEditorTab(page)
     const inactivePanel = page.locator(
       `[data-testid="workspace-panel"][data-tab-id="${tableTabId}"]`
     )
@@ -279,14 +240,8 @@ test.describe('Workspace tab persistence', () => {
 
   test('does not leak an open dropdown overlay after switching away', async ({ page }) => {
     await activePinnedTab(page, 'processlist').click()
-    const processListTabId = await page.evaluate(() => {
-      const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => { activeTabByConnection: Record<string, string | null> }
-      }
-      const activeTabId = store.getState().activeTabByConnection['session-playwright-1']
-      if (!activeTabId) throw new Error('No active process list tab')
-      return activeTabId
-    })
+    const processListTabId = await readActiveTabId(page)
+    if (!processListTabId) throw new Error('No active process list tab')
     await expect(
       page.locator(`[data-testid="workspace-panel"][data-tab-id="${processListTabId}"]`)
     ).toHaveAttribute('data-active', 'true', { timeout: APP_READY_MS })
@@ -357,7 +312,7 @@ test.describe('Multi-session workspace persistence', () => {
     expect(scrolledTop).toBeGreaterThan(0)
 
     await openSecondSession(page)
-    await switchToSession(page, PRIMARY_SESSION_ID)
+    await switchToSession(page, SAMPLE_SESSION_ID)
 
     await expect(activePanel(page).getByTestId('table-data-grid')).toBeVisible({
       timeout: APP_READY_MS,
@@ -375,7 +330,7 @@ test.describe('Multi-session workspace persistence', () => {
     expect(scrolledTop).toBeGreaterThan(0)
 
     await openSecondSession(page)
-    await switchToSession(page, PRIMARY_SESSION_ID)
+    await switchToSession(page, SAMPLE_SESSION_ID)
 
     await expect(activePanel(page).getByTestId('result-grid')).toBeVisible({
       timeout: APP_READY_MS,
@@ -420,7 +375,7 @@ test.describe('Multi-session workspace persistence', () => {
     await expect(page.getByTestId('active-connection-workspace')).toHaveCount(1)
     await expect(activeConnectionWorkspace(page)).toHaveAttribute(
       'data-session-id',
-      PRIMARY_SESSION_ID,
+      SAMPLE_SESSION_ID,
       { timeout: APP_READY_MS }
     )
     await expect(activeWorkspaceTabs(page)).toBeVisible({ timeout: APP_READY_MS })

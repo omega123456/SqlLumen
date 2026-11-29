@@ -4,7 +4,11 @@ import { render, screen, act } from '@testing-library/react'
 import { StatusBar } from '../../../components/layout/StatusBar'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore, seedVisibleConnection } from '../../helpers/workspace-test-utils'
+import {
+  resetWorkspaceStore,
+  seedActiveWorkspaceTab,
+  seedVisibleConnection,
+} from '../../helpers/workspace-test-utils'
 import { useQueryStore, activeQuerySurfaceRef } from '../../../stores/query-store'
 import { useThemeStore } from '../../../stores/theme-store'
 import { useSchemaIndexStore } from '../../../stores/schema-index-store'
@@ -15,45 +19,32 @@ import { beginRowAction } from '../../../stores/data-view/row-action-progress'
 import { readView, updateView } from '../../../stores/data-view/route-registry'
 import userEvent from '@testing-library/user-event'
 import { ipc } from '../../ipc-mock'
-import type { WorkspaceTab } from '../../../types/schema'
 import type { TableDataTabState } from '../../../stores/table-data-store'
 import type { TableDataTabPatch } from '../../../stores/table-data-store/table-data-tab-state'
 import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 import {
+  ID_INT_COLUMNS,
   makeTabState,
   mergedTabStateOverrides,
   type MakeTabStateOverrides,
 } from '../../helpers/query-test-utils'
 import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
-import { makeActiveConnection } from '../../helpers/connection-test-utils'
+import { makeActiveConnection, resetConnectionStore } from '../../helpers/connection-test-utils'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { queryTab, schemaInfoTab, tableTab } from '../../helpers/workspace-tab-fixtures'
 
 function setupActiveConnection() {
   const conn = makeActiveConnection()
   useConnectionStore.setState({
-    activeConnections: { 'conn-1': conn },
-    activeTabId: 'conn-1',
+    activeConnections: { [TEST_CONNECTION_ID]: conn },
+    activeTabId: TEST_CONNECTION_ID,
   })
 }
 
 function setupStandaloneTableTab() {
   setupActiveConnection()
-  useWorkspaceStore.setState({
-    tabsByConnection: {
-      'conn-1': [
-        {
-          id: 'table-1',
-          type: 'table-data',
-          label: 'users',
-          connectionId: 'conn-1',
-          databaseName: 'mydb',
-          objectName: 'users',
-          objectType: 'table',
-        } as WorkspaceTab,
-      ],
-    },
-    activeTabByConnection: { 'conn-1': 'table-1' },
-  })
-  seedVisibleConnection('conn-1')
+  seedActiveWorkspaceTab(tableTab('table-1', { label: 'users', databaseName: 'mydb' }))
 }
 
 const STATUS_BAR_TABLE_COLUMNS = [
@@ -89,11 +80,7 @@ function makeStatusBarTableState(patch: TableDataTabPatch = {}): TableDataTabSta
 }
 
 beforeEach(() => {
-  useConnectionStore.setState({
-    activeConnections: {},
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   resetWorkspaceStore()
   useQueryStore.setState({ tabs: {} })
   useTableDataStore.setState({ tabs: {} })
@@ -102,15 +89,7 @@ beforeEach(() => {
     profileToSessions: {},
     sessionToProfile: {},
   })
-  useSettingsStore.setState({
-    settings: {},
-    pendingChanges: {},
-    isDirty: false,
-    isLoading: false,
-    activeSection: 'general',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
+  resetSettingsStore({})
   useUpdateStore.setState({
     status: 'idle',
     availableVersion: null,
@@ -194,20 +173,7 @@ describe('StatusBar', () => {
         activeConnections: { 'conn-1': conn },
         activeTabId: 'conn-1',
       })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'query-editor',
-              label: 'Query 1',
-              connectionId: 'conn-1',
-            } as WorkspaceTab,
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
-      seedVisibleConnection('conn-1')
+      seedActiveWorkspaceTab(queryTab('tab-1', 'Query 1'))
     }
 
     it('renders the query-info cluster identically in light and dark themes', () => {
@@ -297,22 +263,9 @@ describe('StatusBar', () => {
         activeConnections: { 'conn-1': conn },
         activeTabId: 'conn-1',
       })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'schema-info',
-              label: 'mydb.users',
-              connectionId: 'conn-1',
-              databaseName: 'mydb',
-              objectName: 'users',
-              objectType: 'table',
-            } as WorkspaceTab,
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(
+        schemaInfoTab('tab-1', { label: 'mydb.users', databaseName: 'mydb', objectName: 'users' })
+      )
 
       render(<StatusBar />)
       expect(screen.queryByTestId('query-info')).not.toBeInTheDocument()
@@ -374,22 +327,9 @@ describe('StatusBar', () => {
         activeConnections: { 'conn-1': conn },
         activeTabId: 'conn-1',
       })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'schema-info',
-              label: 'mydb.users',
-              connectionId: 'conn-1',
-              databaseName: 'mydb',
-              objectName: 'users',
-              objectType: 'table',
-            } as WorkspaceTab,
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(
+        schemaInfoTab('tab-1', { label: 'mydb.users', databaseName: 'mydb', objectName: 'users' })
+      )
       useQueryStore.setState({
         tabs: {
           'tab-1': makeTabState({
@@ -424,23 +364,7 @@ describe('StatusBar', () => {
   describe('table data info', () => {
     it('shows the visible row count for an active standalone table-data grid tab', () => {
       setupActiveConnection()
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'table-1',
-              type: 'table-data',
-              label: 'users',
-              connectionId: 'conn-1',
-              databaseName: 'mydb',
-              objectName: 'users',
-              objectType: 'table',
-            } as WorkspaceTab,
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'table-1' },
-      })
-      seedVisibleConnection('conn-1')
+      seedActiveWorkspaceTab(tableTab('table-1', { label: 'users', databaseName: 'mydb' }))
       useTableDataStore.setState({
         tabs: {
           'table-1': makeStatusBarTableState(),
@@ -459,28 +383,18 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useWorkspaceStore.setState({
         tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'query-1',
-              type: 'query-editor',
-              label: 'Query 1',
-              connectionId: 'conn-1',
-            } as WorkspaceTab,
-            {
-              id: 'table-1',
-              type: 'table-data',
+          [TEST_CONNECTION_ID]: [
+            queryTab('query-1', 'Query 1'),
+            tableTab('table-1', {
               label: 'users',
-              connectionId: 'conn-1',
               databaseName: 'mydb',
-              objectName: 'users',
-              objectType: 'table',
               parentQueryTabId: 'query-1',
-            } as WorkspaceTab,
+            }),
           ],
         },
-        activeTabByConnection: { 'conn-1': 'query-1' },
+        activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
       })
-      seedVisibleConnection('conn-1')
+      seedVisibleConnection(TEST_CONNECTION_ID)
       useQueryStore.setState({
         tabs: {
           'query-1': makeTabState({
@@ -585,20 +499,7 @@ describe('StatusBar', () => {
   describe('query result pending work', () => {
     function setupQueryTab(overrides: MakeTabStateOverrides) {
       setupActiveConnection()
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'query-editor',
-              label: 'Query 1',
-              connectionId: 'conn-1',
-            } as WorkspaceTab,
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
-      seedVisibleConnection('conn-1')
+      seedActiveWorkspaceTab(queryTab('tab-1', 'Query 1'))
       useQueryStore.setState({
         tabs: {
           'tab-1': makeTabState(
@@ -610,7 +511,7 @@ describe('StatusBar', () => {
                     totalRows: 100000,
                     viewRowCount: 100000,
                     queryId: 'q1',
-                    columns: [{ name: 'id', dataType: 'INT' }],
+                    columns: ID_INT_COLUMNS,
                   },
                 },
               },
@@ -724,12 +625,9 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useWorkspaceStore.setState({
         tabsByConnection: {
-          'conn-1': [
-            { id: 'tab-1', type: 'query-editor', label: 'Query 1', connectionId: 'conn-1' },
-            { id: 'tab-2', type: 'query-editor', label: 'Query 2', connectionId: 'conn-1' },
-          ] as WorkspaceTab[],
+          [TEST_CONNECTION_ID]: [queryTab('tab-1', 'Query 1'), queryTab('tab-2', 'Query 2')],
         },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
+        activeTabByConnection: { [TEST_CONNECTION_ID]: 'tab-1' },
       })
       seedVisibleConnection('conn-1')
       useQueryStore.setState({

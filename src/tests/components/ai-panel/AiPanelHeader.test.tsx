@@ -1,25 +1,20 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiPanelHeader } from '../../../components/ai-panel/AiPanelHeader'
 import { useAiStore } from '../../../stores/ai-store'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 /** Convenience: panel-open tab state for AiPanelHeader tests. */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
 }
 
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   vi.clearAllMocks()
   useAiStore.setState({ tabs: { 'tab-1': emptyTabState() } })
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
 })
 
 describe('AiPanelHeader', () => {

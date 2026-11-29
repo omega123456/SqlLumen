@@ -177,19 +177,7 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     rules: { 'local/named-conditions': 'error' },
   },
   {
-    files: [
-      'src/tests/ipc-mock.ts',
-      'src/tests/fixtures.ts',
-      'src/tests/setup.ts',
-      'src/tests/jest-compat.ts',
-      'src/tests/app.test.tsx',
-      'src/tests/helpers/**/*.{ts,tsx}',
-      'src/tests/playwright-fixtures/**/*.ts',
-      'src/tests/lib/**/*.{ts,tsx}',
-      'src/tests/hooks/**/*.{ts,tsx}',
-      'src/tests/workers/**/*.{ts,tsx}',
-      'src/tests/stores/**/*.{ts,tsx}',
-    ],
+    files: TEST_CODE_FILES,
     rules: { 'max-params': ['error', MAXIMUM_PARAMETERS] },
   },
   {

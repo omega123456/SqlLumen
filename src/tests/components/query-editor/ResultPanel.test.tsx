@@ -10,17 +10,14 @@ import * as DataGridViewModule from '../../../components/shared/data-view/DataGr
 import * as DataFormViewModule from '../../../components/shared/data-view/DataFormView'
 import * as DataTextViewModule from '../../../components/shared/data-view/DataTextView'
 import * as FilterDialogModule from '../../../components/dialogs/FilterDialog'
-import React from 'react'
 import { expectToast, ipc } from '../../ipc-mock'
-import { withRows } from '../../helpers/query-test-utils'
+import { ID_INT_COLUMNS, makeTabState, withRows } from '../../helpers/query-test-utils'
 import { seedResultWindow } from '../../../lib/result-window-cache'
 import type { FullExportBlockedReason } from '../../../types/schema'
 
-// Use vi.spyOn to install per-test mock implementations without vi.mock().
-
 const result = resultWith({
   resultStatus: 'success' as const,
-  view: { slot: { columns: [{ name: 'id', dataType: 'INT' }], totalRows: 2, viewRowCount: 2 } },
+  view: { slot: { columns: ID_INT_COLUMNS, totalRows: 2, viewRowCount: 2 } },
 })
 
 describe('ResultPanel', () => {
@@ -30,52 +27,35 @@ describe('ResultPanel', () => {
 
   beforeEach(() => {
     vi.spyOn(DataToolbarModule, 'DataToolbar').mockImplementation(
-      ({ source }: { source: DataViewSource }) =>
-        (
-          <div data-testid="result-toolbar">{source.ref.tabId}</div>
-        ) as unknown as React.ReactElement
+      ({ source }: { source: DataViewSource }) => (
+        <div data-testid="result-toolbar">{source.ref.tabId}</div>
+      )
     )
     vi.spyOn(DataGridViewModule.DataGridView, 'type').mockImplementation(
-      ({ source }: { source: DataViewSource }) =>
-        (
-          <div data-testid="grid-view">Grid surface: {source.ref.tabId}</div>
-        ) as unknown as React.ReactElement
+      ({ source }: { source: DataViewSource }) => (
+        <div data-testid="grid-view">Grid surface: {source.ref.tabId}</div>
+      )
     )
     vi.spyOn(DataFormViewModule, 'DataFormView').mockImplementation(
-      ({ source }: { source: DataViewSource }) =>
-        (
-          <div data-testid="form-view">Form surface: {source.ref.tabId}</div>
-        ) as unknown as React.ReactElement
+      ({ source }: { source: DataViewSource }) => (
+        <div data-testid="form-view">Form surface: {source.ref.tabId}</div>
+      )
     )
     vi.spyOn(DataTextViewModule, 'DataTextView').mockImplementation(
-      ({ source }: { source: DataViewSource }) =>
-        (
-          <div data-testid="text-view">Text surface: {source.ref.tabId}</div>
-        ) as unknown as React.ReactElement
+      ({ source }: { source: DataViewSource }) => (
+        <div data-testid="text-view">Text surface: {source.ref.tabId}</div>
+      )
     )
-    vi.spyOn(FilterDialogModule, 'FilterDialog').mockImplementation(
-      () => null as unknown as React.ReactElement
-    )
+    vi.spyOn(FilterDialogModule, 'FilterDialog').mockImplementation(() => <></>)
 
     act(() => {
       useQueryStore.setState({
         tabs: {
-          tab1: {
-            content: '',
-            selectedText: '',
-            filePath: null,
+          tab1: makeTabState({
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
             connectionId: 'c1',
             results: [result],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
     })
@@ -337,13 +317,9 @@ describe('expired state', () => {
     act(() => {
       useQueryStore.setState({
         tabs: {
-          [TAB_ID]: {
+          [TAB_ID]: makeTabState({
             content: 'SELECT * FROM users',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
             connectionId: CONN_ID,
             results: [
               resultWith({
@@ -353,20 +329,14 @@ describe('expired state', () => {
                 view: {
                   slot: {
                     queryId: 'q-expired-1',
-                    columns: [{ name: 'id', dataType: 'INT' }],
+                    columns: ID_INT_COLUMNS,
                     totalRows: 1,
                   },
                   residency: { isExpired: true },
                 },
               }),
             ],
-            activeResultIndex: 0,
-            activeBottomPanelItem: { type: 'result' },
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-          },
+          }),
         },
       })
     })
@@ -376,13 +346,9 @@ describe('expired state', () => {
     act(() => {
       useQueryStore.setState({
         tabs: {
-          [TAB_ID]: {
+          [TAB_ID]: makeTabState({
             content: 'SELECT * FROM users',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
             connectionId: CONN_ID,
             results: [
               resultWith({
@@ -392,7 +358,7 @@ describe('expired state', () => {
                 view: {
                   slot: {
                     queryId: 'q-restoring-1',
-                    columns: [{ name: 'id', dataType: 'INT' }],
+                    columns: ID_INT_COLUMNS,
                     totalRows: 1,
                   },
                   residency: {
@@ -405,13 +371,7 @@ describe('expired state', () => {
                 },
               }),
             ],
-            activeResultIndex: 0,
-            activeBottomPanelItem: { type: 'result' },
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-          },
+          }),
         },
       })
     })
@@ -432,26 +392,14 @@ describe('expired state', () => {
     })
 
     it('has a role="status" wrapper that is always present', () => {
-      // Even when not expired, the wrapper is mounted
       act(() => {
         useQueryStore.setState({
           tabs: {
-            [TAB_ID]: {
-              content: '',
-              selectedText: '',
-              filePath: null,
+            [TAB_ID]: makeTabState({
               tabStatus: 'idle',
-              prevTabStatus: 'idle',
-              cursorPosition: null,
               connectionId: CONN_ID,
               results: [],
-              activeResultIndex: 0,
-              activeBottomPanelItem: { type: 'result' },
-              executionStartedAt: null,
-              isCancelling: false,
-              wasCancelled: false,
-              runExport: null,
-            },
+            }),
           },
         })
       })
@@ -476,7 +424,6 @@ describe('expired state', () => {
           }) => void)
         | null = null
 
-      // Override execute_query to succeed
       ipc.override(
         'execute_query',
         () =>
@@ -516,7 +463,7 @@ describe('expired state', () => {
           | null
       )?.({
         queryId: 'q-refreshed',
-        columns: [{ name: 'id', dataType: 'INT' }],
+        columns: ID_INT_COLUMNS,
         totalRows: 1,
         executionTimeMs: 5,
         affectedRows: 0,
@@ -524,7 +471,6 @@ describe('expired state', () => {
         autoLimitApplied: false,
       })
 
-      // After retry, isExpired should be cleared
       await waitFor(() => {
         const tab = useQueryStore.getState().tabs[TAB_ID]
         const result = tab?.results[0]
@@ -536,13 +482,9 @@ describe('expired state', () => {
       act(() => {
         useQueryStore.setState({
           tabs: {
-            [TAB_ID]: {
+            [TAB_ID]: makeTabState({
               content: 'SELECT 1',
-              selectedText: '',
-              filePath: null,
               tabStatus: 'success',
-              prevTabStatus: 'idle',
-              cursorPosition: null,
               connectionId: CONN_ID,
               results: [
                 resultWith({
@@ -552,20 +494,14 @@ describe('expired state', () => {
                   view: {
                     slot: {
                       queryId: 'q-ok',
-                      columns: [{ name: 'id', dataType: 'INT' }],
+                      columns: ID_INT_COLUMNS,
                       totalRows: 1,
                     },
                     residency: { isExpired: false },
                   },
                 }),
               ],
-              activeResultIndex: 0,
-              activeBottomPanelItem: { type: 'result' },
-              executionStartedAt: null,
-              isCancelling: false,
-              wasCancelled: false,
-              runExport: null,
-            },
+            }),
           },
         })
       })
@@ -593,13 +529,10 @@ describe('expired state', () => {
       act(() => {
         useQueryStore.setState({
           tabs: {
-            [TAB_ID]: {
+            [TAB_ID]: makeTabState({
               content: 'SELECT 1; SELECT 2',
-              selectedText: '',
-              filePath: null,
               tabStatus: 'restoring',
               prevTabStatus: 'success',
-              cursorPosition: null,
               connectionId: CONN_ID,
               results: [
                 resultWith({
@@ -608,7 +541,7 @@ describe('expired state', () => {
                   view: {
                     slot: {
                       queryId: 'q-active-1',
-                      columns: [{ name: 'id', dataType: 'INT' }],
+                      columns: ID_INT_COLUMNS,
                       totalRows: 1,
                     },
                     residency: {
@@ -626,7 +559,7 @@ describe('expired state', () => {
                   view: {
                     slot: {
                       queryId: 'q-restoring-2',
-                      columns: [{ name: 'id', dataType: 'INT' }],
+                      columns: ID_INT_COLUMNS,
                       totalRows: 1,
                     },
                     residency: {
@@ -639,13 +572,7 @@ describe('expired state', () => {
                   },
                 }),
               ],
-              activeResultIndex: 0,
-              activeBottomPanelItem: { type: 'result' },
-              executionStartedAt: null,
-              isCancelling: false,
-              wasCancelled: false,
-              runExport: null,
-            },
+            }),
           },
         })
       })

@@ -5,7 +5,11 @@ import { ConnectionsPage } from '../../../components/connections-page/Connection
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useConnectionsPageStore } from '../../../stores/connections-page-store'
 import { ipc } from '../../ipc-mock'
-import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
 
 const SAMPLE = makeSavedConnection({ id: 'sample', name: 'Sample MySQL' })
 
@@ -22,12 +26,7 @@ function seedSession() {
 beforeEach(() => {
   ipc.override('list_connections', () => [SAMPLE])
   act(() => {
-    useConnectionStore.setState({
-      activeConnections: {},
-      activeConnectionOrder: [],
-      activeTabId: null,
-      savedConnectionsLoad: { status: 'idle' },
-    })
+    resetConnectionStore()
     useConnectionsPageStore.getState().openPage()
   })
 })

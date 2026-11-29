@@ -7,6 +7,8 @@ import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-st
 import { useShortcutStore } from '../../../stores/shortcut-store'
 import { useThemeStore } from '../../../stores/theme-store'
 import { useUpdateStore } from '../../../stores/update-store'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
+import { checkboxIn } from '../../helpers/dom-test-utils'
 
 /** `settings-general` mounts before `loadSettings()` finishes; wait for IPC-backed store hydration. */
 async function waitForSettingsHydrated() {
@@ -20,18 +22,7 @@ async function waitForSettingsHydrated() {
 beforeEach(() => {
   vi.clearAllMocks()
   ipc.override('get_all_settings', () => ({ ...SETTINGS_DEFAULTS }))
-  ipc.override('get_app_info', () => ({
-    rustLogOverride: false,
-    appVersion: '1.0.0',
-  }))
-  useSettingsStore.setState({
-    settings: {},
-    pendingChanges: {},
-    validationErrors: {},
-    isDirty: false,
-    isLoading: false,
-    activeSection: 'general',
-  })
+  resetSettingsStore({})
   useShortcutStore.getState().resetAllShortcuts()
   useThemeStore.setState({ theme: 'light', resolvedTheme: 'light', _previewSnapshot: null })
   useUpdateStore.setState({
@@ -224,8 +215,7 @@ describe('SettingsDialog', () => {
     })
 
     // Find the "Word wrap" checkbox (defaults to false/unchecked)
-    const wordWrapToggle = screen.getByTestId('settings-word-wrap')
-    const checkbox = wordWrapToggle.querySelector('input[type="checkbox"]') as HTMLInputElement
+    const checkbox = checkboxIn('settings-word-wrap')
     expect(checkbox).not.toBeNull()
     expect(checkbox.checked).toBe(false)
 

@@ -81,8 +81,8 @@ describe('LogViewer', () => {
     await user.click(screen.getByTestId('log-viewer-level-filter-option-warn'))
 
     await screen.findByText('row-1-warn')
-    const calls = ipc.payloads('list_logs') as Array<Record<string, unknown>>
-    expect(calls[calls.length - 1]).toEqual({ page: 1, level: 'warn' })
+    const lastCall = ipc.lastPayload<Record<string, unknown>>('list_logs')
+    expect(lastCall).toEqual({ page: 1, level: 'warn' })
     expect((screen.getAllByTestId('pagination-page-input')[0] as HTMLInputElement).value).toBe('1')
   })
 
@@ -140,12 +140,14 @@ describe('LogViewer', () => {
     expect(await screen.findByTestId('log-viewer-error')).toHaveTextContent('Failed to load logs.')
 
     await waitFor(() => {
-      const logCall = (ipc.payloads('log_frontend') as Array<Record<string, unknown>>).find(
-        (call) =>
-          call.level === 'error' &&
-          typeof call.message === 'string' &&
-          call.message.includes('[log-viewer] Failed to load logs: list failed')
-      )
+      const logCall = ipc
+        .payloads<Record<string, unknown>>('log_frontend')
+        .find(
+          (call) =>
+            call.level === 'error' &&
+            typeof call.message === 'string' &&
+            call.message.includes('[log-viewer] Failed to load logs: list failed')
+        )
       expect(logCall).toBeTruthy()
     })
   })

@@ -6,7 +6,9 @@ import { BottomPanelTabs } from '../../../components/query-editor/BottomPanelTab
 import { useQueryStore } from '../../../stores/query-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
-import { withRows } from '../../helpers/query-test-utils'
+import { ID_INT_COLUMNS, makeTabState, withRows } from '../../helpers/query-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { queryTab, tableTab } from '../../helpers/workspace-tab-fixtures'
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
@@ -19,56 +21,38 @@ describe('BottomPanelTabs', () => {
 
     useQueryStore.setState({
       tabs: {
-        'query-1': {
-          content: '',
-          selectedText: '',
-          filePath: null,
+        'query-1': makeTabState({
+          connectionId: TEST_CONNECTION_ID,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
           results: [
             resultWith({
               resultStatus: 'success',
               ...withRows([[1]]),
-              view: { slot: { columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 } },
+              view: { slot: { columns: ID_INT_COLUMNS, totalRows: 1 } },
             }),
             resultWith({ resultStatus: 'error', errorMessage: 'broken' }),
           ],
           activeResultIndex: 0,
           activeBottomPanelItem: { type: 'result' },
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-        },
+        }),
       },
     })
     useWorkspaceStore.setState({
       tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'query-1',
-            type: 'query-editor',
-            label: 'Query 1',
-            connectionId: 'conn-1',
-          },
-          {
-            id: 'table-1',
-            type: 'table-data',
+        [TEST_CONNECTION_ID]: [
+          queryTab('query-1', 'Query 1'),
+          tableTab('table-1', {
             label: 'users',
-            connectionId: 'conn-1',
             databaseName: 'app',
             objectName: 'users',
-            objectType: 'table',
             parentQueryTabId: 'query-1',
-          },
+          }),
         ],
       },
-      activeTabByConnection: { 'conn-1': 'query-1' },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
     })
 
-    render(<BottomPanelTabs queryTabId="query-1" connectionId="conn-1" />)
+    render(<BottomPanelTabs queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByRole('tab', { name: /result 1/i })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: /result 1/i })).toHaveAttribute(
@@ -104,34 +88,24 @@ describe('BottomPanelTabs', () => {
   it('does not render a separator when only result tabs are present', () => {
     useQueryStore.setState({
       tabs: {
-        'query-1': {
-          ...useQueryStore.getState().tabs['query-1'],
-          content: '',
-          selectedText: '',
-          filePath: null,
+        'query-1': makeTabState({
+          connectionId: TEST_CONNECTION_ID,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
           results: [
             resultWith({ resultStatus: 'success' }),
             resultWith({ resultStatus: 'success' }),
           ],
           activeResultIndex: 0,
           activeBottomPanelItem: { type: 'result' },
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-        },
+        }),
       },
     })
     useWorkspaceStore.setState({
-      tabsByConnection: { 'conn-1': [] },
-      activeTabByConnection: { 'conn-1': 'query-1' },
+      tabsByConnection: { [TEST_CONNECTION_ID]: [] },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
     })
 
-    render(<BottomPanelTabs queryTabId="query-1" connectionId="conn-1" />)
+    render(<BottomPanelTabs queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.queryByTestId('bottom-panel-tabs-separator')).not.toBeInTheDocument()
   })
@@ -144,51 +118,38 @@ describe('BottomPanelTabs', () => {
 
     useQueryStore.setState({
       tabs: {
-        'query-1': {
-          content: '',
-          selectedText: '',
-          filePath: null,
+        'query-1': makeTabState({
+          connectionId: TEST_CONNECTION_ID,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
           results: [resultWith({ resultStatus: 'success' })],
           activeResultIndex: 0,
           activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-        },
+        }),
       },
     })
     useWorkspaceStore.setState({
       tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'table-1',
-            type: 'table-data',
+        [TEST_CONNECTION_ID]: [
+          tableTab('table-1', {
             label: 'users',
-            connectionId: 'conn-1',
             databaseName: 'app',
             objectName: 'users',
-            objectType: 'table',
             parentQueryTabId: 'query-1',
-          },
+          }),
         ],
       },
-      activeTabByConnection: { 'conn-1': 'query-1' },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
     })
 
-    render(<BottomPanelTabs queryTabId="query-1" connectionId="conn-1" />)
+    render(<BottomPanelTabs queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
 
     screen
       .getByTestId('bottom-panel-table-tab-table-1')
       .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 1 }))
-    expect(closeTabSpy).toHaveBeenCalledWith('conn-1', 'table-1')
+    expect(closeTabSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, 'table-1')
 
     await user.click(screen.getByTestId('bottom-panel-close-table-1'))
-    expect(closeTabSpy).toHaveBeenCalledWith('conn-1', 'table-1')
+    expect(closeTabSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, 'table-1')
     expect(closeTabSpy).toHaveBeenCalledTimes(2)
   })
 })

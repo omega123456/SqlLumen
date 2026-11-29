@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { SchemaMetadataFull } from '../../../types/schema'
 
-// Use vi.spyOn to install per-test mock on fetchSchemaMetadataFull without vi.mock().
 import * as QueryCommandsModule from '../../../lib/query-commands'
+import { spiedFn } from '../../helpers/monaco-fakes'
 import { ipc } from '../../ipc-mock'
 
 import {
@@ -39,7 +39,7 @@ function mockMetadata(partial: Partial<SchemaMetadataFull>): SchemaMetadataFull 
 }
 
 function mockFetchSchema() {
-  return QueryCommandsModule.fetchSchemaMetadataFull as ReturnType<typeof vi.fn>
+  return spiedFn(QueryCommandsModule, 'fetchSchemaMetadataFull')
 }
 
 beforeEach(() => {

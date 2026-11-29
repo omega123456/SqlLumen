@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ipc } from '../../ipc-mock'
+import { expectToast, ipc } from '../../ipc-mock'
 import { AiMemoriesSettings } from '../../../components/settings/AiMemoriesSettings'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useToastStore } from '../../../stores/toast-store'
 import type { SavedConnection, ConnectionGroup } from '../../../types/connection'
 import type { AiMemory } from '../../../lib/ai-memory-commands'
+import { makeSavedConnection } from '../../helpers/connection-test-utils'
 
 // Flush any trailing async state updates (e.g. the post-mutation `loadMemories`
 // refetch) inside an act scope so no React act(...) warning leaks across tests.
@@ -18,29 +19,14 @@ async function settle(): Promise<void> {
 }
 
 function buildConnection(overrides: Partial<SavedConnection>): SavedConnection {
-  return {
+  return makeSavedConnection({
     id: 'conn',
     name: 'Conn',
     host: 'localhost',
-    port: 3306,
-    username: 'root',
     hasPassword: false,
-    defaultDatabase: null,
-    sslMode: 'disabled',
-    lastConnectedAt: null,
-    sslCaPath: null,
-    sslCertPath: null,
-    sslKeyPath: null,
     color: null,
-    groupId: null,
-    readOnly: false,
-    sortOrder: 0,
-    connectTimeoutSecs: 10,
-    keepaliveIntervalSecs: 60,
-    createdAt: '',
-    updatedAt: '',
     ...overrides,
-  }
+  })
 }
 
 const globalMemory: AiMemory = {
@@ -168,7 +154,7 @@ describe('AiMemoriesSettings', () => {
     const user = userEvent.setup()
     const deleted: Array<Record<string, unknown>> = []
     ipc.overridePayload('delete_memory', (args) => {
-      deleted.push(args as Record<string, unknown>)
+      deleted.push(args)
       return undefined
     })
     setupStore()
@@ -197,7 +183,7 @@ describe('AiMemoriesSettings', () => {
     const user = userEvent.setup()
     const saved: Array<Record<string, unknown>> = []
     ipc.overridePayload('save_memory', (args) => {
-      saved.push(args as Record<string, unknown>)
+      saved.push(args)
       return {
         id: 2,
         scope: 'global',
@@ -254,11 +240,7 @@ describe('AiMemoriesSettings', () => {
     await user.type(textarea, 'note')
     await user.click(screen.getByTestId('ai-memory-add-save-global'))
 
-    await waitFor(() => {
-      expect(useToastStore.getState().toasts.some((t) => /active connection/i.test(t.title))).toBe(
-        true
-      )
-    })
+    await waitFor(() => expectToast('error', 'active connection'))
     expect(saveCount).toBe(0)
   })
 
@@ -283,7 +265,7 @@ describe('AiMemoriesSettings', () => {
   it('moves a memory via drag-and-drop onto a target section', async () => {
     const moved: Array<Record<string, unknown>> = []
     ipc.overridePayload('move_memory', (args) => {
-      moved.push(args as Record<string, unknown>)
+      moved.push(args)
       return {
         id: 99,
         scope: 'connection',
@@ -445,7 +427,7 @@ describe('AiMemoriesSettings', () => {
   it('moves a memory from the serialized drag payload on drop', async () => {
     const moved: Array<Record<string, unknown>> = []
     ipc.overridePayload('move_memory', (args) => {
-      moved.push(args as Record<string, unknown>)
+      moved.push(args)
       return {
         id: 99,
         scope: 'global',
@@ -498,7 +480,7 @@ describe('AiMemoriesSettings', () => {
   it('accepts a serialized memory drag during dragover when active drag state is unavailable', async () => {
     const moved: Array<Record<string, unknown>> = []
     ipc.overridePayload('move_memory', (args) => {
-      moved.push(args as Record<string, unknown>)
+      moved.push(args)
       return {
         id: 99,
         scope: 'global',
@@ -590,7 +572,7 @@ describe('AiMemoriesSettings', () => {
     const user = userEvent.setup()
     const saved: Array<Record<string, unknown>> = []
     ipc.overridePayload('save_memory', (args) => {
-      saved.push(args as Record<string, unknown>)
+      saved.push(args)
       return {
         id: 5,
         scope: 'connection',
@@ -669,11 +651,7 @@ describe('AiMemoriesSettings', () => {
       )
     })
 
-    await waitFor(() => {
-      expect(useToastStore.getState().toasts.some((t) => /Failed to move/i.test(t.title))).toBe(
-        true
-      )
-    })
+    await waitFor(() => expectToast('error', 'Failed to move'))
   })
 
   it('surfaces an error when delete fails', async () => {
@@ -692,17 +670,13 @@ describe('AiMemoriesSettings', () => {
       dialogBtns.find((b) => b.closest('[role="dialog"]') !== null) ??
       dialogBtns[dialogBtns.length - 1]
     await user.click(confirmBtn)
-    await waitFor(() => {
-      expect(useToastStore.getState().toasts.some((t) => /Failed to delete/i.test(t.title))).toBe(
-        true
-      )
-    })
+    await waitFor(() => expectToast('error', 'Failed to delete'))
   })
 
   it('drops a group-scoped memory onto the global section', async () => {
     const moved: Array<Record<string, unknown>> = []
     ipc.overridePayload('move_memory', (args) => {
-      moved.push(args as Record<string, unknown>)
+      moved.push(args)
       return {
         id: 99,
         scope: 'global',
@@ -766,11 +740,7 @@ describe('AiMemoriesSettings', () => {
     const ta = await screen.findByTestId('ai-memory-add-textarea-global')
     await user.type(ta, 'x')
     await user.click(screen.getByTestId('ai-memory-add-save-global'))
-    await waitFor(() => {
-      expect(useToastStore.getState().toasts.some((t) => /Failed to save/i.test(t.title))).toBe(
-        true
-      )
-    })
+    await waitFor(() => expectToast('error', 'Failed to save'))
   })
 
   it('continues rendering when a list command fails', async () => {
@@ -792,7 +762,7 @@ describe('AiMemoriesSettings', () => {
   it('ignores a drop whose source memory cannot be found', async () => {
     const moved: Array<Record<string, unknown>> = []
     ipc.overridePayload('move_memory', (args) => {
-      moved.push(args as Record<string, unknown>)
+      moved.push(args)
       return {
         id: 1,
         scope: 'global',
@@ -864,7 +834,7 @@ describe('AiMemoriesSettings', () => {
     const user = userEvent.setup()
     const saved: Array<Record<string, unknown>> = []
     ipc.overridePayload('save_memory', (args) => {
-      saved.push(args as Record<string, unknown>)
+      saved.push(args)
       return {
         id: 7,
         scope: 'connection',
@@ -903,7 +873,7 @@ describe('AiMemoriesSettings', () => {
   it('moves a connection memory onto another connection via drop', async () => {
     const moved: Array<Record<string, unknown>> = []
     ipc.overridePayload('move_memory', (args) => {
-      moved.push(args as Record<string, unknown>)
+      moved.push(args)
       return {
         id: 99,
         scope: 'connection',
@@ -916,7 +886,7 @@ describe('AiMemoriesSettings', () => {
     })
     ipc.override('list_global_memories', () => [])
     ipc.override('list_connection_memories', (args) => {
-      const id = (args as Record<string, unknown>).connectionId
+      const id = args?.connectionId
       return id === 'conn-1' ? [connMemory] : []
     })
     setupStore({

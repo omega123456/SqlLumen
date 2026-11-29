@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplySchemaChangesDialog } from '../../../components/table-designer/ApplySchemaChangesDialog'
 import { useToastStore } from '../../../stores/toast-store'
 import { expectToast, ipc } from '../../ipc-mock'
+import { silenceConsole } from '../../helpers/console-test-utils'
 
 describe('ApplySchemaChangesDialog', () => {
   const defaultProps = {
@@ -83,22 +84,18 @@ describe('ApplySchemaChangesDialog', () => {
 
   it('shows error message below code block on IPC failure', async () => {
     const user = userEvent.setup()
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    silenceConsole()
     ipc.override('apply_table_ddl', () => {
       throw new Error('DDL apply failed')
     })
 
-    try {
-      render(<ApplySchemaChangesDialog {...defaultProps} />)
-      await user.click(screen.getByTestId('apply-schema-confirm'))
+    render(<ApplySchemaChangesDialog {...defaultProps} />)
+    await user.click(screen.getByTestId('apply-schema-confirm'))
 
-      await waitFor(() => {
-        expect(screen.getByTestId('apply-schema-error')).toHaveTextContent('DDL apply failed')
-      })
-      await expectToast('error', 'Failed to apply schema changes')
-    } finally {
-      consoleErrorSpy.mockRestore()
-    }
+    await waitFor(() => {
+      expect(screen.getByTestId('apply-schema-error')).toHaveTextContent('DDL apply failed')
+    })
+    await expectToast('error', 'Failed to apply schema changes')
   })
 
   it('Execute Changes button disabled while in-flight', async () => {

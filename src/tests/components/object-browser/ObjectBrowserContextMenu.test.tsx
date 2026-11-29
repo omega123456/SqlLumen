@@ -5,6 +5,8 @@ import { ObjectBrowserContextMenu } from '../../../components/object-browser/Obj
 import { useSchemaStore, makeNodeId } from '../../../stores/schema-store'
 import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
+import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import type { TreeNode as TreeNodeType } from '../../../types/schema'
 
@@ -15,34 +17,14 @@ function setNodes(
   nodes: Record<string, TreeNodeType>,
   opts?: { expanded?: Set<string>; loading?: Set<string> }
 ) {
-  // Build childIdsByParentId index
-  const childIdsByParentId: Record<string, string[]> = {}
-  for (const [id, node] of Object.entries(nodes)) {
-    const parentId = node.parentId ?? '__root__'
-    if (!childIdsByParentId[parentId]) childIdsByParentId[parentId] = []
-    childIdsByParentId[parentId].push(id)
-  }
-  for (const parentId of Object.keys(childIdsByParentId)) {
-    childIdsByParentId[parentId].sort((a, b) => {
-      const nodeA = nodes[a]
-      const nodeB = nodes[b]
-      if (!nodeA || !nodeB) return 0
-      return nodeA.label.localeCompare(nodeB.label)
-    })
-  }
-
   act(() => {
     useSchemaStore.setState({
       connectionStates: {
-        [CONN_ID]: {
-          nodes,
-          childIdsByParentId,
+        [CONN_ID]: connectionStateWith({
+          nodes: nodes,
           expandedNodes: opts?.expanded ?? new Set(),
           loadingNodes: opts?.loading ?? new Set(),
-          selectedNodeId: null,
-          filterText: '',
-          loadGeneration: 0,
-        },
+        }),
       },
     })
   })
@@ -170,15 +152,7 @@ beforeEach(() => {
       refreshDatabase: vi.fn().mockResolvedValue(undefined),
       refreshAll: vi.fn().mockResolvedValue(undefined),
     })
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS },
-      pendingChanges: {},
-      isDirty: false,
-      isLoading: false,
-      activeSection: 'general',
-      isDialogOpen: false,
-      dialogSection: undefined,
-    })
+    resetSettingsStore()
   })
 })
 

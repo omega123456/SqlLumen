@@ -3,24 +3,22 @@ import {
   activeWorkspaceTabMembers,
   APP_READY_MS,
   connectToSample,
+  overrideFixture,
+  readActiveTabId,
   visibleBoxShadow,
   waitForApp,
 } from './helpers'
 
-const SAMPLE_SESSION_ID = 'session-playwright-1'
 const MANY_TABLES = Array.from({ length: 60 }, (_, i) => `table_${String(i + 1).padStart(3, '0')}`)
 
 /** Serve a long table list through the fixture registry so the tree scrolls. */
 async function overrideTableList(page: Page, tables: string[]): Promise<void> {
-  await page.evaluate((data) => {
-    const registry = (window as unknown as Record<string, unknown>)
-      .__PLAYWRIGHT_FIXTURE_REGISTRY__ as {
-      resetFixtureOverrides: () => void
-      overrideFixture: (domain: string, key: string, data: unknown) => void
-    }
-    registry.resetFixtureOverrides()
-    registry.overrideFixture('schemaObjects', 'table', data)
-  }, tables)
+  await overrideFixture(page, {
+    domain: 'schemaObjects',
+    key: 'table',
+    data: tables,
+    resetFirst: true,
+  })
 }
 
 function objectBrowser(page: Page): Locator {
@@ -46,15 +44,6 @@ async function expandEcommerceTables(page: Page): Promise<void> {
   await objectBrowser(page).getByText('ecommerce_db', { exact: true }).click()
   await objectBrowser(page).getByText('Tables', { exact: true }).first().click()
   await expect(treeRow(page, 'table_060')).toBeAttached({ timeout: APP_READY_MS })
-}
-
-async function activeTabId(page: Page): Promise<string | null> {
-  return page.evaluate((sessionId) => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { activeTabByConnection: Record<string, string | null> }
-    }
-    return store.getState().activeTabByConnection[sessionId] ?? null
-  }, SAMPLE_SESSION_ID)
 }
 
 test.describe('object browser pinned database row and reveal', () => {
@@ -93,7 +82,7 @@ test.describe('object browser pinned database row and reveal', () => {
   test('reveals the active tab object from the tab menu and with Shift+F1', async ({ page }) => {
     await expandEcommerceTables(page)
     await treeRow(page, 'table_045').click()
-    const tabId = await activeTabId(page)
+    const tabId = await readActiveTabId(page)
     expect(tabId).not.toBeNull()
 
     const scroller = treeScroller(page)

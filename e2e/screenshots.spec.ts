@@ -4,13 +4,27 @@ import {
   activePinnedTab,
   activeWorkspaceTabMembers,
   activeWorkspaceTabs,
+  applyFixtureOverrides,
+  callWindowStore,
   connectToSample,
   currentTheme,
   dismissAllToasts,
+  enableAiViaStore,
   getColumnIndexByName,
   waitForSemanticHighlighting,
   getGridCellByColumnName,
+  mergeWindowSettings,
+  mergeWindowStoreState,
+  openTableDataTab,
+  openTableDesignerTab,
+  openWorkspaceTab,
+  openWorkspaceTabs,
   overrideSavedConnections,
+  readActiveTabId,
+  readWindowStore,
+  SAMPLE_DATABASE,
+  SAMPLE_SESSION_ID,
+  setWindowGlobal,
   waitForApp,
   waitForGlideGrid,
 } from './helpers'
@@ -19,7 +33,13 @@ import {
   clickGlideFkEllipsis,
   dblClickGlideCell,
   getGlideGridGeometry,
+  glideDropdownEditor,
 } from './glide-grid-helpers'
+import {
+  openQueryEditorTab,
+  openQueryEditorWithResults,
+  setActiveQueryContent,
+} from './query-editor-helpers'
 import { BLOB_VIEWER_SCREENSHOT_STATES } from '../src/tests/playwright-fixtures/blob-value'
 import { CONNECTIONS_BOARD_SCREENSHOT } from '../src/tests/playwright-fixtures/connections'
 
@@ -88,24 +108,22 @@ async function getUnionClip(page: Page, locators: BoundingBoxable[], padding = 8
   }
 }
 
-function glideDropdownEditor(page: Page) {
-  return page.locator('.glide-select').first()
-}
-
 /** Stacked toasts aligned with `.agent/design/toast_notifications_*` copy — for visual regression only. */
 async function showDesignReferenceToasts(page: Page) {
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__toastStore__ as {
-      getState: () => {
-        showWarning: (t: string, m?: string) => void
-        showError: (t: string, m?: string) => void
-        showSuccess: (t: string, m?: string) => void
-      }
-    }
-    const { showWarning, showError, showSuccess } = store.getState()
-    showWarning('Update Available', 'SQL Architect v2.5.1 is ready for installation.')
-    showError('Authentication Error', 'Invalid credentials for user: admin@localhost')
-    showSuccess('Query Executed', 'Successfully retrieved 450 rows in 12ms.')
+  await callWindowStore(page, {
+    storeName: '__toastStore__',
+    action: 'showWarning',
+    args: ['Update Available', 'SQL Architect v2.5.1 is ready for installation.'],
+  })
+  await callWindowStore(page, {
+    storeName: '__toastStore__',
+    action: 'showError',
+    args: ['Authentication Error', 'Invalid credentials for user: admin@localhost'],
+  })
+  await callWindowStore(page, {
+    storeName: '__toastStore__',
+    action: 'showSuccess',
+    args: ['Query Executed', 'Successfully retrieved 450 rows in 12ms.'],
   })
 }
 
@@ -115,43 +133,32 @@ async function showDesignReferenceToasts(page: Page) {
  */
 async function openTwoConnectionSessionsFirstActive(page: Page) {
   await connectToSample(page)
-  await page.evaluate(() => {
-    const useConnectionStore = (window as unknown as Record<string, unknown>)
-      .__connectionStore__ as {
-      setState: (
-        fn: (state: {
-          activeConnections: Record<
-            string,
-            { id: string; profile: Record<string, unknown>; status: string; serverVersion: string }
-          >
-        }) => Record<string, unknown>
-      ) => void
-    }
-    const stagingProfile = {
-      id: 'conn-playwright-2',
-      name: 'Staging MySQL',
-      host: '10.0.0.5',
-      port: 3307,
-      username: 'staging',
-      hasPassword: true,
-      defaultDatabase: null,
-      sslMode: 'disabled',
-      lastConnectedAt: null,
-      sslCaPath: null,
-      sslCertPath: null,
-      sslKeyPath: null,
-      color: '#d97706',
-      groupId: null,
-      readOnly: false,
-      sortOrder: 1,
-      connectTimeoutSecs: 10,
-      keepaliveIntervalSecs: 60,
-      createdAt: '2025-01-01T00:00:00.000Z',
-      updatedAt: '2025-01-01T00:00:00.000Z',
-    }
-    useConnectionStore.setState((state) => ({
+  const stagingProfile = {
+    id: 'conn-playwright-2',
+    name: 'Staging MySQL',
+    host: '10.0.0.5',
+    port: 3307,
+    username: 'staging',
+    hasPassword: true,
+    defaultDatabase: null,
+    sslMode: 'disabled',
+    lastConnectedAt: null,
+    sslCaPath: null,
+    sslCertPath: null,
+    sslKeyPath: null,
+    color: '#d97706',
+    groupId: null,
+    readOnly: false,
+    sortOrder: 1,
+    connectTimeoutSecs: 10,
+    keepaliveIntervalSecs: 60,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+  }
+  await mergeWindowStoreState(page, {
+    storeName: '__connectionStore__',
+    mergeRecords: {
       activeConnections: {
-        ...state.activeConnections,
         'session-playwright-2': {
           id: 'session-playwright-2',
           profile: stagingProfile,
@@ -159,15 +166,15 @@ async function openTwoConnectionSessionsFirstActive(page: Page) {
           serverVersion: '8.0.33-mock',
         },
       },
-      activeTabId: 'session-playwright-1',
-    }))
+    },
+    patch: { activeTabId: SAMPLE_SESSION_ID },
   })
   // Scope to the connection tab bar so the assertion is not ambiguous with an
   // overlapping "Connected to Staging MySQL" toast that may briefly appear.
   await expect(
     page.getByTestId('connection-session-tab-session-playwright-2').getByText('Staging MySQL')
   ).toBeVisible()
-  await expect(page.getByTestId('connection-session-tab-session-playwright-1')).toHaveAttribute(
+  await expect(page.getByTestId(`connection-session-tab-${SAMPLE_SESSION_ID}`)).toHaveAttribute(
     'data-active',
     'true'
   )
@@ -176,27 +183,21 @@ async function openTwoConnectionSessionsFirstActive(page: Page) {
 /** Connected workspace with schema-info active and a second tab so the top strip is visible in screenshots. */
 async function openSchemaInfoWithWorkspaceTabStrip(page: Page) {
   await connectToSample(page)
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    const open = store.getState().openTab
-    open({
-      type: 'table-data',
-      label: 'ecommerce_db.orders',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'orders',
-      objectType: 'table',
-    })
-    open({
-      type: 'schema-info',
-      label: 'users',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'users',
-      objectType: 'table',
-    })
+  await openWorkspaceTab(page, {
+    type: 'table-data',
+    label: 'ecommerce_db.orders',
+    connectionId: SAMPLE_SESSION_ID,
+    databaseName: SAMPLE_DATABASE,
+    objectName: 'orders',
+    objectType: 'table',
+  })
+  await openWorkspaceTab(page, {
+    type: 'schema-info',
+    label: 'users',
+    connectionId: SAMPLE_SESSION_ID,
+    databaseName: SAMPLE_DATABASE,
+    objectName: 'users',
+    objectType: 'table',
   })
   await expect(activeWorkspaceTabs(page)).toBeVisible()
   await expect(page.getByTestId('schema-info-tab')).toBeVisible()
@@ -204,70 +205,65 @@ async function openSchemaInfoWithWorkspaceTabStrip(page: Page) {
 }
 
 async function seedCopyToHostTargets(page: Page) {
-  await page.evaluate(() => {
-    const connectionStore = (window as unknown as Record<string, unknown>).__connectionStore__ as {
-      setState: (
-        fn: (state: {
-          savedConnections: Array<Record<string, unknown>>
-          activeConnections: Record<string, Record<string, unknown>>
-        }) => Record<string, unknown>
-      ) => void
-    }
+  const targetConnections = [
+    {
+      id: 'conn-playwright-2',
+      name: 'Warehouse Replica',
+      host: '10.20.30.40',
+      port: 3306,
+      username: 'replica_user',
+      hasPassword: true,
+      defaultDatabase: 'warehouse_db',
+      sslMode: 'disabled',
+      lastConnectedAt: null,
+      sslCaPath: null,
+      sslCertPath: null,
+      sslKeyPath: null,
+      color: '#0f766e',
+      groupId: null,
+      readOnly: false,
+      sortOrder: 1,
+      connectTimeoutSecs: 10,
+      keepaliveIntervalSecs: 60,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'conn-playwright-3',
+      name: 'Readonly Archive',
+      host: '10.20.30.50',
+      port: 3306,
+      username: 'archive_user',
+      hasPassword: true,
+      defaultDatabase: 'archive_db',
+      sslMode: 'disabled',
+      lastConnectedAt: null,
+      sslCaPath: null,
+      sslCertPath: null,
+      sslKeyPath: null,
+      color: '#7c3aed',
+      groupId: null,
+      readOnly: true,
+      sortOrder: 2,
+      connectTimeoutSecs: 10,
+      keepaliveIntervalSecs: 60,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+    },
+  ]
 
-    const targetConnections = [
-      {
-        id: 'conn-playwright-2',
-        name: 'Warehouse Replica',
-        host: '10.20.30.40',
-        port: 3306,
-        username: 'replica_user',
-        hasPassword: true,
-        defaultDatabase: 'warehouse_db',
-        sslMode: 'disabled',
-        lastConnectedAt: null,
-        sslCaPath: null,
-        sslCertPath: null,
-        sslKeyPath: null,
-        color: '#0f766e',
-        groupId: null,
-        readOnly: false,
-        sortOrder: 1,
-        connectTimeoutSecs: 10,
-        keepaliveIntervalSecs: 60,
-        createdAt: '2025-01-01T00:00:00.000Z',
-        updatedAt: '2025-01-01T00:00:00.000Z',
-      },
-      {
-        id: 'conn-playwright-3',
-        name: 'Readonly Archive',
-        host: '10.20.30.50',
-        port: 3306,
-        username: 'archive_user',
-        hasPassword: true,
-        defaultDatabase: 'archive_db',
-        sslMode: 'disabled',
-        lastConnectedAt: null,
-        sslCaPath: null,
-        sslCertPath: null,
-        sslKeyPath: null,
-        color: '#7c3aed',
-        groupId: null,
-        readOnly: true,
-        sortOrder: 2,
-        connectTimeoutSecs: 10,
-        keepaliveIntervalSecs: 60,
-        createdAt: '2025-01-01T00:00:00.000Z',
-        updatedAt: '2025-01-01T00:00:00.000Z',
-      },
-    ]
-
-    // Register the writable target as an open session so the dialog can enumerate its
-    // databases (the Database dropdown only lists when the target connection is active).
-    const writableTarget = targetConnections[0]
-    connectionStore.setState((state) => ({
-      savedConnections: [...state.savedConnections, ...targetConnections],
+  const existing = await readWindowStore<{ savedConnections: Array<Record<string, unknown>> }>(
+    page,
+    '__connectionStore__'
+  )
+  // Register the writable target as an open session so the dialog can enumerate its
+  // databases (the Database dropdown only lists when the target connection is active).
+  const writableTarget = targetConnections[0]
+  await mergeWindowStoreState(page, {
+    storeName: '__connectionStore__',
+    patch: { savedConnections: [...existing.savedConnections, ...targetConnections] },
+    mergeRecords: {
       activeConnections: {
-        ...state.activeConnections,
         'session-copy-target': {
           id: 'session-copy-target',
           profile: writableTarget,
@@ -275,7 +271,7 @@ async function seedCopyToHostTargets(page: Page) {
           serverVersion: '8.0.33-mock',
         },
       },
-    }))
+    },
   })
 }
 
@@ -307,38 +303,8 @@ async function configureCopyToHostFixtures(page: Page, mode: 'default' | 'progre
   })
 }
 
-async function applyFixtureOverrides(
-  page: Page,
-  options: {
-    reset?: boolean
-    overrides: Array<{ domain: string; key: string; data: unknown }>
-  }
-) {
-  await page.evaluate((fixtureOptions) => {
-    const registry = (window as unknown as Record<string, unknown>)
-      .__PLAYWRIGHT_FIXTURE_REGISTRY__ as {
-      resetFixtureOverrides: () => void
-      overrideFixture: (domain: string, key: string, data: unknown) => void
-    }
-
-    if (fixtureOptions.reset) {
-      registry.resetFixtureOverrides()
-    }
-
-    for (const override of fixtureOptions.overrides) {
-      registry.overrideFixture(override.domain, override.key, override.data)
-    }
-  }, options)
-}
-
 async function setSchemaMetadataDelay(page: Page, delayMs: number) {
-  await page.evaluate((nextDelayMs) => {
-    ;(
-      window as typeof window & {
-        __PLAYWRIGHT_SCHEMA_METADATA_FULL_DELAY_MS__?: number
-      }
-    ).__PLAYWRIGHT_SCHEMA_METADATA_FULL_DELAY_MS__ = nextDelayMs
-  }, delayMs)
+  await setWindowGlobal(page, '__PLAYWRIGHT_SCHEMA_METADATA_FULL_DELAY_MS__', delayMs)
 }
 
 async function openCommandPalette(page: Page) {
@@ -394,64 +360,13 @@ async function chooseCopyToHostTarget(page: Page) {
   await page.getByTestId('copy-target-database-option-staging_db').click()
 }
 
-/** Open a query editor tab via the "+" button after connecting. */
-async function openQueryEditorTab(page: Page) {
-  // A new connection opens with one blank, active query tab
-  await connectToSample(page)
-  await expect(page.getByTestId('query-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
-  // Wait for the editor toolbar to settle
-  await expect(page.getByTestId('editor-toolbar')).toBeVisible()
-}
-
-/** Enable AI via the settings store so the toolbar toggle appears. */
-async function enableAiViaStore(page: Page) {
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__settingsStore__ as {
-      setState: (
-        updater: (state: {
-          settings: Record<string, string>
-          pendingChanges: Record<string, string>
-        }) => Record<string, unknown>
-      ) => void
-    }
-    store.setState((state) => ({
-      settings: {
-        ...state.settings,
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-        'ai.model': 'llama3',
-        'ai.embeddingModel': 'nomic-embed-text',
-      },
-      pendingChanges: {},
-    }))
-  })
-}
+const MULTI_RESULT_SQL =
+  "SELECT id, name FROM users;\nSELECT product_id, price FROM products;\nUPDATE users SET status = 'active' WHERE id = 1;"
 
 /** Open a query editor tab, set multi-statement SQL, execute all, and wait for multi-result tabs. */
 async function openQueryEditorWithMultiResults(page: Page) {
-  await openQueryEditorTab(page)
-
-  // Set content with 3 SQL statements (will produce 2 SELECT + 1 DML via the mock)
-  await page.evaluate(() => {
-    const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        tabsByConnection: Record<string, { id: string; type: string }[]>
-      }
-    }
-    const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-    const queryTab = activeTabs.find((t) => t.type === 'query-editor')
-    if (queryTab) {
-      const qStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-        getState: () => { setContent: (id: string, c: string) => void }
-      }
-      qStore
-        .getState()
-        .setContent(
-          queryTab.id,
-          "SELECT id, name FROM users;\nSELECT product_id, price FROM products;\nUPDATE users SET status = 'active' WHERE id = 1;"
-        )
-    }
-  })
+  const tabId = await openQueryEditorTab(page, { waitForMonaco: false })
+  await setActiveQueryContent(page, MULTI_RESULT_SQL, tabId)
 
   // Click the Execute All button
   await page.getByTestId('toolbar-execute-all').click()
@@ -464,28 +379,8 @@ async function openQueryEditorWithMultiResults(page: Page) {
 }
 
 async function openQueryEditorWithMultiResultsInBottomPanel(page: Page) {
-  await openQueryEditorTab(page)
-
-  await page.evaluate(() => {
-    const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        tabsByConnection: Record<string, { id: string; type: string }[]>
-      }
-    }
-    const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-    const queryTab = activeTabs.find((t) => t.type === 'query-editor')
-    if (queryTab) {
-      const qStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-        getState: () => { setContent: (id: string, c: string) => void }
-      }
-      qStore
-        .getState()
-        .setContent(
-          queryTab.id,
-          "SELECT id, name FROM users;\nSELECT product_id, price FROM products;\nUPDATE users SET status = 'active' WHERE id = 1;"
-        )
-    }
-  })
+  const tabId = await openQueryEditorTab(page, { waitForMonaco: false })
+  await setActiveQueryContent(page, MULTI_RESULT_SQL, tabId)
 
   await page.getByTestId('toolbar-execute-all').click()
 
@@ -499,52 +394,6 @@ async function openQueryEditorWithMultiResultsInBottomPanel(page: Page) {
   await waitForSemanticHighlighting(page)
 }
 
-/** Open a query editor tab, set a CALL statement, execute, and wait for stored proc results. */
-/** Open a query editor tab, set SQL content, execute, and wait for results. */
-async function openQueryEditorWithResults(page: Page) {
-  await openQueryEditorTab(page)
-
-  // Set content in the query store so that F9 can execute a statement
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__queryStore__ as {
-      getState: () => { tabs: Record<string, { content: string }> }
-      setState: (fn: (state: Record<string, unknown>) => Record<string, unknown>) => void
-    }
-    // Find the active query tab (first one)
-    const tabIds = Object.keys(store.getState().tabs)
-    if (tabIds.length === 0) {
-      // No tab state yet — we need to find the tab ID from workspace store
-      const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => {
-          activeTabByConnection: Record<string, string | null>
-          tabsByConnection: Record<string, { id: string; type: string }[]>
-        }
-      }
-      const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-      const queryTab = activeTabs.find((t) => t.type === 'query-editor')
-      if (queryTab) {
-        const qStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-          getState: () => { setContent: (id: string, c: string) => void }
-        }
-        qStore.getState().setContent(queryTab.id, 'SELECT * FROM users;')
-      }
-    } else {
-      const qStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-        getState: () => { setContent: (id: string, c: string) => void }
-      }
-      qStore.getState().setContent(tabIds[0], 'SELECT * FROM users;')
-    }
-  })
-
-  // Execute via F9 shortcut (Execute Query button was removed — run is via CodeLens/F9)
-  await page.keyboard.press('F9')
-
-  // Wait for results to appear
-  await expect(page.getByTestId('result-toolbar')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('result-grid')).toBeVisible({ timeout: APP_READY_MS })
-  await waitForSemanticHighlighting(page)
-}
-
 async function enableQueryResultEditMode(page: Page) {
   await expect(page.getByTestId('edit-mode-dropdown')).toBeVisible({ timeout: APP_READY_MS })
   await page.getByTestId('edit-mode-dropdown').click()
@@ -555,50 +404,38 @@ async function enableQueryResultEditMode(page: Page) {
 }
 
 async function enableTableTabsInBottomPanel(page: Page) {
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__settingsStore__ as {
-      setState: (
-        updater: (state: {
-          settings: Record<string, string>
-          pendingChanges: Record<string, string>
-        }) => Record<string, unknown>
-      ) => void
-    }
-    store.setState((state) => ({
-      settings: {
-        ...state.settings,
-        'results.tableTabsInBottomPanel': 'true',
-      },
-      pendingChanges: {},
-    }))
-  })
+  await mergeWindowSettings(page, { 'results.tableTabsInBottomPanel': 'true' })
+}
+
+async function readActiveScopedTableTabId(page: Page): Promise<string | null> {
+  const queryTabId = await readActiveTabId(page)
+  if (!queryTabId) return null
+  const queryState = await readWindowStore<{
+    tabs: Record<
+      string,
+      { activeBottomPanelItem?: { type: 'result' } | { type: 'table-data'; tabId: string } }
+    >
+  }>(page, '__queryStore__')
+  const activeBottomPanelItem = queryState.tabs[queryTabId]?.activeBottomPanelItem
+  return activeBottomPanelItem?.type === 'table-data' ? activeBottomPanelItem.tabId : null
 }
 
 async function openScopedTableDataBottomPanel(page: Page) {
   await enableTableTabsInBottomPanel(page)
   await openQueryEditorWithMultiResultsInBottomPanel(page)
 
-  await page.evaluate(() => {
-    const workspaceStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        activeTabByConnection: Record<string, string | null>
-        openTab: (tab: Record<string, unknown>) => void
-      }
-    }
+  const queryTabId = await readActiveTabId(page)
+  if (!queryTabId) {
+    throw new Error('No active query tab found for scoped table-data screenshot setup')
+  }
 
-    const state = workspaceStore.getState()
-    if (!state.activeTabByConnection['session-playwright-1']) {
-      throw new Error('No active query tab found for scoped table-data screenshot setup')
-    }
-
-    state.openTab({
-      type: 'table-data',
-      label: 'users',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'users',
-      objectType: 'table',
-    })
+  await openWorkspaceTab(page, {
+    type: 'table-data',
+    label: 'users',
+    connectionId: SAMPLE_SESSION_ID,
+    databaseName: SAMPLE_DATABASE,
+    objectName: 'users',
+    objectType: 'table',
   })
 
   await expect(page.getByTestId('bottom-panel-tabs')).toBeVisible({ timeout: APP_READY_MS })
@@ -608,63 +445,23 @@ async function openScopedTableDataBottomPanel(page: Page) {
       .locator('[data-testid^="bottom-panel-table-tab-"]')
       .first()
   ).toBeVisible({ timeout: APP_READY_MS })
-  await page.waitForFunction(
-    () => {
-      const queryStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-        getState: () => {
-          tabs: Record<
-            string,
-            { activeBottomPanelItem?: { type: 'result' } | { type: 'table-data'; tabId: string } }
-          >
-        }
-      }
-      const workspaceStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => {
-          activeTabByConnection: Record<string, string | null>
-        }
-      }
-      const tableDataStore = (window as unknown as Record<string, unknown>).__tableDataStore__ as {
-        getState: () => {
+  await expect
+    .poll(
+      async () => {
+        const scopedTableTabId = await readActiveScopedTableTabId(page)
+        if (!scopedTableTabId) return false
+        const tableDataState = await readWindowStore<{
           tabs: Record<string, { page: { isLoading: boolean }; meta: { columns: Array<unknown> } }>
-        }
-      }
+        }>(page, '__tableDataStore__')
+        const tableTabState = tableDataState.tabs[scopedTableTabId]
+        const isLoaded = Boolean(tableTabState && !tableTabState.page.isLoading)
+        return Boolean(isLoaded && tableTabState.meta.columns.length > 0)
+      },
+      { timeout: APP_READY_MS, intervals: [16, 32, 50] }
+    )
+    .toBe(true)
 
-      const queryTabId = workspaceStore.getState().activeTabByConnection['session-playwright-1']
-      if (!queryTabId) return false
-
-      const activeBottomPanelItem = queryStore.getState().tabs[queryTabId]?.activeBottomPanelItem
-      if (!activeBottomPanelItem || activeBottomPanelItem.type !== 'table-data') return false
-
-      const tableTabState = tableDataStore.getState().tabs[activeBottomPanelItem.tabId]
-      const isLoaded = tableTabState && !tableTabState.page.isLoading
-      return Boolean(isLoaded && tableTabState.meta.columns.length > 0)
-    },
-    null,
-    {
-      timeout: APP_READY_MS,
-    }
-  )
-  const activeTableTabId = await page.evaluate(() => {
-    const queryStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-      getState: () => {
-        tabs: Record<
-          string,
-          { activeBottomPanelItem?: { type: 'result' } | { type: 'table-data'; tabId: string } }
-        >
-      }
-    }
-    const workspaceStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        activeTabByConnection: Record<string, string | null>
-      }
-    }
-
-    const queryTabId = workspaceStore.getState().activeTabByConnection['session-playwright-1']
-    if (!queryTabId) return null
-
-    const activeBottomPanelItem = queryStore.getState().tabs[queryTabId]?.activeBottomPanelItem
-    return activeBottomPanelItem?.type === 'table-data' ? activeBottomPanelItem.tabId : null
-  })
+  const activeTableTabId = await readActiveScopedTableTabId(page)
   if (!activeTableTabId) {
     throw new Error('No active scoped table-data tab found after bottom-panel setup')
   }
@@ -771,125 +568,6 @@ async function expectOnlyActiveBottomPanelContentVisible(
   return visibilityState
 }
 
-/** Open a table data tab for `sample_table` and wait for data to load. */
-async function openTableDataTab(page: Page) {
-  await connectToSample(page)
-
-  // Programmatically open a table-data tab via the workspace store
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'sample_table',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'sample_table',
-      objectType: 'table',
-    })
-  })
-
-  // Wait for the table data tab to mount and data to load
-  await expect(page.getByTestId('table-data-tab')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('table-data-toolbar')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('pagination-page-input')).toHaveValue('1', {
-    timeout: APP_READY_MS,
-  })
-  await expect(page.getByTestId('table-data-grid').locator('canvas').first()).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-}
-
-/** Open a table data tab for a view and wait for data to load. */
-async function openViewDataTab(page: Page) {
-  await connectToSample(page)
-
-  // Programmatically open a table-data tab for a view via the workspace store
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'user_stats_view',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'user_stats_view',
-      objectType: 'view',
-    })
-  })
-
-  // Wait for the table data tab to mount and data to load
-  await expect(page.getByTestId('table-data-tab')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('table-data-toolbar')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('pagination-page-input')).toHaveValue('1', {
-    timeout: APP_READY_MS,
-  })
-  await expect(page.getByTestId('table-data-grid').locator('canvas').first()).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-}
-
-/** Open a table data tab for the `bit_test` table and wait for data to load. */
-/** Open a table data tab for the `orders` table and wait for data to load. */
-async function openOrdersTableDataTab(page: Page) {
-  await connectToSample(page)
-
-  // Programmatically open a table-data tab via the workspace store
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'orders',
-      objectType: 'table',
-    })
-  })
-
-  // Wait for the table data tab to mount and data to load
-  await expect(page.getByTestId('table-data-tab')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('table-data-toolbar')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('pagination-page-input')).toHaveValue('1', {
-    timeout: APP_READY_MS,
-  })
-  await expect(page.getByTestId('table-data-grid').locator('canvas').first()).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-}
-
-/** Open a table data tab for the `blob_sample` table (has a binary `photo` column). */
-async function openBlobSampleTableDataTab(page: Page) {
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'blob_sample',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'blob_sample',
-      objectType: 'table',
-    })
-  })
-
-  await expect(page.getByTestId('table-data-tab')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('table-data-toolbar')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('pagination-page-input')).toHaveValue('1', {
-    timeout: APP_READY_MS,
-  })
-  await expect(page.getByTestId('table-data-grid').locator('canvas').first()).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-}
-
 /**
  * Override the lazy `fetch_blob_value` fixture served for the `photo` column so a
  * blob-viewer screenshot can exercise a specific working-value state (NULL, empty,
@@ -910,7 +588,7 @@ async function overridePhotoBlobValue(
  * cell of the `blob_sample` table, then wait for the lazy fetch to settle.
  */
 async function openBlobViewerFromTableData(page: Page, state?: 'null' | 'empty' | 'tooLarge') {
-  await openBlobSampleTableDataTab(page)
+  await openTableDataTab(page, 'blob_sample')
   if (state) {
     await overridePhotoBlobValue(page, state)
   }
@@ -921,8 +599,18 @@ async function openBlobViewerFromTableData(page: Page, state?: 'null' | 'empty' 
   const photoColIdx = await getColumnIndexByName(grid, 'photo')
   expect(photoColIdx).toBeGreaterThanOrEqual(0)
   const geometry = await getGlideGridGeometry(page, 'table-data-grid')
-  await clickGlideCell(page, 'table-data-grid', photoColIdx, 0, geometry)
-  await dblClickGlideCell(page, 'table-data-grid', photoColIdx, 0, geometry)
+  await clickGlideCell(page, {
+    testId: 'table-data-grid',
+    colIdx: photoColIdx,
+    rowIdx: 0,
+    geometry: geometry,
+  })
+  await dblClickGlideCell(page, {
+    testId: 'table-data-grid',
+    colIdx: photoColIdx,
+    rowIdx: 0,
+    geometry: geometry,
+  })
 
   await expect(page.getByTestId('blob-viewer-dialog')).toBeVisible({ timeout: APP_READY_MS })
   // The loading state clears once the lazy fetch resolves to renderable bytes.
@@ -935,58 +623,19 @@ async function openProcessListTab(page: Page) {
   await activePinnedTab(page, 'processlist').click()
   await waitForGlideGrid(page, 'processlist-grid-view')
 
-  await page.evaluate(() => {
-    const processListStore = (window as unknown as Record<string, unknown>)
-      .__processListStore__ as {
-      setState: (
-        updater: (state: {
-          lastRefreshedAtByConnection: Record<string, number | null>
-          isFetchingByConnection: Record<string, boolean>
-          refreshIntervalMsByConnection: Record<string, number>
-        }) => {
-          lastRefreshedAtByConnection: Record<string, number | null>
-          isFetchingByConnection: Record<string, boolean>
-          refreshIntervalMsByConnection: Record<string, number>
-        }
-      ) => void
-    }
-
-    processListStore.setState((state) => ({
-      lastRefreshedAtByConnection: {
-        ...state.lastRefreshedAtByConnection,
-        'session-playwright-1': new Date(2025, 0, 1, 12, 34, 56).getTime(),
-      },
-      isFetchingByConnection: {
-        ...state.isFetchingByConnection,
-        'session-playwright-1': false,
-      },
-      refreshIntervalMsByConnection: {
-        ...state.refreshIntervalMsByConnection,
-        'session-playwright-1': 0,
-      },
-    }))
+  const fixedTimestamp = await page.evaluate(() => new Date(2025, 0, 1, 12, 34, 56).getTime())
+  await mergeWindowStoreState(page, {
+    storeName: '__processListStore__',
+    mergeRecords: {
+      lastRefreshedAtByConnection: { [SAMPLE_SESSION_ID]: fixedTimestamp },
+      isFetchingByConnection: { [SAMPLE_SESSION_ID]: false },
+      refreshIntervalMsByConnection: { [SAMPLE_SESSION_ID]: 0 },
+    },
   })
 }
 
-async function openTableDesignerTab(page: Page) {
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-designer',
-      label: 'users',
-      connectionId: 'session-playwright-1',
-      mode: 'alter',
-      databaseName: 'ecommerce_db',
-      objectName: 'users',
-    })
-  })
-
-  await expect(page.getByTestId('table-designer-tab')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('column-editor')).toBeVisible({ timeout: APP_READY_MS })
+async function openUsersTableDesignerTab(page: Page) {
+  await openTableDesignerTab(page)
   await expect(page.locator('input[value="username"]').first()).toBeVisible({
     timeout: APP_READY_MS,
   })
@@ -1124,18 +773,11 @@ for (const theme of themes) {
 
       // Inject a 'building' state (embedding phase) into the schema index
       // store for the active session.
-      await page.evaluate(() => {
-        const store = (window as unknown as Record<string, unknown>).__schemaIndexStore__ as {
-          setState: (
-            updater: (state: {
-              connections: Record<string, Record<string, unknown>>
-            }) => Record<string, unknown>
-          ) => void
-        }
-        store.setState((state) => ({
+      await mergeWindowStoreState(page, {
+        storeName: '__schemaIndexStore__',
+        mergeRecords: {
           connections: {
-            ...state.connections,
-            'session-playwright-1': {
+            [SAMPLE_SESSION_ID]: {
               status: 'building',
               phase: 'embedding',
               tablesDone: 7,
@@ -1143,7 +785,7 @@ for (const theme of themes) {
               lastBuildTimestamp: 0,
             },
           },
-        }))
+        },
       })
 
       await expect(page.getByTestId('indexing-indicator')).toBeVisible({ timeout: APP_READY_MS })
@@ -1182,20 +824,13 @@ for (const theme of themes) {
       await connectToSample(page)
 
       // Open a schema-info tab programmatically via the exposed workspace store
-      await page.evaluate(() => {
-        const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-          getState: () => {
-            openTab: (tab: Record<string, unknown>) => void
-          }
-        }
-        store.getState().openTab({
-          type: 'schema-info',
-          label: 'users',
-          connectionId: 'session-playwright-1',
-          databaseName: 'ecommerce_db',
-          objectName: 'users',
-          objectType: 'table',
-        })
+      await openWorkspaceTab(page, {
+        type: 'schema-info',
+        label: 'users',
+        connectionId: SAMPLE_SESSION_ID,
+        databaseName: SAMPLE_DATABASE,
+        objectName: 'users',
+        objectType: 'table',
       })
 
       // Wait for the schema info tab to load data
@@ -1225,31 +860,28 @@ for (const theme of themes) {
     test('WorkspaceArea — tabs + schema-info header region', async ({ page }) => {
       await openSchemaInfoWithWorkspaceTabStrip(page)
       // Overflow the member strip so the shot shows its edge count chips beside the group rail.
-      await page.evaluate(() => {
-        const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-          getState: () => { openTab: (tab: Record<string, unknown>) => void }
-        }
-        const open = (objectName: string) =>
-          store.getState().openTab({
-            type: 'schema-info',
-            label: objectName,
-            connectionId: 'session-playwright-1',
-            databaseName: 'ecommerce_db',
-            objectName,
-            objectType: 'table',
-          })
-        const names = [
-          'categories',
-          'customers',
-          'inventory',
-          'order_items',
-          'payments',
-          'products',
-        ]
-        for (const name of [...names, 'reviews', 'shipments', 'users']) {
-          open(name)
-        }
-      })
+      const overflowTableNames = [
+        'categories',
+        'customers',
+        'inventory',
+        'order_items',
+        'payments',
+        'products',
+        'reviews',
+        'shipments',
+        'users',
+      ]
+      await openWorkspaceTabs(
+        page,
+        overflowTableNames.map((name) => ({
+          type: 'schema-info',
+          label: name,
+          connectionId: SAMPLE_SESSION_ID,
+          databaseName: SAMPLE_DATABASE,
+          objectName: name,
+          objectType: 'table',
+        }))
+      )
       await expect(
         activeWorkspaceTabMembers(page).getByTestId('tab-strip-scroll-end')
       ).toBeEnabled()
@@ -1354,7 +986,7 @@ for (const theme of themes) {
     // --- Query Editor states ---
 
     test('full app layout — query editor with results', async ({ page }) => {
-      await openQueryEditorWithResults(page)
+      await openQueryEditorWithResults(page, undefined, { waitForMonaco: false })
       await resetChromeScrollPositions(page)
       await expect(page.getByTestId('app-layout')).toHaveScreenshot(
         `app-full-layout-query-editor-results-${theme}.png`,
@@ -1364,9 +996,7 @@ for (const theme of themes) {
 
     test('InfoBar — ResultPanel query error', async ({ page }) => {
       await openQueryEditorWithResults(page)
-      await page.evaluate(() => {
-        ;(window as unknown as Record<string, unknown>).__mockQueryError__ = true
-      })
+      await setWindowGlobal(page, '__mockQueryError__', true)
       await page.keyboard.press('F9')
       await expect(page.getByTestId('result-error')).toBeVisible({ timeout: APP_READY_MS })
       await expect(page.getByTestId('result-panel')).toHaveScreenshot(
@@ -1473,13 +1103,10 @@ for (const theme of themes) {
     test('SqlImportDialog — running state', async ({ page }) => {
       await connectToSample(page)
       // Open the import dialog programmatically via the import-dialog-store
-      await page.evaluate(() => {
-        const store = (window as unknown as Record<string, unknown>).__importDialogStore__ as {
-          getState: () => {
-            openImportDialog: (connectionId: string, filePath: string) => void
-          }
-        }
-        store.getState().openImportDialog('session-playwright-1', '/mock/data/schema_dump.sql')
+      await callWindowStore(page, {
+        storeName: '__importDialogStore__',
+        action: 'openImportDialog',
+        args: [SAMPLE_SESSION_ID, '/mock/data/schema_dump.sql'],
       })
       // Wait for the dialog to appear
       await expect(page.getByTestId('sql-import-dialog')).toBeVisible({ timeout: APP_READY_MS })
@@ -1514,27 +1141,34 @@ for (const theme of themes) {
     })
 
     test('FkLookupDialog — open with data loaded (orders table)', async ({ page }) => {
-      await openOrdersTableDataTab(page)
+      await openTableDataTab(page, 'orders')
       const grid = page.getByTestId('table-data-grid')
       await expect(grid).toBeVisible({ timeout: APP_READY_MS })
       await expect(grid.locator('canvas').first()).toBeVisible({ timeout: APP_READY_MS })
-      await page.waitForFunction(() =>
-        Object.values(
-          (
-            (window as unknown as Record<string, unknown>).__tableDataStore__ as {
-              getState: () => {
-                tabs: Record<
-                  string,
-                  { table: { table: string }; meta: { foreignKeys: Array<unknown> } }
-                >
-              }
-            }
-          ).getState().tabs
-        ).some((tab) => tab.table.table === 'orders' && tab.meta.foreignKeys.length > 0)
-      )
+      await expect
+        .poll(
+          async () => {
+            const tableData = await readWindowStore<{
+              tabs: Record<
+                string,
+                { table: { table: string }; meta: { foreignKeys: Array<unknown> } }
+              >
+            }>(page, '__tableDataStore__')
+            return Object.values(tableData.tabs).some(
+              (tab) => tab.table.table === 'orders' && tab.meta.foreignKeys.length > 0
+            )
+          },
+          { timeout: APP_READY_MS }
+        )
+        .toBe(true)
       const userIdColumn = await getColumnIndexByName(grid, 'user_id')
       const geometry = await getGlideGridGeometry(page, 'table-data-grid')
-      await clickGlideFkEllipsis(page, 'table-data-grid', userIdColumn, 0, geometry)
+      await clickGlideFkEllipsis(page, {
+        testId: 'table-data-grid',
+        colIdx: userIdColumn,
+        rowIdx: 0,
+        geometry: geometry,
+      })
       // Wait for the FK lookup dialog to appear and data to load
       await expect(page.getByTestId('fk-lookup-dialog')).toBeVisible({ timeout: APP_READY_MS })
       await expect(page.getByTestId('fk-lookup-grid')).toBeVisible({ timeout: APP_READY_MS })
@@ -1562,7 +1196,7 @@ for (const theme of themes) {
     test('BaseFormView — View/Edit button beside a binary field (table-data form view)', async ({
       page,
     }) => {
-      await openBlobSampleTableDataTab(page)
+      await openTableDataTab(page, 'blob_sample')
       await page.getByTestId('view-mode-form').click()
       await expect(page.getByTestId('table-data-form-view')).toBeVisible({ timeout: APP_READY_MS })
       await expect(page.getByTestId('btn-blob-view-photo')).toBeVisible({ timeout: APP_READY_MS })
@@ -1594,7 +1228,7 @@ for (const theme of themes) {
     })
 
     test('view data tab — VIEW badge and no mutation buttons', async ({ page }) => {
-      await openViewDataTab(page)
+      await openTableDataTab(page, 'user_stats_view', { objectType: 'view' })
       await expect(page.getByTestId('view-badge')).toBeVisible({ timeout: APP_READY_MS })
       await expect(page.getByTestId('table-data-grid')).toBeVisible({ timeout: APP_READY_MS })
       await expect(page.getByTestId('table-data-grid').locator('canvas').first()).toBeVisible({
@@ -1618,8 +1252,18 @@ for (const theme of themes) {
       const statusColIdx = await getColumnIndexByName(grid, 'status')
       const statusCell = await getGridCellByColumnName(grid, 0, 'status')
       const geometry = await getGlideGridGeometry(page, 'result-grid')
-      await clickGlideCell(page, 'result-grid', statusColIdx, 0, geometry)
-      await dblClickGlideCell(page, 'result-grid', statusColIdx, 0, geometry)
+      await clickGlideCell(page, {
+        testId: 'result-grid',
+        colIdx: statusColIdx,
+        rowIdx: 0,
+        geometry: geometry,
+      })
+      await dblClickGlideCell(page, {
+        testId: 'result-grid',
+        colIdx: statusColIdx,
+        rowIdx: 0,
+        geometry: geometry,
+      })
 
       const enumEditor = glideDropdownEditor(page)
       await expect(enumEditor).toBeVisible({ timeout: APP_READY_MS })
@@ -1631,7 +1275,7 @@ for (const theme of themes) {
     })
 
     test('TableDesignerTab — columns view', async ({ page }) => {
-      await openTableDesignerTab(page)
+      await openUsersTableDesignerTab(page)
       await resetChromeScrollPositions(page)
       await expect(page.getByTestId('table-designer-tab')).toHaveScreenshot(
         `table-designer-columns-${theme}.png`,
@@ -1681,27 +1325,15 @@ for (const theme of themes) {
       await openQueryEditorWithResults(page)
 
       // Inject a filterModel into the active query result via the query store
-      await page.evaluate(() => {
-        const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-          getState: () => {
-            activeTabByConnection: Record<string, string | null>
-          }
-        }
-        const queryStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-          getState: () => {
-            applyQueryFilters: (
-              ref: { route: 'query'; tabId: string; resultIndex: number },
-              conditions: Array<{ column: string; operator: string; value: string }>
-            ) => void
-          }
-        }
-        const activeTabId = wsStore.getState().activeTabByConnection['session-playwright-1']
-        if (!activeTabId) throw new Error('No active query tab found')
-        queryStore
-          .getState()
-          .applyQueryFilters({ route: 'query', tabId: activeTabId, resultIndex: 0 }, [
-            { column: 'name', operator: '==', value: 'Alice' },
-          ])
+      const activeTabId = await readActiveTabId(page)
+      if (!activeTabId) throw new Error('No active query tab found')
+      await callWindowStore(page, {
+        storeName: '__queryStore__',
+        action: 'applyQueryFilters',
+        args: [
+          { route: 'query', tabId: activeTabId, resultIndex: 0 },
+          [{ column: 'name', operator: '==', value: 'Alice' }],
+        ],
       })
 
       // Wait for filter badge to appear
@@ -1720,19 +1352,14 @@ for (const theme of themes) {
       await connectToSample(page)
 
       // Open an object-editor tab in alter mode via the workspace store
-      await page.evaluate(() => {
-        const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-          getState: () => { openTab: (tab: Record<string, unknown>) => void }
-        }
-        store.getState().openTab({
-          type: 'object-editor',
-          label: 'Stored Procedure: sp_get_orders',
-          connectionId: 'session-playwright-1',
-          databaseName: 'ecommerce_db',
-          objectName: 'sp_get_orders',
-          objectType: 'procedure',
-          mode: 'alter',
-        })
+      await openWorkspaceTab(page, {
+        type: 'object-editor',
+        label: 'Stored Procedure: sp_get_orders',
+        connectionId: SAMPLE_SESSION_ID,
+        databaseName: SAMPLE_DATABASE,
+        objectName: 'sp_get_orders',
+        objectType: 'procedure',
+        mode: 'alter',
       })
 
       await expect(page.getByTestId('object-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
@@ -1928,51 +1555,24 @@ for (const theme of themes) {
     })
 
     test('DiffOverlay — AI-proposed SQL change review', async ({ page }) => {
-      await openQueryEditorTab(page)
+      const queryTabId = await openQueryEditorTab(page)
       await enableAiViaStore(page)
 
-      // Set SQL content in the editor
-      await page.evaluate(() => {
-        const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-          getState: () => {
-            tabsByConnection: Record<string, { id: string; type: string }[]>
-          }
-        }
-        const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-        const queryTab = activeTabs.find((t) => t.type === 'query-editor')
-        if (queryTab) {
-          const qStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-            getState: () => { setContent: (id: string, c: string) => void }
-          }
-          qStore.getState().setContent(queryTab.id, 'SELECT * FROM users;')
-
-          // Set attached context on the AI store so the Diff button appears
-          const aiStore = (window as unknown as Record<string, unknown>).__aiStore__ as {
-            getState: () => {
-              setAttachedContext: (
-                tabId: string,
-                context: {
-                  sql: string
-                  range: {
-                    startLineNumber: number
-                    endLineNumber: number
-                    startColumn: number
-                    endColumn: number
-                  }
-                }
-              ) => void
-            }
-          }
-          aiStore.getState().setAttachedContext(queryTab.id, {
-            sql: 'SELECT * FROM users',
-            range: {
-              startLineNumber: 1,
-              endLineNumber: 1,
-              startColumn: 1,
-              endColumn: 21,
-            },
-          })
-        }
+      const attachedContext = {
+        sql: 'SELECT * FROM users',
+        range: {
+          startLineNumber: 1,
+          endLineNumber: 1,
+          startColumn: 1,
+          endColumn: 21,
+        },
+      }
+      // Set SQL content in the editor and attached context on the AI store so the Diff button appears
+      await setActiveQueryContent(page, 'SELECT * FROM users;')
+      await callWindowStore(page, {
+        storeName: '__aiStore__',
+        action: 'setAttachedContext',
+        args: [queryTabId, attachedContext],
       })
 
       // Open AI panel
@@ -1994,41 +1594,10 @@ for (const theme of themes) {
 
       // The sendMessage flow clears attachedContext after capturing it. Re-set it
       // so the Diff button becomes visible on the assistant's code block.
-      await page.evaluate(() => {
-        const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-          getState: () => {
-            tabsByConnection: Record<string, { id: string; type: string }[]>
-          }
-        }
-        const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-        const queryTab = activeTabs.find((t) => t.type === 'query-editor')
-        if (queryTab) {
-          const aiStore = (window as unknown as Record<string, unknown>).__aiStore__ as {
-            getState: () => {
-              setAttachedContext: (
-                tabId: string,
-                context: {
-                  sql: string
-                  range: {
-                    startLineNumber: number
-                    endLineNumber: number
-                    startColumn: number
-                    endColumn: number
-                  }
-                }
-              ) => void
-            }
-          }
-          aiStore.getState().setAttachedContext(queryTab.id, {
-            sql: 'SELECT * FROM users',
-            range: {
-              startLineNumber: 1,
-              endLineNumber: 1,
-              startColumn: 1,
-              endColumn: 21,
-            },
-          })
-        }
+      await callWindowStore(page, {
+        storeName: '__aiStore__',
+        action: 'setAttachedContext',
+        args: [queryTabId, attachedContext],
       })
 
       // Click the Diff button on the code block

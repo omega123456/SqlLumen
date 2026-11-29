@@ -4,14 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { Sidebar } from '../../../components/layout/Sidebar'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useSchemaStore } from '../../../stores/schema-store'
-import { makeActiveConnection } from '../../helpers/connection-test-utils'
+import { makeActiveConnection, resetConnectionStore } from '../../helpers/connection-test-utils'
 
 beforeEach(() => {
-  useConnectionStore.setState({
-    activeConnections: {},
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   // Mock loadDatabases to prevent real IPC calls in tests
   useSchemaStore.setState({
     connectionStates: {},

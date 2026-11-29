@@ -24,6 +24,7 @@ import {
   type TablePageFixture,
 } from '../../../helpers/table-data-test-utils'
 import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
+import { stubClipboard } from '../../../helpers/dom-test-utils'
 import { useTableDataViewSource } from '../../../../components/table-data/table-data-tab/table-data-view-source'
 import { useTableDataStore } from '../../../../stores/table-data-store'
 
@@ -62,13 +63,8 @@ function renderForm(element: React.ReactElement<FormFixtureProps>) {
   return render(<DataFormView source={source} />)
 }
 
-// Mock navigator.clipboard for BaseFormView's copy handler
-const mockClipboardWriteText = vi.fn().mockResolvedValue(undefined)
-Object.defineProperty(navigator, 'clipboard', {
-  value: { writeText: mockClipboardWriteText },
-  writable: true,
-  configurable: true,
-})
+const mockClipboardWriteText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue()
+stubClipboard({ writeText: mockClipboardWriteText })
 
 const columns: ColumnMeta[] = [
   { name: 'id', dataType: 'INT' },
@@ -114,13 +110,8 @@ function buildTabState(overrides: MakeTabStateOverrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockClipboardWriteText.mockResolvedValue(undefined)
-  Object.defineProperty(navigator, 'clipboard', {
-    value: { writeText: mockClipboardWriteText },
-    writable: true,
-    configurable: true,
-  })
-  // Set up query store with tab state (so pageSize is accessible)
+  mockClipboardWriteText.mockResolvedValue()
+  stubClipboard({ writeText: mockClipboardWriteText })
   useQueryStore.setState({
     tabs: {
       'tab-1': buildTabState(),
@@ -175,45 +166,15 @@ describe('DataFormView', () => {
 // ---------------------------------------------------------------------------
 
 const editTableColumns: TableDataColumnMeta[] = [
-  {
+  makeTableColumnMeta({
     name: 'id',
     dataType: 'INT',
-    isBooleanAlias: false,
-    enumValues: undefined,
     isNullable: false,
     isPrimaryKey: true,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
     isAutoIncrement: true,
-  },
-  {
-    name: 'name',
-    dataType: 'VARCHAR',
-    isBooleanAlias: false,
-    enumValues: undefined,
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
-  {
-    name: 'email',
-    dataType: 'VARCHAR',
-    isBooleanAlias: false,
-    enumValues: undefined,
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
+  }),
+  makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
+  makeTableColumnMeta({ name: 'email', dataType: 'VARCHAR' }),
 ]
 
 // Only 'name' (col 1) and 'email' (col 2) are editable; 'id' (col 0) is not
@@ -264,32 +225,14 @@ describe('DataFormView — Edit Mode', () => {
     ]
     const blobRows: unknown[][] = [[1, 'SGVsbG8=']]
     const blobEditColumns: TableDataColumnMeta[] = [
-      {
+      makeTableColumnMeta({
         name: 'id',
         dataType: 'INT',
-        isBooleanAlias: false,
-        enumValues: undefined,
         isNullable: false,
         isPrimaryKey: true,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: false,
         isAutoIncrement: true,
-      },
-      {
-        name: 'photo',
-        dataType: 'BLOB',
-        isBooleanAlias: false,
-        enumValues: undefined,
-        isNullable: true,
-        isPrimaryKey: false,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: true,
-        isAutoIncrement: false,
-      },
+      }),
+      makeTableColumnMeta({ name: 'photo', dataType: 'BLOB', isBinary: true }),
     ]
 
     renderForm(
@@ -714,19 +657,11 @@ describe('DataFormView — Edit Mode', () => {
     const user = userEvent.setup()
     const enumTableColumns: TableDataColumnMeta[] = [
       ...editTableColumns.slice(0, 2),
-      {
+      makeTableColumnMeta({
         name: 'email',
         dataType: 'ENUM',
-        isBooleanAlias: false,
         enumValues: ['alice@example.com', 'bob@example.com', 'charlie@example.com'],
-        isNullable: true,
-        isPrimaryKey: false,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: false,
-        isAutoIncrement: false,
-      },
+      }),
     ]
     renderForm(
       <ResultFormView
@@ -743,19 +678,11 @@ describe('DataFormView — Edit Mode', () => {
     const user = userEvent.setup()
     const enumTableColumns: TableDataColumnMeta[] = [
       ...editTableColumns.slice(0, 2),
-      {
+      makeTableColumnMeta({
         name: 'email',
         dataType: 'ENUM',
-        isBooleanAlias: false,
         enumValues: ['alice@example.com', 'bob@example.com'],
-        isNullable: true,
-        isPrimaryKey: false,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: false,
-        isAutoIncrement: false,
-      },
+      }),
     ]
     renderForm(
       <ResultFormView
@@ -771,19 +698,11 @@ describe('DataFormView — Edit Mode', () => {
   it('NULL toggle on enum column restores enum fallback value', () => {
     const enumTableColumns: TableDataColumnMeta[] = [
       ...editTableColumns.slice(0, 2),
-      {
+      makeTableColumnMeta({
         name: 'email',
         dataType: 'ENUM',
-        isBooleanAlias: false,
         enumValues: ['alice@example.com', 'bob@example.com'],
-        isNullable: true,
-        isPrimaryKey: false,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: false,
-        isAutoIncrement: false,
-      },
+      }),
     ]
     // editState with email = null
     const editState: RowEditState = {
@@ -862,54 +781,16 @@ const temporalColumns: ColumnMeta[] = [
 const temporalRows: unknown[][] = [[1, '2025-01-15 10:30:00', '1990-05-20', '14:30:00']]
 
 const temporalTableColumns: TableDataColumnMeta[] = [
-  {
+  makeTableColumnMeta({
     name: 'id',
     dataType: 'INT',
-    isBooleanAlias: false,
     isNullable: false,
     isPrimaryKey: true,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
     isAutoIncrement: true,
-  },
-  {
-    name: 'created_at',
-    dataType: 'DATETIME',
-    isBooleanAlias: false,
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
-  {
-    name: 'birth_date',
-    dataType: 'DATE',
-    isBooleanAlias: false,
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
-  {
-    name: 'login_time',
-    dataType: 'TIME',
-    isBooleanAlias: false,
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
+  }),
+  makeTableColumnMeta({ name: 'created_at', dataType: 'DATETIME' }),
+  makeTableColumnMeta({ name: 'birth_date', dataType: 'DATE' }),
+  makeTableColumnMeta({ name: 'login_time', dataType: 'TIME' }),
 ]
 
 const temporalEditableMap = new Map<number, boolean>([

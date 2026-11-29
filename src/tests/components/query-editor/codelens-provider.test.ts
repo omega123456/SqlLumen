@@ -1,13 +1,5 @@
-/**
- * Tests for codelens-provider — CodeLens provider for Run and Ask AI actions.
- *
- * The module-level side effects (registerCodeLensProvider, registerCommand,
- * subscribe) run in the global monaco mock. We test the exported pure functions
- * and command handlers directly.
- */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as monaco from 'monaco-editor'
-import { ipc } from '../../ipc-mock'
 import {
   offsetToLineNumber,
   offsetToColumn,
@@ -22,55 +14,26 @@ import { useSettingsStore } from '../../../stores/settings-store'
 import * as CompletionServiceModule from '../../../components/query-editor/completion-service'
 import type { CancellationToken, editor } from 'monaco-editor'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { makeFakeMonacoModel } from '../../helpers/monaco-fakes'
+import { overrideQueryResultCommands } from '../../helpers/query-store-fixtures'
 
-// Use vi.spyOn to install per-test mock on completion-service.getModelContext without vi.mock().
-
-/** Build a minimal mock text model that supports getPositionAt for codelens tests. */
 function makeMockModel(content: string): editor.ITextModel {
-  return {
-    uri: { toString: () => 'inmemory://model/1' },
-    getValue: () => content,
-    getPositionAt: (offset: number) => {
-      const clamped = Math.min(offset, content.length)
-      let line = 1
-      let lastNewline = -1
-      for (let i = 0; i < clamped; i++) {
-        if (content[i] === '\n') {
-          line++
-          lastNewline = i
-        }
-      }
-      return { lineNumber: line, column: offset - lastNewline }
-    },
-  } as unknown as editor.ITextModel
+  return makeFakeMonacoModel(content) as unknown as editor.ITextModel
 }
 
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole('error')
 
-  ipc.override('execute_query', () => ({
-    queryId: 'q1',
-    columns: [],
-    totalRows: 0,
-    executionTimeMs: 1,
-    affectedRows: 0,
-    rows: [],
-    autoLimitApplied: false,
-  }))
-  ipc.override('execute_call_query', () => ({ results: [] }))
-  ipc.override('execute_multi_query', () => ({ results: [] }))
+  overrideQueryResultCommands({
+    execute_call_query: () => ({ results: [] }),
+    execute_multi_query: () => ({ results: [] }),
+  })
 
   useQueryStore.setState({ tabs: {} })
   useAiStore.setState({ tabs: {} })
 
-  // Spy on getModelContext — individual tests set return values
   vi.spyOn(CompletionServiceModule, 'getModelContext').mockReturnValue(undefined)
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
 })
 
 // ---------------------------------------------------------------------------

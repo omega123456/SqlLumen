@@ -1,16 +1,12 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiCodeBlock } from '../../../components/ai-panel/AiCodeBlock'
-
-let consoleSpy: ReturnType<typeof vi.spyOn>
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { stubClipboard } from '../../helpers/dom-test-utils'
 
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
+  silenceConsole('error')
 })
 
 describe('AiCodeBlock', () => {
@@ -260,12 +256,7 @@ describe('AiCodeBlock', () => {
   it('does not call onSqlAccepted when SQL code is copied (feedback on diff/run only)', async () => {
     const user = userEvent.setup()
     const onSqlAccepted = vi.fn()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      writable: true,
-      configurable: true,
-    })
+    const { writeText } = stubClipboard()
 
     render(
       <AiCodeBlock language="sql" onSqlAccepted={onSqlAccepted}>
@@ -304,12 +295,7 @@ describe('AiCodeBlock', () => {
   it('does not call onSqlAccepted for non-SQL code', async () => {
     const user = userEvent.setup()
     const onSqlAccepted = vi.fn()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      writable: true,
-      configurable: true,
-    })
+    const { writeText } = stubClipboard()
 
     render(
       <AiCodeBlock language="javascript" onSqlAccepted={onSqlAccepted}>

@@ -2,21 +2,22 @@ import { test, expect, type Page } from '@playwright/test'
 import {
   activateResultGridCell,
   APP_READY_MS,
+  applySavedWindowRowValues,
   clickFkEllipsis,
   clickResultGridCell,
   clickResultGridHeader,
-  connectToSample,
   getColumnIndexByName,
   getGridCellByColumnName,
   getGridHeaderCellByColumnName,
+  getLoadedWindowRow,
+  openTableDataTab,
+  POLL_INTERVALS_MS,
+  readWindowStore,
   waitForTableDataGrid,
   waitForApp,
 } from './helpers'
-import { monacoEditor } from './query-editor-helpers'
-
-function activePanel(page: Page) {
-  return page.locator('[data-testid="workspace-panel"][data-active="true"]')
-}
+import { glideDropdownEditor } from './glide-grid-helpers'
+import { activePanel, monacoEditor, openQueryEditorWithResults } from './query-editor-helpers'
 
 type GridTestId = 'table-data-grid' | 'result-grid'
 
@@ -29,116 +30,101 @@ interface TableCellWrite extends TableCellAddress {
   value: unknown
 }
 
-function readTableCellValue(page: Page, cell: TableCellAddress): Promise<unknown> {
-  return page.evaluate(({ columnName, rowIndex }) => {
-    const tableStore = (window as unknown as Record<string, unknown>).__tableDataStore__ as {
-      getState: () => {
-        tabs: Record<
-          string,
-          {
-            view: {
-              slot: { columns: Array<{ name: string }> }
-              edit: {
-                rowIndex: number | null
-                state: {
-                  currentValues: Record<string, unknown>
-                  modifiedColumns: Set<string>
-                } | null
-              }
-            }
-          }
-        >
-      }
+interface TableDataStoreTabSnapshot {
+  view: {
+    slot: { columns: Array<{ name: string }> }
+    edit: {
+      rowIndex: number | null
+      state: {
+        currentValues: Record<string, unknown>
+        modifiedColumns: string[]
+      } | null
     }
-    const windowCache = (window as unknown as Record<string, unknown>).__resultWindowCache__ as {
-      getLoadedRow: (tabId: string, resultIndex: number, position: number) => { row: unknown[] }
-    }
-    for (const [tabId, tab] of Object.entries(tableStore.getState().tabs)) {
-      const columnIndex = tab.view.slot.columns.findIndex((column) => column.name === columnName)
-      if (columnIndex < 0) continue
-      const edit = tab.view.edit
-      const isEditedRow = edit.rowIndex === rowIndex
-      const isModifiedCell = isEditedRow && edit.state?.modifiedColumns.has(columnName)
-      if (isModifiedCell) return edit.state?.currentValues[columnName]
-      return windowCache.getLoadedRow(tabId, 0, rowIndex)?.row[columnIndex]
-    }
-    return undefined
-  }, cell)
+    selection?: { cell?: { columnKey?: string } | null }
+  }
+}
+
+async function readTableCellValue(page: Page, cell: TableCellAddress): Promise<unknown> {
+  const tableStore = await readWindowStore<{ tabs: Record<string, TableDataStoreTabSnapshot> }>(
+    page,
+    '__tableDataStore__'
+  )
+  for (const [tabId, tab] of Object.entries(tableStore.tabs)) {
+    const columnIndex = tab.view.slot.columns.findIndex((column) => column.name === cell.columnName)
+    if (columnIndex < 0) continue
+    const edit = tab.view.edit
+    const isEditedRow = edit.rowIndex === cell.rowIndex
+    const isModifiedCell = isEditedRow && edit.state?.modifiedColumns.includes(cell.columnName)
+    if (isModifiedCell) return edit.state?.currentValues[cell.columnName]
+    const loadedRow = await getLoadedWindowRow(page, {
+      tabId: tabId,
+      resultIndex: 0,
+      position: cell.rowIndex,
+    })
+    return loadedRow?.row[columnIndex]
+  }
+  return undefined
 }
 
 async function expectTableCellValue(page: Page, cell: TableCellAddress, expectedValue: unknown) {
   await expect
     .poll(() => readTableCellValue(page, cell), {
       timeout: APP_READY_MS,
-      intervals: [100, 200, 300],
+      intervals: POLL_INTERVALS_MS,
     })
     .toBe(expectedValue)
 }
 
 async function setTableCellValueForTest(page: Page, write: TableCellWrite) {
-  await page.evaluate(({ columnName, rowIndex, value }) => {
-    const tableStore = (window as unknown as Record<string, unknown>).__tableDataStore__ as {
-      getState: () => {
-        tabs: Record<string, { view: { slot: { columns: Array<{ name: string }> } } }>
-      }
-    }
-    const windowCache = (window as unknown as Record<string, unknown>).__resultWindowCache__ as {
-      getLoadedRow: (tabId: string, resultIndex: number, position: number) => { baseIndex: number }
-      getResultSurface: (tabId: string, resultIndex: number) => { slot: { queryId: string } }
-      applySavedRowValues: (values: {
-        tabId: string
-        resultIndex: number
-        queryId: string
-        baseIndex: number
-        updates: Record<number, unknown>
-      }) => void
-    }
-    for (const [tabId, tab] of Object.entries(tableStore.getState().tabs)) {
-      const columnIndex = tab.view.slot.columns.findIndex((column) => column.name === columnName)
-      if (columnIndex < 0) continue
-      windowCache.applySavedRowValues({
-        tabId: tabId,
-        resultIndex: 0,
-        queryId: windowCache.getResultSurface(tabId, 0).slot.queryId,
-        baseIndex: windowCache.getLoadedRow(tabId, 0, rowIndex).baseIndex,
-        updates: { [columnIndex]: value },
-      })
-      return
-    }
-  }, write)
+  const tableStore = await readWindowStore<{ tabs: Record<string, TableDataStoreTabSnapshot> }>(
+    page,
+    '__tableDataStore__'
+  )
+  for (const [tabId, tab] of Object.entries(tableStore.tabs)) {
+    const columnIndex = tab.view.slot.columns.findIndex(
+      (column) => column.name === write.columnName
+    )
+    if (columnIndex < 0) continue
+    await applySavedWindowRowValues(page, {
+      tabId: tabId,
+      resultIndex: 0,
+      position: write.rowIndex,
+      updates: { [columnIndex]: write.value },
+    })
+    return
+  }
 }
 
-function selectedColumnOf(page: Page, gridTestId: GridTestId) {
-  return page.evaluate((grid) => {
-    interface SelectionView {
-      view?: { selection?: { cell?: { columnKey?: string } | null } }
-    }
-    if (grid === 'table-data-grid') {
-      const tableStore = (window as unknown as Record<string, unknown>).__tableDataStore__ as {
-        getState?: () => { tabs?: Record<string, SelectionView> }
+async function selectedColumnOf(page: Page, gridTestId: GridTestId): Promise<string | null> {
+  if (gridTestId === 'table-data-grid') {
+    const tableStore = await readWindowStore<{
+      tabs?: Record<string, TableDataStoreTabSnapshot>
+    }>(page, '__tableDataStore__')
+    const tabs = Object.values(tableStore.tabs ?? {})
+    const selectedTab = tabs.find((tab) => tab?.view?.selection?.cell?.columnKey)
+    return selectedTab?.view?.selection?.cell?.columnKey ?? null
+  }
+  const queryStore = await readWindowStore<{
+    tabs?: Record<
+      string,
+      {
+        activeResultIndex?: number
+        results?: Array<{ view?: { selection?: { cell?: { columnKey?: string } | null } } }>
       }
-      const tabs = Object.values(tableStore?.getState?.().tabs ?? {})
-      const selectedTab = tabs.find((tab) => tab?.view?.selection?.cell?.columnKey)
-      return selectedTab?.view?.selection?.cell?.columnKey ?? null
-    }
-    const queryStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-      getState?: () => {
-        tabs?: Record<string, { activeResultIndex?: number; results?: SelectionView[] }>
-      }
-    }
-    const tabs = Object.values(queryStore?.getState?.().tabs ?? {})
-    const selectedCells = tabs.map(
-      (tab) => tab?.results?.[tab?.activeResultIndex ?? 0]?.view?.selection?.cell?.columnKey
-    )
-    return selectedCells.find((columnKey) => columnKey) ?? null
-  }, gridTestId)
+    >
+  }>(page, '__queryStore__')
+  const tabs = Object.values(queryStore.tabs ?? {})
+  const selectedCells = tabs.map(
+    (tab) => tab?.results?.[tab?.activeResultIndex ?? 0]?.view?.selection?.cell?.columnKey
+  )
+  return selectedCells.find((columnKey) => columnKey) ?? null
 }
 
 async function expectSelectedColumn(page: Page, gridTestId: GridTestId, columnName: string) {
   await expect
     .poll(() => selectedColumnOf(page, gridTestId), {
       timeout: APP_READY_MS,
-      intervals: [100, 200, 300],
+      intervals: POLL_INTERVALS_MS,
     })
     .toBe(columnName)
 }
@@ -149,102 +135,8 @@ async function clickResultCellByColumnName(page: Page, rowIndex: number, columnN
   await clickResultGridCell(page, targetColumnIndex, rowIndex)
 }
 
-async function openTableDataTab(page: Page) {
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'sample_table',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'sample_table',
-      objectType: 'table',
-    })
-  })
-
-  await expect(activePanel(page).getByTestId('table-data-tab')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-  await expect(activePanel(page).getByTestId('pagination-page-input')).toHaveValue('1', {
-    timeout: APP_READY_MS,
-  })
-  await expect(activePanel(page).getByTestId('table-data-grid')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-}
-
-async function openJsonTableDataTab(page: Page) {
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'json_sample',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'json_sample',
-      objectType: 'table',
-    })
-  })
-
-  await expect(activePanel(page).getByTestId('table-data-tab')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-  await expect(activePanel(page).getByTestId('pagination-page-input')).toHaveValue('1', {
-    timeout: APP_READY_MS,
-  })
-  await expect(activePanel(page).getByTestId('table-data-grid')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-}
-
-async function runQueryInEditor(page: Page, sql: string) {
-  // A new connection opens with one blank, active query tab
-  await connectToSample(page)
-  await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-  await expect(activePanel(page).getByTestId('editor-toolbar')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-
-  await page.evaluate((querySql) => {
-    const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => {
-        tabsByConnection: Record<string, { id: string; type: string }[]>
-      }
-    }
-    const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-    const queryTab = activeTabs.find((t) => t.type === 'query-editor')
-    if (!queryTab) {
-      throw new Error('Query tab not found')
-    }
-
-    const qStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-      getState: () => { setContent: (id: string, c: string) => void }
-    }
-    qStore.getState().setContent(queryTab.id, querySql)
-  }, sql)
-
-  await expect(activePanel(page).getByTestId('toolbar-execute-all')).toBeEnabled({
-    timeout: APP_READY_MS,
-  })
-  await page.keyboard.press('F9')
-  await expect(activePanel(page).getByTestId('result-toolbar')).toBeVisible({
-    timeout: APP_READY_MS,
-  })
-  await expect(activePanel(page).getByTestId('result-grid')).toBeVisible({ timeout: APP_READY_MS })
-}
-
-async function openQueryEditorWithResults(page: Page, sql = 'SELECT * FROM users;') {
-  await runQueryInEditor(page, sql)
+async function openEditableQueryResults(page: Page, sql = 'SELECT * FROM users;') {
+  await openQueryEditorWithResults(page, sql)
   const editModeDropdown = activePanel(page).getByTestId('edit-mode-dropdown')
   await expect(editModeDropdown).toBeVisible({ timeout: APP_READY_MS })
   await editModeDropdown.click()
@@ -260,12 +152,12 @@ const EDITING_ROUTES = [
   {
     name: 'table data',
     gridTestId: 'table-data-grid',
-    open: openTableDataTab,
+    open: (page: Page) => openTableDataTab(page),
   },
   {
     name: 'query result',
     gridTestId: 'result-grid',
-    open: (page: Page) => openQueryEditorWithResults(page),
+    open: (page: Page) => openEditableQueryResults(page),
   },
 ] as const
 
@@ -307,12 +199,14 @@ async function activateResultCellEditorByColumnName(
   await activateResultGridCell(page, targetColumnIndex, rowIndex)
 }
 
-async function openResultCellEditorByTyping(
-  page: Page,
-  rowIndex: number,
-  columnName: string,
+interface ResultCellTypingTarget {
+  rowIndex: number
+  columnName: string
   seed: string
-) {
+}
+
+async function openResultCellEditorByTyping(page: Page, target: ResultCellTypingTarget) {
+  const { rowIndex, columnName, seed } = target
   const grid = activePanel(page).getByTestId('result-grid')
   const canvas = grid.locator('canvas').first()
   const editor = page.locator('input[data-variant="gridCell"]').first()
@@ -352,10 +246,6 @@ async function expectEditorKeepsFocusAcrossTyping(page: Page, text: string, init
     await expect(editor).toBeFocused()
     await expect(editor).toHaveValue(expected)
   }
-}
-
-function glideDropdownEditor(page: Page) {
-  return page.locator('.glide-select').first()
 }
 
 function glideDropdownCombobox(page: Page) {
@@ -541,21 +431,7 @@ test('table data FK header width survives form-to-grid switching without runtime
   })
 
   await waitForApp(page)
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'orders',
-      objectType: 'table',
-    })
-  })
+  await openTableDataTab(page, 'orders')
 
   const grid = page.getByTestId('table-data-grid')
   await expect(grid).toBeVisible({ timeout: APP_READY_MS })
@@ -672,13 +548,13 @@ test('table data calendar opens from the NULL date cell of a blank new row and a
 const JSON_FORM_ROUTES = [
   {
     name: 'table data',
-    open: openJsonTableDataTab,
+    open: (page: Page) => openTableDataTab(page, 'json_sample'),
     gridTestId: 'table-data-grid',
     formTestId: 'table-data-form-view',
   },
   {
     name: 'query result',
-    open: (page: Page) => openQueryEditorWithResults(page, 'SELECT * FROM json_sample;'),
+    open: (page: Page) => openEditableQueryResults(page, 'SELECT * FROM json_sample;'),
     gridTestId: 'result-grid',
     formTestId: 'result-form-view',
   },
@@ -719,7 +595,7 @@ test('table data JSON editor NULL marker sets null without outside-click dismiss
   page,
 }) => {
   await waitForApp(page)
-  await openJsonTableDataTab(page)
+  await openTableDataTab(page, 'json_sample')
 
   const grid = page.getByTestId('table-data-grid')
   await expect(grid).toBeVisible({ timeout: APP_READY_MS })
@@ -885,12 +761,12 @@ test('query result grid typing on a selected cell opens the editor and keeps foc
   page,
 }) => {
   await waitForApp(page)
-  await openQueryEditorWithResults(page)
+  await openEditableQueryResults(page)
 
   const grid = page.getByTestId('result-grid')
   await expect(grid).toBeVisible({ timeout: APP_READY_MS })
 
-  await openResultCellEditorByTyping(page, 0, 'name', 'B')
+  await openResultCellEditorByTyping(page, { rowIndex: 0, columnName: 'name', seed: 'B' })
   await expectEditorKeepsFocusAcrossTyping(page, 'ob', 'B')
 })
 
@@ -898,7 +774,7 @@ test('query result grid keeps read-only header icon width when edit mode turns o
   page,
 }) => {
   await waitForApp(page)
-  await openQueryEditorWithResults(page)
+  await openEditableQueryResults(page)
 
   const grid = page.getByTestId('result-grid')
   await expect(grid).toBeVisible({ timeout: APP_READY_MS })
@@ -915,7 +791,7 @@ test('query result grid supports keyboard navigation, copy, edit cancel, and tab
   page,
 }) => {
   await waitForApp(page)
-  await openQueryEditorWithResults(page)
+  await openEditableQueryResults(page)
 
   const grid = page.getByTestId('result-grid')
   await expect(grid.locator('canvas').first()).toBeVisible({ timeout: APP_READY_MS })
@@ -933,12 +809,20 @@ test('query result grid supports keyboard navigation, copy, edit cancel, and tab
     .not.toBe('')
 
   // Reset deterministically onto the name cell before exercising cancel/commit flows.
-  const editor = await openResultCellEditorByTyping(page, 0, 'name', 'C')
+  const editor = await openResultCellEditorByTyping(page, {
+    rowIndex: 0,
+    columnName: 'name',
+    seed: 'C',
+  })
   await editor.fill('Cancelled Value')
   await page.keyboard.press('Escape')
   await expect(editor).not.toBeVisible({ timeout: APP_READY_MS })
 
-  const commitEditor = await openResultCellEditorByTyping(page, 0, 'name', 'C')
+  const commitEditor = await openResultCellEditorByTyping(page, {
+    rowIndex: 0,
+    columnName: 'name',
+    seed: 'C',
+  })
   await commitEditor.fill('Committed Value')
   await page.keyboard.press('Tab')
   await expect(commitEditor).not.toBeVisible({ timeout: APP_READY_MS })
@@ -946,7 +830,7 @@ test('query result grid supports keyboard navigation, copy, edit cancel, and tab
 
 test('result grid header clicks cycle sort ascending, descending, and clear', async ({ page }) => {
   await waitForApp(page)
-  await openQueryEditorWithResults(page)
+  await openEditableQueryResults(page)
 
   await clickResultGridHeader(page, 1)
   await expect(page.getByTestId('result-grid').locator('canvas').first()).toBeVisible({
@@ -964,25 +848,11 @@ test('result grid header clicks cycle sort ascending, descending, and clear', as
 
 test('table data FK lookup opens from ellipsis click and F4 shortcut', async ({ page }) => {
   await waitForApp(page)
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'orders',
-      objectType: 'table',
-    })
-  })
+  await openTableDataTab(page, 'orders')
 
   const grid = await waitForTableDataGrid(page)
   const userIdColumn = await getColumnIndexByName(grid, 'user_id')
-  await clickFkEllipsis(page, userIdColumn, 0)
+  await clickFkEllipsis(page, { colIdx: userIdColumn, rowIdx: 0 })
   await expect(page.getByTestId('fk-lookup-dialog')).toBeVisible({ timeout: APP_READY_MS })
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('fk-lookup-dialog')).not.toBeVisible({ timeout: APP_READY_MS })
@@ -998,21 +868,7 @@ test('table data FK ellipsis on the selected cell does not open the inline edito
   page,
 }) => {
   await waitForApp(page)
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'orders',
-      objectType: 'table',
-    })
-  })
+  await openTableDataTab(page, 'orders')
 
   const grid = await waitForTableDataGrid(page)
   const userIdColumn = await getColumnIndexByName(grid, 'user_id')
@@ -1021,7 +877,7 @@ test('table data FK ellipsis on the selected cell does not open the inline edito
   await clickCellByColumnName(grid, 0, 'id')
   await page.keyboard.press('ArrowRight')
   await expectSelectedColumn(page, 'table-data-grid', 'user_id')
-  await clickFkEllipsis(page, userIdColumn, 0)
+  await clickFkEllipsis(page, { colIdx: userIdColumn, rowIdx: 0 })
   await expect(page.getByTestId('fk-lookup-dialog')).toBeVisible({ timeout: APP_READY_MS })
   // The buggy overlay editor rendered a couple of frames after the dialog; let several frames
   // pass, then check once. Its trigger only exists while the overlay editor is open.
@@ -1033,21 +889,7 @@ test('table data FK ellipsis on the selected cell does not open the inline edito
 
 test('table data FK lookup opens from inline editor trigger', async ({ page }) => {
   await waitForApp(page)
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-    store.getState().openTab({
-      type: 'table-data',
-      label: 'orders',
-      connectionId: 'session-playwright-1',
-      databaseName: 'ecommerce_db',
-      objectName: 'orders',
-      objectType: 'table',
-    })
-  })
+  await openTableDataTab(page, 'orders')
 
   const grid = await waitForTableDataGrid(page)
   await activateCellEditorByColumnName(grid, 0, 'user_id')

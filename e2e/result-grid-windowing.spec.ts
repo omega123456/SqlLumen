@@ -9,17 +9,16 @@
 import { test, expect, type Page } from '@playwright/test'
 import {
   APP_READY_MS,
+  callWindowStore,
   connectToSample,
   getGridHeaderCellByColumnName,
+  getResultWindowRequests,
+  readActiveTabId,
   waitForApp,
   waitForResultGrid,
 } from './helpers'
-import { monacoEditor } from './query-editor-helpers'
+import { activePanel, monacoEditor } from './query-editor-helpers'
 import { getGridScroller } from './glide-grid-helpers'
-
-function activePanel(page: Page) {
-  return page.locator('[data-testid="workspace-panel"][data-active="true"]')
-}
 
 async function runQuery(page: Page, sql: string) {
   await connectToSample(page)
@@ -34,13 +33,8 @@ async function runQuery(page: Page, sql: string) {
 }
 
 async function windowRequestOffsets(page: Page): Promise<number[]> {
-  return page.evaluate(() => {
-    const registry = (window as unknown as Record<string, unknown>)
-      .__PLAYWRIGHT_FIXTURE_REGISTRY__ as {
-      getResultWindowRequests: () => Array<{ offset: number }>
-    }
-    return registry.getResultWindowRequests().map((request) => request.offset)
-  })
+  const requests = await getResultWindowRequests(page)
+  return requests.map((request) => request.offset)
 }
 
 async function firstTextRow(page: Page): Promise<string> {
@@ -175,23 +169,12 @@ test.describe('windowed query results', () => {
     await expect(editModeDropdown).not.toHaveText('Read only', { timeout: APP_READY_MS })
 
     // Check the first two rows (view range [0, 2)) through the store's real action.
-    await page.evaluate(() => {
-      const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => { activeTabByConnection: Record<string, string | null> }
-      }
-      const queryStore = (window as unknown as Record<string, unknown>).__queryStore__ as {
-        getState: () => {
-          setCheckedRanges: (
-            ref: { route: 'query'; tabId: string; resultIndex: number },
-            ranges: Array<[number, number]>
-          ) => void
-        }
-      }
-      const tabId = wsStore.getState().activeTabByConnection['session-playwright-1']
-      if (!tabId) throw new Error('No active query tab')
-      queryStore
-        .getState()
-        .setCheckedRanges({ route: 'query', tabId: tabId, resultIndex: 0 }, [[0, 2]])
+    const tabId = await readActiveTabId(page)
+    if (!tabId) throw new Error('No active query tab')
+    await callWindowStore(page, {
+      storeName: '__queryStore__',
+      action: 'setCheckedRanges',
+      args: [{ route: 'query', tabId: tabId, resultIndex: 0 }, [[0, 2]]],
     })
 
     await activePanel(page).getByTestId('btn-delete-row').click()

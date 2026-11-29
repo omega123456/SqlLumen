@@ -4,6 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BlobPastePopover } from '../../../components/dialogs/BlobPastePopover'
 import { bytesToBase64 } from '../../../lib/blob-utils'
+import { domRect } from '../../helpers/dom-test-utils'
 
 const TEXT_BYTES = new TextEncoder().encode('hello world')
 const TEXT_B64 = bytesToBase64(TEXT_BYTES)
@@ -45,42 +46,12 @@ beforeEach(() => {
   ) {
     const testId = this.getAttribute('data-testid')
     if (testId === 'anchor') {
-      return {
-        x: 0,
-        y: 220,
-        width: 80,
-        height: 32,
-        top: 220,
-        right: 80,
-        bottom: 252,
-        left: 0,
-        toJSON: () => ({}),
-      } as DOMRect
+      return domRect({ left: 0, top: 220, width: 80, height: 32 })
     }
     if (testId === 'blob-paste-popover') {
-      return {
-        x: 0,
-        y: 140,
-        width: 320,
-        height: 180,
-        top: 140,
-        right: 320,
-        bottom: 320,
-        left: 0,
-        toJSON: () => ({}),
-      } as DOMRect
+      return domRect({ left: 0, top: 140, width: 320, height: 180 })
     }
-    return {
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 0,
-      toJSON: () => ({}),
-    } as DOMRect
+    return domRect()
   })
 })
 

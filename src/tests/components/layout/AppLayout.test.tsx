@@ -4,22 +4,23 @@ import { AppLayout } from '../../../components/layout/AppLayout'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useShortcutStore } from '../../../stores/shortcut-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
-import { resetWorkspaceStore, seedVisibleConnection } from '../../helpers/workspace-test-utils'
+import { resetWorkspaceStore, seedActiveWorkspaceTab } from '../../helpers/workspace-test-utils'
 import { useQueryStore } from '../../../stores/query-store'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { useCommandPaletteStore } from '../../../stores/command-palette-store'
 import { useCommandPaletteRecentsStore } from '../../../stores/command-palette-recents-store'
 import { makeNodeId, useSchemaStore } from '../../../stores/schema-store'
-import { markSessionRestoreSettled } from '../../helpers/connection-test-utils'
+import {
+  markSessionRestoreSettled,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
+import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { objectEditorTab, queryTab, schemaInfoTab } from '../../helpers/workspace-tab-fixtures'
 import { useSessionRestoreStore } from '../../../stores/session-restore-store'
 
 beforeEach(() => {
-  useConnectionStore.setState({
-    activeConnections: {},
-    activeConnectionOrder: [],
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   useSessionRestoreStore.setState({ isRestoring: false, hasRestoreSettled: false })
   useCommandPaletteStore.setState({ isOpen: false })
   useCommandPaletteRecentsStore.setState({
@@ -27,27 +28,18 @@ beforeEach(() => {
     isInitialized: false,
     initializeFromBackend: vi.fn(() => Promise.resolve()),
   })
-  // Reset shortcut store actions
   useShortcutStore.getState()._actions = {}
-  // Reset workspace store
   resetWorkspaceStore()
 })
 
 describe('AppLayout', () => {
   function setActiveQueryEditorTab(tabStateOverrides: Record<string, unknown> = {}) {
-    useConnectionStore.setState({ activeTabId: 'conn-1' })
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'conn-1': [{ id: 'tab-1', type: 'query-editor', connectionId: 'conn-1', label: 'Q1' }],
-      },
-      activeTabByConnection: { 'conn-1': 'tab-1' },
-    })
-    seedVisibleConnection('conn-1')
+    seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
 
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
-          ...useQueryStore.getState().getTabState('tab-1'),
+        [TEST_TAB_ID]: {
+          ...useQueryStore.getState().getTabState(TEST_TAB_ID),
           content: 'SELECT 1;\nSELECT 2;',
           selectedText: '',
           cursorPosition: { lineNumber: 1, column: 1 },
@@ -121,7 +113,7 @@ describe('AppLayout', () => {
       useSchemaStore.setState({
         revealRequest: null,
         connectionStates: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: connectionStateWith({
             nodes: {
               [dbId]: {
                 id: dbId,
@@ -149,12 +141,7 @@ describe('AppLayout', () => {
               },
             },
             childIdsByParentId: { __root__: [dbId], [dbId]: [catId], [catId]: [viewId] },
-            expandedNodes: new Set(),
-            loadingNodes: new Set(),
-            selectedNodeId: null,
-            filterText: '',
-            loadGeneration: 0,
-          },
+          }),
         },
       })
       return viewId
@@ -162,24 +149,13 @@ describe('AppLayout', () => {
 
     it("reveals the active tab's object", async () => {
       const viewId = seedTree()
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'object-editor',
-              mode: 'alter',
-              connectionId: 'conn-1',
-              label: 'v_orders',
-              databaseName: 'mydb',
-              objectName: 'v_orders',
-              objectType: 'view',
-            },
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(
+        objectEditorTab(TEST_TAB_ID, {
+          label: 'v_orders',
+          databaseName: 'mydb',
+          objectName: 'v_orders',
+        })
+      )
       render(<AppLayout />)
 
       act(() => {
@@ -249,23 +225,12 @@ describe('AppLayout', () => {
     })
 
     it('does nothing when active tab is not a query-editor', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'schema-info',
-              connectionId: 'conn-1',
-              label: 'Schema',
-              databaseName: 'test',
-              objectName: 'users',
-              objectType: 'table',
-            },
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(
+        schemaInfoTab(TEST_TAB_ID, {
+          label: 'Schema',
+          databaseName: 'test',
+        })
+      )
 
       render(<AppLayout />)
       const executeQuery = vi.fn()
@@ -390,13 +355,7 @@ describe('AppLayout', () => {
     })
 
     it('does not execute when tab status is running', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [{ id: 'tab-1', type: 'query-editor', connectionId: 'conn-1', label: 'Q1' }],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
       const executeQueryMock = vi.fn()
       useQueryStore.setState({
         tabs: {
@@ -421,13 +380,7 @@ describe('AppLayout', () => {
     })
 
     it('does not execute when content is empty', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [{ id: 'tab-1', type: 'query-editor', connectionId: 'conn-1', label: 'Q1' }],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
       const executeQueryMock = vi.fn()
       useQueryStore.setState({
         tabs: {
@@ -452,13 +405,7 @@ describe('AppLayout', () => {
     })
 
     it('uses executeCallQuery for CALL statements', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [{ id: 'tab-1', type: 'query-editor', connectionId: 'conn-1', label: 'Q1' }],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
       const executeCallQueryMock = vi.fn()
       const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
       useQueryStore.setState({
@@ -487,13 +434,7 @@ describe('AppLayout', () => {
 
   describe('execute-all action', () => {
     it('executes all statements via executeMultiQuery, or runs them and copies the result path', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [{ id: 'tab-1', type: 'query-editor', connectionId: 'conn-1', label: 'Q1' }],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
       const executeMultiQueryMock = vi.fn()
       const executeAllAndCopyResultPathMock = vi.fn()
       const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
@@ -535,13 +476,7 @@ describe('AppLayout', () => {
     })
 
     it('does nothing when content is empty', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [{ id: 'tab-1', type: 'query-editor', connectionId: 'conn-1', label: 'Q1' }],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
       const executeMultiQueryMock = vi.fn()
       useQueryStore.setState({
         tabs: {
@@ -675,13 +610,7 @@ describe('AppLayout', () => {
     })
 
     it('does nothing when content is empty', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [{ id: 'tab-1', type: 'query-editor', connectionId: 'conn-1', label: 'Q1' }],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Q1'))
       const setContentMock = vi.fn()
       useQueryStore.setState({
         tabs: {
@@ -724,24 +653,13 @@ describe('AppLayout', () => {
 
   describe('save-file action', () => {
     it('calls saveBody for dirty object-editor tabs', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'object-editor',
-              connectionId: 'conn-1',
-              label: 'myview',
-              databaseName: 'test',
-              objectName: 'myview',
-              objectType: 'view',
-              mode: 'alter',
-            },
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(
+        objectEditorTab(TEST_TAB_ID, {
+          label: 'myview',
+          databaseName: 'test',
+          objectName: 'myview',
+        })
+      )
       const saveBodyMock = vi.fn(() => Promise.resolve())
       useObjectEditorStore.setState({
         tabs: {
@@ -765,24 +683,13 @@ describe('AppLayout', () => {
     })
 
     it('does not call saveBody when content matches originalContent', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'object-editor',
-              connectionId: 'conn-1',
-              label: 'myview',
-              databaseName: 'test',
-              objectName: 'myview',
-              objectType: 'view',
-              mode: 'alter',
-            },
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(
+        objectEditorTab(TEST_TAB_ID, {
+          label: 'myview',
+          databaseName: 'test',
+          objectName: 'myview',
+        })
+      )
       const saveBodyMock = vi.fn(() => Promise.resolve())
       useObjectEditorStore.setState({
         tabs: {
@@ -806,24 +713,13 @@ describe('AppLayout', () => {
     })
 
     it('does not call saveBody when tab is already saving', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          'conn-1': [
-            {
-              id: 'tab-1',
-              type: 'object-editor',
-              connectionId: 'conn-1',
-              label: 'myview',
-              databaseName: 'test',
-              objectName: 'myview',
-              objectType: 'view',
-              mode: 'alter',
-            },
-          ],
-        },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
-      })
+      seedActiveWorkspaceTab(
+        objectEditorTab(TEST_TAB_ID, {
+          label: 'myview',
+          databaseName: 'test',
+          objectName: 'myview',
+        })
+      )
       const saveBodyMock = vi.fn(() => Promise.resolve())
       useObjectEditorStore.setState({
         tabs: {

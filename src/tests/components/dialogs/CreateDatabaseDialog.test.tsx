@@ -99,9 +99,9 @@ describe('CreateDatabaseDialog', () => {
     await user.click(screen.getByTestId('create-db-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.payloads('create_database')
+      const calls = ipc.payloads<Record<string, unknown>>('create_database')
       expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
+      const args = calls[0]
       expect(args).toMatchObject({
         connectionId: 'conn-1',
         name: 'new_database',
@@ -123,9 +123,9 @@ describe('CreateDatabaseDialog', () => {
     await user.type(screen.getByTestId('create-db-name-input'), 'new_database{Enter}')
 
     await waitFor(() => {
-      const calls = ipc.payloads('create_database')
+      const calls = ipc.payloads<Record<string, unknown>>('create_database')
       expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
+      const args = calls[0]
       expect(args.name).toBe('new_database')
     })
   })

@@ -2,14 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { GlobalContextMenu } from '../../../components/common/GlobalContextMenu'
+import { domRect, selectTextRange, stubClipboard } from '../../helpers/dom-test-utils'
 
 describe('GlobalContextMenu', () => {
   beforeEach(() => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    const readText = vi.fn().mockResolvedValue('pasted')
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText, readText },
+    stubClipboard({
+      readText: vi.fn<() => Promise<string>>().mockResolvedValue('pasted'),
     })
   })
 
@@ -96,18 +94,9 @@ describe('GlobalContextMenu', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
         if (this.getAttribute('data-testid') === 'global-context-menu') {
-          return {
-            width: 280,
-            height: 40,
-            top: 0,
-            left: 0,
-            right: 280,
-            bottom: 40,
-            x: 0,
-            y: 0,
-          } as DOMRect
+          return domRect({ width: 280, height: 40 })
         }
-        return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0 } as DOMRect
+        return domRect()
       })
 
     render(
@@ -129,11 +118,7 @@ describe('GlobalContextMenu', () => {
 
   it('copies selected text from an input', async () => {
     const user = userEvent.setup()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText, readText: vi.fn().mockResolvedValue('') },
-    })
+    const { writeText } = stubClipboard()
 
     render(
       <>
@@ -143,7 +128,7 @@ describe('GlobalContextMenu', () => {
     )
 
     const input = screen.getByTestId('field') as HTMLInputElement
-    input.setSelectionRange(0, 5)
+    selectTextRange(input, 0, 5)
 
     fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
     await user.click(screen.getByTestId('global-context-copy'))
@@ -170,11 +155,7 @@ describe('GlobalContextMenu', () => {
 
   it('cuts selected text from an input', async () => {
     const user = userEvent.setup()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText, readText: vi.fn().mockResolvedValue('') },
-    })
+    const { writeText } = stubClipboard()
 
     render(
       <>
@@ -184,7 +165,7 @@ describe('GlobalContextMenu', () => {
     )
 
     const input = screen.getByTestId('field') as HTMLInputElement
-    input.setSelectionRange(0, 5)
+    selectTextRange(input, 0, 5)
 
     fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
     await user.click(screen.getByTestId('global-context-cut'))
@@ -198,10 +179,7 @@ describe('GlobalContextMenu', () => {
   it('pastes into an input at the selection snapshot', async () => {
     const user = userEvent.setup()
     const readText = vi.fn().mockResolvedValue('NEW')
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: vi.fn(), readText },
-    })
+    stubClipboard({ readText: readText })
 
     render(
       <>
@@ -241,11 +219,7 @@ describe('GlobalContextMenu', () => {
 
   it('copies from a textarea', async () => {
     const user = userEvent.setup()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText, readText: vi.fn().mockResolvedValue('') },
-    })
+    const { writeText } = stubClipboard()
 
     render(
       <>
@@ -298,10 +272,7 @@ describe('GlobalContextMenu', () => {
       configurable: true,
       value: execSpy,
     })
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: vi.fn(), readText: vi.fn().mockResolvedValue('') },
-    })
+    stubClipboard()
 
     render(
       <>
@@ -336,10 +307,7 @@ describe('GlobalContextMenu', () => {
       configurable: true,
       value: execSpy,
     })
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: vi.fn(), readText: vi.fn().mockResolvedValue('') },
-    })
+    stubClipboard()
 
     render(
       <>
@@ -374,10 +342,7 @@ describe('GlobalContextMenu', () => {
       configurable: true,
       value: vi.fn().mockReturnValue(false),
     })
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: vi.fn(), readText },
-    })
+    stubClipboard({ readText: readText })
 
     render(
       <>
@@ -410,10 +375,10 @@ describe('GlobalContextMenu', () => {
 
   it('closes the menu when copy throws', async () => {
     const user = userEvent.setup()
-    const writeText = vi.fn().mockRejectedValue(new Error('clipboard failed'))
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText, readText: vi.fn().mockResolvedValue('') },
+    stubClipboard({
+      writeText: vi
+        .fn<(text: string) => Promise<void>>()
+        .mockRejectedValue(new Error('clipboard failed')),
     })
 
     render(
@@ -424,7 +389,7 @@ describe('GlobalContextMenu', () => {
     )
 
     const input = screen.getByTestId('field') as HTMLInputElement
-    input.setSelectionRange(0, 5)
+    selectTextRange(input, 0, 5)
 
     fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
     await user.click(screen.getByTestId('global-context-copy'))
@@ -478,34 +443,17 @@ describe('GlobalContextMenu', () => {
     )
 
     const dlg = screen.getByTestId('modal-dlg')
-    vi.spyOn(dlg, 'getBoundingClientRect').mockReturnValue({
-      x: 50,
-      y: 40,
-      width: 800,
-      height: 600,
-      top: 40,
-      left: 50,
-      right: 850,
-      bottom: 640,
-      toJSON: () => '',
-    } as DOMRect)
+    vi.spyOn(dlg, 'getBoundingClientRect').mockReturnValue(
+      domRect({ left: 50, top: 40, width: 800, height: 600 })
+    )
 
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement
     ) {
       if (this.getAttribute('data-testid') === 'global-context-menu') {
-        return {
-          width: 160,
-          height: 48,
-          top: 0,
-          left: 0,
-          right: 160,
-          bottom: 48,
-          x: 0,
-          y: 0,
-        } as DOMRect
+        return domRect({ width: 160, height: 48 })
       }
-      return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0 } as DOMRect
+      return domRect()
     })
 
     fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 300, clientY: 220 })

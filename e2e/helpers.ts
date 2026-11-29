@@ -2,20 +2,456 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import {
   clickGlideCell,
   clickGlideHeader,
+  columnOffset,
+  DEFAULT_COLUMN_WIDTH_PX,
   getGlideGridGeometry,
+  getGlideGridGeometryFromLocator,
   clickGlideFkEllipsis,
   dblClickGlideCell,
-  readGridScrollOffsets,
+  rowCenterY,
   type GlideGridGeometry,
 } from './glide-grid-helpers'
 
 export const APP_READY_MS = 5_000
+export const SAMPLE_SESSION_ID = 'session-playwright-1'
+export const SAMPLE_DATABASE = 'ecommerce_db'
+export const POLL_INTERVALS_MS = [100, 200, 300]
 
 const NO_BOX_SHADOW = 'none'
 const TRANSPARENT_EMPTY_SHADOW_LAYER = /rgba\(0, 0, 0, 0\) 0px 0px 0px 0px/g
 const SHADOW_LAYER_SEPARATOR = /^[, ]+|[, ]+$/g
 
 export type ThemeName = 'light' | 'dark'
+
+export type WindowStoreName =
+  | '__workspaceStore__'
+  | '__queryStore__'
+  | '__tableDataStore__'
+  | '__connectionStore__'
+  | '__settingsStore__'
+  | '__toastStore__'
+  | '__aiStore__'
+  | '__schemaIndexStore__'
+  | '__processListStore__'
+  | '__objectEditorStore__'
+  | '__importDialogStore__'
+  | '__tableDesignerStore__'
+  | '__aiMemoryStore__'
+  | '__updateStore__'
+
+export interface BrowserStoreHandle {
+  getState: () => Record<string, unknown>
+  setState: (
+    patch: Record<string, unknown> | ((state: Record<string, unknown>) => Record<string, unknown>)
+  ) => void
+}
+
+export async function readWindowStore<TState = Record<string, unknown>>(
+  page: Page,
+  storeName: WindowStoreName
+): Promise<TState> {
+  return page.evaluate((name) => {
+    const store = window[name]
+    if (!store) throw new Error(`Window store ${name} is not available`)
+    const stripFunctions = (value: unknown, seen: WeakSet<object>): unknown => {
+      if (typeof value === 'function') return undefined
+      if (value === null || typeof value !== 'object') return value
+      if (value instanceof Date || value instanceof RegExp) return value
+      if (value instanceof Set) return Array.from(value)
+      if (value instanceof Map) return Object.fromEntries(value.entries())
+      if (seen.has(value)) return undefined
+      seen.add(value)
+      try {
+        if (Array.isArray(value)) {
+          return value.map((item) => stripFunctions(item, seen))
+        }
+        const copy: Record<string, unknown> = {}
+        for (const [key, entry] of Object.entries(value)) {
+          if (typeof entry === 'function') continue
+          copy[key] = stripFunctions(entry, seen)
+        }
+        return copy
+      } finally {
+        seen.delete(value)
+      }
+    }
+    return stripFunctions(store.getState(), new WeakSet())
+  }, storeName) as Promise<TState>
+}
+
+export interface CallWindowStoreOptions {
+  storeName: WindowStoreName
+  action: string
+  args?: unknown[]
+}
+
+export async function callWindowStore<TResult = void>(
+  page: Page,
+  options: CallWindowStoreOptions
+): Promise<TResult> {
+  return page.evaluate(async ({ storeName, action, args }) => {
+    const store = window[storeName]
+    if (!store) throw new Error(`Window store ${storeName} is not available`)
+    const method = store.getState()[action]
+    if (typeof method !== 'function') {
+      throw new Error(`Action ${action} not found on ${storeName}`)
+    }
+    return (await (method as (...callArgs: unknown[]) => unknown)(...(args ?? []))) as unknown
+  }, options) as Promise<TResult>
+}
+
+export async function setWindowStoreState(
+  page: Page,
+  storeName: WindowStoreName,
+  patch: Record<string, unknown>
+): Promise<void> {
+  await page.evaluate(
+    ({ name, nextPatch }) => {
+      const store = window[name]
+      if (!store) throw new Error(`Window store ${name} is not available`)
+      store.setState(nextPatch)
+    },
+    { name: storeName, nextPatch: patch }
+  )
+}
+
+export interface MergeWindowStoreOptions {
+  storeName: WindowStoreName
+  mergeRecords?: Record<string, Record<string, unknown>>
+  patch?: Record<string, unknown>
+}
+
+export async function mergeWindowStoreState(
+  page: Page,
+  options: MergeWindowStoreOptions
+): Promise<void> {
+  await page.evaluate(({ storeName, mergeRecords, patch }) => {
+    const store = window[storeName]
+    if (!store) throw new Error(`Window store ${storeName} is not available`)
+    store.setState((state) => {
+      const nextState: Record<string, unknown> = { ...(patch ?? {}) }
+      for (const [recordKey, entries] of Object.entries(mergeRecords ?? {})) {
+        nextState[recordKey] = {
+          ...((state[recordKey] as Record<string, unknown> | undefined) ?? {}),
+          ...entries,
+        }
+      }
+      return nextState
+    })
+  }, options)
+}
+
+export interface PatchQueryResultOptions {
+  tabId: string
+  resultIndex: number
+  patch: Record<string, unknown>
+}
+
+export async function patchQueryResult(
+  page: Page,
+  options: PatchQueryResultOptions
+): Promise<void> {
+  await page.evaluate(({ tabId, resultIndex, patch }) => {
+    const store = window.__queryStore__
+    if (!store) throw new Error('Window store __queryStore__ is not available')
+    store.setState((state) => {
+      const tabs = state.tabs as Record<
+        string,
+        { results: Array<Record<string, unknown>>; [key: string]: unknown }
+      >
+      const tab = tabs[tabId]
+      const updatedResults = tab.results.map((result, index) =>
+        index === resultIndex ? { ...result, ...patch } : result
+      )
+      return {
+        tabs: {
+          ...tabs,
+          [tabId]: {
+            ...tab,
+            results: updatedResults,
+          },
+        },
+      }
+    })
+  }, options)
+}
+
+export async function mergeWindowSettings(
+  page: Page,
+  settingsPatch: Record<string, string>
+): Promise<void> {
+  await mergeWindowStoreState(page, {
+    storeName: '__settingsStore__',
+    mergeRecords: { settings: settingsPatch },
+    patch: { pendingChanges: {} },
+  })
+}
+
+export async function openWorkspaceTabs(
+  page: Page,
+  tabs: Array<Record<string, unknown>>
+): Promise<void> {
+  await page.evaluate((tabsToOpen) => {
+    const store = window.__workspaceStore__
+    if (!store) throw new Error('Window store __workspaceStore__ is not available')
+    const openTab = store.getState().openTab
+    if (typeof openTab !== 'function') {
+      throw new Error('Action openTab not found on __workspaceStore__')
+    }
+    for (const tab of tabsToOpen) {
+      openTab(tab)
+    }
+  }, tabs)
+}
+
+export async function openWorkspaceTab(page: Page, tab: Record<string, unknown>): Promise<string> {
+  await callWindowStore(page, {
+    storeName: '__workspaceStore__',
+    action: 'openTab',
+    args: [tab],
+  })
+  const ownerConnectionId =
+    typeof tab.connectionId === 'string' ? tab.connectionId : SAMPLE_SESSION_ID
+  const activeTabId = await readActiveTabId(page, ownerConnectionId)
+  if (!activeTabId) throw new Error('No active workspace tab after opening tab')
+  return activeTabId
+}
+
+export async function readActiveTabId(
+  page: Page,
+  connectionId = SAMPLE_SESSION_ID
+): Promise<string | null> {
+  const workspace = await readWindowStore<{ activeTabByConnection: Record<string, string | null> }>(
+    page,
+    '__workspaceStore__'
+  )
+  return workspace.activeTabByConnection[connectionId] ?? null
+}
+
+export async function enableAiViaStore(page: Page): Promise<void> {
+  await mergeWindowSettings(page, {
+    'ai.enabled': 'true',
+    'ai.endpoint': 'http://localhost:11434/v1',
+    'ai.model': 'llama3',
+    'ai.embeddingModel': 'nomic-embed-text',
+  })
+}
+
+export interface OpenTableDataTabOptions {
+  objectType?: 'table' | 'view'
+  databaseName?: string
+  connectionId?: string
+}
+
+export async function openTableDataTab(
+  page: Page,
+  objectName = 'sample_table',
+  options: OpenTableDataTabOptions = {}
+): Promise<void> {
+  const objectType = options.objectType ?? 'table'
+  const databaseName = options.databaseName ?? SAMPLE_DATABASE
+  const connectionId = options.connectionId ?? SAMPLE_SESSION_ID
+
+  await connectToSample(page)
+  await openWorkspaceTab(page, {
+    type: 'table-data',
+    label: objectName,
+    connectionId: connectionId,
+    databaseName: databaseName,
+    objectName: objectName,
+    objectType: objectType,
+  })
+
+  await expect(page.getByTestId('table-data-tab')).toBeVisible({ timeout: APP_READY_MS })
+  await expect(page.getByTestId('table-data-toolbar')).toBeVisible({ timeout: APP_READY_MS })
+  await expect(page.getByTestId('pagination-page-input')).toHaveValue('1', {
+    timeout: APP_READY_MS,
+  })
+  await expect(page.getByTestId('table-data-grid').locator('canvas').first()).toBeVisible({
+    timeout: APP_READY_MS,
+  })
+}
+
+export interface OpenTableDesignerTabOptions {
+  objectName?: string
+  label?: string
+  mode?: 'create' | 'alter'
+  databaseName?: string
+  connectionId?: string
+}
+
+export async function openTableDesignerTab(
+  page: Page,
+  options: OpenTableDesignerTabOptions = {}
+): Promise<void> {
+  const objectName = options.objectName ?? 'users'
+  const label = options.label ?? objectName
+  const mode = options.mode ?? 'alter'
+  const databaseName = options.databaseName ?? SAMPLE_DATABASE
+  const connectionId = options.connectionId ?? SAMPLE_SESSION_ID
+
+  await connectToSample(page)
+  await openWorkspaceTab(page, {
+    type: 'table-designer',
+    label: label,
+    connectionId: connectionId,
+    mode: mode,
+    databaseName: databaseName,
+    objectName: objectName,
+  })
+
+  await expect(page.getByTestId('table-designer-tab')).toBeVisible({ timeout: APP_READY_MS })
+  await expect(page.getByTestId('column-editor')).toBeVisible({ timeout: APP_READY_MS })
+}
+
+export interface PlaywrightFixtureRegistry {
+  overrideStaticFixture: (key: string, data: unknown) => void
+  getStaticFixture: (key: string) => unknown
+  overrideFixture: (domain: string, key: string, data: unknown) => void
+  resetFixtureOverrides: () => void
+  getResultWindowRequests: () => Array<{ offset: number }>
+}
+
+export async function getStaticFixture<T = unknown>(page: Page, name: string): Promise<T> {
+  return page.evaluate((fixtureName) => {
+    const registry = window.__PLAYWRIGHT_FIXTURE_REGISTRY__
+    if (!registry) throw new Error('Playwright fixture registry is not available')
+    return registry.getStaticFixture(fixtureName)
+  }, name) as Promise<T>
+}
+
+export async function overrideStaticFixture(
+  page: Page,
+  name: string,
+  value: unknown
+): Promise<void> {
+  await page.evaluate(
+    ({ fixtureName, fixtureValue }) => {
+      const registry = window.__PLAYWRIGHT_FIXTURE_REGISTRY__
+      registry?.overrideStaticFixture(fixtureName, fixtureValue)
+    },
+    { fixtureName: name, fixtureValue: value }
+  )
+}
+
+export interface FixtureOverrideEntry {
+  domain: string
+  key: string
+  data: unknown
+}
+
+export interface ApplyFixtureOverridesOptions {
+  reset?: boolean
+  overrides: FixtureOverrideEntry[]
+}
+
+export async function applyFixtureOverrides(
+  page: Page,
+  options: ApplyFixtureOverridesOptions
+): Promise<void> {
+  await page.evaluate((fixtureOptions) => {
+    const registry = window.__PLAYWRIGHT_FIXTURE_REGISTRY__
+    if (!registry) throw new Error('Playwright fixture registry is not available')
+    if (fixtureOptions.reset) {
+      registry.resetFixtureOverrides()
+    }
+    for (const override of fixtureOptions.overrides) {
+      registry.overrideFixture(override.domain, override.key, override.data)
+    }
+  }, options)
+}
+
+export interface FixtureOverrideOptions extends FixtureOverrideEntry {
+  resetFirst?: boolean
+}
+
+export async function overrideFixture(page: Page, options: FixtureOverrideOptions): Promise<void> {
+  await applyFixtureOverrides(page, {
+    reset: options.resetFirst,
+    overrides: [{ domain: options.domain, key: options.key, data: options.data }],
+  })
+}
+
+export async function getResultWindowRequests(page: Page): Promise<Array<{ offset: number }>> {
+  return page.evaluate(() => {
+    const registry = window.__PLAYWRIGHT_FIXTURE_REGISTRY__
+    if (!registry) throw new Error('Playwright fixture registry is not available')
+    return registry.getResultWindowRequests()
+  })
+}
+
+export async function setWindowGlobal(page: Page, key: string, value: unknown): Promise<void> {
+  await page.evaluate(
+    ({ propKey, propValue }) => {
+      Reflect.set(window, propKey, propValue)
+    },
+    { propKey: key, propValue: value }
+  )
+}
+
+export async function deleteWindowGlobal(page: Page, key: string): Promise<void> {
+  await page.evaluate((propKey) => {
+    Reflect.deleteProperty(window, propKey)
+  }, key)
+}
+
+export interface ResultWindowCacheHandle {
+  getLoadedRow: (
+    tabId: string,
+    resultIndex: number,
+    position: number
+  ) => { row: unknown[]; baseIndex: number } | undefined
+  getResultSurface: (tabId: string, resultIndex: number) => { slot: { queryId: string } }
+  applySavedRowValues: (values: {
+    tabId: string
+    resultIndex: number
+    queryId: string
+    baseIndex: number
+    updates: Record<number, unknown>
+  }) => void
+}
+
+export interface WindowRowLookup {
+  tabId: string
+  resultIndex: number
+  position: number
+}
+
+export async function getLoadedWindowRow(
+  page: Page,
+  lookup: WindowRowLookup
+): Promise<{ row: unknown[]; baseIndex: number } | undefined> {
+  return page.evaluate(({ tabId, resultIndex, position }) => {
+    const windowCache = window.__resultWindowCache__
+    return windowCache?.getLoadedRow(tabId, resultIndex, position)
+  }, lookup)
+}
+
+export interface SavedWindowRowUpdate {
+  tabId: string
+  resultIndex: number
+  position: number
+  updates: Record<number, unknown>
+}
+
+export async function applySavedWindowRowValues(
+  page: Page,
+  update: SavedWindowRowUpdate
+): Promise<void> {
+  await page.evaluate(({ tabId, resultIndex, position, updates }) => {
+    const windowCache = window.__resultWindowCache__
+    if (!windowCache) throw new Error('Window cache __resultWindowCache__ is not available')
+    const loadedRow = windowCache.getLoadedRow(tabId, resultIndex, position)
+    if (!loadedRow) throw new Error(`Loaded row at position ${position} not found`)
+    windowCache.applySavedRowValues({
+      tabId: tabId,
+      resultIndex: resultIndex,
+      queryId: windowCache.getResultSurface(tabId, resultIndex).slot.queryId,
+      baseIndex: loadedRow.baseIndex,
+      updates: updates,
+    })
+  }, update)
+}
 
 export async function currentTheme(page: Page): Promise<ThemeName> {
   const isDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
@@ -92,66 +528,80 @@ export function activeWorkspaceTabMembers(page: Page): Locator {
   return activeConnectionWorkspace(page).getByTestId('workspace-tab-members')
 }
 
+function findColumnIndex(
+  columns: Array<{ name?: string }> | undefined,
+  normalizedTarget: string
+): number {
+  return (
+    columns?.findIndex((column) => column?.name?.trim().toLowerCase() === normalizedTarget) ?? -1
+  )
+}
+
 export async function getColumnIndexByName(grid: Locator, columnName: string) {
-  const headerIndex = await grid.evaluate((element, targetName) => {
-    const testId = element.getAttribute('data-testid')
-    const normalizedTarget = targetName.trim().toLowerCase()
+  const testId = await grid.getAttribute('data-testid')
+  const normalizedTarget = columnName.trim().toLowerCase()
+  const page = grid.page()
 
-    const resolveIndex = (columns: Array<{ name?: string }> | undefined) =>
-      columns?.findIndex((column) => column?.name?.trim().toLowerCase() === normalizedTarget) ?? -1
+  let headerIndex = -1
+  if (testId === 'table-data-grid') {
+    const tableDataState = await readWindowStore<{
+      tabs?: Record<string, { meta?: { columns?: Array<{ name?: string }> } }>
+    }>(page, '__tableDataStore__')
+    const columns = Object.values(tableDataState.tabs ?? {}).flatMap(
+      (tab) => tab?.meta?.columns ?? []
+    )
+    headerIndex = findColumnIndex(columns, normalizedTarget)
+  }
 
-    const readTableDataColumns = () => {
-      const store = (
-        window as unknown as {
-          __tableDataStore__?: {
-            getState?: () => {
-              tabs?: Record<string, { meta?: { columns?: Array<{ name?: string }> } }>
-            }
-          }
+  if (testId === 'result-grid') {
+    const queryState = await readWindowStore<{
+      tabs?: Record<
+        string,
+        {
+          activeResultIndex?: number
+          results?: Array<{ view?: { slot?: { columns?: Array<{ name?: string }> } } }>
         }
-      ).__tableDataStore__
-
-      const tabs = store?.getState?.().tabs ?? {}
-      return Object.values(tabs).flatMap((tab) => tab?.meta?.columns ?? [])
-    }
-
-    const readQueryColumns = () => {
-      const store = (
-        window as unknown as {
-          __queryStore__?: {
-            getState?: () => {
-              tabs?: Record<
-                string,
-                {
-                  activeResultIndex?: number
-                  results?: Array<{ view?: { slot?: { columns?: Array<{ name?: string }> } } }>
-                }
-              >
-            }
-          }
-        }
-      ).__queryStore__
-
-      const tabs = store?.getState?.().tabs ?? {}
-      return Object.values(tabs).flatMap((tab) => {
-        const activeResultIndex = tab?.activeResultIndex ?? 0
-        return tab?.results?.[activeResultIndex]?.view?.slot?.columns ?? []
-      })
-    }
-
-    if (testId === 'table-data-grid') {
-      return resolveIndex(readTableDataColumns())
-    }
-
-    if (testId === 'result-grid') {
-      return resolveIndex(readQueryColumns())
-    }
-
-    return -1
-  }, columnName)
+      >
+    }>(page, '__queryStore__')
+    const columns = Object.values(queryState.tabs ?? {}).flatMap((tab) => {
+      const activeResultIndex = tab?.activeResultIndex ?? 0
+      return tab?.results?.[activeResultIndex]?.view?.slot?.columns ?? []
+    })
+    headerIndex = findColumnIndex(columns, normalizedTarget)
+  }
 
   if (headerIndex >= 0) return headerIndex
   throw new Error(`Column "${columnName}" not found in Glide grid metadata`)
+}
+
+interface GridPointBox {
+  x: number
+  y: number
+  width: number
+  height: number
+  boxTopOffset: number
+}
+
+function makeGridPointHandle(grid: Locator, boxSpec: GridPointBox): GridPointHandle {
+  return {
+    click: () => grid.click({ position: { x: boxSpec.x, y: boxSpec.y }, force: true }),
+    dblClick: () =>
+      grid.click({ position: { x: boxSpec.x, y: boxSpec.y }, force: true, clickCount: 2 }),
+    boundingBox: async () => {
+      const box = await grid.boundingBox()
+      if (!box) throw new Error('Glide grid is not visible')
+      return {
+        x: box.x + boxSpec.x - boxSpec.width / 2,
+        y: box.y + boxSpec.boxTopOffset,
+        width: boxSpec.width,
+        height: boxSpec.height,
+      }
+    },
+    locator: (selector: string) => grid.locator(selector),
+    getByTestId: (testId: string) => grid.getByTestId(testId),
+    getByRole: (role, options) => grid.getByRole(role, options),
+    toContainTextTarget: grid,
+  }
 }
 
 export async function getGridCellByColumnName(
@@ -161,32 +611,17 @@ export async function getGridCellByColumnName(
 ): Promise<GridPointHandle> {
   const targetColIdx = await getColumnIndexByName(grid, columnName)
   const geometry = await getGlideGridGeometryFromLocator(grid)
-  const width = geometry.columnWidths?.[targetColIdx] ?? 150
-  const x = getColumnStartOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
-  const y =
-    geometry.headerHeight -
-    geometry.scrollTop +
-    rowIndex * geometry.rowHeight +
-    geometry.rowHeight / 2
+  const width = geometry.columnWidths?.[targetColIdx] ?? DEFAULT_COLUMN_WIDTH_PX
+  const x = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
+  const y = rowCenterY(geometry, rowIndex)
 
-  return {
-    click: () => grid.click({ position: { x, y }, force: true }),
-    dblClick: () => grid.click({ position: { x, y }, force: true, clickCount: 2 }),
-    boundingBox: async () => {
-      const box = await grid.boundingBox()
-      if (!box) throw new Error('Glide grid is not visible')
-      return {
-        x: box.x + x - width / 2,
-        y: box.y + y - geometry.rowHeight / 2,
-        width,
-        height: geometry.rowHeight,
-      }
-    },
-    locator: (selector: string) => grid.locator(selector),
-    getByTestId: (testId: string) => grid.getByTestId(testId),
-    getByRole: (role, options) => grid.getByRole(role, options),
-    toContainTextTarget: grid,
-  }
+  return makeGridPointHandle(grid, {
+    x: x,
+    y: y,
+    width: width,
+    height: geometry.rowHeight,
+    boxTopOffset: y - geometry.rowHeight / 2,
+  })
 }
 
 export async function getGridHeaderCellByColumnName(
@@ -195,71 +630,17 @@ export async function getGridHeaderCellByColumnName(
 ): Promise<GridPointHandle> {
   const targetColIdx = await getColumnIndexByName(grid, columnName)
   const geometry = await getGlideGridGeometryFromLocator(grid)
-  const width = geometry.columnWidths?.[targetColIdx] ?? 150
-  const x = getColumnStartOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
+  const width = geometry.columnWidths?.[targetColIdx] ?? DEFAULT_COLUMN_WIDTH_PX
+  const x = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
   const y = geometry.headerHeight / 2
 
-  return {
-    click: () => grid.click({ position: { x, y }, force: true }),
-    dblClick: () => grid.click({ position: { x, y }, force: true, clickCount: 2 }),
-    boundingBox: async () => {
-      const box = await grid.boundingBox()
-      if (!box) throw new Error('Glide grid is not visible')
-      return {
-        x: box.x + x - width / 2,
-        y: box.y,
-        width,
-        height: geometry.headerHeight,
-      }
-    },
-    locator: (selector: string) => grid.locator(selector),
-    getByTestId: (testId: string) => grid.getByTestId(testId),
-    getByRole: (role, options) => grid.getByRole(role, options),
-    toContainTextTarget: grid,
-  }
-}
-
-async function getGlideGridGeometryFromLocator(grid: Locator): Promise<GlideGridGeometry> {
-  const scrollOffsets = await readGridScrollOffsets(grid)
-  const layout = await grid.evaluate((element) => {
-    const host = element as HTMLElement
-    const computedStyle = getComputedStyle(document.documentElement)
-    const parsedColumnWidths = JSON.parse(host.dataset.glideColumnWidth ?? '[]') as unknown
-    const columnWidths = Array.isArray(parsedColumnWidths)
-      ? parsedColumnWidths.filter(
-          (value): value is number =>
-            typeof value === 'number' && Number.isFinite(value) && value > 0
-        )
-      : []
-    const rowMarkerWidth = Number.parseFloat(host.dataset.rowMarkerWidth ?? '0') || 0
-    const box = host.getBoundingClientRect()
-
-    return {
-      width: box.width,
-      height: box.height,
-      rowMarkerWidth,
-      headerHeight:
-        Number.parseFloat(computedStyle.getPropertyValue('--spacing-grid-header').trim()) || 32,
-      rowHeight:
-        Number.parseFloat(computedStyle.getPropertyValue('--spacing-grid-row').trim()) || 32,
-      columnWidths,
-      boundingBox: {
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
-      },
-    }
+  return makeGridPointHandle(grid, {
+    x: x,
+    y: y,
+    width: width,
+    height: geometry.headerHeight,
+    boxTopOffset: 0,
   })
-  return { ...layout, ...scrollOffsets }
-}
-
-function getColumnStartOffset(geometry: GlideGridGeometry, columnIndex: number): number {
-  let offset = geometry.rowMarkerWidth
-  for (let index = 0; index < columnIndex; index += 1) {
-    offset += geometry.columnWidths[index] ?? 150
-  }
-  return offset
 }
 
 export async function waitForGlideGrid(page: Page, testId: string) {
@@ -275,56 +656,77 @@ export async function waitForResultGrid(page: Page) {
 
 export async function clickResultGridHeader(page: Page, columnIndex: number) {
   const geometry = await getGlideGridGeometry(page, 'result-grid')
-  await clickGlideHeader(page, 'result-grid', columnIndex, geometry)
+  await clickGlideHeader(page, { testId: 'result-grid', colIdx: columnIndex, geometry: geometry })
 }
 
 export async function clickResultGridCell(page: Page, columnIndex: number, rowIndex: number) {
   const geometry = await getGlideGridGeometry(page, 'result-grid')
-  await clickGlideCell(page, 'result-grid', columnIndex, rowIndex, geometry)
+  await clickGlideCell(page, {
+    testId: 'result-grid',
+    colIdx: columnIndex,
+    rowIdx: rowIndex,
+    geometry: geometry,
+  })
 }
 
 export async function activateResultGridCell(page: Page, columnIndex: number, rowIndex: number) {
   const geometry = await getGlideGridGeometry(page, 'result-grid')
-  await dblClickGlideCell(page, 'result-grid', columnIndex, rowIndex, geometry)
+  await dblClickGlideCell(page, {
+    testId: 'result-grid',
+    colIdx: columnIndex,
+    rowIdx: rowIndex,
+    geometry: geometry,
+  })
 }
 
 export async function waitForTableDataGrid(page: Page) {
   return waitForGlideGrid(page, 'table-data-grid')
 }
 
-export async function clickTableDataCell(
-  page: Page,
-  colIdx: number,
-  rowIdx: number,
+export interface TableDataCellTarget {
+  colIdx: number
+  rowIdx: number
   geometry?: GlideGridGeometry
-) {
-  const resolvedGeometry = geometry ?? (await getGlideGridGeometry(page, 'table-data-grid'))
-  await clickGlideCell(page, 'table-data-grid', colIdx, rowIdx, resolvedGeometry)
 }
 
-export async function activateTableDataEditor(
-  page: Page,
-  colIdx: number,
-  rowIdx: number,
-  geometry?: GlideGridGeometry
-) {
-  const resolvedGeometry = geometry ?? (await getGlideGridGeometry(page, 'table-data-grid'))
-  await dblClickGlideCell(page, 'table-data-grid', colIdx, rowIdx, resolvedGeometry)
+export async function clickTableDataCell(page: Page, target: TableDataCellTarget) {
+  const resolvedGeometry = target.geometry ?? (await getGlideGridGeometry(page, 'table-data-grid'))
+  await clickGlideCell(page, {
+    testId: 'table-data-grid',
+    colIdx: target.colIdx,
+    rowIdx: target.rowIdx,
+    geometry: resolvedGeometry,
+  })
 }
 
-export async function clickFkEllipsis(
-  page: Page,
-  colIdx: number,
-  rowIdx: number,
-  geometry?: GlideGridGeometry
-) {
-  const resolvedGeometry = geometry ?? (await getGlideGridGeometry(page, 'table-data-grid'))
-  await clickGlideFkEllipsis(page, 'table-data-grid', colIdx, rowIdx, resolvedGeometry)
+export async function activateTableDataEditor(page: Page, target: TableDataCellTarget) {
+  const resolvedGeometry = target.geometry ?? (await getGlideGridGeometry(page, 'table-data-grid'))
+  await dblClickGlideCell(page, {
+    testId: 'table-data-grid',
+    colIdx: target.colIdx,
+    rowIdx: target.rowIdx,
+    geometry: resolvedGeometry,
+  })
+}
+
+export async function clickFkEllipsis(page: Page, target: TableDataCellTarget) {
+  const resolvedGeometry = target.geometry ?? (await getGlideGridGeometry(page, 'table-data-grid'))
+  await clickGlideFkEllipsis(page, {
+    testId: 'table-data-grid',
+    colIdx: target.colIdx,
+    rowIdx: target.rowIdx,
+    geometry: resolvedGeometry,
+  })
 }
 
 export async function clickFkLookupGridRow(page: Page, rowIndex: number) {
   const geometry = await getGlideGridGeometry(page, 'fk-lookup-grid')
-  await clickGlideCell(page, 'fk-lookup-grid', 0, rowIndex, geometry)
+  await clickGlideCell(page, {
+    testId: 'fk-lookup-grid',
+    colIdx: 0,
+    rowIdx: rowIndex,
+    geometry: geometry,
+  })
 }
 
 export interface SavedConnectionsFixture {
@@ -332,20 +734,13 @@ export interface SavedConnectionsFixture {
   connectionGroups: unknown[]
 }
 
-/** Replace the saved profiles through the fixture registry, then reload them into the app. */
 export async function overrideSavedConnections(page: Page, fixture: SavedConnectionsFixture) {
-  await page.evaluate(async (data) => {
-    const target = window as unknown as Record<string, unknown>
-    const registry = target.__PLAYWRIGHT_FIXTURE_REGISTRY__ as {
-      overrideStaticFixture: (name: string, value: unknown) => void
-    }
-    registry.overrideStaticFixture('savedConnections', data.savedConnections)
-    registry.overrideStaticFixture('connectionGroups', data.connectionGroups)
-    const connectionStore = target.__connectionStore__ as {
-      getState: () => { fetchSavedConnections: () => Promise<void> }
-    }
-    await connectionStore.getState().fetchSavedConnections()
-  }, fixture)
+  await overrideStaticFixture(page, 'savedConnections', fixture.savedConnections)
+  await overrideStaticFixture(page, 'connectionGroups', fixture.connectionGroups)
+  await callWindowStore(page, {
+    storeName: '__connectionStore__',
+    action: 'fetchSavedConnections',
+  })
 }
 
 export async function openConnectionsPage(page: Page) {
@@ -366,16 +761,17 @@ export async function openSampleProfile(page: Page) {
 }
 
 export async function dismissAllToasts(page: Page) {
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__toastStore__ as {
-      getState: () => {
-        toasts: Array<{ id: string }>
-        dismiss: (id: string) => void
-      }
-    }
-    const { toasts, dismiss } = store.getState()
-    toasts.forEach(({ id }) => dismiss(id))
-  })
+  const { toasts } = await readWindowStore<{ toasts: Array<{ id: string }> }>(
+    page,
+    '__toastStore__'
+  )
+  for (const toast of toasts) {
+    await callWindowStore(page, {
+      storeName: '__toastStore__',
+      action: 'dismiss',
+      args: [toast.id],
+    })
+  }
 }
 
 export async function connectToSample(

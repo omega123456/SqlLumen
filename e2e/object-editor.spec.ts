@@ -3,14 +3,16 @@ import {
   activeGroupRailItem,
   activeWorkspaceTabMembers,
   APP_READY_MS,
+  callWindowStore,
   connectToSample,
   dismissAllToasts,
+  openWorkspaceTab,
+  readWindowStore,
+  SAMPLE_DATABASE,
+  SAMPLE_SESSION_ID,
   waitForApp,
 } from './helpers'
-
-function activePanel(page: Page) {
-  return page.locator('[data-testid="workspace-panel"][data-active="true"]')
-}
+import { activePanel } from './query-editor-helpers'
 
 /**
  * Expand the object browser tree: ecommerce_db → given category.
@@ -44,7 +46,7 @@ async function openObjectEditorTab(
     databaseName?: string
   }
 ) {
-  const { objectName, objectType, mode, databaseName = 'ecommerce_db' } = opts
+  const { objectName, objectType, mode, databaseName = SAMPLE_DATABASE } = opts
   const typeLabels: Record<string, string> = {
     procedure: 'Stored Procedure',
     function: 'Function',
@@ -55,23 +57,15 @@ async function openObjectEditorTab(
   const typeLabel = typeLabels[objectType] ?? objectType
   const label = mode === 'create' ? `New ${typeLabel}` : `${typeLabel}: ${objectName}`
 
-  await page.evaluate(
-    ({ objectName, objectType, mode, databaseName, label }) => {
-      const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => { openTab: (tab: Record<string, unknown>) => void }
-      }
-      store.getState().openTab({
-        type: 'object-editor',
-        label,
-        connectionId: 'session-playwright-1',
-        databaseName,
-        objectName,
-        objectType,
-        mode,
-      })
-    },
-    { objectName, objectType, mode, databaseName, label }
-  )
+  await openWorkspaceTab(page, {
+    type: 'object-editor',
+    label: label,
+    connectionId: SAMPLE_SESSION_ID,
+    databaseName: databaseName,
+    objectName: objectName,
+    objectType: objectType,
+    mode: mode,
+  })
 
   await expect(page.getByTestId('object-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
 }
@@ -242,36 +236,24 @@ test.describe('Object Editor', () => {
     })
 
     // Modify content to make the tab dirty — set content via the object editor store
-    await page.evaluate(() => {
-      const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => {
-          activeTabByConnection: Record<string, string | null>
-          tabsByConnection: Record<string, { id: string; type: string }[]>
-        }
-      }
-      const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-      const objEditorTab = activeTabs.find((t) => t.type === 'object-editor')
-      if (!objEditorTab) throw new Error('No object editor tab found')
+    const workspace = await readWindowStore<{
+      tabsByConnection: Record<string, Array<{ id: string; type: string }>>
+    }>(page, '__workspaceStore__')
+    const activeTabs = workspace.tabsByConnection[SAMPLE_SESSION_ID] ?? []
+    const objEditorTab = activeTabs.find((tab) => tab.type === 'object-editor')
+    if (!objEditorTab) throw new Error('No object editor tab found')
 
-      const objStore = (window as unknown as Record<string, unknown>).__objectEditorStore__ as {
-        getState: () => { setContent: (id: string, c: string) => void }
-      }
-      objStore.getState().setContent(objEditorTab.id, '-- modified content')
+    await callWindowStore(page, {
+      storeName: '__objectEditorStore__',
+      action: 'setContent',
+      args: [objEditorTab.id, '-- modified content'],
     })
 
     // Close the tab via the workspace store (triggers dirty guard)
-    await page.evaluate(() => {
-      const wsStore = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-        getState: () => {
-          tabsByConnection: Record<string, { id: string; type: string }[]>
-          closeTab: (connectionId: string, tabId: string) => void
-        }
-      }
-      const activeTabs = wsStore.getState().tabsByConnection['session-playwright-1'] ?? []
-      const objEditorTab = activeTabs.find((t) => t.type === 'object-editor')
-      if (objEditorTab) {
-        wsStore.getState().closeTab('session-playwright-1', objEditorTab.id)
-      }
+    await callWindowStore(page, {
+      storeName: '__workspaceStore__',
+      action: 'closeTab',
+      args: [SAMPLE_SESSION_ID, objEditorTab.id],
     })
 
     // Verify unsaved changes dialog appears

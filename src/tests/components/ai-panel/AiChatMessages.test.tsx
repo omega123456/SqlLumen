@@ -1,40 +1,30 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiChatMessages } from '../../../components/ai-panel/AiChatMessages'
 import { useAiStore } from '../../../stores/ai-store'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 
 /** Convenience: panel-open tab state for AiChatMessages tests. */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
 }
 
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   vi.clearAllMocks()
 
-  useSettingsStore.setState({
-    settings: {
-      ...SETTINGS_DEFAULTS,
+  resetSettingsStore(
+    settingsWith({
       'ai.enabled': 'true',
       'ai.endpoint': 'http://localhost:11434',
       'ai.model': 'llama3',
-    },
-    pendingChanges: {},
-    isDirty: false,
-    isLoading: false,
-    activeSection: 'ai',
-  })
+    })
+  )
 
   useAiStore.setState({ tabs: { 'tab-1': emptyTabState() } })
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
 })
 
 describe('AiChatMessages', () => {

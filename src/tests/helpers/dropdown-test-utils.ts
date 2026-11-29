@@ -1,5 +1,5 @@
 import { expect } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 export function isDropdownOpen(trigger: HTMLElement): boolean {
   return trigger.getAttribute('aria-expanded') === 'true'
@@ -11,12 +11,16 @@ export function openDropdown(trigger: HTMLElement): void {
 }
 
 export async function openListbox(triggerTestId: string): Promise<HTMLElement> {
-  const trigger = screen.getByTestId(triggerTestId)
+  let listbox: HTMLElement | null = null
   await waitFor(() => {
+    const trigger = screen.getByTestId(triggerTestId)
     openDropdown(trigger)
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    const listboxId = trigger.getAttribute('aria-controls')
+    listbox = listboxId ? document.getElementById(listboxId) : null
+    expect(listbox).not.toBeNull()
   })
-  return trigger
+  return listbox!
 }
 
 export async function pickDropdownOption(
@@ -29,6 +33,22 @@ export async function pickDropdownOption(
   await waitFor(() => {
     openDropdown(trigger)
     fireEvent.click(screen.getByTestId(optionTestId))
+  })
+  await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
+}
+
+export async function pickDropdownOptionByName(
+  triggerTestId: string,
+  name: RegExp | string
+): Promise<void> {
+  const trigger = screen.getByTestId(triggerTestId)
+  // jsdom drops Dropdown focus across awaits, so open and click inside one waitFor tick.
+  await waitFor(() => {
+    openDropdown(trigger)
+    const listboxId = trigger.getAttribute('aria-controls')
+    const listbox = listboxId ? document.getElementById(listboxId) : null
+    expect(listbox).not.toBeNull()
+    fireEvent.click(within(listbox!).getByRole('option', { name: name }))
   })
   await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
 }

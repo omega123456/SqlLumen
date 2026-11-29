@@ -1,26 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { APP_READY_MS, connectToSample, waitForApp } from './helpers'
+import { APP_READY_MS, openTableDesignerTab, waitForApp } from './helpers'
 
-async function openTableDesignerTab(page: Page) {
-  await connectToSample(page)
-
-  await page.evaluate(() => {
-    const store = (window as unknown as Record<string, unknown>).__workspaceStore__ as {
-      getState: () => { openTab: (tab: Record<string, unknown>) => void }
-    }
-
-    store.getState().openTab({
-      type: 'table-designer',
-      label: 'users',
-      connectionId: 'session-playwright-1',
-      mode: 'alter',
-      databaseName: 'ecommerce_db',
-      objectName: 'users',
-    })
-  })
-
-  await expect(page.getByTestId('table-designer-tab')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('column-editor')).toBeVisible({ timeout: APP_READY_MS })
+async function openUsersTableDesigner(page: Page) {
+  await openTableDesignerTab(page)
   await expect(page.getByTestId('column-type-4')).toBeVisible({ timeout: APP_READY_MS })
 }
 
@@ -29,7 +11,7 @@ test('table designer type dropdown opens upward when the bottom row lacks space 
 }) => {
   await page.setViewportSize({ width: 1280, height: 520 })
   await waitForApp(page)
-  await openTableDesignerTab(page)
+  await openUsersTableDesigner(page)
 
   const scroller = page.getByTestId('column-editor-scroller')
   await expect(scroller).toBeVisible({ timeout: APP_READY_MS })
@@ -76,7 +58,7 @@ test('clicking a type option selects it instead of passing the click to the row'
   page,
 }) => {
   await waitForApp(page)
-  await openTableDesignerTab(page)
+  await openUsersTableDesigner(page)
 
   const trigger = page.getByTestId('column-type-1')
   await trigger.click()

@@ -4,7 +4,7 @@ import { ResultSubTabs } from '../../../components/query-editor/ResultSubTabs'
 import { useQueryStore } from '../../../stores/query-store'
 import type { ResultPatch, SingleResultState } from '../../../stores/query-store'
 import { resultWith } from '../../helpers/query-store-fixtures'
-import { makeTabState, withRows } from '../../helpers/query-test-utils'
+import { ID_INT_COLUMNS, makeTabState, withRows } from '../../helpers/query-test-utils'
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
@@ -32,7 +32,7 @@ describe('ResultSubTabs', () => {
       tabs: {
         'tab-1': makeTabState({
           status: 'success',
-          view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+          view: { slot: { columns: ID_INT_COLUMNS } },
         }),
       },
     })
@@ -49,7 +49,7 @@ describe('ResultSubTabs', () => {
             makeResult({
               resultStatus: 'success',
               ...withRows([[1]]),
-              view: { slot: { columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 } },
+              view: { slot: { columns: ID_INT_COLUMNS, totalRows: 1 } },
             }),
             makeResult({
               resultStatus: 'success',
@@ -277,7 +277,7 @@ describe('ResultSubTabs', () => {
           results: [
             makeResult({
               resultStatus: 'success',
-              view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+              view: { slot: { columns: ID_INT_COLUMNS } },
             }),
             makeResult({ resultStatus: 'error', errorMessage: 'bad SQL' }),
           ],
@@ -304,7 +304,7 @@ describe('ResultSubTabs', () => {
             }),
             makeResult({
               resultStatus: 'success',
-              view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+              view: { slot: { columns: ID_INT_COLUMNS } },
             }),
           ],
           activeResultIndex: 0,
@@ -326,11 +326,11 @@ describe('ResultSubTabs', () => {
               resultStatus: 'success',
               truncated: true,
               rowCeiling: 100000,
-              view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+              view: { slot: { columns: ID_INT_COLUMNS } },
             }),
             makeResult({
               resultStatus: 'success',
-              view: { slot: { columns: [{ name: 'id', dataType: 'INT' }] } },
+              view: { slot: { columns: ID_INT_COLUMNS } },
             }),
           ],
           activeResultIndex: 0,

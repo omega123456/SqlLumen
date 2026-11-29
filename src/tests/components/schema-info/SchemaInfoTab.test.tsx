@@ -6,18 +6,10 @@ import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { ipc } from '../../ipc-mock'
 import type { SchemaInfoTab as SchemaInfoTabType, SchemaInfoResponse } from '../../../types/schema'
+import { schemaInfoTab, schemaInfoTabInput } from '../../helpers/workspace-tab-fixtures'
 
 function makeTab(overrides: Partial<SchemaInfoTabType> = {}): SchemaInfoTabType {
-  return {
-    id: 'tab-1',
-    type: 'schema-info',
-    label: 'users',
-    connectionId: 'conn-1',
-    databaseName: 'mydb',
-    objectName: 'users',
-    objectType: 'table',
-    ...overrides,
-  }
+  return schemaInfoTab('tab-1', { databaseName: 'mydb', ...overrides })
 }
 
 function makeSchemaInfoResponse(overrides: Partial<SchemaInfoResponse> = {}): SchemaInfoResponse {
@@ -184,14 +176,7 @@ describe('SchemaInfoTab', () => {
     const user = userEvent.setup()
     ipc.override('get_schema_info', () => makeSchemaInfoResponse())
 
-    useWorkspaceStore.getState().openTab({
-      type: 'schema-info',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    useWorkspaceStore.getState().openTab(schemaInfoTabInput({ databaseName: 'mydb' }))
     const tab = useWorkspaceStore.getState().tabsByConnection['conn-1'][0] as SchemaInfoTabType
 
     const { rerender } = render(<SchemaInfoTab tab={tab} />)
@@ -242,14 +227,7 @@ describe('SchemaInfoTab', () => {
     ipc.override('get_schema_info', () => makeSchemaInfoResponse())
 
     // Set up the tab in the workspace store to track sub-tab changes
-    useWorkspaceStore.getState().openTab({
-      type: 'schema-info',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    useWorkspaceStore.getState().openTab(schemaInfoTabInput({ databaseName: 'mydb' }))
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
     const tab = tabs[0] as SchemaInfoTabType

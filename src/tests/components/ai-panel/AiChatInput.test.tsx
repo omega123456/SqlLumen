@@ -1,45 +1,36 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiChatInput } from '../../../components/ai-panel/AiChatInput'
 import { useAiStore } from '../../../stores/ai-store'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
+import { useSettingsStore } from '../../../stores/settings-store'
 import * as slashCommandsModule from '../../../lib/slash-commands'
 import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-activity-events'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { ipc } from '../../ipc-mock'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 
 /** Convenience: panel-open tab state for AiChatInput tests. */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
 }
 
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   vi.clearAllMocks()
 
-  useSettingsStore.setState({
-    settings: {
-      ...SETTINGS_DEFAULTS,
+  resetSettingsStore(
+    settingsWith({
       'ai.enabled': 'true',
       'ai.endpoint': 'http://localhost:11434',
       'ai.model': 'llama3',
-    },
-    pendingChanges: {},
-    isDirty: false,
-    isLoading: false,
-    activeSection: 'ai',
-  })
+    })
+  )
 
   useAiStore.setState({ tabs: { 'tab-1': emptyTabState() } })
   useConnectionStore.setState({ activeConnections: {} })
-})
-
-afterEach(() => {
-  consoleSpy.mockRestore()
 })
 
 describe('AiChatInput', () => {
@@ -206,11 +197,7 @@ describe('AiChatInput', () => {
   })
 
   it('shows disabled placeholder when AI is not enabled', () => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'false' },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'false' }))
 
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
     const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement
@@ -218,11 +205,7 @@ describe('AiChatInput', () => {
   })
 
   it('shows configure placeholder when endpoint/model missing', () => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true', 'ai.endpoint': '', 'ai.model': '' },
-      pendingChanges: {},
-      isDirty: false,
-    })
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '', 'ai.model': '' }))
 
     render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
     const textarea = screen.getByTestId('ai-chat-textarea') as HTMLTextAreaElement

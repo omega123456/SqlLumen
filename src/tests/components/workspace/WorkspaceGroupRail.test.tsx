@@ -10,51 +10,30 @@ import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import type { WorkspaceTabStackGroup } from '../../../lib/workspace-tab-stacks'
 import type { WorkspaceTab } from '../../../types/schema'
+import {
+  designerTab,
+  historyTab,
+  objectEditorTab,
+  processListTab,
+  queryTab,
+  schemaInfoTab,
+  tableTab,
+} from '../../helpers/workspace-tab-fixtures'
 
-function queryTab(id: string): WorkspaceTab {
-  return { id, type: 'query-editor', label: id, connectionId: 'conn-1' } as WorkspaceTab
+function namedTableTab(id: string): WorkspaceTab {
+  return tableTab(id, { label: id, databaseName: 'mydb', objectName: id })
 }
 
-function tableTab(id: string): WorkspaceTab {
-  return {
-    id,
-    type: 'table-data',
-    label: id,
-    connectionId: 'conn-1',
-    databaseName: 'mydb',
-    objectName: id,
-    objectType: 'table',
-  } as WorkspaceTab
-}
-
-function schemaTab(id: string): WorkspaceTab {
-  return {
-    id,
-    type: 'schema-info',
-    label: id,
-    connectionId: 'conn-1',
-    databaseName: 'mydb',
-    objectName: id,
-    objectType: 'table',
-  } as WorkspaceTab
+function namedSchemaTab(id: string): WorkspaceTab {
+  return schemaInfoTab(id, { label: id, databaseName: 'mydb', objectName: id })
 }
 
 const QUERIES: WorkspaceTabStackGroup = { key: 'queries', tabs: [queryTab('q1'), queryTab('q2')] }
-const TABLES: WorkspaceTabStackGroup = { key: 'tables', tabs: [tableTab('t1')] }
-const SCHEMA: WorkspaceTabStackGroup = { key: 'schema', tabs: [schemaTab('s1')] }
+const TABLES: WorkspaceTabStackGroup = { key: 'tables', tabs: [namedTableTab('t1')] }
+const SCHEMA: WorkspaceTabStackGroup = { key: 'schema', tabs: [namedSchemaTab('s1')] }
 
-const HISTORY = {
-  id: 'h1',
-  type: 'history',
-  label: 'History',
-  connectionId: 'conn-1',
-} as WorkspaceTab
-const PROCESSLIST = {
-  id: 'p1',
-  type: 'processlist',
-  label: 'Process list',
-  connectionId: 'conn-1',
-} as WorkspaceTab
+const HISTORY = historyTab('h1')
+const PROCESSLIST = processListTab('p1')
 
 const item = (key: string) => screen.getByTestId(`workspace-group-rail-item-${key}`)
 const pinned = (type: string) => screen.getByTestId(`workspace-pinned-tab-${type}`)
@@ -249,26 +228,10 @@ describe('WorkspaceGroupRail', () => {
   })
 
   it('shows a dirty dot for groups with unsaved designer or editor changes', () => {
-    const designerTab = {
-      id: 'd1',
-      type: 'table-designer',
-      label: 'users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'users',
-      mode: 'alter',
-    } as WorkspaceTab
-    const editorTab = {
-      id: 'o1',
-      type: 'object-editor',
-      label: 'v_users',
-      connectionId: 'conn-1',
-      databaseName: 'mydb',
-      objectName: 'v_users',
-      objectType: 'view',
-      mode: 'alter',
-    } as WorkspaceTab
-    const cleanEditorTab = { ...editorTab, id: 'o2' } as WorkspaceTab
+    const usersDesignerTab = designerTab('d1', { databaseName: 'mydb' })
+    const viewEditorOverrides = { label: 'v_users', databaseName: 'mydb', objectName: 'v_users' }
+    const editorTab = objectEditorTab('o1', viewEditorOverrides)
+    const cleanEditorTab = objectEditorTab('o2', viewEditorOverrides)
     useTableDesignerStore.setState({
       tabs: { d1: { isDirty: true } } as unknown as ReturnType<
         typeof useTableDesignerStore.getState
@@ -284,7 +247,7 @@ describe('WorkspaceGroupRail', () => {
     const { rerender } = render(
       <WorkspaceGroupRail
         stackGroups={[
-          { key: 'designers', tabs: [designerTab] },
+          { key: 'designers', tabs: [usersDesignerTab] },
           { key: 'objects', tabs: [editorTab] },
           QUERIES,
         ]}

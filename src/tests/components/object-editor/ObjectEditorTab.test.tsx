@@ -7,19 +7,16 @@ import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { ipc } from '../../ipc-mock'
 import type { ObjectEditorTab as ObjectEditorTabType } from '../../../types/schema'
+import { objectEditorTab, objectEditorTabInput } from '../../helpers/workspace-tab-fixtures'
 
 function makeTab(overrides: Partial<ObjectEditorTabType> = {}): ObjectEditorTabType {
-  return {
-    id: 'tab-1',
-    type: 'object-editor',
+  return objectEditorTab('tab-1', {
     label: 'Stored Procedure: my_proc',
-    connectionId: 'conn-1',
     databaseName: 'app_db',
     objectName: 'my_proc',
     objectType: 'procedure',
-    mode: 'alter',
     ...overrides,
-  }
+  })
 }
 
 beforeEach(() => {
@@ -246,15 +243,15 @@ describe('ObjectEditorTab', () => {
     }))
 
     // Set up workspace store with the tab
-    useWorkspaceStore.getState().openTab({
-      type: 'object-editor',
-      label: 'New Stored Procedure',
-      connectionId: 'conn-1',
-      databaseName: 'app_db',
-      objectName: 'new_procedure',
-      objectType: 'procedure',
-      mode: 'create',
-    })
+    useWorkspaceStore.getState().openTab(
+      objectEditorTabInput({
+        label: 'New Stored Procedure',
+        databaseName: 'app_db',
+        objectName: 'new_procedure',
+        objectType: 'procedure',
+        mode: 'create',
+      })
+    )
 
     const workspaceTab = useWorkspaceStore.getState().tabsByConnection[
       'conn-1'
