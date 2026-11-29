@@ -6,8 +6,9 @@ import { useToastStore, _resetToastTimeoutsForTests } from '../../stores/toast-s
 import type { ProcessRow, KillResult } from '../../lib/processlist-commands'
 import { isIdleProcessRow } from '../../lib/processlist-filter'
 import { resetProcessListConnection } from '../../stores/processlist-store/processlist-reducers'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
-const CONN = 'conn-1'
+const CONN = TEST_CONNECTION_ID
 
 const SESSION = 'session-1'
 
@@ -25,21 +26,7 @@ function makeRows(count: number): ProcessRow[] {
 }
 
 function resetStore() {
-  useProcessListStore.setState({
-    rowsByConnection: {},
-    lastRefreshedAtByConnection: {},
-    selectedIdsByConnection: {},
-    refreshIntervalMsByConnection: {},
-    excludeIdleConnectionsByConnection: {},
-    isConfirmDialogOpenByConnection: {},
-    isSummaryDialogOpenByConnection: {},
-    sortColumnByConnection: {},
-    lastErrorToastAtByConnection: {},
-    fetchErrorByConnection: {},
-    isFetchingByConnection: {},
-    fetchGenerationByConnection: {},
-    hasFetchedByConnection: {},
-  })
+  useProcessListStore.setState(useProcessListStore.getInitialState(), true)
   useToastStore.setState({ toasts: [] })
   useHistoryStore.getState().reset()
   _resetToastTimeoutsForTests()
@@ -233,13 +220,13 @@ describe('processlist-store', () => {
         selectedIdsByConnection: { [CONN]: new Set([1, 2]) },
       })
 
-      const res = await useProcessListStore.getState().killSelectedProcesses(CONN, SESSION)
-      expect(res).toEqual(results)
+      const killResult = await useProcessListStore.getState().killSelectedProcesses(CONN, SESSION)
+      expect(killResult).toEqual(results)
     })
 
     it('returns empty array when no selection', async () => {
-      const res = await useProcessListStore.getState().killSelectedProcesses(CONN, SESSION)
-      expect(res).toEqual([])
+      const killResult = await useProcessListStore.getState().killSelectedProcesses(CONN, SESSION)
+      expect(killResult).toEqual([])
     })
 
     it('refreshes loaded query history after killing', async () => {

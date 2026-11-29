@@ -12,11 +12,13 @@ import { makeNodeId, useSchemaStore } from '../../stores/schema-store'
 import { useTableDataStore } from '../../stores/table-data-store'
 import { useToastStore } from '../../stores/toast-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
-import type { ActiveConnection } from '../../types/connection'
 import type { WorkspaceTab } from '../../types/schema'
 import { expectToast, ipc } from '../ipc-mock'
+import { makeActiveConnection, makeSavedConnection } from '../helpers/connection-test-utils'
+import { connectionStateWith } from '../helpers/schema-tree-fixtures'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
-const CONNECTION_ID = 'conn-1'
+const CONNECTION_ID = TEST_CONNECTION_ID
 const DATABASE = 'app_db'
 
 /** Real store actions, captured before any test swaps them for mocks. */
@@ -74,7 +76,7 @@ describe('object-activation', () => {
     const loadDatabases = vi.fn(async () => {
       useSchemaStore.setState({
         connectionStates: {
-          [CONNECTION_ID]: {
+          [CONNECTION_ID]: connectionStateWith({
             nodes: {
               [databaseNodeId]: {
                 id: databaseNodeId,
@@ -87,13 +89,7 @@ describe('object-activation', () => {
                 objectName: DATABASE,
               },
             },
-            childIdsByParentId: { __root__: [databaseNodeId] },
-            expandedNodes: new Set(),
-            loadingNodes: new Set(),
-            selectedNodeId: null,
-            filterText: '',
-            loadGeneration: 0,
-          },
+          }),
         },
       })
     })
@@ -202,12 +198,12 @@ describe('object-activation', () => {
 
     useWorkspaceStore.setState({ openTab })
     useSchemaStore.setState({
-      loadDatabases,
-      loadChildren,
-      ensurePathExpanded,
-      selectNode,
+      loadDatabases: loadDatabases,
+      loadChildren: loadChildren,
+      ensurePathExpanded: ensurePathExpanded,
+      selectNode: selectNode,
       connectionStates: {
-        [CONNECTION_ID]: {
+        [CONNECTION_ID]: connectionStateWith({
           nodes: {
             [databaseNodeId]: {
               id: databaseNodeId,
@@ -241,17 +237,7 @@ describe('object-activation', () => {
               metadata: { databaseName: DATABASE },
             },
           },
-          childIdsByParentId: {
-            __root__: [databaseNodeId],
-            [databaseNodeId]: [categoryNodeId],
-            [categoryNodeId]: [objectNodeId],
-          },
-          expandedNodes: new Set(),
-          loadingNodes: new Set(),
-          selectedNodeId: null,
-          filterText: '',
-          loadGeneration: 0,
-        },
+        }),
       },
     })
 
@@ -420,7 +406,7 @@ describe('object-activation', () => {
         ...INITIAL_SCHEMA_STATE,
         revealRequest: null,
         connectionStates: {
-          [CONNECTION_ID]: {
+          [CONNECTION_ID]: connectionStateWith({
             nodes: {
               [databaseNodeId]: {
                 id: databaseNodeId,
@@ -454,28 +440,16 @@ describe('object-activation', () => {
                   }
                 : {}),
             },
-            childIdsByParentId: {
-              __root__: [databaseNodeId],
-              [databaseNodeId]: [categoryNodeId],
-              [categoryNodeId]: withObject ? [objectNodeId] : [],
-            },
-            expandedNodes: new Set(),
-            loadingNodes: new Set(),
-            selectedNodeId: null,
-            filterText: '',
-            loadGeneration: 0,
-          },
+          }),
         },
       })
       useConnectionStore.setState({
         activeConnections: {
-          [CONNECTION_ID]: {
+          [CONNECTION_ID]: makeActiveConnection({
             id: CONNECTION_ID,
-            profile: { id: 'profile-1', name: 'Local', defaultDatabase: null },
-            status: 'connected',
-            serverVersion: '8.0.35',
+            profile: makeSavedConnection({ id: 'profile-1', name: 'Local', defaultDatabase: null }),
             sessionDatabase: 'other_db',
-          } as unknown as ActiveConnection,
+          }),
         },
       })
       useToastStore.setState({ toasts: [] })

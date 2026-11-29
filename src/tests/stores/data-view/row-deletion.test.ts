@@ -83,7 +83,7 @@ describe('deleteResultRows', () => {
     const count = await useQueryStore.getState().deleteResultRows(activeQuerySurfaceRef('tab-del'))
 
     expect(count).toBe(2)
-    const calls = ipc.payloads('delete_table_row') as Array<Record<string, unknown>>
+    const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
     expect(calls).toHaveLength(2)
     expect(calls[0]).toMatchObject({
       database: 'testdb',
@@ -151,7 +151,7 @@ describe('deleteResultRows', () => {
 
     await useQueryStore.getState().deleteResultRows(activeQuerySurfaceRef('tab-del-cas'))
 
-    const calls = ipc.payloads('remove_result_rows') as Array<Record<string, unknown>>
+    const calls = ipc.payloads<Record<string, unknown>>('remove_result_rows')
     expect(calls.map((call) => call.baseViewVersion)).toEqual([1, 5])
     expect(flat('tab-del-cas').view.slot.viewVersion).toBe(6)
   })
@@ -372,7 +372,7 @@ describe('deleteResultRows', () => {
       .deleteResultRows(activeQuerySurfaceRef('tab-del-selected'))
 
     expect(count).toBe(1)
-    const calls = ipc.payloads('delete_table_row') as Array<Record<string, unknown>>
+    const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({ primaryKeyValues: { id: 2 } })
     expect(ipc.payloads('remove_result_rows')[0]).toMatchObject({ baseIndices: [1] })

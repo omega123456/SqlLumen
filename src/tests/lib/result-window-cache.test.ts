@@ -73,7 +73,7 @@ function loadedPositions(): number[] {
 }
 
 function windowCalls(): Array<Record<string, unknown>> {
-  return ipc.payloads('fetch_result_window') as Array<Record<string, unknown>>
+  return ipc.payloads<Record<string, unknown>>('fetch_result_window')
 }
 
 afterEach(() => {

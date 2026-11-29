@@ -1,0 +1,170 @@
+import { vi, type MockInstance } from 'vitest'
+import { EntityContextType, StmtContextType } from 'dt-sql-parser'
+import type { CommonEntityContext } from 'monaco-sql-languages'
+import * as SchemaMetadataCacheModule from '../../components/query-editor/schema-metadata-cache'
+import type { SchemaCache } from '../../components/query-editor/schema-metadata-cache'
+import type { CellEditorBaseProps } from '../../components/shared/grid-cell-editors'
+import { makeTableColumnMeta } from './column-meta-fixtures'
+
+const DEFAULT_MODEL_URI = 'inmemory://model/1'
+const DEFAULT_STATEMENT_END_INDEX = 100
+const DEFAULT_SCROLL_LINE_HEIGHT_PX = 20
+
+export const EMPTY_SCHEMA_CACHE: SchemaCache = {
+  status: 'empty',
+  databases: [],
+  tables: {},
+  views: {},
+  columns: {},
+  routines: {},
+  triggers: {},
+  foreignKeys: {},
+  indexes: {},
+}
+
+export function createFakeEditorScroll() {
+  return {
+    onDidScrollChange: vi.fn(() => ({ dispose: vi.fn() })),
+    getTopForLineNumber: vi.fn((line: number) => line * DEFAULT_SCROLL_LINE_HEIGHT_PX),
+    getScrollTop: vi.fn(() => 0),
+  }
+}
+
+export interface FakeMonacoModelOptions {
+  uri?: string
+  versionId?: number
+  selectedText?: string
+}
+
+export function makeFakeMonacoModel(text: string, options: FakeMonacoModelOptions = {}) {
+  const lines = text.split('\n')
+  const uriString = options.uri ?? DEFAULT_MODEL_URI
+  const versionId = options.versionId ?? 1
+  const selectedText = options.selectedText ?? ''
+
+  return {
+    uri: { toString: () => uriString },
+    getVersionId: () => versionId,
+    getValue: () => text,
+    getValueInRange: () => selectedText,
+    getLineCount: () => lines.length,
+    getLineContent: (lineNumber: number) => lines[lineNumber - 1] ?? '',
+    getLineLength: (lineNumber: number) => (lines[lineNumber - 1] ?? '').length,
+    getOffsetAt: (position: { lineNumber: number; column: number }) => {
+      let offset = 0
+      for (let lineIndex = 0; lineIndex < position.lineNumber - 1; lineIndex += 1) {
+        offset += lines[lineIndex].length + 1
+      }
+      return offset + position.column - 1
+    },
+    getWordUntilPosition: (position: { lineNumber: number; column: number }) => {
+      const line = lines[position.lineNumber - 1] ?? ''
+      const beforeCaret = line.substring(0, position.column - 1)
+      const match = beforeCaret.match(/(\w*)$/)
+      const word = match ? match[1] : ''
+      return {
+        word: word,
+        startColumn: position.column - word.length,
+        endColumn: position.column,
+      }
+    },
+  }
+}
+
+export function spyOnEmptySchemaCache() {
+  const getCacheSpy = vi
+    .spyOn(SchemaMetadataCacheModule, 'getCache')
+    .mockReturnValue(EMPTY_SCHEMA_CACHE)
+  const getPendingLoadSpy = vi
+    .spyOn(SchemaMetadataCacheModule, 'getPendingLoad')
+    .mockReturnValue(null)
+  const loadCacheSpy = vi.spyOn(SchemaMetadataCacheModule, 'loadCache').mockResolvedValue(undefined)
+  return {
+    getCache: getCacheSpy,
+    getPendingLoad: getPendingLoadSpy,
+    loadCache: loadCacheSpy,
+  }
+}
+
+type FunctionKeys<Target> = {
+  [Key in keyof Target]: Target[Key] extends (...args: never[]) => unknown ? Key : never
+}[keyof Target]
+
+export function spiedFn<Namespace extends object, Key extends FunctionKeys<Namespace>>(
+  namespace: Namespace,
+  exportName: Key
+): MockInstance {
+  return vi.mocked(namespace[exportName] as (...args: unknown[]) => unknown)
+}
+
+export interface ParsedEntityOptions {
+  text: string
+  entityContextType?: EntityContextType
+  aliasText?: string | null
+  isContainCaret?: boolean
+  stmtContextType?: StmtContextType
+}
+
+export function makeParsedEntity(options: ParsedEntityOptions): CommonEntityContext {
+  const entity: CommonEntityContext = {
+    entityContextType: options.entityContextType ?? EntityContextType.TABLE,
+    text: options.text,
+    position: {
+      startIndex: 0,
+      endIndex: options.text.length,
+      line: 1,
+      startColumn: 1,
+      endColumn: options.text.length + 1,
+      startTokenIndex: 0,
+      endTokenIndex: 0,
+    },
+    belongStmt: {
+      stmtContextType: options.stmtContextType ?? StmtContextType.SELECT_STMT,
+      position: {
+        startIndex: 0,
+        endIndex: DEFAULT_STATEMENT_END_INDEX,
+        startLine: 1,
+        endLine: 1,
+        startColumn: 1,
+        endColumn: DEFAULT_STATEMENT_END_INDEX,
+        startTokenIndex: 0,
+        endTokenIndex: 0,
+      },
+      rootStmt: null,
+      parentStmt: null,
+      isContainCaret: options.isContainCaret ?? false,
+      scopeDepth: 0,
+      text: options.text,
+    },
+    isAccessible: true,
+    relatedEntities: null,
+    _comment: null,
+  }
+
+  if (options.aliasText) {
+    entity._alias = {
+      text: options.aliasText,
+      line: 1,
+      startIndex: 0,
+      endIndex: options.aliasText.length,
+      startColumn: options.text.length + 2,
+      endColumn: options.text.length + 2 + options.aliasText.length,
+    }
+  }
+
+  return entity
+}
+
+export function makeCellEditorProps(
+  overrides: Partial<CellEditorBaseProps> = {}
+): CellEditorBaseProps {
+  return {
+    row: { col_0: 1, col_1: 'original' },
+    column: { key: 'col_1' },
+    onRowChange: vi.fn(),
+    onClose: vi.fn(),
+    isNullable: true,
+    columnMeta: makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
+    ...overrides,
+  }
+}

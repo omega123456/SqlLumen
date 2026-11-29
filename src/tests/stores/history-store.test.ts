@@ -1,25 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ipc } from '../ipc-mock'
+import { silenceConsole } from '../helpers/console-test-utils'
 import { HISTORY_SEARCH_DEBOUNCE_MS, useHistoryStore } from '../../stores/history-store'
 import type { HistoryEntry } from '../../types/schema'
 
-const INITIAL_STATE = {
-  entriesByConnection: {} as Record<string, HistoryEntry[]>,
-  totalByConnection: {} as Record<string, number>,
-  pageByConnection: {} as Record<string, number>,
-  searchByConnection: {} as Record<string, string>,
-  sinceByConnection: {} as Record<string, string | null>,
-  isLoadingByConnection: {} as Record<string, boolean>,
-  isLoadingMoreByConnection: {} as Record<string, boolean>,
-  errorByConnection: {} as Record<string, string | null>,
-  pageSize: 50,
+interface ListHistoryRequest {
+  connectionId: string
+  page?: number
+  pageSize?: number
+  search?: string
+  since?: string | null
 }
 
-/** Build a deterministic entry whose id encodes its global row index. */
-function makeEntry(id: number, connectionId: unknown): HistoryEntry {
+function makeEntry(id: number, connectionId: string): HistoryEntry {
   return {
-    id,
-    connectionId: String(connectionId),
+    id: id,
+    connectionId: connectionId,
     databaseName: 'db1',
     sqlText: `SELECT ${id}`,
     timestamp: '2025-01-01T00:00:00Z',
@@ -31,27 +27,18 @@ function makeEntry(id: number, connectionId: unknown): HistoryEntry {
   }
 }
 
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  useHistoryStore.setState(INITIAL_STATE)
+  useHistoryStore.setState(useHistoryStore.getInitialState(), true)
   vi.clearAllMocks()
-  // Default mock: returns `page`-worth of rows so pagination/append can be tested.
-  // Total is large enough that "load more" is always available.
-  ipc.overridePayload('list_history', (args) => {
-    const request = args as Record<string, unknown>
-    const page = (request.page as number) ?? 1
-    const pageSize = (request.pageSize as number) ?? 50
+  ipc.overridePayload<ListHistoryRequest>('list_history', (request) => {
+    const page = request.page ?? 1
+    const pageSize = request.pageSize ?? 50
     const startId = (page - 1) * pageSize + 1
-    const entries = Array.from({ length: pageSize }, (_, i) =>
-      makeEntry(startId + i, request.connectionId)
+    const entries = Array.from({ length: pageSize }, (_, index) =>
+      makeEntry(startId + index, request.connectionId)
     )
-    return { entries, total: 500, page, pageSize }
+    return { entries: entries, total: 500, page: page, pageSize: pageSize }
   })
-})
-
-afterEach(() => {
-  consoleSpy?.mockRestore()
 })
 
 describe('useHistoryStore', () => {
@@ -69,8 +56,7 @@ describe('useHistoryStore', () => {
 
     it('forwards the time-range cutoff to the backend and stores it', async () => {
       let receivedSince: unknown
-      ipc.overridePayload('list_history', (args) => {
-        const request = args as Record<string, unknown>
+      ipc.overridePayload<ListHistoryRequest>('list_history', (request) => {
         receivedSince = request.since
         return { entries: [makeEntry(1, request.connectionId)], total: 1, page: 1, pageSize: 50 }
       })
@@ -95,7 +81,7 @@ describe('useHistoryStore', () => {
     })
 
     it('handles load errors gracefully', async () => {
-      consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('list_history', () => {
         throw new Error('IPC failure')
       })
@@ -112,10 +98,9 @@ describe('useHistoryStore', () => {
   describe('loadMore', () => {
     it('appends the next page and preserves the stored time range', async () => {
       const seenSince: unknown[] = []
-      ipc.overridePayload('list_history', (args) => {
-        const request = args as Record<string, unknown>
+      ipc.overridePayload<ListHistoryRequest>('list_history', (request) => {
         seenSince.push(request.since)
-        const page = (request.page as number) ?? 1
+        const page = request.page ?? 1
         return {
           entries: [makeEntry(page * 1000, request.connectionId)],
           total: 500,
@@ -136,7 +121,7 @@ describe('useHistoryStore', () => {
     })
 
     it('keeps existing rows visible when the append request fails', async () => {
-      consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
       await useHistoryStore.getState().loadHistory('conn-1')
       expect(useHistoryStore.getState().entriesByConnection['conn-1']).toHaveLength(50)
 
@@ -165,7 +150,7 @@ describe('useHistoryStore', () => {
     })
 
     it('handles delete errors with toast', async () => {
-      consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('delete_history_entry', () => {
         throw new Error('Delete failed')
       })
@@ -187,7 +172,7 @@ describe('useHistoryStore', () => {
     })
 
     it('handles clear errors with toast', async () => {
-      consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('clear_history', () => {
         throw new Error('Clear failed')
       })
@@ -237,7 +222,7 @@ describe('useHistoryStore', () => {
         expect(useHistoryStore.getState().isLoadingByConnection['conn-1']).toBe(false)
       })
 
-      const calls = ipc.payloads('list_history') as Array<Record<string, unknown>>
+      const calls = ipc.payloads<ListHistoryRequest>('list_history')
       expect(calls).toHaveLength(1)
       expect(calls[0]).toMatchObject({ connectionId: 'conn-1', page: 1, search: 'SEL' })
     })
@@ -252,17 +237,14 @@ describe('useHistoryStore', () => {
       await vi.waitFor(() => {
         expect(ipc.payloads('list_history')).toHaveLength(2)
       })
-      const searches = (ipc.payloads('list_history') as Array<Record<string, unknown>>).map(
-        (call) => call.search
-      )
+      const searches = ipc.payloads<ListHistoryRequest>('list_history').map((call) => call.search)
       expect(searches.sort()).toEqual(['a', 'b'])
     })
 
     it('ignores a stale response that arrives after a newer one', async () => {
       const resolvers: Record<string, (value: unknown) => void> = {}
-      ipc.overridePayload('list_history', (args) => {
-        const request = args as Record<string, unknown>
-        const search = String(request.search ?? '')
+      ipc.overridePayload<ListHistoryRequest>('list_history', (request) => {
+        const search = request.search ?? ''
         return new Promise((resolve) => {
           resolvers[search] = resolve
         })

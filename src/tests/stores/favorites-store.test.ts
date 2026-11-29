@@ -1,20 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ipc } from '../ipc-mock'
+import { silenceConsole } from '../helpers/console-test-utils'
 import { useFavoritesStore } from '../../stores/favorites-store'
 
-const INITIAL_STATE = {
-  entries: [],
-  isLoading: false,
-  error: null,
-  connectionId: null,
-  dialogOpen: false,
-  editingFavorite: null,
-}
-
-let consoleSpy: ReturnType<typeof vi.spyOn>
-
 beforeEach(() => {
-  useFavoritesStore.setState(INITIAL_STATE)
+  useFavoritesStore.setState(useFavoritesStore.getInitialState(), true)
   vi.clearAllMocks()
   ipc.override('list_favorites', (args) => [
     {
@@ -34,10 +24,6 @@ beforeEach(() => {
   ipc.override('log_frontend', () => undefined)
 })
 
-afterEach(() => {
-  consoleSpy?.mockRestore()
-})
-
 describe('useFavoritesStore', () => {
   describe('loadFavorites', () => {
     it('loads favorites from backend', async () => {
@@ -52,7 +38,7 @@ describe('useFavoritesStore', () => {
     })
 
     it('handles load errors gracefully', async () => {
-      consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('list_favorites', () => {
         throw new Error('IPC failure')
       })
@@ -82,7 +68,7 @@ describe('useFavoritesStore', () => {
     })
 
     it('handles create errors with toast', async () => {
-      consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('create_favorite', () => {
         throw new Error('Create failed')
       })
@@ -112,7 +98,7 @@ describe('useFavoritesStore', () => {
     })
 
     it('handles update errors with toast', async () => {
-      consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('update_favorite', () => {
         throw new Error('Update failed')
       })
@@ -138,7 +124,7 @@ describe('useFavoritesStore', () => {
     })
 
     it('handles delete errors with toast', async () => {
-      consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('delete_favorite', () => {
         throw new Error('Delete failed')
       })

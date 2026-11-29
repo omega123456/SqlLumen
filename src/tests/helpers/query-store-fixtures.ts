@@ -2,6 +2,7 @@ import { beforeEach, afterEach, vi } from 'vitest'
 import { overrideIpcCommands, overrideNamedIpcCommands } from '../ipc-mock'
 import {
   DEFAULT_RESULT_STATE,
+  activeQuerySurfaceRef,
   useQueryStore,
   type ResultPatch,
   type SingleResultState,
@@ -13,11 +14,14 @@ import { useToastStore, _resetToastTimeoutsForTests } from '../../stores/toast-s
 import { useTableDataStore } from '../../stores/table-data-store'
 import type {
   BlobEnvelope,
+  ColumnMeta,
   PrimaryKeyInfo,
   QueryTableEditInfo,
   TableDataColumnMeta,
 } from '../../types/schema'
-import { firstWindowFor, pendingRowsOf, withPendingRows } from './query-test-utils'
+import { makeEditTable, makePrimaryKey, makeTableColumnMeta } from './column-meta-fixtures'
+import { ID_INT_COLUMNS, firstWindowFor, pendingRowsOf, withPendingRows } from './query-test-utils'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from './test-constants'
 import { resetWorkspaceStore } from './workspace-test-utils'
 
 export const overrideNamedCommands = overrideNamedIpcCommands
@@ -39,10 +43,6 @@ function pendingRowsViewPatch(patch: ResultPatch, rows: unknown[][] | undefined)
   return mergeViewPatches(view, { slot: { viewRowCount: rows.length } })
 }
 
-/**
- * `base` with `patch` applied. Rows marked with `withRows` travel with the
- * result (and set its view row count unless the patch sets one).
- */
 export function resultWith(
   patch: ResultPatch,
   base: SingleResultState = DEFAULT_RESULT_STATE
@@ -52,10 +52,6 @@ export function resultWith(
   return withPendingRows(patchedResult(base, { ...patch, view: view }), rows)
 }
 
-/**
- * Patch an existing tab's results[0].
- * Works for tabs populated by executeQuery (which creates results[0]).
- */
 export function patchResult(tabId: string, patch: ResultPatch) {
   useQueryStore.setState((prev) => {
     const tab = prev.tabs[tabId]!
@@ -73,47 +69,16 @@ export function patchResult(tabId: string, patch: ResultPatch) {
   })
 }
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
 export const mockTableColumns: TableDataColumnMeta[] = [
-  {
+  makeTableColumnMeta({
     name: 'id',
     dataType: 'INT',
-    isBooleanAlias: false,
     isNullable: false,
     isPrimaryKey: true,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
     isAutoIncrement: true,
-  },
-  {
-    name: 'name',
-    dataType: 'VARCHAR',
-    isBooleanAlias: false,
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
-  {
-    name: 'email',
-    dataType: 'VARCHAR',
-    isBooleanAlias: false,
-    isNullable: true,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
+  }),
+  makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
+  makeTableColumnMeta({ name: 'email', dataType: 'VARCHAR' }),
 ]
 
 export const mockBlobEnvelope: BlobEnvelope = {
@@ -122,136 +87,140 @@ export const mockBlobEnvelope: BlobEnvelope = {
   base64: 'U1FMLUx1bWVu',
 }
 
-export const mockPrimaryKey: PrimaryKeyInfo = {
-  keyColumns: ['id'],
-  hasAutoIncrement: true,
-  isUniqueKeyFallback: false,
-}
+export const mockPrimaryKey: PrimaryKeyInfo = makePrimaryKey(['id'])
 
 export const mockOrderColumns: TableDataColumnMeta[] = [
-  {
+  makeTableColumnMeta({
     name: 'id',
     dataType: 'INT',
-    isBooleanAlias: false,
     isNullable: false,
     isPrimaryKey: true,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
     isAutoIncrement: true,
-  },
-  {
-    name: 'user_id',
-    dataType: 'INT',
-    isBooleanAlias: false,
-    isNullable: false,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
-  {
-    name: 'total',
-    dataType: 'DECIMAL',
-    isBooleanAlias: false,
-    isNullable: false,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
+  }),
+  makeTableColumnMeta({ name: 'user_id', dataType: 'INT', isNullable: false }),
+  makeTableColumnMeta({ name: 'total', dataType: 'DECIMAL', isNullable: false }),
 ]
 
-export const mockOrderPrimaryKey: PrimaryKeyInfo = {
-  keyColumns: ['id'],
-  hasAutoIncrement: true,
-  isUniqueKeyFallback: false,
-}
+export const mockOrderPrimaryKey: PrimaryKeyInfo = makePrimaryKey(['id'])
 
 export const mockAnalyzeResult: QueryTableEditInfo[] = [
-  {
-    database: 'testdb',
+  makeEditTable({
+    database: TEST_DATABASE,
     table: 'users',
     columns: mockTableColumns,
     primaryKey: mockPrimaryKey,
-    foreignKeys: [],
-  },
+  }),
 ]
 
 export const mockNaturalKeyColumns: TableDataColumnMeta[] = [
-  {
+  makeTableColumnMeta({
     name: 'code',
     dataType: 'VARCHAR',
-    isBooleanAlias: false,
     isNullable: false,
     isPrimaryKey: true,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
-  {
-    name: 'name',
-    dataType: 'VARCHAR',
-    isBooleanAlias: false,
-    isNullable: false,
-    isPrimaryKey: false,
-    isUniqueKey: false,
-    hasDefault: false,
-    columnDefault: null,
-    isBinary: false,
-    isAutoIncrement: false,
-  },
+  }),
+  makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR', isNullable: false }),
 ]
 
-export const mockNaturalPk: PrimaryKeyInfo = {
-  keyColumns: ['code'],
-  hasAutoIncrement: false,
-  isUniqueKeyFallback: false,
-}
+export const mockNaturalPk: PrimaryKeyInfo = makePrimaryKey(['code'], { hasAutoIncrement: false })
 
 export const mockNaturalAnalyzeResult: QueryTableEditInfo[] = [
-  {
-    database: 'testdb',
+  makeEditTable({
+    database: TEST_DATABASE,
     table: 'projects',
     columns: mockNaturalKeyColumns,
     primaryKey: mockNaturalPk,
-    foreignKeys: [],
-  },
+  }),
 ]
 
 export const mockJoinAnalyzeResult: QueryTableEditInfo[] = [
   ...mockAnalyzeResult,
-  {
-    database: 'testdb',
+  makeEditTable({
+    database: TEST_DATABASE,
     table: 'orders',
     columns: mockOrderColumns,
     primaryKey: mockOrderPrimaryKey,
-    foreignKeys: [],
-  },
+  }),
 ]
 
-/** Flush microtasks so fire-and-forget promises complete. */
+export const ALICE_BOB_COLUMNS: ColumnMeta[] = [
+  { name: 'id', dataType: 'INT' },
+  { name: 'name', dataType: 'VARCHAR' },
+  { name: 'email', dataType: 'VARCHAR' },
+]
+
+export const ALICE_BOB_ROWS: unknown[][] = [
+  [1, 'Alice', 'alice@test.com'],
+  [2, 'Bob', 'bob@test.com'],
+]
+
+export function aliceBobWindow() {
+  return firstWindowFor(ALICE_BOB_ROWS.map((row) => [...row]))
+}
+
+export interface AliceBobQueryOverrides {
+  queryId?: string
+  columns?: ColumnMeta[]
+  rows?: unknown[][]
+  totalRows?: number
+  executionTimeMs?: number
+  affectedRows?: number
+  autoLimitApplied?: boolean
+}
+
+export function aliceBobExecuteQueryResult(overrides: AliceBobQueryOverrides = {}) {
+  const rows = overrides.rows ?? ALICE_BOB_ROWS.map((row) => [...row])
+  return {
+    queryId: overrides.queryId ?? 'q-mock',
+    columns: overrides.columns ?? ALICE_BOB_COLUMNS,
+    totalRows: overrides.totalRows ?? rows.length,
+    executionTimeMs: overrides.executionTimeMs ?? 10,
+    affectedRows: overrides.affectedRows ?? 0,
+    firstWindow: firstWindowFor(rows),
+    autoLimitApplied: overrides.autoLimitApplied ?? false,
+  }
+}
+
+export function aliceBobViewResponse(overrides: { viewVersion?: number; rows?: unknown[][] } = {}) {
+  const rows = overrides.rows ?? ALICE_BOB_ROWS.map((row) => [...row])
+  return {
+    viewVersion: overrides.viewVersion ?? 2,
+    viewRowCount: rows.length,
+    totalRows: rows.length,
+    firstWindow: firstWindowFor(rows),
+  }
+}
+
 export function flushMicrotasks(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
-/**
- * Helper: execute a query and wait for background analysis to complete.
- */
-export async function executeAndAnalyze(connId = 'conn-1', tabId = 'tab-1') {
+export async function executeAndAnalyze(connId = TEST_CONNECTION_ID, tabId = TEST_TAB_ID) {
   await useQueryStore.getState().executeQuery(connId, tabId, 'SELECT * FROM users')
   await flushMicrotasks()
+}
+
+export interface BeginEditingFirstRowOptions {
+  connectionId?: string
+  tabId?: string
+  tableName?: string
+  columnIndex?: number
+  value?: unknown
+}
+
+export async function beginEditingFirstRow(
+  options: BeginEditingFirstRowOptions = {}
+): Promise<void> {
+  const connectionId = options.connectionId ?? TEST_CONNECTION_ID
+  const tabId = options.tabId ?? TEST_TAB_ID
+  const tableName = options.tableName ?? `${TEST_DATABASE}.users`
+  await executeAndAnalyze(connectionId, tabId)
+  const surface = activeQuerySurfaceRef(tabId)
+  await useQueryStore.getState().setEditMode(surface, tableName)
+  useQueryStore.getState().startEditingRow(surface, 0)
+  if (options.columnIndex !== undefined) {
+    useQueryStore.getState().updateCellValue(surface, options.columnIndex, options.value)
+  }
 }
 
 export const overrideCommands = overrideIpcCommands
@@ -276,47 +245,14 @@ export function registerQueryEditStoreSetup() {
     useToastStore.setState({ toasts: [] })
     _resetToastTimeoutsForTests()
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      switch (cmd) {
-        case 'execute_query':
-          return {
-            queryId: 'q-mock',
-            columns: [
-              { name: 'id', dataType: 'INT' },
-              { name: 'name', dataType: 'VARCHAR' },
-              { name: 'email', dataType: 'VARCHAR' },
-            ],
-            totalRows: 2,
-            executionTimeMs: 10,
-            affectedRows: 0,
-            firstWindow: firstWindowFor([
-              [1, 'Alice', 'alice@test.com'],
-              [2, 'Bob', 'bob@test.com'],
-            ]),
-
-            autoLimitApplied: false,
-          }
-        case 'analyze_query_for_edit':
-          return mockAnalyzeResult
-        case 'update_table_row':
-          return null
-        case 'update_result_cell':
-          return null
-        case 'evict_results':
-          return null
-        case 'set_result_view':
-          return {
-            viewVersion: 2,
-            viewRowCount: 2,
-            totalRows: 2,
-            firstWindow: firstWindowFor([
-              [1, 'Alice', 'alice@test.com'],
-              [2, 'Bob', 'bob@test.com'],
-            ]),
-          }
-        default:
-          return null
-      }
+    overrideIpcCommands({
+      execute_query: () => aliceBobExecuteQueryResult(),
+      analyze_query_for_edit: () => mockAnalyzeResult,
+      update_table_row: () => null,
+      insert_table_row: () => null,
+      update_result_cell: () => null,
+      evict_results: () => null,
+      set_result_view: () => aliceBobViewResponse(),
     })
   })
   afterEach(() => {
@@ -329,15 +265,14 @@ export function registerQueryStoreSetup() {
     useQueryStore.setState({ tabs: {} })
     resetWorkspaceStore()
     useTableDataStore.setState({ tabs: {} })
-    overrideCommands({
+    overrideIpcCommands({
       execute_query: () => ({
         queryId: 'q-mock',
-        columns: [{ name: 'id', dataType: 'INT' }],
+        columns: ID_INT_COLUMNS,
         totalRows: 3,
         executionTimeMs: 10,
         affectedRows: 0,
         firstWindow: firstWindowFor([[1], [2], [3]]),
-
         autoLimitApplied: false,
       }),
       evict_results: () => null,

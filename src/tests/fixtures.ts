@@ -8,11 +8,20 @@
  * and the plugin commands used by the app.
  */
 
-// ---------------------------------------------------------------------------
-// Handler type
-// ---------------------------------------------------------------------------
+import {
+  COPY_TO_HOST_START_JOB_ID,
+  DEFAULT_APP_INFO,
+  DEFAULT_PAGE_SIZE,
+  DEFAULT_ROW_CEILING,
+  SQL_DUMP_JOB_ID,
+  SQL_IMPORT_JOB_ID,
+} from './helpers/shared-ipc-fixtures'
 
 export type IpcHandler = (args?: Record<string, unknown>, commandName?: string) => unknown
+
+function emptyFirstWindow() {
+  return { offset: 0, rows: [], baseIndices: [] }
+}
 
 // ---------------------------------------------------------------------------
 // Default fixture map
@@ -80,10 +89,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   get_all_settings: () => ({}),
 
   // --- App info ---
-  get_app_info: () => ({
-    rustLogOverride: false,
-    appVersion: '0.1.0',
-  }),
+  get_app_info: () => ({ ...DEFAULT_APP_INFO }),
 
   // --- Window chrome ---
   set_window_theme: () => undefined,
@@ -187,10 +193,10 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     viewRowCount: 0,
     viewVersion: 1,
     truncated: false,
-    rowCeiling: 100_000,
+    rowCeiling: DEFAULT_ROW_CEILING,
     appliedRowLimit: null,
     fullExportBlockedReason: null,
-    firstWindow: { offset: 0, rows: [], baseIndices: [] },
+    firstWindow: emptyFirstWindow(),
   }),
   execute_multi_query: () => ({ results: [] }),
   execute_call_query: () => ({ results: [] }),
@@ -208,17 +214,17 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     viewRowCount: 0,
     viewVersion: 1,
     truncated: false,
-    rowCeiling: 100_000,
+    rowCeiling: DEFAULT_ROW_CEILING,
     appliedRowLimit: null,
     fullExportBlockedReason: null,
-    firstWindow: { offset: 0, rows: [], baseIndices: [] },
+    firstWindow: emptyFirstWindow(),
   }),
   // Windowed result delivery: the Rust cache owns rows; the webview fetches windows.
   set_result_view: () => ({
     viewVersion: 2,
     viewRowCount: 0,
     totalRows: 0,
-    firstWindow: { offset: 0, rows: [], baseIndices: [] },
+    firstWindow: emptyFirstWindow(),
   }),
   fetch_result_window: (args?: Record<string, unknown>) => ({
     offset: typeof args?.offset === 'number' ? args.offset : 0,
@@ -283,7 +289,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     columns: [],
     rows: [],
     currentPage: 1,
-    pageSize: 1000,
+    pageSize: DEFAULT_PAGE_SIZE,
     primaryKey: null,
     executionTimeMs: 5,
   }),
@@ -292,13 +298,13 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     columns: [],
     primaryKey: null,
     currentPage: 1,
-    pageSize: 1000,
+    pageSize: DEFAULT_PAGE_SIZE,
     executionTimeMs: 5,
     viewRowCount: 0,
     viewVersion: 1,
     totalRows: 0,
-    rowCeiling: 100000,
-    firstWindow: { offset: 0, rows: [], baseIndices: [] },
+    rowCeiling: DEFAULT_ROW_CEILING,
+    firstWindow: emptyFirstWindow(),
   }),
   update_table_row: () => undefined,
   insert_table_row: () => [],
@@ -343,9 +349,9 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
 
   // --- SQL Dump / Import ---
   list_exportable_objects: () => [],
-  start_sql_dump: () => 'mock-dump-job-1',
+  start_sql_dump: () => SQL_DUMP_JOB_ID,
   get_dump_progress: () => ({
-    jobId: 'mock-dump-job-1',
+    jobId: SQL_DUMP_JOB_ID,
     status: 'completed',
     tablesTotal: 0,
     tablesDone: 0,
@@ -356,9 +362,9 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     cancelRequested: false,
   }),
   cancel_dump: () => null,
-  start_sql_import: () => 'mock-import-job-1',
+  start_sql_import: () => SQL_IMPORT_JOB_ID,
   get_import_progress: () => ({
-    jobId: 'mock-import-job-1',
+    jobId: SQL_IMPORT_JOB_ID,
     status: 'completed',
     statementsTotal: 0,
     statementsDone: 0,
@@ -379,9 +385,9 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     triggers: ['trg_audit'],
     events: [],
   }),
-  start_copy_to_host: () => 'copy-job-1',
+  start_copy_to_host: () => COPY_TO_HOST_START_JOB_ID,
   get_copy_progress: () => ({
-    jobId: 'copy-job-1',
+    jobId: COPY_TO_HOST_START_JOB_ID,
     status: 'completed',
     objectsTotal: 5,
     objectsDone: 5,

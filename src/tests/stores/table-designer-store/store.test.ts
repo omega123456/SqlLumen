@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { ipc } from '../../ipc-mock'
+import { silenceConsole } from '../../helpers/console-test-utils'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import type { TableDesignerSchema } from '../../../types/schema'
 
@@ -700,19 +701,15 @@ describe('useTableDesignerStore — loadSchema', () => {
   })
 
   it('loadSchema on error sets loadError', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      loadTableForDesignerImpl = () => {
-        throw new Error('Load failed')
-      }
-      initAlterTab('load-tab')
-
-      await useTableDesignerStore.getState().loadSchema('load-tab')
-
-      expect(useTableDesignerStore.getState().tabs['load-tab'].loadError).toBe('Load failed')
-    } finally {
-      errSpy.mockRestore()
+    silenceConsole('error')
+    loadTableForDesignerImpl = () => {
+      throw new Error('Load failed')
     }
+    initAlterTab('load-tab')
+
+    await useTableDesignerStore.getState().loadSchema('load-tab')
+
+    expect(useTableDesignerStore.getState().tabs['load-tab'].loadError).toBe('Load failed')
   })
 })
 
@@ -773,32 +770,28 @@ describe('useTableDesignerStore — regenerateDdl', () => {
   })
 
   it('regenerateDdl sets ddlError on failure', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      initCreateTab()
-      useTableDesignerStore.getState().updateTableName('tab-1', 'users')
-      useTableDesignerStore.setState((state) => ({
-        tabs: {
-          ...state.tabs,
-          'tab-1': {
-            ...state.tabs['tab-1'],
-            ddl: 'STALE SQL',
-            ddlWarnings: ['stale warning'],
-          },
+    silenceConsole('error')
+    initCreateTab()
+    useTableDesignerStore.getState().updateTableName('tab-1', 'users')
+    useTableDesignerStore.setState((state) => ({
+      tabs: {
+        ...state.tabs,
+        'tab-1': {
+          ...state.tabs['tab-1'],
+          ddl: 'STALE SQL',
+          ddlWarnings: ['stale warning'],
         },
-      }))
-      generateTableDdlImpl = () => {
-        throw new Error('DDL failed')
-      }
-
-      await useTableDesignerStore.getState().regenerateDdl('tab-1')
-
-      expect(useTableDesignerStore.getState().tabs['tab-1'].ddl).toBe('')
-      expect(useTableDesignerStore.getState().tabs['tab-1'].ddlWarnings).toEqual([])
-      expect(useTableDesignerStore.getState().tabs['tab-1'].ddlError).toBe('DDL failed')
-    } finally {
-      errSpy.mockRestore()
+      },
+    }))
+    generateTableDdlImpl = () => {
+      throw new Error('DDL failed')
     }
+
+    await useTableDesignerStore.getState().regenerateDdl('tab-1')
+
+    expect(useTableDesignerStore.getState().tabs['tab-1'].ddl).toBe('')
+    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlWarnings).toEqual([])
+    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlError).toBe('DDL failed')
   })
 
   it('regenerateDdl ignores stale async responses from older requests', async () => {

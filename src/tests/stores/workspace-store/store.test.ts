@@ -3,7 +3,15 @@ import { getActiveResult } from '../../../stores/query-store'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore, seedVisibleConnection } from '../../helpers/workspace-test-utils'
-import { rowsOf, withRows } from '../../helpers/query-test-utils'
+import {
+  designerTabInput,
+  objectEditorTabInput,
+  schemaInfoTabInput,
+  tableDataTabInput,
+} from '../../helpers/workspace-tab-fixtures'
+import { makeTabState, rowsOf, withRows } from '../../helpers/query-test-utils'
+import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { useTableDataStore } from '../../../stores/table-data-store'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
@@ -13,7 +21,7 @@ import {
   activeQuerySurfaceRef,
 } from '../../../stores/query-store'
 import { useAiStore } from '../../../stores/ai-store'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-store'
+import { useSettingsStore } from '../../../stores/settings-store'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
 import { ipc } from '../../ipc-mock'
@@ -25,20 +33,12 @@ import type {
 } from '../../../types/schema'
 
 beforeEach(() => {
-  resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
+  resetWorkspaceStore({ visibleConnectionSessionId: TEST_CONNECTION_ID })
   useTableDataStore.setState({ tabs: {} })
   useTableDesignerStore.setState({ tabs: {} })
   useObjectEditorStore.setState({ tabs: {} })
   useAiStore.setState({ tabs: {} })
-  useSettingsStore.setState({
-    settings: { ...SETTINGS_DEFAULTS, 'results.tableTabsInBottomPanel': 'false' },
-    pendingChanges: {},
-    isLoading: false,
-    isDirty: false,
-    activeSection: 'general',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
+  resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'false' }))
 })
 
 function setBottomPanelEnabled(enabled: boolean) {
@@ -52,78 +52,41 @@ function setBottomPanelEnabled(enabled: boolean) {
 }
 
 function makeTab(overrides: Partial<Omit<TableDataTab, 'id'>> = {}): Omit<TableDataTab, 'id'> {
-  return {
-    type: 'table-data',
-    label: 'users',
-    connectionId: 'conn-1',
-    databaseName: 'mydb',
-    objectName: 'users',
-    objectType: 'table',
-    ...overrides,
-  }
+  return tableDataTabInput({ databaseName: 'mydb', ...overrides })
 }
 
 function makeSchemaTab(
   overrides: Partial<Omit<SchemaInfoTab, 'id'>> = {}
 ): Omit<SchemaInfoTab, 'id'> {
-  return {
-    type: 'schema-info',
-    label: 'users',
-    connectionId: 'conn-1',
-    databaseName: 'mydb',
-    objectName: 'users',
-    objectType: 'table',
-    ...overrides,
-  }
+  return schemaInfoTabInput({ databaseName: 'mydb', ...overrides })
 }
 
 function makeDesignerTab(
   overrides: Partial<Omit<TableDesignerTab, 'id'>> = {}
 ): Omit<TableDesignerTab, 'id'> {
-  return {
-    type: 'table-designer',
-    label: 'users',
-    connectionId: 'conn-1',
-    mode: 'alter',
-    databaseName: 'mydb',
-    objectName: 'users',
-    ...overrides,
-  }
+  return designerTabInput({ databaseName: 'mydb', ...overrides })
 }
 
 function makeObjectEditorTab(
   overrides: Partial<Omit<ObjectEditorTab, 'id'>> = {}
 ): Omit<ObjectEditorTab, 'id'> {
-  return {
-    type: 'object-editor',
+  return objectEditorTabInput({
     label: 'Stored Procedure: my_proc',
-    connectionId: 'conn-1',
     databaseName: 'mydb',
     objectName: 'my_proc',
     objectType: 'procedure',
-    mode: 'alter',
     ...overrides,
-  }
+  })
 }
 
 function makeQueryTabState(overrides: Partial<TabQueryState> = {}): TabQueryState {
-  return {
+  return makeTabState({
     content: 'SELECT * FROM users',
-    selectedText: '',
-    filePath: null,
     tabStatus: 'success',
-    prevTabStatus: 'idle',
-    cursorPosition: null,
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     results: [resultWith({ resultStatus: 'success', view: { slot: { queryId: 'q-validate-1' } } })],
-    activeResultIndex: 0,
-    activeBottomPanelItem: { type: 'result' as const },
-    executionStartedAt: null,
-    isCancelling: false,
-    wasCancelled: false,
-    runExport: null,
     ...overrides,
-  }
+  })
 }
 
 function evictedTableTabState() {
@@ -1753,14 +1716,10 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     // Set up query store with a dirty non-active result (index 1 is dirty, active is 0)
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1; SELECT 2',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               resultStatus: 'success',
@@ -1799,13 +1758,7 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
               },
             }),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -1834,14 +1787,10 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     // Set up query store with a dirty ACTIVE result (index 0 is dirty and active)
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1; SELECT 2',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               resultStatus: 'success',
@@ -1864,13 +1813,7 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
               view: { slot: { queryId: 'q2' } },
             }),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -1892,14 +1835,11 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     // Two dirty results: index 0 and index 2
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1; SELECT 2; SELECT 3',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
+          activeResultIndex: 1,
           results: [
             resultWith({
               resultStatus: 'success',
@@ -1938,13 +1878,7 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
               },
             }),
           ],
-          activeResultIndex: 1, // active is the clean one
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -2002,14 +1936,10 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     // Set up query store with clean results
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1; SELECT 2',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               resultStatus: 'success',
@@ -2020,13 +1950,7 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
               view: { slot: { queryId: 'q2' } },
             }),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 

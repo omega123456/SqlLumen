@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 
 import App from '../App'
 import { ipc } from './ipc-mock'
+import { resetConnectionStore } from './helpers/connection-test-utils'
 import { clearWindowBackdrop } from './helpers/window-backdrop'
 import { useConnectionStore } from '../stores/connection-store'
 import { useSessionRestoreStore } from '../stores/session-restore-store'
@@ -11,38 +12,40 @@ import { useThemeStore } from '../stores/theme-store'
 import { useUpdateStore } from '../stores/update-store'
 import * as SchemaMetadataCacheModule from '../components/query-editor/schema-metadata-cache'
 
+function noopAsync(): () => Promise<void> {
+  return vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+}
+
+function resetAppStores(): void {
+  resetConnectionStore()
+  useConnectionStore.setState({
+    setupEventListeners: vi
+      .fn<() => Promise<(() => void) | undefined>>()
+      .mockResolvedValue(undefined),
+  })
+  useThemeStore.setState({
+    theme: 'light',
+    resolvedTheme: 'light',
+    initialize: noopAsync(),
+    setTheme: vi.fn<(theme: 'light' | 'dark' | 'system') => Promise<void>>().mockResolvedValue(),
+  })
+  useShortcutStore.setState({
+    initializeFromBackend: noopAsync(),
+  })
+  useSessionRestoreStore.setState({
+    ...useSessionRestoreStore.getInitialState(),
+    restoreSession: noopAsync(),
+  })
+  useUpdateStore.setState({
+    ...useUpdateStore.getInitialState(),
+    startPeriodicCheck: noopAsync(),
+    stopPeriodicCheck: vi.fn(),
+  })
+}
+
 beforeEach(() => {
   act(() => {
-    useConnectionStore.setState({
-      activeConnections: {},
-      activeTabId: null,
-      error: null,
-    })
-    useThemeStore.setState({
-      theme: 'light',
-      resolvedTheme: 'light',
-      initialize: vi.fn().mockResolvedValue(undefined),
-      setTheme: vi.fn().mockResolvedValue(undefined),
-    })
-    useShortcutStore.setState({
-      initializeFromBackend: vi.fn().mockResolvedValue(undefined),
-    } as never)
-    useSessionRestoreStore.setState({
-      isRestoring: false,
-      restoreError: null,
-      restoreSession: vi.fn().mockResolvedValue(undefined),
-    } as never)
-    useConnectionStore.setState({
-      setupEventListeners: vi.fn().mockResolvedValue(undefined),
-    } as never)
-    useUpdateStore.setState({
-      startPeriodicCheck: vi.fn().mockResolvedValue(undefined),
-      stopPeriodicCheck: vi.fn(),
-      status: 'idle',
-      availableVersion: null,
-      downloadProgress: 0,
-      errorMessage: null,
-    })
+    resetAppStores()
   })
 })
 

@@ -1,13 +1,8 @@
 import type { BlobValueResponse } from '../../types/schema'
+import { SAMPLE_PNG_1X1_BASE64 } from '../helpers/shared-ipc-fixtures'
 
-/**
- * Default `fetch_blob_value` fixture: a tiny 1x1 transparent PNG so the dialog's
- * Image tab has renderable bytes in E2E flows. Base64 of the PNG below decodes
- * to 70 bytes.
- */
 export const DEFAULT_BLOB_VALUE: BlobValueResponse = {
-  base64:
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  base64: SAMPLE_PNG_1X1_BASE64,
   byteLength: 70,
   tooLarge: false,
 }

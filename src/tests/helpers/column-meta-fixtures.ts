@@ -1,4 +1,10 @@
-import type { ForeignKeyColumnInfo, TableDataColumnMeta } from '../../types/schema'
+import type {
+  ForeignKeyColumnInfo,
+  PrimaryKeyInfo,
+  QueryTableEditInfo,
+  TableDataColumnMeta,
+} from '../../types/schema'
+import { TEST_DATABASE } from './test-constants'
 
 export function makeTableColumnMeta(
   overrides: Partial<TableDataColumnMeta> = {}
@@ -27,6 +33,30 @@ export function makeForeignKeyColumn(
     referencedTable: 'users',
     referencedColumn: 'id',
     constraintName: 'fk_owner',
+    ...overrides,
+  }
+}
+
+export function makePrimaryKey(
+  keyColumns: string[] = ['id'],
+  overrides: Partial<PrimaryKeyInfo> = {}
+): PrimaryKeyInfo {
+  return {
+    keyColumns: keyColumns,
+    hasAutoIncrement: true,
+    isUniqueKeyFallback: false,
+    ...overrides,
+  }
+}
+
+export function makeEditTable(
+  overrides: Partial<QueryTableEditInfo> & { table: string }
+): QueryTableEditInfo {
+  return {
+    database: TEST_DATABASE,
+    columns: [],
+    primaryKey: makePrimaryKey(),
+    foreignKeys: [],
     ...overrides,
   }
 }

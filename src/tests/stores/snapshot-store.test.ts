@@ -8,6 +8,12 @@ import { getUnixTime } from 'date-fns'
 
 import { ipc } from '../ipc-mock'
 import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../helpers/connection-test-utils'
+import { resetSettingsStore } from '../helpers/settings-test-utils'
+import {
   _resetSnapshotSchedulerForTests,
   registerSnapshotScheduler,
   SNAPSHOT_CHECK_INTERVAL_MS,
@@ -15,7 +21,6 @@ import {
 } from '../../stores/snapshot-store'
 import { useConnectionStore } from '../../stores/connection-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
-import { useSettingsStore } from '../../stores/settings-store'
 import { useSessionRestoreStore } from '../../stores/session-restore-store'
 import { useToastStore } from '../../stores/toast-store'
 import { resetWorkspaceStore } from '../helpers/workspace-test-utils'
@@ -23,94 +28,77 @@ import * as tauriEnv from '../../lib/tauri-env'
 
 const restoreFromStateMock = vi.fn(async (_state: unknown) => {})
 import type { SnapshotSummary } from '../../lib/session-snapshot-commands'
-import type { ActiveConnection, SavedConnection } from '../../types/connection'
 import type { WorkspaceTab } from '../../types/schema'
 
-function makeProfile(id: string, name: string): SavedConnection {
-  return {
-    id,
-    name,
-    host: '127.0.0.1',
-    port: 3306,
-    username: 'root',
-    hasPassword: true,
-    defaultDatabase: 'testdb',
-    sslMode: 'disabled',
-    lastConnectedAt: null,
-    sslCaPath: null,
-    sslCertPath: null,
-    sslKeyPath: null,
-    color: null,
-    groupId: null,
-    readOnly: false,
-    sortOrder: 0,
-    connectTimeoutSecs: 10,
-    keepaliveIntervalSecs: 60,
-    createdAt: '2024-01-01T00:00:00Z',
-    updatedAt: '2024-01-01T00:00:00Z',
-  }
-}
+const SNAPSHOT_FREQUENCY_KEY = 'snapshots.frequency'
+const SNAPSHOT_KEEP_KEY = 'snapshots.keep'
 
-function makeActive(sessionId: string, profile: SavedConnection): ActiveConnection {
-  return { id: sessionId, profile, status: 'connected', serverVersion: '8.0.0' }
+function seedSnapshotSettings(frequency = 'daily', keep = '10'): void {
+  resetSettingsStore({ [SNAPSHOT_FREQUENCY_KEY]: frequency, [SNAPSHOT_KEEP_KEY]: keep })
 }
 
 function queryTab(connectionId: string, id: string): WorkspaceTab {
-  return { id, type: 'query-editor', label: 'Query', connectionId } as WorkspaceTab
+  return { id: id, type: 'query-editor', label: 'Query', connectionId: connectionId }
 }
 
-/** Seed two connections: ProdDB (2 serializable tabs + 1 non-serializable) and Staging (1 tab). */
 function seedSession(): void {
-  const prod = makeProfile('p-prod', 'ProdDB')
-  const staging = makeProfile('p-staging', 'Staging')
-  act(() => {
-    useConnectionStore.setState({
-      activeConnections: {
-        'sess-prod': makeActive('sess-prod', prod),
-        'sess-staging': makeActive('sess-staging', staging),
-      },
-      activeConnectionOrder: ['sess-prod', 'sess-staging'],
-      activeTabId: 'sess-prod',
-    })
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'sess-prod': [
-          queryTab('sess-prod', 't1'),
-          queryTab('sess-prod', 't2'),
-          // processlist is NOT serializable and must not be counted
-          {
-            id: 't3',
-            type: 'processlist',
-            label: 'Processes',
-            connectionId: 'sess-prod',
-          } as WorkspaceTab,
-        ],
-        'sess-staging': [queryTab('sess-staging', 't4')],
-      },
-    })
+  const prod = makeSavedConnection({
+    id: 'p-prod',
+    name: 'ProdDB',
+    defaultDatabase: 'testdb',
+    color: null,
+  })
+  const staging = makeSavedConnection({
+    id: 'p-staging',
+    name: 'Staging',
+    defaultDatabase: 'testdb',
+    color: null,
+  })
+  useConnectionStore.setState({
+    activeConnections: {
+      'sess-prod': makeActiveConnection({
+        id: 'sess-prod',
+        profile: prod,
+        serverVersion: '8.0.0',
+      }),
+      'sess-staging': makeActiveConnection({
+        id: 'sess-staging',
+        profile: staging,
+        serverVersion: '8.0.0',
+      }),
+    },
+    activeConnectionOrder: ['sess-prod', 'sess-staging'],
+    activeTabId: 'sess-prod',
+  })
+  useWorkspaceStore.setState({
+    tabsByConnection: {
+      'sess-prod': [
+        queryTab('sess-prod', 't1'),
+        queryTab('sess-prod', 't2'),
+        {
+          id: 't3',
+          type: 'processlist',
+          label: 'Processes',
+          connectionId: 'sess-prod',
+        },
+      ],
+      'sess-staging': [queryTab('sess-staging', 't4')],
+    },
   })
 }
 
 beforeEach(() => {
   restoreFromStateMock.mockReset()
   restoreFromStateMock.mockResolvedValue(undefined)
-  act(() => {
-    useSessionRestoreStore.setState({
-      ...useSessionRestoreStore.getInitialState(),
-      restoreFromState: restoreFromStateMock,
-    })
-    useSnapshotStore.setState(useSnapshotStore.getInitialState(), true)
-    useConnectionStore.setState(useConnectionStore.getInitialState(), true)
-    resetWorkspaceStore()
-    useSettingsStore.setState({
-      settings: { 'snapshots.frequency': 'daily', 'snapshots.keep': '10' },
-      pendingChanges: {},
-      isLoading: false,
-      isDirty: false,
-      activeSection: 'general',
-    })
-    useToastStore.setState({ toasts: [] })
+  useSessionRestoreStore.setState({
+    ...useSessionRestoreStore.getInitialState(),
+    restoreFromState: restoreFromStateMock,
   })
+  useSnapshotStore.setState(useSnapshotStore.getInitialState(), true)
+  resetConnectionStore()
+  resetWorkspaceStore()
+  seedSnapshotSettings('daily', '10')
+  useToastStore.setState({ toasts: [] })
 
   ipc.override('log_frontend', () => undefined)
   _resetSnapshotSchedulerForTests()
@@ -124,15 +112,7 @@ afterEach(() => {
 describe('createManualSnapshot', () => {
   it('computes counts/summary, passes current keep, and reloads the list', async () => {
     seedSession()
-    act(() => {
-      useSettingsStore.setState({
-        settings: { 'snapshots.frequency': 'daily', 'snapshots.keep': '20' },
-        pendingChanges: {},
-        isLoading: false,
-        isDirty: false,
-        activeSection: 'general',
-      })
-    })
+    seedSnapshotSettings('daily', '20')
 
     let createArgs: Record<string, unknown> | undefined
     const listResult: SnapshotSummary[] = [
@@ -538,7 +518,10 @@ describe('restoreSnapshot', () => {
       useConnectionStore.setState({
         activeConnections: {
           ...existingConnections,
-          'sess-prod-recovered': makeActive('sess-prod-recovered', makeProfile('p-prod', 'ProdDB')),
+          'sess-prod-recovered': makeActiveConnection({
+            id: 'sess-prod-recovered',
+            profile: makeSavedConnection({ id: 'p-prod', name: 'ProdDB' }),
+          }),
         },
         activeConnectionOrder: ['sess-prod-recovered', 'sess-staging'],
         activeTabId: 'sess-prod-recovered',
@@ -661,15 +644,7 @@ describe('runPeriodicCheck — daily', () => {
     vi.useFakeTimers()
     const now = new Date('2026-06-06T14:15:16Z')
     vi.setSystemTime(now)
-    act(() => {
-      useSettingsStore.setState({
-        settings: { 'snapshots.frequency': 'daily', 'snapshots.keep': '10' },
-        pendingChanges: {},
-        isLoading: false,
-        isDirty: false,
-        activeSection: 'general',
-      })
-    })
+    seedSnapshotSettings('daily', '10')
 
     const yesterdayEpochSeconds = String(Math.floor((now.getTime() - 25 * 60 * 60 * 1000) / 1000))
     let setMarker: string | undefined
@@ -722,15 +697,7 @@ describe('runPeriodicCheck — weekly', () => {
     vi.useFakeTimers()
     const now = new Date('2026-06-10T09:30:45Z')
     vi.setSystemTime(now)
-    act(() => {
-      useSettingsStore.setState({
-        settings: { 'snapshots.frequency': 'weekly', 'snapshots.keep': '10' },
-        pendingChanges: {},
-        isLoading: false,
-        isDirty: false,
-        activeSection: 'general',
-      })
-    })
+    seedSnapshotSettings('weekly', '10')
 
     const lastWeekEpochSeconds = String(
       Math.floor((now.getTime() - 8 * 24 * 60 * 60 * 1000) / 1000)
@@ -763,15 +730,7 @@ describe('runPeriodicCheck — weekly', () => {
     vi.useFakeTimers()
     const now = new Date('2026-06-10T09:30:45Z')
     vi.setSystemTime(now)
-    act(() => {
-      useSettingsStore.setState({
-        settings: { 'snapshots.frequency': 'weekly', 'snapshots.keep': '10' },
-        pendingChanges: {},
-        isLoading: false,
-        isDirty: false,
-        activeSection: 'general',
-      })
-    })
+    seedSnapshotSettings('weekly', '10')
     ipc.override('get_setting', () => String(Math.floor(now.getTime() / 1000)))
     ipc.override('set_setting', () => undefined)
     const createCalls = vi.fn()
@@ -790,15 +749,7 @@ describe('runPeriodicCheck — weekly', () => {
 
 describe('off frequency', () => {
   beforeEach(() => {
-    act(() => {
-      useSettingsStore.setState({
-        settings: { 'snapshots.frequency': 'off', 'snapshots.keep': '10' },
-        pendingChanges: {},
-        isLoading: false,
-        isDirty: false,
-        activeSection: 'general',
-      })
-    })
+    seedSnapshotSettings('off', '10')
   })
 
   it('suppresses periodic snapshots', async () => {
@@ -862,15 +813,7 @@ describe('runPeriodicCheck — local calendar boundaries', () => {
     seedSession()
     vi.useFakeTimers()
     vi.setSystemTime(scenario.now)
-    act(() => {
-      useSettingsStore.setState({
-        settings: { 'snapshots.frequency': scenario.frequency, 'snapshots.keep': '10' },
-        pendingChanges: {},
-        isLoading: false,
-        isDirty: false,
-        activeSection: 'general',
-      })
-    })
+    seedSnapshotSettings(scenario.frequency, '10')
     const markerEpochSeconds = String(getUnixTime(scenario.marker))
     ipc.override('get_setting', () => markerEpochSeconds)
     ipc.override('set_setting', () => undefined)

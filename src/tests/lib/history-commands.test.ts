@@ -41,14 +41,14 @@ describe('listHistory', () => {
     ipc.override('list_history', () => ({ entries: [], total: 0, page: 1, pageSize: 50 }))
 
     await listHistory({ connectionId: 'conn-1', page: 1, pageSize: 50, search: 'SELECT' })
-    expect((ipc.payloads('list_history')[0] as Record<string, unknown>).search).toBe('SELECT')
+    expect(ipc.payloadOf<Record<string, unknown>>('list_history')?.search).toBe('SELECT')
   })
 
   it('omits search parameter when null', async () => {
     ipc.override('list_history', () => ({ entries: [], total: 0, page: 1, pageSize: 50 }))
 
     await listHistory({ connectionId: 'conn-1', page: 1, pageSize: 50, search: null })
-    const args = ipc.payloads('list_history')[0] as Record<string, unknown>
+    const args = ipc.payloadOf<Record<string, unknown>>('list_history')!
     expect('search' in args).toBe(false)
   })
 })

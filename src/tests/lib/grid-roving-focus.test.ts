@@ -12,19 +12,19 @@ const NEXT_SECTION = [...THREE_THEN_ONE, tile(1, 3)]
 
 describe('nextTileIndex', () => {
   it.each([
-    ['ArrowRight', 1, THREE_THEN_ONE, 2],
-    ['ArrowRight', 3, THREE_THEN_ONE, 3],
-    ['ArrowLeft', 0, THREE_THEN_ONE, 0],
-    ['ArrowDown', 2, THREE_THEN_ONE, 3],
-    ['ArrowDown', 3, NEXT_SECTION, 4],
-    ['ArrowDown', 4, NEXT_SECTION, 4],
-    ['ArrowUp', 4, NEXT_SECTION, 3],
-    ['ArrowUp', 1, THREE_THEN_ONE, 1],
-    ['Home', 2, THREE_THEN_ONE, 0],
-    ['End', 0, THREE_THEN_ONE, 3],
-    ['Enter', 1, THREE_THEN_ONE, 1],
-    ['End', 0, [], 0],
-  ])('%s from %i', (key, currentIndex, rects, expected) => {
+    { key: 'ArrowRight', currentIndex: 1, rects: THREE_THEN_ONE, expected: 2 },
+    { key: 'ArrowRight', currentIndex: 3, rects: THREE_THEN_ONE, expected: 3 },
+    { key: 'ArrowLeft', currentIndex: 0, rects: THREE_THEN_ONE, expected: 0 },
+    { key: 'ArrowDown', currentIndex: 2, rects: THREE_THEN_ONE, expected: 3 },
+    { key: 'ArrowDown', currentIndex: 3, rects: NEXT_SECTION, expected: 4 },
+    { key: 'ArrowDown', currentIndex: 4, rects: NEXT_SECTION, expected: 4 },
+    { key: 'ArrowUp', currentIndex: 4, rects: NEXT_SECTION, expected: 3 },
+    { key: 'ArrowUp', currentIndex: 1, rects: THREE_THEN_ONE, expected: 1 },
+    { key: 'Home', currentIndex: 2, rects: THREE_THEN_ONE, expected: 0 },
+    { key: 'End', currentIndex: 0, rects: THREE_THEN_ONE, expected: 3 },
+    { key: 'Enter', currentIndex: 1, rects: THREE_THEN_ONE, expected: 1 },
+    { key: 'End', currentIndex: 0, rects: [], expected: 0 },
+  ])('$key from $currentIndex', ({ key, currentIndex, rects, expected }) => {
     expect(nextTileIndex({ key: key, currentIndex: currentIndex, rects: rects })).toBe(expected)
   })
 

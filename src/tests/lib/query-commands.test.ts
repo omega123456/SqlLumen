@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ipc } from '../ipc-mock'
+import { makeEditTable, makePrimaryKey, makeTableColumnMeta } from '../helpers/column-meta-fixtures'
+import {
+  firstWindowFor,
+  ID_INT_COLUMNS,
+  viewSpec,
+  windowedResponse,
+} from '../helpers/query-test-utils'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../helpers/test-constants'
 import {
   executeQuery,
   evictResults,
@@ -18,130 +26,93 @@ import {
   touchResults,
 } from '../../lib/query-commands'
 
-const QUERY_TAB = { connectionId: 'conn-1', tabId: 'tab-1' }
+const QUERY_TAB = { connectionId: TEST_CONNECTION_ID, tabId: TEST_TAB_ID }
 
-const mockExecuteQueryFn = vi.fn(() => ({
-  queryId: 'q1',
-  columns: [{ name: 'id', dataType: 'INT' }],
-  totalRows: 1,
-  executionTimeMs: 5,
-  affectedRows: 0,
-  autoLimitApplied: false,
-  viewRowCount: 1,
-  viewVersion: 1,
-  truncated: false,
-  rowCeiling: 100_000,
-  appliedRowLimit: null,
-  fullExportBlockedReason: null,
-  firstWindow: { offset: 0, rows: [[1]], baseIndices: [0] },
-}))
-const mockEvictResultsFn = vi.fn(() => null)
-const mockFetchSchemaMetadataFn = vi.fn(() => ({
-  databases: ['mydb'],
-  tables: {
-    mydb: [{ name: 'users', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 10, dataSize: 1024 }],
-  },
-  columns: { 'mydb.users': [{ name: 'id', dataType: 'INT' }] },
-  routines: {},
-}))
-const mockReadFileFn = vi.fn(() => 'SELECT 1;')
-const mockWriteFileFn = vi.fn(() => null)
-const mockSelectDatabaseFn = vi.fn(() => null)
-const mockAnalyzeQueryForEditFn = vi.fn(() => [
-  {
-    database: 'mydb',
-    table: 'users',
-    columns: [
+const COMMAND_MOCKS = {
+  execute_query: vi.fn(() =>
+    windowedResponse({ queryId: 'q1', columns: ID_INT_COLUMNS, rows: [[1]] })
+  ),
+  evict_results: vi.fn(() => null),
+  fetch_schema_metadata: vi.fn(() => ({
+    databases: ['mydb'],
+    tables: {
+      mydb: [{ name: 'users', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 10, dataSize: 1024 }],
+    },
+    columns: { 'mydb.users': ID_INT_COLUMNS },
+    routines: {},
+  })),
+  read_file: vi.fn(() => 'SELECT 1;'),
+  write_file: vi.fn(() => null),
+  select_database: vi.fn(() => null),
+  analyze_query_for_edit: vi.fn(() => [
+    makeEditTable({
+      database: 'mydb',
+      table: 'users',
+      columns: [
+        makeTableColumnMeta({
+          name: 'id',
+          dataType: 'INT',
+          isNullable: false,
+          isPrimaryKey: true,
+          isAutoIncrement: true,
+        }),
+      ],
+      primaryKey: makePrimaryKey(['id']),
+    }),
+  ]),
+  update_result_cell: vi.fn(() => null),
+  execute_multi_query: vi.fn(() => ({
+    results: [
       {
-        name: 'id',
-        dataType: 'INT',
-        isBooleanAlias: false,
-        enumValues: null,
-        isNullable: false,
-        isPrimaryKey: true,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: false,
-        isAutoIncrement: true,
+        queryId: 'mq1',
+        sourceSql: 'SELECT 1',
+        columns: ID_INT_COLUMNS,
+        totalRows: 1,
+        executionTimeMs: 5,
+        affectedRows: 0,
+        firstWindow: firstWindowFor([[1]]),
+        autoLimitApplied: false,
+        error: null,
+        reExecutable: true,
       },
     ],
-    primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
-    foreignKeys: [],
-  },
-])
-const mockUpdateResultCellFn = vi.fn(() => null)
-const mockExecuteMultiQueryFn = vi.fn(() => ({
-  results: [
-    {
-      queryId: 'mq1',
-      sourceSql: 'SELECT 1',
-      columns: [{ name: 'id', dataType: 'INT' }],
-      totalRows: 1,
-      executionTimeMs: 5,
-      affectedRows: 0,
-      firstWindow: { offset: 0, rows: [[1]], baseIndices: [0] },
-      autoLimitApplied: false,
-      error: null,
-      reExecutable: true,
-    },
-  ],
-}))
-const mockExecuteCallQueryFn = vi.fn(() => ({
-  results: [
-    {
-      queryId: 'cq1',
-      sourceSql: 'CALL sp_test()',
-      columns: [{ name: 'id', dataType: 'INT' }],
-      totalRows: 1,
-      executionTimeMs: 10,
-      affectedRows: 0,
-      firstWindow: { offset: 0, rows: [[1]], baseIndices: [0] },
-      autoLimitApplied: false,
-      error: null,
-      reExecutable: false,
-    },
-  ],
-}))
-const mockReexecuteSingleResultFn = vi.fn(() => ({
-  queryId: 'rq1',
-  sourceSql: 'SELECT 1',
-  columns: [{ name: 'id', dataType: 'INT' }],
-  totalRows: 1,
-  executionTimeMs: 3,
-  affectedRows: 0,
-  firstWindow: { offset: 0, rows: [[1]], baseIndices: [0] },
-  autoLimitApplied: false,
-  error: null,
-  reExecutable: true,
-}))
-const mockTouchResultsFn = vi.fn(() => ({ status: 'available' as const }))
+  })),
+  execute_call_query: vi.fn(() => ({
+    results: [
+      {
+        queryId: 'cq1',
+        sourceSql: 'CALL sp_test()',
+        columns: ID_INT_COLUMNS,
+        totalRows: 1,
+        executionTimeMs: 10,
+        affectedRows: 0,
+        firstWindow: firstWindowFor([[1]]),
+        autoLimitApplied: false,
+        error: null,
+        reExecutable: false,
+      },
+    ],
+  })),
+  reexecute_single_result: vi.fn(() => ({
+    queryId: 'rq1',
+    sourceSql: 'SELECT 1',
+    columns: ID_INT_COLUMNS,
+    totalRows: 1,
+    executionTimeMs: 3,
+    affectedRows: 0,
+    firstWindow: firstWindowFor([[1]]),
+    autoLimitApplied: false,
+    error: null,
+    reExecutable: true,
+  })),
+  touch_results: vi.fn(() => ({ status: 'available' as const })),
+}
 
 beforeEach(() => {
-  mockExecuteQueryFn.mockClear()
-  mockEvictResultsFn.mockClear()
-  mockFetchSchemaMetadataFn.mockClear()
-  mockReadFileFn.mockClear()
-  mockWriteFileFn.mockClear()
-  mockSelectDatabaseFn.mockClear()
-  mockAnalyzeQueryForEditFn.mockClear()
-  mockUpdateResultCellFn.mockClear()
-  mockExecuteMultiQueryFn.mockClear()
-  mockExecuteCallQueryFn.mockClear()
-  mockReexecuteSingleResultFn.mockClear()
-  mockTouchResultsFn.mockClear()
-  ipc.override('execute_query', () => mockExecuteQueryFn())
-  ipc.override('evict_results', () => mockEvictResultsFn())
-  ipc.override('fetch_schema_metadata', () => mockFetchSchemaMetadataFn())
-  ipc.override('read_file', () => mockReadFileFn())
-  ipc.override('write_file', () => mockWriteFileFn())
-  ipc.override('select_database', () => mockSelectDatabaseFn())
-  ipc.override('analyze_query_for_edit', () => mockAnalyzeQueryForEditFn())
-  ipc.override('update_result_cell', () => mockUpdateResultCellFn())
-  ipc.override('execute_multi_query', () => mockExecuteMultiQueryFn())
-  ipc.override('execute_call_query', () => mockExecuteCallQueryFn())
-  ipc.override('reexecute_single_result', () => mockReexecuteSingleResultFn())
-  ipc.override('touch_results', () => mockTouchResultsFn())
+  for (const [commandName, mockFn] of Object.entries(COMMAND_MOCKS)) {
+    mockFn.mockClear()
+    ipc.override(commandName, () => mockFn())
+  }
 })
 
 describe('query-commands', () => {
@@ -156,20 +127,23 @@ describe('query-commands', () => {
 
   it('executeQuery omits viewSpec by default and sends it when given', async () => {
     await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 1000 })
-    expect('viewSpec' in (ipc.payloads('execute_query')[0] as Record<string, unknown>)).toBe(false)
+    expect('viewSpec' in ipc.payloadOf<Record<string, unknown>>('execute_query')!).toBe(false)
 
-    const spec = { sort: { column: 'id', direction: 'desc' as const }, filters: [] }
+    const spec = viewSpec({ column: 'id', direction: 'desc' })
     await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 500, viewSpec: spec })
-    expect(ipc.payloads('execute_query')[1]).toMatchObject({ rowLimit: 500, viewSpec: spec })
+    expect(ipc.payloadOf<Record<string, unknown>>('execute_query', 1)).toMatchObject({
+      rowLimit: 500,
+      viewSpec: spec,
+    })
   })
 
   it('evictResults invokes evict_results command', async () => {
-    await evictResults('conn-1', 'tab-1')
-    expect(mockEvictResultsFn).toHaveBeenCalled()
+    await evictResults(TEST_CONNECTION_ID, TEST_TAB_ID)
+    expect(COMMAND_MOCKS.evict_results).toHaveBeenCalled()
   })
 
   it('fetchSchemaMetadata invokes fetch_schema_metadata command', async () => {
-    const result = await fetchSchemaMetadata('conn-1')
+    const result = await fetchSchemaMetadata(TEST_CONNECTION_ID)
     expect(result.databases).toContain('mydb')
     expect(result.tables['mydb']).toHaveLength(1)
   })
@@ -181,10 +155,10 @@ describe('query-commands', () => {
 
   it('writeFile invokes write_file command', async () => {
     await writeFile('/path/to/file.sql', 'SELECT 1;')
-    expect(mockWriteFileFn).toHaveBeenCalled()
+    expect(COMMAND_MOCKS.write_file).toHaveBeenCalled()
   })
 
-  const slot = { connectionId: 'conn-1', tabId: 'tab-1', resultIndex: 1, queryId: 'q1' }
+  const slot = { ...QUERY_TAB, resultIndex: 1, queryId: 'q1' }
 
   it('setResultView sends the slot, base view version and spec', async () => {
     const response = {
@@ -194,11 +168,11 @@ describe('query-commands', () => {
       firstWindow: { offset: 0, rows: [[2], [1]], baseIndices: [1, 0] },
     }
     ipc.override('set_result_view', () => response)
-    const spec = { sort: { column: 'id', direction: 'desc' as const }, filters: [] }
+    const spec = viewSpec({ column: 'id', direction: 'desc' })
     await expect(setResultView({ ...slot, baseViewVersion: 3, viewSpec: spec })).resolves.toEqual(
       response
     )
-    expect(ipc.payloads('set_result_view')[0]).toEqual({
+    expect(ipc.payloadOf('set_result_view')).toEqual({
       ...slot,
       baseViewVersion: 3,
       viewSpec: spec,
@@ -207,7 +181,7 @@ describe('query-commands', () => {
 
   it('fetchResultWindow sends the slot, view version, offset and limit', async () => {
     await fetchResultWindow({ ...slot, viewVersion: 2, offset: 500, limit: 500 })
-    expect(ipc.payloads('fetch_result_window')[0]).toEqual({
+    expect(ipc.payloadOf('fetch_result_window')).toEqual({
       ...slot,
       viewVersion: 2,
       offset: 500,
@@ -217,7 +191,7 @@ describe('query-commands', () => {
 
   it('removeResultRows sends the base view version and base indices', async () => {
     await removeResultRows({ ...slot, baseViewVersion: 5, baseIndices: [1, 2] })
-    expect(ipc.payloads('remove_result_rows')[0]).toEqual({
+    expect(ipc.payloadOf('remove_result_rows')).toEqual({
       ...slot,
       baseViewVersion: 5,
       baseIndices: [1, 2],
@@ -225,17 +199,17 @@ describe('query-commands', () => {
   })
 
   it('selectDatabase invokes select_database command', async () => {
-    await selectDatabase('conn-1', 'analytics_db')
-    expect(mockSelectDatabaseFn).toHaveBeenCalled()
+    await selectDatabase(TEST_CONNECTION_ID, 'analytics_db')
+    expect(COMMAND_MOCKS.select_database).toHaveBeenCalled()
   })
 
   it('analyzeQueryForEdit invokes analyze_query_for_edit command', async () => {
-    const result = await analyzeQueryForEdit('conn-1', 'SELECT * FROM users')
+    const result = await analyzeQueryForEdit(TEST_CONNECTION_ID, 'SELECT * FROM users')
     expect(result).toHaveLength(1)
     expect(result[0].database).toBe('mydb')
     expect(result[0].table).toBe('users')
     expect(result[0].primaryKey).toBeDefined()
-    expect(mockAnalyzeQueryForEditFn).toHaveBeenCalled()
+    expect(COMMAND_MOCKS.analyze_query_for_edit).toHaveBeenCalled()
   })
 
   it('updateResultCell invokes update_result_cell command', async () => {
@@ -245,11 +219,9 @@ describe('query-commands', () => {
       updates: { 1: 'updated value' },
       queryId: 'q-1',
     })
-    expect(mockUpdateResultCellFn).toHaveBeenCalled()
-    expect(ipc.payloads('update_result_cell')[0]).toMatchObject({ rowIndex: 0, queryId: 'q-1' })
+    expect(COMMAND_MOCKS.update_result_cell).toHaveBeenCalled()
+    expect(ipc.payloadOf('update_result_cell')).toMatchObject({ rowIndex: 0, queryId: 'q-1' })
   })
-
-  // --- New multi-query wrappers ---
 
   it('executeMultiQuery invokes execute_multi_query command', async () => {
     const result = await executeMultiQuery({
@@ -261,10 +233,9 @@ describe('query-commands', () => {
     expect(result.results[0].queryId).toBe('mq1')
     expect(result.results[0].sourceSql).toBe('SELECT 1')
     expect(result.results[0].reExecutable).toBe(true)
-    expect(mockExecuteMultiQueryFn).toHaveBeenCalled()
-    expect(ipc.payloads('execute_multi_query')[0]).toMatchObject({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+    expect(COMMAND_MOCKS.execute_multi_query).toHaveBeenCalled()
+    expect(ipc.payloadOf('execute_multi_query')).toMatchObject({
+      ...QUERY_TAB,
       statements: ['SELECT 1', 'SELECT 2'],
       rowLimit: 1000,
     })
@@ -272,10 +243,9 @@ describe('query-commands', () => {
 
   it('passes rowLimit to executeQuery IPC', async () => {
     await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 250 })
-    expect(mockExecuteQueryFn).toHaveBeenCalled()
-    expect(ipc.payloads('execute_query')[0]).toMatchObject({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+    expect(COMMAND_MOCKS.execute_query).toHaveBeenCalled()
+    expect(ipc.payloadOf('execute_query')).toMatchObject({
+      ...QUERY_TAB,
       sql: 'SELECT 1',
       rowLimit: 250,
     })
@@ -287,10 +257,9 @@ describe('query-commands', () => {
     expect(result.results[0].queryId).toBe('cq1')
     expect(result.results[0].sourceSql).toBe('CALL sp_test()')
     expect(result.results[0].reExecutable).toBe(false)
-    expect(mockExecuteCallQueryFn).toHaveBeenCalled()
-    expect(ipc.payloads('execute_call_query')[0]).toMatchObject({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+    expect(COMMAND_MOCKS.execute_call_query).toHaveBeenCalled()
+    expect(ipc.payloadOf('execute_call_query')).toMatchObject({
+      ...QUERY_TAB,
       sql: 'CALL sp_test()',
       rowLimit: 1000,
     })
@@ -306,10 +275,9 @@ describe('query-commands', () => {
     expect(result.queryId).toBe('rq1')
     expect(result.sourceSql).toBe('SELECT 1')
     expect(result.reExecutable).toBe(true)
-    expect(mockReexecuteSingleResultFn).toHaveBeenCalled()
-    expect(ipc.payloads('reexecute_single_result')[0]).toMatchObject({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+    expect(COMMAND_MOCKS.reexecute_single_result).toHaveBeenCalled()
+    expect(ipc.payloadOf('reexecute_single_result')).toMatchObject({
+      ...QUERY_TAB,
       resultIndex: 0,
       sql: 'SELECT 1',
       rowLimit: 1000,
@@ -317,15 +285,13 @@ describe('query-commands', () => {
   })
 
   it('touchResults invokes touch_results command', async () => {
-    const result = await touchResults('conn-1', 'tab-1')
+    const result = await touchResults(TEST_CONNECTION_ID, TEST_TAB_ID)
     expect(result).toEqual({ status: 'available' })
-    expect(mockTouchResultsFn).toHaveBeenCalled()
+    expect(COMMAND_MOCKS.touch_results).toHaveBeenCalled()
   })
 
-  // --- resultIndex optional parameter tests ---
-
   it('reexecuteSingleResult sends a view spec when given', async () => {
-    const spec = { sort: null, filters: [{ column: 'id', operator: '==' as const, value: '1' }] }
+    const spec = viewSpec(null, [{ column: 'id', operator: '==', value: '1' }])
     await reexecuteSingleResult({
       ...QUERY_TAB,
       resultIndex: 0,
@@ -333,12 +299,12 @@ describe('query-commands', () => {
       rowLimit: 1000,
       viewSpec: spec,
     })
-    expect(ipc.payloads('reexecute_single_result')[0]).toMatchObject({ viewSpec: spec })
+    expect(ipc.payloadOf('reexecute_single_result')).toMatchObject({ viewSpec: spec })
   })
 
   it('updateResultCell does not include resultIndex when omitted', async () => {
     await updateResultCell({ ...QUERY_TAB, rowIndex: 0, updates: { 1: 'val' }, queryId: 'q-1' })
-    const args = ipc.payloads('update_result_cell')[0] as Record<string, unknown>
+    const args = ipc.payloadOf<Record<string, unknown>>('update_result_cell')!
     expect('resultIndex' in args).toBe(false)
   })
 
@@ -350,6 +316,6 @@ describe('query-commands', () => {
       queryId: 'q-1',
       resultIndex: 3,
     })
-    expect((ipc.payloads('update_result_cell')[0] as Record<string, unknown>).resultIndex).toBe(3)
+    expect(ipc.payloadOf<Record<string, unknown>>('update_result_cell')?.resultIndex).toBe(3)
   })
 })

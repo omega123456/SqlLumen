@@ -13,48 +13,36 @@ import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { ipc, expectToast } from '../../ipc-mock'
 import type { ActiveConnection, SavedConnection, ConnectionGroup } from '../../../types/connection'
 import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import {
+  makeActiveConnection as buildActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../../helpers/connection-test-utils'
 import { makeTabState } from '../../helpers/query-test-utils'
 import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
 import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { tauriTestWindow } from '../../helpers/tauri-window-test-utils'
 import { tableEditTargetOf } from '../../../stores/table-data-store/table-data-edit-target'
-
-/**
- * Tests for connection-store: close-connection guard with dirty non-active query results.
- */
 
 function makeActiveConnection(
   sessionId: string,
   profileId: string,
   name: string
 ): ActiveConnection {
-  return {
+  return buildActiveConnection({
     id: sessionId,
-    profile: {
+    profile: makeSavedConnection({
       id: profileId,
-      name,
+      name: name,
       host: 'localhost',
-      port: 3306,
-      username: 'root',
-      hasPassword: true,
       defaultDatabase: 'testdb',
-      sslMode: 'disabled',
-      lastConnectedAt: null,
-      sslCaPath: null,
-      sslCertPath: null,
-      sslKeyPath: null,
       color: null,
-      groupId: null,
-      readOnly: false,
-      sortOrder: 0,
-      connectTimeoutSecs: 10,
       keepaliveIntervalSecs: 60,
-      createdAt: '2024-01-01T00:00:00Z',
-      updatedAt: '2024-01-01T00:00:00Z',
-    },
+    }),
     sessionDatabase: 'testdb',
-    status: 'connected',
     serverVersion: '8.0.0',
-  }
+  })
 }
 
 function dirtyQueryResult(queryId: string) {
@@ -77,15 +65,7 @@ function dirtyQueryResult(queryId: string) {
 }
 
 beforeEach(() => {
-  // Reset all stores
-  useConnectionStore.setState({
-    savedConnections: [],
-    connectionGroups: [],
-    activeConnections: {},
-    activeConnectionOrder: [],
-    activeTabId: null,
-    error: null,
-  })
+  resetConnectionStore()
   resetWorkspaceStore()
   useQueryStore.setState({ tabs: {} })
   useTableDataStore.setState({ tabs: {} })
@@ -106,34 +86,7 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
   function setupActiveConnection() {
     useConnectionStore.setState({
       activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test connection',
-            host: 'localhost',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
+        'session-1': makeActiveConnection('session-1', 'profile-1', 'Test connection'),
       },
       activeTabId: 'session-1',
     })
@@ -142,49 +95,22 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
   it('prompts the user when a query tab has dirty non-active result', async () => {
     setupActiveConnection()
 
-    // Open a query-editor tab
     const tabId = useWorkspaceStore.getState().openQueryTab('session-1')
 
-    // Set up query store with dirty non-active result (index 1 is dirty, active is 0)
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1; SELECT 2',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
           connectionId: 'session-1',
           results: [
             resultWith({
               resultStatus: 'success',
               view: { slot: { queryId: 'q1' } },
             }),
-            resultWith({
-              resultStatus: 'success',
-              view: {
-                slot: { queryId: 'q2' },
-                edit: {
-                  state: {
-                    rowKey: { id: 1 },
-                    originalValues: { name: 'Alice' },
-                    currentValues: { name: 'Bob' },
-                    modifiedColumns: new Set(['name']),
-                    isNewRow: false,
-                  },
-                  rowIndex: 0,
-                },
-              },
-            }),
+            dirtyQueryResult('q2'),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -209,43 +135,18 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
 
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1; SELECT 2',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
           connectionId: 'session-1',
           results: [
             resultWith({
               resultStatus: 'success',
               view: { slot: { queryId: 'q1' } },
             }),
-            resultWith({
-              resultStatus: 'success',
-              view: {
-                slot: { queryId: 'q2' },
-                edit: {
-                  state: {
-                    rowKey: { id: 1 },
-                    originalValues: { name: 'Alice' },
-                    currentValues: { name: 'Bob' },
-                    modifiedColumns: new Set(['name']),
-                    isNewRow: false,
-                  },
-                  rowIndex: 0,
-                },
-              },
-            }),
+            dirtyQueryResult('q2'),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -270,13 +171,9 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
     // (empty modifiedColumns means save is a no-op)
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
           connectionId: 'session-1',
           results: [
             resultWith({
@@ -296,13 +193,7 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
               },
             }),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -327,13 +218,9 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
     // Both active (index 0) and non-active (index 1) are dirty
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1; SELECT 2',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
           connectionId: 'session-1',
           results: [
             resultWith({
@@ -370,13 +257,7 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
               },
             }),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -769,22 +650,12 @@ describe('useConnectionStore — force close', () => {
     const tabId = useWorkspaceStore.getState().openQueryTab('session-1')
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1; SELECT 2',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
           connectionId: 'session-1',
           results: [dirtyQueryResult('q1'), dirtyQueryResult('q2')],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -827,22 +698,12 @@ describe('useConnectionStore — connectionsWithUnsavedEdits', () => {
     const tabId = useWorkspaceStore.getState().openQueryTab('session-1')
     useQueryStore.setState({
       tabs: {
-        [tabId]: {
+        [tabId]: makeTabState({
           content: 'SELECT 1',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
           connectionId: 'session-1',
           results: [dirtyQueryResult('q1')],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -946,28 +807,14 @@ describe('isConnectionOfProfile', () => {
 describe('connection store sessions', () => {
   // --- Test fixtures ---
 
-  const mockSavedConnection: SavedConnection = {
+  const mockSavedConnection: SavedConnection = makeSavedConnection({
     id: 'conn-1',
     name: 'Test DB',
     host: 'localhost',
-    port: 3306,
-    username: 'root',
-    hasPassword: true,
     defaultDatabase: 'mydb',
-    sslMode: 'disabled',
-    lastConnectedAt: null,
-    sslCaPath: null,
-    sslCertPath: null,
-    sslKeyPath: null,
     color: null,
-    groupId: null,
-    readOnly: false,
-    sortOrder: 0,
-    connectTimeoutSecs: 10,
     keepaliveIntervalSecs: 60,
-    createdAt: '2025-01-01T00:00:00Z',
-    updatedAt: '2025-01-01T00:00:00Z',
-  }
+  })
 
   const mockSavedConnection2: SavedConnection = {
     ...mockSavedConnection,
@@ -984,36 +831,16 @@ describe('connection store sessions', () => {
     color: null,
   }
 
-  // --- Reset store between tests ---
-
   beforeEach(() => {
-    useConnectionStore.setState({
-      savedConnections: [],
-      connectionGroups: [],
-      activeConnections: {},
-      activeConnectionOrder: [],
-      activeTabId: null,
-      error: null,
-    })
+    resetConnectionStore()
     resetWorkspaceStore()
     useToastStore.setState({ toasts: [] })
     _resetToastTimeoutsForTests()
     _resetListenersSetup()
-    const tauriInternals = (
-      window as unknown as Window & {
-        __TAURI_INTERNALS__?: {
-          transformCallback?: (cb: unknown, once?: boolean) => string
-        }
-      }
-    ).__TAURI_INTERNALS__
+    const targetWindow = tauriTestWindow()
+    const tauriInternals = targetWindow.__TAURI_INTERNALS__
     if (!tauriInternals?.transformCallback) {
-      ;(
-        window as unknown as Window & {
-          __TAURI_INTERNALS__?: {
-            transformCallback?: (cb: unknown, once?: boolean) => string
-          }
-        }
-      ).__TAURI_INTERNALS__ = {
+      targetWindow.__TAURI_INTERNALS__ = {
         ...tauriInternals,
         transformCallback: () => 'mock-callback-id',
       }
@@ -1604,21 +1431,19 @@ describe('connection store sessions', () => {
         },
       })
 
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('update_connection', () => {
         throw new Error('IPC write failed')
       })
 
       await useConnectionStore.getState().updateDefaultDatabase('sess-1', 'new_db')
 
-      // Should revert to the original default database
       const state = useConnectionStore.getState()
       expect(state.activeConnections['sess-1'].profile.defaultDatabase).toBe(
         mockSavedConnection.defaultDatabase
       )
       expect(state.savedConnections[0].defaultDatabase).toBe(mockSavedConnection.defaultDatabase)
       expect(consoleSpy).not.toHaveBeenCalled()
-      consoleSpy.mockRestore()
     })
   })
 

@@ -9,33 +9,24 @@ import {
   useSettingValue,
 } from '../../stores/settings-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+import { silenceConsole } from '../helpers/console-test-utils'
+import { resetSettingsStore } from '../helpers/settings-test-utils'
 import { resetWorkspaceStore } from '../helpers/workspace-test-utils'
 import { useQueryStore } from '../../stores/query-store'
 
-// Mock IPC for settings
 const mockGetAllSettings = vi.fn<() => Record<string, string>>(() => ({}))
 const mockSetSetting = vi.fn<(key: string, value: string) => null>(() => null)
 
 beforeEach(() => {
-  // Reset store to initial state
-  useSettingsStore.setState({
-    settings: {},
-    pendingChanges: {},
-    validationErrors: {},
-    isLoading: false,
-    isDirty: false,
-    activeSection: 'general',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
+  resetSettingsStore({})
   resetWorkspaceStore()
 
   mockGetAllSettings.mockClear()
   mockSetSetting.mockClear()
 
   ipc.override('get_all_settings', () => mockGetAllSettings())
-  ipc.overridePayload('set_setting', (args) =>
-    mockSetSetting((args as Record<string, string>).key, (args as Record<string, string>).value)
+  ipc.overridePayload<{ key: string; value: string }>('set_setting', (payload) =>
+    mockSetSetting(payload.key, payload.value)
   )
   ipc.override('log_frontend', () => undefined)
 })
@@ -73,7 +64,7 @@ describe('useSettingsStore', () => {
     })
 
     it('handles load errors gracefully', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       mockGetAllSettings.mockImplementation(() => {
         throw new Error('IPC failure')
       })
@@ -83,7 +74,6 @@ describe('useSettingsStore', () => {
       const state = useSettingsStore.getState()
       expect(state.isLoading).toBe(false)
       expect(consoleSpy).not.toHaveBeenCalled()
-      consoleSpy.mockRestore()
     })
   })
 
@@ -192,7 +182,7 @@ describe('useSettingsStore', () => {
     })
 
     it('handles partial save failure', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
       mockSetSetting.mockImplementation((key: string) => {
         if (key === 'theme') throw new Error('save failed')
         return null
@@ -207,11 +197,9 @@ describe('useSettingsStore', () => {
       await useSettingsStore.getState().save()
 
       const state = useSettingsStore.getState()
-      // theme should remain in pending (failed), editor.fontSize should be saved
       expect(state.pendingChanges).toEqual({ theme: 'dark' })
       expect(state.isDirty).toBe(true)
       expect(state.settings['editor.fontSize']).toBe('18')
-      consoleSpy.mockRestore()
     })
 
     it('normalizes scoped table-data tabs when the bottom-panel setting is committed off', async () => {

@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 function logMessages(): string[] {
-  return ipc.payloads('log_frontend').map((call) => (call as { message: string }).message)
+  return ipc.payloads<{ message: string }>('log_frontend').map((call) => call.message)
 }
 
 describe('window commands', () => {

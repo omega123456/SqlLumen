@@ -1,6 +1,7 @@
 import type { ImportJobProgress } from '../../lib/sql-dump-commands'
+import { SQL_IMPORT_JOB_ID } from '../helpers/shared-ipc-fixtures'
 
-export const SQL_IMPORT_JOB_ID = 'mock-import-job-1'
+export { SQL_IMPORT_JOB_ID }
 
 export const SQL_IMPORT_PROGRESS_RUNNING: ImportJobProgress = {
   jobId: SQL_IMPORT_JOB_ID,

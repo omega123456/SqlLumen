@@ -8,6 +8,13 @@ import {
   overrideStaticFixture,
   resetFixtureOverrides,
 } from '../playwright-fixtures'
+import {
+  COPY_TO_HOST_OBJECTS,
+  COPY_TO_HOST_PROGRESS_COMPLETED,
+  COPY_TO_HOST_TARGET_DATABASES,
+} from '../playwright-fixtures/copy-to-host'
+import { PLAYWRIGHT_MOCK_DATABASE } from '../playwright-fixtures/connections'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 import type {
   MultiQueryResult,
   MultiQueryResultItem,
@@ -17,15 +24,17 @@ import type {
 
 type PlaywrightWindow = typeof globalThis & {
   __PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__?: SchemaMetadataResponse
+  __PLAYWRIGHT_UPDATE_OVERRIDE__?: { available?: boolean; version?: string }
 }
 
-function clearSchemaOverride() {
+function clearPlaywrightOverrides() {
   delete (globalThis as PlaywrightWindow).__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__
+  delete (globalThis as PlaywrightWindow).__PLAYWRIGHT_UPDATE_OVERRIDE__
 }
 
 describe('playwrightIpcMockHandler', () => {
   afterEach(() => {
-    clearSchemaOverride()
+    clearPlaywrightOverrides()
     resetFixtureOverrides()
   })
 
@@ -173,38 +182,28 @@ describe('playwrightIpcMockHandler', () => {
   it('returns copy-to-host object fixtures for list_copyable_objects', () => {
     const result = playwrightIpcMockHandler('list_copyable_objects', {
       payload: {
-        connectionId: 'conn-1',
-        database: 'ecommerce_db',
+        connectionId: TEST_CONNECTION_ID,
+        database: PLAYWRIGHT_MOCK_DATABASE,
       },
     }) as Record<string, unknown>
 
-    expect(result.tables).toEqual([
-      { name: 'users', estimatedRows: 1240 },
-      { name: 'orders', estimatedRows: 5820 },
-      { name: 'audit_log', estimatedRows: 18422 },
-    ])
-    expect(result.procedures).toEqual(['sp_refresh_user_rollups'])
+    expect(result.tables).toEqual(COPY_TO_HOST_OBJECTS.tables)
+    expect(result.procedures).toEqual(COPY_TO_HOST_OBJECTS.procedures)
   })
 
   it('returns target database fixtures for database listing', () => {
     const result = playwrightIpcMockHandler('list_databases', { connectionId: 'session-target' })
 
-    expect(result).toEqual(['ecommerce_db', 'analytics_db', 'staging_db'])
+    expect(result).toEqual(COPY_TO_HOST_TARGET_DATABASES)
   })
 
   it('returns registry-backed copy progress fixtures', () => {
     overrideFixture('copyToHostStart', 'default', 'copy-job-custom')
     overrideFixture('copyProgress', 'copy-job-custom', {
+      ...COPY_TO_HOST_PROGRESS_COMPLETED,
       jobId: 'copy-job-custom',
-      status: 'completed',
       objectsTotal: 2,
       objectsDone: 2,
-      currentObject: null,
-      currentObjectType: null,
-      rowsTotal: null,
-      rowsDone: null,
-      errorMessage: null,
-      cancelRequested: false,
     })
 
     expect(playwrightIpcMockHandler('start_copy_to_host', { params: {} })).toBe('copy-job-custom')
@@ -351,11 +350,7 @@ describe('playwrightIpcMockHandler', () => {
   })
 
   it('returns update metadata and install command mocks when overridden', () => {
-    ;(
-      globalThis as typeof globalThis & {
-        __PLAYWRIGHT_UPDATE_OVERRIDE__?: { available?: boolean; version?: string }
-      }
-    ).__PLAYWRIGHT_UPDATE_OVERRIDE__ = {
+    ;(globalThis as PlaywrightWindow).__PLAYWRIGHT_UPDATE_OVERRIDE__ = {
       available: true,
       version: '9.9.9',
     }
@@ -368,12 +363,13 @@ describe('playwrightIpcMockHandler', () => {
     expect(result.rid).toBe(101)
 
     const events: unknown[] = []
-    const installResult = playwrightIpcMockHandler('plugin:updater|download_and_install', {
-      onEvent: {
-        onmessage: (payload: unknown) => {
-          events.push(payload)
-        },
+    const onEvent = {
+      onmessage: (payload: unknown) => {
+        events.push(payload)
       },
+    }
+    const installResult = playwrightIpcMockHandler('plugin:updater|download_and_install', {
+      onEvent: onEvent,
       rid: 101,
     })
 
@@ -386,23 +382,13 @@ describe('playwrightIpcMockHandler', () => {
     ])
 
     const downloadResult = playwrightIpcMockHandler('plugin:updater|download', {
-      onEvent: {
-        onmessage: (payload: unknown) => {
-          events.push(payload)
-        },
-      },
+      onEvent: onEvent,
       rid: 101,
     })
     expect(downloadResult).toBe(201)
     expect(
       playwrightIpcMockHandler('plugin:updater|install', { updateRid: 101, bytesRid: 201 })
     ).toBeNull()
-
-    delete (
-      globalThis as typeof globalThis & {
-        __PLAYWRIGHT_UPDATE_OVERRIDE__?: { available?: boolean; version?: string }
-      }
-    ).__PLAYWRIGHT_UPDATE_OVERRIDE__
   })
 
   // --- Multi-query / CALL / re-execute mock handler tests ---

@@ -18,6 +18,16 @@ interface CssWalk {
   declarations: string[]
 }
 
+function findBlockEnd(css: string, openIndex: number): number {
+  let depth = 0
+  for (let index = openIndex; index < css.length; index += 1) {
+    if (css[index] === '{') depth += 1
+    if (css[index] === '}') depth -= 1
+    if (depth === 0) return index
+  }
+  throw new Error('Unclosed CSS block')
+}
+
 function walkCssAtDepth(css: string, depth: number): CssWalk {
   const walk: CssWalk = { headers: [], declarations: [] }
   let currentDepth = 0
@@ -54,13 +64,8 @@ export function topLevelStatements(css: string): string[] {
 function themeBlockBody(css: string): string {
   const headerIndex = css.indexOf(THEME_HEADER)
   const openIndex = css.indexOf('{', headerIndex)
-  let depth = 0
-  for (let index = openIndex; index < css.length; index += 1) {
-    if (css[index] === '{') depth += 1
-    if (css[index] === '}') depth -= 1
-    if (depth === 0) return css.slice(openIndex + 1, index)
-  }
-  throw new Error('The @theme static block is not closed')
+  const closeIndex = findBlockEnd(css, openIndex)
+  return css.slice(openIndex + 1, closeIndex)
 }
 
 export function readThemeTokens(): Record<string, string> {

@@ -26,7 +26,7 @@ describe('exportResults', () => {
       },
     })
 
-    const args = ipc.payloads('export_results')[0] as Record<string, unknown>
+    const args = ipc.payloadOf<Record<string, unknown>>('export_results')!
     expect(args.connectionId).toBe('conn-1')
     expect(args.tabId).toBe('tab-1')
     expect(args.options).toEqual({
@@ -51,7 +51,7 @@ describe('exportResults', () => {
       },
     })
 
-    const args = ipc.payloads('export_results')[0] as Record<string, unknown>
+    const args = ipc.payloadOf<Record<string, unknown>>('export_results')!
     expect(args.options).toEqual({
       format: 'sql-insert',
       filePath: '/tmp/export.sql',
@@ -75,7 +75,7 @@ describe('exportResults', () => {
       },
     })
 
-    const args = ipc.payloads('export_results')[0] as Record<string, unknown>
+    const args = ipc.payloadOf<Record<string, unknown>>('export_results')!
     expect('resultIndex' in args).toBe(false)
   })
 
@@ -93,7 +93,7 @@ describe('exportResults', () => {
       resultIndex: 2,
     })
 
-    expect((ipc.payloads('export_results')[0] as Record<string, unknown>).resultIndex).toBe(2)
+    expect(ipc.payloadOf<Record<string, unknown>>('export_results')?.resultIndex).toBe(2)
   })
 
   it('never sends rowIndices: the backend exports the current view', async () => {
@@ -110,7 +110,7 @@ describe('exportResults', () => {
       resultIndex: 0,
     })
 
-    const args = ipc.payloads('export_results')[0] as Record<string, unknown>
+    const args = ipc.payloadOf<Record<string, unknown>>('export_results')!
     expect('rowIndices' in args).toBe(false)
   })
 })
@@ -153,7 +153,7 @@ describe('streaming full export wrappers', () => {
       filePath: '/tmp/all.csv',
       includeHeaders: true,
     })
-    expect((ipc.payloads('start_result_export')[0] as Record<string, unknown>).tableName).toBeNull()
+    expect(ipc.payloadOf<Record<string, unknown>>('start_result_export')?.tableName).toBeNull()
   })
 
   it('getResultExportProgress returns the job progress', async () => {

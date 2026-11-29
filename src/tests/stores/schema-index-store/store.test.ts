@@ -1,23 +1,15 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { ipc } from '../../ipc-mock'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { settingsWith } from '../../helpers/settings-test-utils'
 import {
   useSchemaIndexStore,
   _resetSchemaIndexStoreForTest,
 } from '../../../stores/schema-index-store'
 import { useSettingsStore } from '../../../stores/settings-store'
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
-  // Reset the store state
-  useSchemaIndexStore.setState({
-    connections: {},
-    profileToSessions: {},
-    sessionToProfile: {},
-  })
-  // Default IPC overrides for schema-index-related commands
+  useSchemaIndexStore.setState(useSchemaIndexStore.getInitialState(), true)
   ipc.override('get_index_status', () => ({ status: 'stale' }))
   ipc.override('build_schema_index', () => undefined)
   ipc.override('force_rebuild_schema_index', () => undefined)
@@ -236,7 +228,7 @@ describe('useSchemaIndexStore', () => {
     })
 
     it('sets error status when build fails', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
       ipc.override('build_schema_index', () => {
         throw new Error('Build failed')
       })
@@ -252,7 +244,6 @@ describe('useSchemaIndexStore', () => {
       const state = useSchemaIndexStore.getState()
       expect(state.connections['session-1'].status).toBe('error')
       expect(state.connections['session-1'].error).toBe('Build failed')
-      consoleSpy.mockRestore()
     })
 
     it('updates status to not_configured when backend returns not_configured', async () => {
@@ -308,22 +299,21 @@ describe('useSchemaIndexStore', () => {
   describe('triggerInvalidation', () => {
     it('calls invalidateSchemaIndex with correct args', async () => {
       await useSchemaIndexStore.getState().triggerInvalidation('session-1', ['db.users'])
-      const invalidateCalls = ipc.payloads('invalidate_schema_index')
-      expect(invalidateCalls.length).toBeGreaterThan(0)
-      const lastCall = invalidateCalls[invalidateCalls.length - 1] as Record<string, unknown>
+      const lastCall = ipc.lastPayload<{ sessionId: string; tables: string[] }>(
+        'invalidate_schema_index'
+      )
       expect(lastCall?.sessionId).toBe('session-1')
       expect(lastCall?.tables).toEqual(['db.users'])
     })
 
     it('handles invalidation failure gracefully', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('invalidate_schema_index', () => {
         throw new Error('Invalidation failed')
       })
 
       await useSchemaIndexStore.getState().triggerInvalidation('session-1', ['db.users'])
       expect(consoleSpy).not.toHaveBeenCalled()
-      consoleSpy.mockRestore()
     })
   })
 
@@ -351,89 +341,73 @@ describe('useSchemaIndexStore', () => {
 
   describe('settings subscription', () => {
     it('does not trigger rebuild when embedding model has not changed', async () => {
-      // Set initial embedding model
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': '' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': '' }) })
 
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
-      // Wait for async status fetch
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThan(0)
       })
 
       const buildCallsBefore = ipc.calls('build_schema_index').length
 
-      // Set the same value — should NOT trigger a rebuild
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': '' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': '' }) })
 
-      // Give subscription time to fire
       await new Promise((r) => setTimeout(r, 20))
 
       expect(ipc.calls('build_schema_index').length).toBe(buildCallsBefore)
     })
 
     it('triggers rebuild for all sessions when embedding model changes', async () => {
-      // Set initial embedding model
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': '' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': '' }) })
 
-      // Register a session to trigger subscription setup
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
       useSchemaIndexStore.getState().registerSession('session-2', 'profile-2')
 
-      // Wait for async status fetches
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThanOrEqual(2)
       })
 
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
 
       const buildCallsBefore = ipc.calls('build_schema_index').length
 
-      // Simulate embedding model change
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': 'new-model' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': 'new-model' }) })
 
-      // Wait for async triggerBuild calls to complete
       await vi.waitFor(() => {
-        // Both sessions should have triggered a build
         expect(ipc.calls('build_schema_index').length).toBeGreaterThanOrEqual(buildCallsBefore + 2)
       })
-      consoleSpy.mockRestore()
     })
 
     it('cleans up subscription on last unregister and re-establishes on next register', async () => {
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': '' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': '' }) })
 
-      // Register and then unregister — subscription should be cleaned up
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThan(0)
       })
       useSchemaIndexStore.getState().unregisterSession('session-1')
 
-      // A model change now should NOT trigger a build (no subscription)
       const buildCallsBefore = ipc.calls('build_schema_index').length
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': 'model-a' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': 'model-a' }) })
       await new Promise((r) => setTimeout(r, 20))
       expect(ipc.calls('build_schema_index').length).toBe(buildCallsBefore)
 
-      // Re-register — subscription should be re-established
       useSchemaIndexStore.getState().registerSession('session-2', 'profile-2')
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThanOrEqual(2)
       })
 
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
 
-      // Now a model change SHOULD trigger a build
       const buildCallsBefore2 = ipc.calls('build_schema_index').length
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': 'model-b' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': 'model-b' }) })
       await vi.waitFor(() => {
         expect(ipc.calls('build_schema_index').length).toBeGreaterThan(buildCallsBefore2)
       })
-      consoleSpy.mockRestore()
     })
 
     it('keeps subscription active when sessions remain after partial unregister', async () => {
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': '' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': '' }) })
 
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
       useSchemaIndexStore.getState().registerSession('session-2', 'profile-2')
@@ -441,52 +415,49 @@ describe('useSchemaIndexStore', () => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThanOrEqual(2)
       })
 
-      // Unregister one — subscription should still be alive
       useSchemaIndexStore.getState().unregisterSession('session-1')
 
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
 
       const buildCallsBefore = ipc.calls('build_schema_index').length
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': 'changed-model' } } as never)
+      useSettingsStore.setState({
+        settings: settingsWith({ 'ai.embeddingModel': 'changed-model' }),
+      })
       await vi.waitFor(() => {
         expect(ipc.calls('build_schema_index').length).toBeGreaterThan(buildCallsBefore)
       })
-      consoleSpy.mockRestore()
     })
 
     it('handles rebuild failure during model change gracefully', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('build_schema_index', () => {
         throw new Error('Rebuild failed')
       })
 
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': '' } } as never)
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.embeddingModel': '' }) })
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
 
-      // Wait for async status fetch
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThan(0)
       })
 
-      // Simulate embedding model change
-      useSettingsStore.setState({ settings: { 'ai.embeddingModel': 'another-model' } } as never)
+      useSettingsStore.setState({
+        settings: settingsWith({ 'ai.embeddingModel': 'another-model' }),
+      })
 
-      // Wait for async calls to settle (error should be caught)
       await new Promise((r) => setTimeout(r, 50))
       expect(consoleSpy).not.toHaveBeenCalled()
-      consoleSpy.mockRestore()
     })
   })
 
   describe('triggerBuild error with non-Error object', () => {
     it('handles non-Error rejection in triggerBuild', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
       ipc.override('build_schema_index', () => {
         throw 'string error'
       })
 
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
-      // Wait for registerSession's async getIndexStatus call to settle
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThan(0)
       })
@@ -496,20 +467,18 @@ describe('useSchemaIndexStore', () => {
       const state = useSchemaIndexStore.getState()
       expect(state.connections['session-1'].status).toBe('error')
       expect(state.connections['session-1'].error).toBe('string error')
-      consoleSpy.mockRestore()
     })
   })
 
   describe('triggerInvalidation with non-Error object', () => {
     it('handles non-Error rejection in triggerInvalidation', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('invalidate_schema_index', () => {
         throw 'string error'
       })
 
       await useSchemaIndexStore.getState().triggerInvalidation('session-1', ['db.users'])
       expect(consoleSpy).not.toHaveBeenCalled()
-      consoleSpy.mockRestore()
     })
   })
 
@@ -517,7 +486,6 @@ describe('useSchemaIndexStore', () => {
     it('calls forceRebuildSchemaIndex and checks status after', async () => {
       ipc.override('get_index_status', () => ({ status: 'building' }))
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
-      // Wait for registerSession's async getIndexStatus call to settle
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThan(0)
       })
@@ -526,7 +494,6 @@ describe('useSchemaIndexStore', () => {
       await useSchemaIndexStore.getState().forceRebuild('session-1')
 
       expect(ipc.calls('force_rebuild_schema_index').length).toBeGreaterThan(0)
-      // getIndexStatus should have been called after forceRebuildSchemaIndex
       expect(ipc.calls('get_index_status').length).toBeGreaterThan(1)
     })
 
@@ -536,13 +503,12 @@ describe('useSchemaIndexStore', () => {
     })
 
     it('sets error status when force rebuild fails', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
       ipc.override('force_rebuild_schema_index', () => {
         throw new Error('Force rebuild failed')
       })
 
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
-      // Wait for registerSession's async getIndexStatus call to settle
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThan(0)
       })
@@ -552,17 +518,15 @@ describe('useSchemaIndexStore', () => {
       const state = useSchemaIndexStore.getState()
       expect(state.connections['session-1'].status).toBe('error')
       expect(state.connections['session-1'].error).toBe('Force rebuild failed')
-      consoleSpy.mockRestore()
     })
 
     it('handles non-Error rejection in forceRebuild', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
       ipc.override('force_rebuild_schema_index', () => {
         throw 'string error'
       })
 
       useSchemaIndexStore.getState().registerSession('session-1', 'profile-1')
-      // Wait for registerSession's async getIndexStatus call to settle
       await vi.waitFor(() => {
         expect(ipc.calls('get_index_status').length).toBeGreaterThan(0)
       })
@@ -572,7 +536,6 @@ describe('useSchemaIndexStore', () => {
       const state = useSchemaIndexStore.getState()
       expect(state.connections['session-1'].status).toBe('error')
       expect(state.connections['session-1'].error).toBe('string error')
-      consoleSpy.mockRestore()
     })
 
     it('updates status to not_configured when backend returns not_configured', async () => {

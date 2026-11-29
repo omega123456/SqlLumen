@@ -27,28 +27,42 @@ console.error = (...args: Parameters<typeof console.error>) => {
   originalConsoleError.apply(console, args)
 }
 
+type StderrCallback = (err?: Error | null) => void
+
+function decodeStderrChunk(chunk: string | Uint8Array): string {
+  if (typeof chunk === 'string') return chunk
+  if (Buffer.isBuffer(chunk)) return chunk.toString('utf8')
+  return new TextDecoder().decode(chunk)
+}
+
+function invokeWriteCompletion(
+  encodingOrCallback?: BufferEncoding | StderrCallback,
+  callback?: StderrCallback
+): void {
+  if (typeof encodingOrCallback === 'function') {
+    encodingOrCallback()
+    return
+  }
+  if (typeof callback === 'function') {
+    callback()
+  }
+}
+
 // Under v8 coverage, some act() warnings still reach stderr; filter the same lines as console.error above.
 const originalStderrWrite = process.stderr.write.bind(process.stderr)
-process.stderr.write = ((chunk: string | Uint8Array, encoding?: unknown, cb?: unknown) => {
-  const text =
-    typeof chunk === 'string'
-      ? chunk
-      : Buffer.isBuffer(chunk)
-        ? chunk.toString('utf8')
-        : new TextDecoder().decode(chunk)
-  if (isFilteredActNoise(text)) {
-    if (typeof encoding === 'function') {
-      ;(encoding as () => void)()
-    } else if (typeof cb === 'function') {
-      ;(cb as (err?: Error | null) => void)()
-    }
+process.stderr.write = ((
+  chunk: string | Uint8Array,
+  encoding?: BufferEncoding | StderrCallback,
+  callback?: StderrCallback
+) => {
+  if (isFilteredActNoise(decodeStderrChunk(chunk))) {
+    invokeWriteCompletion(encoding, callback)
     return true
   }
-  return originalStderrWrite(
-    chunk as Buffer,
-    encoding as BufferEncoding,
-    cb as ((err?: Error | null) => void) | undefined
-  )
+  if (typeof encoding === 'function') {
+    return originalStderrWrite(chunk, encoding)
+  }
+  return originalStderrWrite(chunk, encoding, callback)
 }) as typeof process.stderr.write
 
 // Register IPC mock hooks (beforeEach + afterEach) for all tests.
@@ -210,19 +224,19 @@ vi.mock('rehype-highlight', () => ({ default: () => {} }))
 
 vi.mock('@monaco-editor/react', async () => {
   const React = await import('react')
+  const { createFakeEditorScroll } = await import('./helpers/monaco-fakes')
   return {
     default: (props: Record<string, unknown>) => {
       return React.createElement('textarea', {
         'data-testid': 'monaco-editor',
         value: (props.value as string) ?? '',
-        onChange: (e: { target: { value: string } }) => {
-          const fn = props.onChange as ((v: string | undefined) => void) | undefined
-          fn?.(e.target.value)
+        onChange: (event: { target: { value: string } }) => {
+          const handleChange = props.onChange as ((value: string | undefined) => void) | undefined
+          handleChange?.(event.target.value)
         },
       })
     },
     DiffEditor: (props: Record<string, unknown>) => {
-      // Call onMount with a mock diff editor if provided
       const onMount = props.onMount as ((editor: unknown) => void) | undefined
       const hostRef = React.useRef<HTMLDivElement | null>(null)
       type MockModel = {
@@ -242,7 +256,7 @@ vi.mock('@monaco-editor/react', async () => {
 
       const createViewZoneRunner = () => {
         const zoneDomById = new Map<string, HTMLElement>()
-        return (cb: ViewZoneCallback) => {
+        return (callback: ViewZoneCallback) => {
           const accessor: ViewZoneAccessor = {
             addZone: (zone: ViewZoneSpec) => {
               const id = `mock-view-zone-${Math.random().toString(36).slice(2, 9)}`
@@ -260,7 +274,7 @@ vi.mock('@monaco-editor/react', async () => {
             },
             layoutZone: vi.fn(),
           }
-          cb(accessor)
+          callback(accessor)
         }
       }
 
@@ -268,18 +282,14 @@ vi.mock('@monaco-editor/react', async () => {
       const runModifiedViewZones = createViewZoneRunner()
 
       const mockOriginalEditor = {
-        onDidScrollChange: vi.fn(() => ({ dispose: vi.fn() })),
-        getTopForLineNumber: vi.fn((line: number) => line * 20),
-        getScrollTop: vi.fn(() => 0),
-        changeViewZones: vi.fn((cb: ViewZoneCallback) => {
-          runOriginalViewZones(cb)
+        ...createFakeEditorScroll(),
+        changeViewZones: vi.fn((callback: ViewZoneCallback) => {
+          runOriginalViewZones(callback)
         }),
       }
 
       const mockModifiedEditor = {
-        onDidScrollChange: vi.fn(() => ({ dispose: vi.fn() })),
-        getTopForLineNumber: vi.fn((line: number) => line * 20),
-        getScrollTop: vi.fn(() => 0),
+        ...createFakeEditorScroll(),
         addContentWidget: vi.fn((widget: { getDomNode: () => HTMLElement }) => {
           const node = widget.getDomNode()
           const host = hostRef.current
@@ -291,8 +301,8 @@ vi.mock('@monaco-editor/react', async () => {
           widget.getDomNode().remove()
         }),
         layoutContentWidget: vi.fn(),
-        changeViewZones: vi.fn((cb: ViewZoneCallback) => {
-          runModifiedViewZones(cb)
+        changeViewZones: vi.fn((callback: ViewZoneCallback) => {
+          runModifiedViewZones(callback)
         }),
       }
 

@@ -1,8 +1,12 @@
-/**
- * Tests for session-restore-store: save/restore session, isEnabled, error handling.
- */
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { ipc, overrideNamedIpcCommands } from '../ipc-mock'
+import { ipc, payloadOfArgs } from '../ipc-mock'
+import {
+  makeActiveConnection,
+  makeSavedConnection,
+  resetConnectionStore,
+} from '../helpers/connection-test-utils'
+import { resetSettingsStore, settingsWith } from '../helpers/settings-test-utils'
+import { tauriTestWindow } from '../helpers/tauri-window-test-utils'
 import {
   _setLoadTauriWindowApiForTests,
   _resetSessionPersistenceForTests,
@@ -16,156 +20,153 @@ import { useConnectionStore, _resetListenersSetup } from '../../stores/connectio
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { resetWorkspaceStore } from '../helpers/workspace-test-utils'
 import { useQueryStore } from '../../stores/query-store'
-import { SETTINGS_DEFAULTS, useSettingsStore } from '../../stores/settings-store'
+import { useSettingsStore } from '../../stores/settings-store'
 import { useTableDataStore } from '../../stores/table-data-store'
 import { groupWorkspaceTabsByStack } from '../../lib/workspace-tab-stacks'
-import type { SavedConnection } from '../../types/connection'
+import type { ActiveConnection, SavedConnection } from '../../types/connection'
 
-function overrideNamedCommands(
-  commandNames: readonly string[],
-  handler: (cmd: string, args?: Record<string, unknown>) => unknown
-): void {
-  overrideNamedIpcCommands(commandNames, (cmd, args) => {
-    const result = handler(cmd, args)
-    return cmd === 'list_open_connection_sessions' && result == null ? [] : result
-  })
-}
+type SessionCommandHandler = (args?: Record<string, unknown>) => unknown
 
-const SESSION_RESTORE_COMMANDS = [
-  'close_connection',
-  'evict_results',
-  'get_all_settings',
-  'get_setting',
-  'list_connection_groups',
-  'list_connections',
-  'list_open_connection_sessions',
-  'log_frontend',
-  'open_connection',
-  'plugin:event|listen',
-  'plugin:event|unlisten',
-  'set_setting',
-] as const
-
-function makeSavedProfile(id: string, name = id): SavedConnection {
-  return {
-    id,
-    name,
-    host: '127.0.0.1',
-    port: 3306,
-    username: 'root',
-    hasPassword: true,
+function savedProfile(overrides: Partial<SavedConnection> = {}): SavedConnection {
+  return makeSavedConnection({
+    id: 'profile-1',
+    name: 'Test MySQL',
     defaultDatabase: 'testdb',
-    sslMode: 'disabled',
-    lastConnectedAt: null,
-    sslCaPath: null,
-    sslCertPath: null,
-    sslKeyPath: null,
     color: null,
-    groupId: null,
-    readOnly: false,
-    sortOrder: 0,
-    connectTimeoutSecs: 10,
     keepaliveIntervalSecs: 60,
     createdAt: '2024-01-01T00:00:00Z',
     updatedAt: '2024-01-01T00:00:00Z',
+    ...overrides,
+  })
+}
+
+function activeSession(
+  sessionId = 'session-1',
+  profileOverrides: Partial<SavedConnection> = {},
+  connectionOverrides: Partial<ActiveConnection> = {}
+): ActiveConnection {
+  return makeActiveConnection({
+    id: sessionId,
+    profile: savedProfile(profileOverrides),
+    sessionDatabase: 'testdb',
+    serverVersion: '8.0.0',
+    ...connectionOverrides,
+  })
+}
+
+function seedActiveSession(
+  sessionId = 'session-1',
+  profileOverrides: Partial<SavedConnection> = {}
+): void {
+  useConnectionStore.setState({
+    activeConnections: {
+      [sessionId]: activeSession(sessionId, profileOverrides),
+    },
+  })
+}
+
+function twoProfiles(): SavedConnection[] {
+  return [
+    savedProfile({ id: 'profile-1', name: 'Test MySQL 1', sortOrder: 0 }),
+    savedProfile({ id: 'profile-2', name: 'Test MySQL 2', sortOrder: 1 }),
+  ]
+}
+
+const DEFAULT_SESSION_HANDLERS: Record<string, SessionCommandHandler> = {
+  log_frontend: () => undefined,
+  get_all_settings: () => ({
+    theme: 'system',
+    'session.restore': 'true',
+    'session.state': 'null',
+  }),
+  get_setting: () => null,
+  set_setting: () => null,
+  list_connections: () => [savedProfile()],
+  list_connection_groups: () => [],
+  list_open_connection_sessions: () => [],
+  open_connection: (args) => ({
+    sessionId: `session-${String(args?.profileId ?? args?.id ?? 'unknown')}`,
+    serverVersion: '8.0.0',
+  }),
+  close_connection: () => null,
+  evict_results: () => null,
+  'plugin:event|listen': () => () => {},
+  'plugin:event|unlisten': () => undefined,
+}
+
+function overrideSessionCommands(overrides: Record<string, SessionCommandHandler> = {}): void {
+  const handlers: Record<string, SessionCommandHandler> = {
+    ...DEFAULT_SESSION_HANDLERS,
+    ...overrides,
+  }
+  for (const [commandName, handler] of Object.entries(handlers)) {
+    ipc.override(commandName, (args) => {
+      const request = args && 'payload' in args ? payloadOfArgs(args) : args
+      return handler(request)
+    })
   }
 }
 
-function setupDefaultIpc() {
-  overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-    const a = args as Record<string, unknown> | undefined
-    switch (cmd) {
-      case 'log_frontend':
-        return undefined
-      case 'get_all_settings':
-        return {
-          theme: 'system',
-          'session.restore': 'true',
-          'session.state': 'null',
-        }
-      case 'get_setting':
-        return null
-      case 'set_setting':
-        return null
-      case 'list_connections':
-        return [
-          {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-        ]
-      case 'list_connection_groups':
-        return []
-      case 'list_open_connection_sessions':
-        return []
-      case 'open_connection':
-        return { sessionId: `session-${a?.id ?? 'unknown'}`, serverVersion: '8.0.0' }
-      case 'close_connection':
-        return null
-      case 'evict_results':
-        return null
-      case 'plugin:event|listen':
-        return () => {}
-      case 'plugin:event|unlisten':
-        return undefined
-      default:
-        return null
-    }
+function captureSavedSession(): { read: () => string | null } {
+  let savedValue: string | null = null
+  overrideSessionCommands({
+    set_setting: (args) => {
+      if (args?.key === 'session.state') {
+        savedValue = String(args.value)
+      }
+      return null
+    },
+  })
+  return { read: () => savedValue }
+}
+
+function overrideSavedState(
+  savedState: unknown,
+  extraOverrides: Record<string, SessionCommandHandler> = {}
+): void {
+  overrideSessionCommands({
+    get_setting: (args) => (args?.key === 'session.state' ? JSON.stringify(savedState) : null),
+    open_connection: () => ({ sessionId: 'session-profile-1', serverVersion: '8.0.0' }),
+    ...extraOverrides,
   })
 }
 
-beforeEach(() => {
-  // Reset all stores
-  useSessionRestoreStore.setState({
-    isRestoring: false,
-    restoreError: null,
-    hasIncompleteRestore: false,
-  })
-  useConnectionStore.setState({
-    savedConnections: [],
-    connectionGroups: [],
-    activeConnections: {},
-    activeTabId: null,
-    error: null,
-  })
+function savedSessionState(
+  connections: SessionState['connections'],
+  activeConnectionIndex?: number
+): SessionState {
+  if (activeConnectionIndex === undefined) {
+    return { version: 1, connections: connections }
+  }
+  return { version: 1, activeConnectionIndex: activeConnectionIndex, connections: connections }
+}
+
+function ensureMockTauriInternals(): void {
+  const targetWindow = tauriTestWindow()
+  if (targetWindow.__TAURI_INTERNALS__) return
+  targetWindow.__TAURI_INTERNALS__ = {}
+}
+
+function resetRestoreTestStores(): void {
+  useSessionRestoreStore.setState(useSessionRestoreStore.getInitialState(), true)
+  resetConnectionStore()
   resetWorkspaceStore()
   useQueryStore.setState({ tabs: {} })
   useTableDataStore.setState({ tabs: {} })
-  useSettingsStore.setState({
-    settings: { 'session.restore': 'true' },
-    pendingChanges: {},
-    isLoading: false,
-    isDirty: false,
-    activeSection: 'general',
-  })
+  resetSettingsStore({ 'session.restore': 'true' })
   _resetListenersSetup()
   _resetSessionPersistenceForTests()
+}
 
-  setupDefaultIpc()
+beforeEach(() => {
+  resetRestoreTestStores()
+  overrideSessionCommands()
 })
 
 afterEach(() => {
   _resetSessionPersistenceForTests()
   vi.useRealTimers()
-  delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+  delete tauriTestWindow().__TAURI_INTERNALS__
   vi.restoreAllMocks()
 })
 
@@ -184,51 +185,8 @@ describe('useSessionRestoreStore — isEnabled', () => {
 
 describe('useSessionRestoreStore — saveSession', () => {
   it('serializes active connections and their tabs', async () => {
-    let savedValue: string | null = null
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedValue = a.value as string
-        return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    // Set up an active connection with a query tab
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
-      },
-    })
+    const capture = captureSavedSession()
+    seedActiveSession('session-1')
 
     const tabId = useWorkspaceStore.getState().openQueryTab('session-1', 'My query')
     useQueryStore.getState().setContent(tabId, 'SELECT * FROM users')
@@ -236,6 +194,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
+    const savedValue = capture.read()
     expect(savedValue).not.toBeNull()
     const parsed = JSON.parse(savedValue!)
     expect(parsed.version).toBe(1)
@@ -250,50 +209,8 @@ describe('useSessionRestoreStore — saveSession', () => {
   })
 
   it('serializes the active scoped bottom-panel table tab on query tabs', async () => {
-    let savedValue: string | null = null
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedValue = a.value as string
-        return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
-      },
-    })
+    const capture = captureSavedSession()
+    seedActiveSession('session-1')
     useSettingsStore.setState((state) => ({
       ...state,
       settings: {
@@ -314,7 +231,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(savedValue!)
+    const parsed = JSON.parse(capture.read()!)
     expect(parsed.connections[0].tabs[0]).toMatchObject({
       type: 'query-editor',
       tabId: queryTabId,
@@ -325,52 +242,9 @@ describe('useSessionRestoreStore — saveSession', () => {
   })
 
   it('skips table-designer and object-editor tabs', async () => {
-    let savedValue: string | null = null
+    const capture = captureSavedSession()
+    seedActiveSession('session-1')
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedValue = a.value as string
-        return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
-      },
-    })
-
-    // Open a query tab (serializable) and a table-designer tab (not serializable)
     useWorkspaceStore.getState().openQueryTab('session-1', 'Query 1')
     useWorkspaceStore.getState().openTab({
       type: 'table-designer',
@@ -383,8 +257,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(savedValue!)
-    // Only the query tab should be serialized
+    const parsed = JSON.parse(capture.read()!)
     expect(parsed.connections[0].tabs).toHaveLength(1)
     expect(parsed.connections[0].tabs[0].type).toBe('query-editor')
   })
@@ -396,13 +269,11 @@ describe('useSessionRestoreStore — saveSession', () => {
     })
 
     let setCalled = false
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd) => {
-      if (cmd === 'set_setting') {
+    overrideSessionCommands({
+      set_setting: () => {
         setCalled = true
         return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
+      },
     })
 
     await useSessionRestoreStore.getState().saveSession()
@@ -410,50 +281,8 @@ describe('useSessionRestoreStore — saveSession', () => {
   })
 
   it('serializes table-data tabs', async () => {
-    let savedValue: string | null = null
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedValue = a.value as string
-        return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
-      },
-    })
+    const capture = captureSavedSession()
+    seedActiveSession('session-1', { name: 'Test' })
 
     useWorkspaceStore.getState().openTab({
       type: 'table-data',
@@ -467,7 +296,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(savedValue!)
+    const parsed = JSON.parse(capture.read()!)
     expect(parsed.connections[0].tabs).toHaveLength(1)
     expect(parsed.connections[0].tabs[0].type).toBe('table-data')
     expect(parsed.connections[0].tabs[0].databaseName).toBe('testdb')
@@ -477,105 +306,21 @@ describe('useSessionRestoreStore — saveSession', () => {
   })
 
   it('serializes history tabs', async () => {
-    let savedValue: string | null = null
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedValue = a.value as string
-        return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
-      },
-    })
+    const capture = captureSavedSession()
+    seedActiveSession('session-1', { name: 'Test' })
 
     useWorkspaceStore.getState().openHistoryTab('session-1')
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(savedValue!)
+    const parsed = JSON.parse(capture.read()!)
     expect(parsed.connections[0].tabs).toHaveLength(1)
     expect(parsed.connections[0].tabs[0].type).toBe('history')
   })
 
   it('preserves renamed query labels and workspace order in saved session state', async () => {
-    let savedValue: string | null = null
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedValue = a.value as string
-        return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
-      },
-    })
+    const capture = captureSavedSession()
+    seedActiveSession('session-1', { name: 'Test' })
 
     const q1 = useWorkspaceStore.getState().openQueryTab('session-1', 'Q1')
     const q2 = useWorkspaceStore.getState().openQueryTab('session-1', 'Q2')
@@ -585,7 +330,7 @@ describe('useSessionRestoreStore — saveSession', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(savedValue ?? '{}')
+    const parsed = JSON.parse(capture.read() ?? '{}')
     expect(parsed.connections[0].tabs[0].type).toBe('query-editor')
     expect(parsed.connections[0].tabs[0].label).toBe('Renamed Q2')
     expect(parsed.connections[0].tabs[1].type).toBe('query-editor')
@@ -596,170 +341,63 @@ describe('useSessionRestoreStore — saveSession', () => {
 
 describe('useSessionRestoreStore — restoreSession', () => {
   it('restores connections and query tabs from saved state', async () => {
-    const savedState = {
-      version: 1,
-      connections: [
-        {
-          profileId: 'profile-1',
-          activeTabIndex: 0,
-          tabs: [
-            {
-              type: 'query-editor',
-              tabId: 'old-tab-1',
-              sql: 'SELECT * FROM users',
-              cursorLine: 2,
-              cursorColumn: 5,
-              label: 'Restored Query',
-            },
-          ],
-        },
-      ],
-    }
+    const savedState = savedSessionState([
+      {
+        profileId: 'profile-1',
+        activeTabIndex: 0,
+        tabs: [
+          {
+            type: 'query-editor',
+            tabId: 'old-tab-1',
+            sql: 'SELECT * FROM users',
+            cursorLine: 2,
+            cursorColumn: 5,
+            label: 'Restored Query',
+          },
+        ],
+      },
+    ])
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          return { sessionId: 'session-profile-1', serverVersion: '8.0.0' }
-        default:
-          return null
-      }
-    })
+    overrideSavedState(savedState)
 
     await useSessionRestoreStore.getState().restoreSession()
 
     expect(useSessionRestoreStore.getState().isRestoring).toBe(false)
     expect(useSessionRestoreStore.getState().restoreError).toBeNull()
 
-    // Connection should be open
     const connStore = useConnectionStore.getState()
     expect(Object.keys(connStore.activeConnections)).toContain('session-profile-1')
 
-    // Query tab should be restored with content
     const workspaceTabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
     expect(workspaceTabs.length).toBeGreaterThanOrEqual(1)
-    const queryTab = workspaceTabs.find((t) => t.type === 'query-editor')
+    const queryTab = workspaceTabs.find((tab) => tab.type === 'query-editor')
     expect(queryTab).toBeDefined()
 
-    // Check query content was restored
     const queryState = useQueryStore.getState().tabs[queryTab!.id]
     expect(queryState).toBeDefined()
     expect(queryState.content).toBe('SELECT * FROM users')
     expect(queryState.cursorPosition).toEqual({ lineNumber: 2, column: 5 })
 
-    // Process List tab should be auto-created for the restored connection
-    const processlistTab = workspaceTabs.find((t) => t.type === 'processlist')
+    const processlistTab = workspaceTabs.find((tab) => tab.type === 'processlist')
     expect(processlistTab).toBeDefined()
     expect(processlistTab!.label).toBe('Process list')
   })
 
   it('restores active connection using saved activeConnectionIndex', async () => {
-    const savedState = {
-      version: 1,
-      activeConnectionIndex: 0,
-      connections: [
+    const savedState = savedSessionState(
+      [
         { profileId: 'profile-2', activeTabIndex: 0, tabs: [] },
         { profileId: 'profile-1', activeTabIndex: 0, tabs: [] },
       ],
-    }
+      0
+    )
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL 1',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-            {
-              id: 'profile-2',
-              name: 'Test MySQL 2',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 1,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          return {
-            sessionId: `session-${String(a?.profileId)}`,
-            serverVersion: '8.0.0',
-          }
-        default:
-          return null
-      }
+    overrideSavedState(savedState, {
+      list_connections: () => twoProfiles(),
+      open_connection: (args) => ({
+        sessionId: `session-${String(args?.profileId)}`,
+        serverVersion: '8.0.0',
+      }),
     })
 
     await useSessionRestoreStore.getState().restoreSession()
@@ -768,167 +406,44 @@ describe('useSessionRestoreStore — restoreSession', () => {
   })
 
   it('leaves the saved active session as the globally visible workspace after restoring multiple sessions', async () => {
-    const savedState = {
-      version: 1,
-      activeConnectionIndex: 0,
-      connections: [
+    const savedState = savedSessionState(
+      [
         { profileId: 'profile-2', activeTabIndex: 0, tabs: [] },
         { profileId: 'profile-1', activeTabIndex: 0, tabs: [] },
       ],
-    }
+      0
+    )
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL 1',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-            {
-              id: 'profile-2',
-              name: 'Test MySQL 2',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 1,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          return {
-            sessionId: `session-${String(a?.profileId)}`,
-            serverVersion: '8.0.0',
-          }
-        default:
-          return null
-      }
+    overrideSavedState(savedState, {
+      list_connections: () => twoProfiles(),
+      open_connection: (args) => ({
+        sessionId: `session-${String(args?.profileId)}`,
+        serverVersion: '8.0.0',
+      }),
     })
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    // Saved activeConnectionIndex 0 maps to profile-2; after restoring both
-    // sessions, the coordinator must leave that session globally visible even
-    // though profile-1 was opened (and briefly made visible) afterward.
     expect(useConnectionStore.getState().activeTabId).toBe('session-profile-2')
     expect(useWorkspaceStore.getState().visibleConnectionSessionId).toBe('session-profile-2')
   })
 
   it('preserves saved active connection position when earlier restore entries fail', async () => {
-    const savedState = {
-      version: 1,
-      activeConnectionIndex: 1,
-      connections: [
+    const savedState = savedSessionState(
+      [
         { profileId: 'missing-profile', activeTabIndex: 0, tabs: [] },
         { profileId: 'profile-2', activeTabIndex: 0, tabs: [] },
         { profileId: 'profile-1', activeTabIndex: 0, tabs: [] },
       ],
-    }
+      1
+    )
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL 1',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-            {
-              id: 'profile-2',
-              name: 'Test MySQL 2',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 1,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          return {
-            sessionId: `session-${String(a?.profileId)}`,
-            serverVersion: '8.0.0',
-          }
-        default:
-          return null
-      }
+    overrideSavedState(savedState, {
+      list_connections: () => twoProfiles(),
+      open_connection: (args) => ({
+        sessionId: `session-${String(args?.profileId)}`,
+        serverVersion: '8.0.0',
+      }),
     })
 
     await useSessionRestoreStore.getState().restoreSession()
@@ -945,18 +460,14 @@ describe('useSessionRestoreStore — restoreSession', () => {
     await useSessionRestoreStore.getState().restoreSession()
     expect(useSessionRestoreStore.getState().isRestoring).toBe(false)
 
-    // No connections should be open
     const connStore = useConnectionStore.getState()
     expect(Object.keys(connStore.activeConnections)).toHaveLength(0)
   })
 
   it('does nothing when no saved state exists', async () => {
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd) => {
-      if (cmd === 'log_frontend') return undefined
-      if (cmd === 'get_setting') return null
-      if (cmd === 'list_connections') return []
-      if (cmd === 'list_connection_groups') return []
-      return null
+    overrideSessionCommands({
+      get_setting: () => null,
+      list_connections: () => [],
     })
 
     await useSessionRestoreStore.getState().restoreSession()
@@ -965,236 +476,91 @@ describe('useSessionRestoreStore — restoreSession', () => {
   })
 
   it('shows error toast when connection fails but does not crash', async () => {
-    const savedState = {
-      version: 1,
-      connections: [
-        {
-          profileId: 'nonexistent-profile',
-          activeTabIndex: 0,
-          tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1' }],
-        },
-      ],
-    }
+    const savedState = savedSessionState([
+      {
+        profileId: 'nonexistent-profile',
+        activeTabIndex: 0,
+        tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1' }],
+      },
+    ])
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [] // Profile not found
-        case 'list_connection_groups':
-          return []
-        default:
-          return null
-      }
+    overrideSavedState(savedState, {
+      list_connections: () => [],
     })
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    // Should not crash
     expect(useSessionRestoreStore.getState().isRestoring).toBe(false)
     expect(Object.keys(useConnectionStore.getState().activeConnections)).toHaveLength(0)
   })
 
   it('handles connection failure with error toast gracefully', async () => {
-    const savedState = {
-      version: 1,
-      connections: [
-        {
-          profileId: 'profile-1',
-          activeTabIndex: 0,
-          tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1' }],
-        },
-      ],
-    }
+    const savedState = savedSessionState([
+      {
+        profileId: 'profile-1',
+        activeTabIndex: 0,
+        tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1' }],
+      },
+    ])
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          throw new Error('Connection refused')
-        default:
-          return null
-      }
+    overrideSavedState(savedState, {
+      open_connection: () => {
+        throw new Error('Connection refused')
+      },
     })
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    // Should not crash — isRestoring should be false
     expect(useSessionRestoreStore.getState().isRestoring).toBe(false)
-    // No connections should be open
     expect(Object.keys(useConnectionStore.getState().activeConnections)).toHaveLength(0)
   })
 
   it('does not open duplicate connections when called twice concurrently (StrictMode guard)', async () => {
     let openConnectionCount = 0
 
-    const savedState = {
-      version: 1,
-      connections: [
-        {
-          profileId: 'profile-1',
-          activeTabIndex: 0,
-          tabs: [{ type: 'query-editor', tabId: 'old-tab-1', sql: 'SELECT 1', label: 'Tab 1' }],
-        },
-      ],
-    }
+    const savedState = savedSessionState([
+      {
+        profileId: 'profile-1',
+        activeTabIndex: 0,
+        tabs: [{ type: 'query-editor', tabId: 'old-tab-1', sql: 'SELECT 1', label: 'Tab 1' }],
+      },
+    ])
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          openConnectionCount++
-          return { sessionId: `session-profile-1-${openConnectionCount}`, serverVersion: '8.0.0' }
-        default:
-          return null
-      }
+    overrideSavedState(savedState, {
+      open_connection: () => {
+        openConnectionCount++
+        return { sessionId: `session-profile-1-${openConnectionCount}`, serverVersion: '8.0.0' }
+      },
     })
 
-    // Simulate React StrictMode double-invocation: call restoreSession twice
-    // without awaiting the first — exactly what `void restoreSession()` x2 does.
     const first = useSessionRestoreStore.getState().restoreSession()
     const second = useSessionRestoreStore.getState().restoreSession()
     await Promise.all([first, second])
 
-    // open_connection should have been called exactly once
     expect(openConnectionCount).toBe(1)
 
-    // Only one active connection should exist
     const activeIds = Object.keys(useConnectionStore.getState().activeConnections)
     expect(activeIds).toHaveLength(1)
   })
 
   it('tracks activeTabIndex correctly when restoring multiple tabs', async () => {
-    const savedState = {
-      version: 1,
-      connections: [
-        {
-          profileId: 'profile-1',
-          activeTabIndex: 1,
-          tabs: [
-            { type: 'query-editor', tabId: 'old-tab-1', sql: 'SELECT 1', label: 'Tab 1' },
-            { type: 'query-editor', tabId: 'old-tab-2', sql: 'SELECT 2', label: 'Tab 2' },
-          ],
-        },
-      ],
-    }
+    const savedState = savedSessionState([
+      {
+        profileId: 'profile-1',
+        activeTabIndex: 1,
+        tabs: [
+          { type: 'query-editor', tabId: 'old-tab-1', sql: 'SELECT 1', label: 'Tab 1' },
+          { type: 'query-editor', tabId: 'old-tab-2', sql: 'SELECT 2', label: 'Tab 2' },
+        ],
+      },
+    ])
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          return { sessionId: 'session-profile-1', serverVersion: '8.0.0' }
-        default:
-          return null
-      }
-    })
+    overrideSavedState(savedState)
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    // The second query-editor tab (index 1) should be active.
     const workspaceTabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const queryTabs = workspaceTabs.filter((t) => t.type === 'query-editor')
+    const queryTabs = workspaceTabs.filter((tab) => tab.type === 'query-editor')
     expect(queryTabs).toHaveLength(2)
     const activeTabId =
       useWorkspaceStore.getState().activeTabByConnection['session-profile-1'] ?? null
@@ -1203,54 +569,9 @@ describe('useSessionRestoreStore — restoreSession', () => {
 })
 
 describe('useSessionRestoreStore — restoreSession for non-query tab types', () => {
-  function restoreIpc(savedState: unknown) {
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          return { sessionId: 'session-profile-1', serverVersion: '8.0.0' }
-        default:
-          return null
-      }
-    })
-  }
-
   it('restores table-data tabs', async () => {
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
@@ -1263,13 +584,13 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const tableDataTab = tabs.find((t) => t.type === 'table-data')
+    const tableDataTab = tabs.find((tab) => tab.type === 'table-data')
     expect(tableDataTab).toBeDefined()
     expect(tableDataTab!.databaseName).toBe('testdb')
     expect(tableDataTab!.objectName).toBe('users')
@@ -1277,22 +598,10 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('restores scoped table-data tabs under their restored parent query tab', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'results.tableTabsInBottomPanel': 'true',
-      },
-      pendingChanges: {},
-      isLoading: false,
-      isDirty: false,
-      activeSection: 'general',
-      isDialogOpen: false,
-      dialogSection: undefined,
-    })
+    resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'true' }))
 
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
@@ -1314,8 +623,8 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
@@ -1339,22 +648,10 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('restores same-table scoped tabs independently under different query tabs', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'results.tableTabsInBottomPanel': 'true',
-      },
-      pendingChanges: {},
-      isLoading: false,
-      isDirty: false,
-      activeSection: 'general',
-      isDialogOpen: false,
-      dialogSection: undefined,
-    })
+    resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'true' }))
 
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
@@ -1389,8 +686,8 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
@@ -1420,22 +717,10 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('restores scoped table-data tabs as standalone when bottom-panel tabs are disabled', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'results.tableTabsInBottomPanel': 'false',
-      },
-      pendingChanges: {},
-      isLoading: false,
-      isDirty: false,
-      activeSection: 'general',
-      isDialogOpen: false,
-      dialogSection: undefined,
-    })
+    resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'false' }))
 
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 1,
@@ -1456,8 +741,8 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
@@ -1479,22 +764,10 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('deduplicates restored standalone and flattened scoped table-data tabs when bottom-panel tabs are disabled', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
-        'results.tableTabsInBottomPanel': 'false',
-      },
-      pendingChanges: {},
-      isLoading: false,
-      isDirty: false,
-      activeSection: 'general',
-      isDialogOpen: false,
-      dialogSection: undefined,
-    })
+    resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'false' }))
 
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 2,
@@ -1521,8 +794,8 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
@@ -1542,9 +815,8 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('restores scoped table-data tabs as standalone when the parent query tab is missing', async () => {
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
@@ -1558,8 +830,8 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
@@ -1571,9 +843,8 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('restores schema-info tabs', async () => {
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
@@ -1587,22 +858,21 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const schemaTab = tabs.find((t) => t.type === 'schema-info')
+    const schemaTab = tabs.find((tab) => tab.type === 'schema-info')
     expect(schemaTab).toBeDefined()
     expect(schemaTab!.databaseName).toBe('testdb')
     expect(schemaTab!.objectName).toBe('orders')
   })
 
   it('restores history tabs', async () => {
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
@@ -1613,20 +883,19 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const hfTab = tabs.find((t) => t.type === 'history')
+    const hfTab = tabs.find((tab) => tab.type === 'history')
     expect(hfTab).toBeDefined()
   })
 
   it('restores mixed tab types and sets correct active tab', async () => {
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 1,
@@ -1656,32 +925,29 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    // The 4 restored tabs; restore doesn't add a blank query tab
-    const queryTabs = tabs.filter((t) => t.type === 'query-editor')
-    const tableDataTabs = tabs.filter((t) => t.type === 'table-data')
-    const schemaInfoTabs = tabs.filter((t) => t.type === 'schema-info')
-    const historyTabs = tabs.filter((t) => t.type === 'history')
+    const queryTabs = tabs.filter((tab) => tab.type === 'query-editor')
+    const tableDataTabs = tabs.filter((tab) => tab.type === 'table-data')
+    const schemaInfoTabs = tabs.filter((tab) => tab.type === 'schema-info')
+    const historyTabs = tabs.filter((tab) => tab.type === 'history')
     expect(queryTabs).toHaveLength(1)
     expect(tableDataTabs).toHaveLength(1)
     expect(schemaInfoTabs).toHaveLength(1)
     expect(historyTabs).toHaveLength(1)
 
-    // Active tab should still be the restored standalone table-data tab.
     const activeTabId =
       useWorkspaceStore.getState().activeTabByConnection['session-profile-1'] ?? null
     expect(activeTabId).toBe(tableDataTabs[0].id)
   })
 
   it('restores renamed query labels and restored tab order', async () => {
-    restoreIpc({
-      version: 1,
-      connections: [
+    overrideSavedState(
+      savedSessionState([
         {
           profileId: 'profile-1',
           activeTabIndex: 1,
@@ -1700,8 +966,8 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             },
           ],
         },
-      ],
-    })
+      ])
+    )
 
     await useSessionRestoreStore.getState().restoreSession()
 
@@ -1719,121 +985,26 @@ describe('useSessionRestoreStore — connectByProfileId edge cases', () => {
   it('returns null when openConnection succeeds but no new session ID appears', async () => {
     const frontendLogs: Array<{ level?: unknown; message?: unknown }> = []
 
-    const savedState = {
-      version: 1,
-      connections: [
-        {
-          profileId: 'profile-1',
-          activeTabIndex: 0,
-          tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1', label: 'Q' }],
-        },
-      ],
-    }
+    const savedState = savedSessionState([
+      {
+        profileId: 'profile-1',
+        activeTabIndex: 0,
+        tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1', label: 'Q' }],
+      },
+    ])
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          frontendLogs.push({
-            level: a?.level,
-            message: a?.message,
-          })
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return [
-            {
-              id: 'profile-1',
-              name: 'Test MySQL',
-              host: '127.0.0.1',
-              port: 3306,
-              username: 'root',
-              hasPassword: true,
-              defaultDatabase: 'testdb',
-              sslMode: 'disabled',
-              lastConnectedAt: null,
-              sslCaPath: null,
-              sslCertPath: null,
-              sslKeyPath: null,
-              color: null,
-              groupId: null,
-              readOnly: false,
-              sortOrder: 0,
-              connectTimeoutSecs: 10,
-              keepaliveIntervalSecs: 60,
-              createdAt: '2024-01-01T00:00:00Z',
-              updatedAt: '2024-01-01T00:00:00Z',
-            },
-          ]
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          // Return success but DON'T actually add to activeConnections —
-          // we pre-populate the same sessionId so diffing finds nothing new
-          return { sessionId: 'already-existing', serverVersion: '8.0.0' }
-        default:
-          return null
-      }
+    overrideSavedState(savedState, {
+      log_frontend: (args) => {
+        frontendLogs.push({ level: args?.level, message: args?.message })
+        return undefined
+      },
+      open_connection: () => ({ sessionId: 'already-existing', serverVersion: '8.0.0' }),
     })
 
-    // Pre-populate activeConnections with the sessionId that open_connection will return,
-    // so the diff logic finds no *new* session ID
     useConnectionStore.setState({
-      savedConnections: [
-        {
-          id: 'profile-1',
-          name: 'Test MySQL',
-          host: '127.0.0.1',
-          port: 3306,
-          username: 'root',
-          hasPassword: true,
-          defaultDatabase: 'testdb',
-          sslMode: 'disabled',
-          lastConnectedAt: null,
-          sslCaPath: null,
-          sslCertPath: null,
-          sslKeyPath: null,
-          color: null,
-          groupId: null,
-          readOnly: false,
-          sortOrder: 0,
-          connectTimeoutSecs: 10,
-          keepaliveIntervalSecs: 60,
-          createdAt: '2024-01-01T00:00:00Z',
-          updatedAt: '2024-01-01T00:00:00Z',
-        },
-      ],
+      savedConnections: [savedProfile()],
       activeConnections: {
-        'already-existing': {
-          id: 'already-existing',
-          profile: {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
+        'already-existing': activeSession('already-existing'),
       },
     })
 
@@ -1848,10 +1019,8 @@ describe('useSessionRestoreStore — connectByProfileId edge cases', () => {
 
 describe('useSessionRestoreStore — native session reconciliation', () => {
   it('reattaches duplicate saved sessions, appends unmatched sessions, and ignores orphans', async () => {
-    const savedState: SessionState = {
-      version: 1,
-      activeConnectionIndex: 1,
-      connections: [
+    const savedState = savedSessionState(
+      [
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
@@ -1863,53 +1032,51 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
           tabs: [{ type: 'query-editor', tabId: 'saved-z', sql: 'SELECT "z"' }],
         },
       ],
-    }
+      1
+    )
     const frontendLogs: string[] = []
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'get_setting' && a?.key === 'session.state') return JSON.stringify(savedState)
-      if (cmd === 'list_connections') {
-        return [makeSavedProfile('profile-1'), makeSavedProfile('profile-extra')]
-      }
-      if (cmd === 'list_connection_groups') return []
-      if (cmd === 'list_open_connection_sessions') {
-        return [
-          {
-            sessionId: 'session-a',
-            profileId: 'profile-1',
-            status: 'reconnecting',
-            serverVersion: '8.0.36',
-            sessionDatabase: 'db-a',
-          },
-          {
-            sessionId: 'session-extra',
-            profileId: 'profile-extra',
-            status: 'connected',
-            serverVersion: '8.0.36',
-            sessionDatabase: null,
-          },
-          {
-            sessionId: 'session-orphan',
-            profileId: 'profile-missing',
-            status: 'connected',
-            serverVersion: '8.0.36',
-            sessionDatabase: null,
-          },
-          {
-            sessionId: 'session-z',
-            profileId: 'profile-1',
-            status: 'disconnected',
-            serverVersion: '8.0.36',
-            sessionDatabase: 'db-z',
-          },
-        ]
-      }
-      if (cmd === 'open_connection') throw new Error('must not open a duplicate pool')
-      if (cmd === 'log_frontend') {
-        frontendLogs.push(String(a?.message ?? ''))
+    overrideSavedState(savedState, {
+      list_connections: () => [
+        savedProfile({ id: 'profile-1', name: 'profile-1' }),
+        savedProfile({ id: 'profile-extra', name: 'profile-extra' }),
+      ],
+      list_open_connection_sessions: () => [
+        {
+          sessionId: 'session-a',
+          profileId: 'profile-1',
+          status: 'reconnecting',
+          serverVersion: '8.0.36',
+          sessionDatabase: 'db-a',
+        },
+        {
+          sessionId: 'session-extra',
+          profileId: 'profile-extra',
+          status: 'connected',
+          serverVersion: '8.0.36',
+          sessionDatabase: null,
+        },
+        {
+          sessionId: 'session-orphan',
+          profileId: 'profile-missing',
+          status: 'connected',
+          serverVersion: '8.0.36',
+          sessionDatabase: null,
+        },
+        {
+          sessionId: 'session-z',
+          profileId: 'profile-1',
+          status: 'disconnected',
+          serverVersion: '8.0.36',
+          sessionDatabase: 'db-z',
+        },
+      ],
+      open_connection: () => {
+        throw new Error('must not open a duplicate pool')
+      },
+      log_frontend: (args) => {
+        frontendLogs.push(String(args?.message ?? ''))
         return undefined
-      }
-      return null
+      },
     })
 
     await useSessionRestoreStore.getState().restoreSession()
@@ -1933,36 +1100,25 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
   })
 
   it('opens only saved connections that have no matching native session', async () => {
-    const savedState: SessionState = {
-      version: 1,
-      connections: [
-        { profileId: 'profile-1', activeTabIndex: 0, tabs: [] },
-        { profileId: 'profile-2', activeTabIndex: 0, tabs: [] },
+    const savedState = savedSessionState([
+      { profileId: 'profile-1', activeTabIndex: 0, tabs: [] },
+      { profileId: 'profile-2', activeTabIndex: 0, tabs: [] },
+    ])
+    overrideSavedState(savedState, {
+      list_connections: () => [
+        savedProfile({ id: 'profile-1', name: 'profile-1' }),
+        savedProfile({ id: 'profile-2', name: 'profile-2' }),
       ],
-    }
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'get_setting' && a?.key === 'session.state') return JSON.stringify(savedState)
-      if (cmd === 'list_connections') {
-        return [makeSavedProfile('profile-1'), makeSavedProfile('profile-2')]
-      }
-      if (cmd === 'list_connection_groups') return []
-      if (cmd === 'list_open_connection_sessions') {
-        return [
-          {
-            sessionId: 'session-existing',
-            profileId: 'profile-1',
-            status: 'connected',
-            serverVersion: '8.0.36',
-            sessionDatabase: 'testdb',
-          },
-        ]
-      }
-      if (cmd === 'open_connection') {
-        return { sessionId: 'session-new', serverVersion: '8.0.36' }
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
+      list_open_connection_sessions: () => [
+        {
+          sessionId: 'session-existing',
+          profileId: 'profile-1',
+          status: 'connected',
+          serverVersion: '8.0.36',
+          sessionDatabase: 'testdb',
+        },
+      ],
+      open_connection: () => ({ sessionId: 'session-new', serverVersion: '8.0.36' }),
     })
 
     await useSessionRestoreStore.getState().restoreSession()
@@ -1978,22 +1134,17 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
   })
 
   it('retains the saved workspace when every connection fails to restore', async () => {
-    const savedState: SessionState = {
-      version: 1,
-      connections: [{ profileId: 'profile-1', activeTabIndex: 0, tabs: [] }],
-    }
+    const savedState = savedSessionState([{ profileId: 'profile-1', activeTabIndex: 0, tabs: [] }])
     const frontendLogs: string[] = []
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'get_setting' && a?.key === 'session.state') return JSON.stringify(savedState)
-      if (cmd === 'list_connections') return [makeSavedProfile('profile-1')]
-      if (cmd === 'list_connection_groups' || cmd === 'list_open_connection_sessions') return []
-      if (cmd === 'open_connection') throw new Error('VPN unavailable')
-      if (cmd === 'log_frontend') {
-        frontendLogs.push(String(a?.message ?? ''))
+    overrideSavedState(savedState, {
+      list_connections: () => [savedProfile({ id: 'profile-1', name: 'profile-1' })],
+      open_connection: () => {
+        throw new Error('VPN unavailable')
+      },
+      log_frontend: (args) => {
+        frontendLogs.push(String(args?.message ?? ''))
         return undefined
-      }
-      return null
+      },
     })
 
     await useSessionRestoreStore.getState().restoreSession()
@@ -2005,28 +1156,23 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
   })
 
   it('blocks persistence after a partial restore and resumes after a successful retry', async () => {
-    const savedState: SessionState = {
-      version: 1,
-      connections: [
-        { profileId: 'profile-1', activeTabIndex: 0, tabs: [] },
-        { profileId: 'profile-2', activeTabIndex: 0, tabs: [] },
-      ],
-    }
+    const savedState = savedSessionState([
+      { profileId: 'profile-1', activeTabIndex: 0, tabs: [] },
+      { profileId: 'profile-2', activeTabIndex: 0, tabs: [] },
+    ])
     let retry = false
     let savedSessionWrites = 0
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'get_setting' && a?.key === 'session.state') return JSON.stringify(savedState)
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedSessionWrites += 1
+    overrideSavedState(savedState, {
+      set_setting: (args) => {
+        if (args?.key === 'session.state') savedSessionWrites += 1
         return null
-      }
-      if (cmd === 'list_connections') {
-        return [makeSavedProfile('profile-1'), makeSavedProfile('profile-2')]
-      }
-      if (cmd === 'list_connection_groups') return []
-      if (cmd === 'list_open_connection_sessions') {
-        return retry
+      },
+      list_connections: () => [
+        savedProfile({ id: 'profile-1', name: 'profile-1' }),
+        savedProfile({ id: 'profile-2', name: 'profile-2' }),
+      ],
+      list_open_connection_sessions: () =>
+        retry
           ? [
               {
                 sessionId: 'session-profile-1',
@@ -2036,15 +1182,12 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
                 sessionDatabase: 'testdb',
               },
             ]
-          : []
-      }
-      if (cmd === 'open_connection') {
-        const profileId = String(a?.profileId)
+          : [],
+      open_connection: (args) => {
+        const profileId = String(args?.profileId)
         if (profileId === 'profile-2' && !retry) throw new Error('VPN unavailable')
         return { sessionId: `session-${profileId}`, serverVersion: '8.0.36' }
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
+      },
     })
 
     await useSessionRestoreStore.getState().restoreSession()
@@ -2064,7 +1207,7 @@ describe('registerCloseHandler', () => {
   it('returns immediately when __TAURI_INTERNALS__ is absent or null', async () => {
     await expect(registerCloseHandler()).resolves.toBeUndefined()
 
-    ;(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = null
+    tauriTestWindow().__TAURI_INTERNALS__ = undefined
     await expect(registerCloseHandler()).resolves.toBeUndefined()
   })
 
@@ -2077,20 +1220,18 @@ describe('registerCloseHandler', () => {
         onCloseRequested: async (handler) => {
           closeHandler = handler
         },
-        destroy,
+        destroy: destroy,
       }),
     }))
     let sessionWrites = 0
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') sessionWrites += 1
-      if (cmd === 'log_frontend') return undefined
-      return null
+    overrideSessionCommands({
+      set_setting: (args) => {
+        if (args?.key === 'session.state') sessionWrites += 1
+        return null
+      },
     })
     useSessionRestoreStore.setState({ hasIncompleteRestore: true })
-    ;(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
-      invoke: vi.fn(),
-    }
+    ensureMockTauriInternals()
 
     await registerCloseHandler()
     if (!closeHandler) throw new Error('Expected close handler to be registered')
@@ -2106,49 +1247,14 @@ describe('registerCloseHandler', () => {
     vi.useFakeTimers()
 
     let saveCount = 0
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        saveCount++
+    overrideSessionCommands({
+      set_setting: (args) => {
+        if (args?.key === 'session.state') saveCount++
         return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
       },
     })
+
+    seedActiveSession('session-1')
     useWorkspaceStore.getState().openQueryTab('session-1', 'Autosaved Query')
 
     await registerCloseHandler()
@@ -2167,11 +1273,11 @@ describe('registerCloseHandler', () => {
   it('does not run the five-minute autosave while restoration is incomplete', async () => {
     vi.useFakeTimers()
     let saveCount = 0
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') saveCount += 1
-      if (cmd === 'log_frontend') return undefined
-      return null
+    overrideSessionCommands({
+      set_setting: (args) => {
+        if (args?.key === 'session.state') saveCount += 1
+        return null
+      },
     })
     useSessionRestoreStore.setState({ hasIncompleteRestore: true })
 
@@ -2194,56 +1300,20 @@ describe('registerCloseHandler', () => {
         ) => {
           closeHandler = handler
         },
-        destroy,
+        destroy: destroy,
       }),
     }))
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        saveCount++
+    overrideSessionCommands({
+      set_setting: (args) => {
+        if (args?.key === 'session.state') saveCount++
         return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
       },
     })
+
+    seedActiveSession('session-1')
     useWorkspaceStore.getState().openQueryTab('session-1', 'Close Save Query')
-    ;(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = (
-      window as Window & { __TAURI_INTERNALS__?: unknown }
-    ).__TAURI_INTERNALS__ ?? { invoke: vi.fn() }
+    ensureMockTauriInternals()
 
     await registerCloseHandler()
 
@@ -2255,7 +1325,7 @@ describe('registerCloseHandler', () => {
     }
     const invokeCloseHandler: (event: { preventDefault: () => void }) => Promise<void> | void =
       closeHandler
-    await invokeCloseHandler({ preventDefault })
+    await invokeCloseHandler({ preventDefault: preventDefault })
 
     expect(preventDefault).toHaveBeenCalledTimes(1)
     expect(saveCount).toBe(1)
@@ -2274,55 +1344,20 @@ describe('registerCloseHandler', () => {
         ) => {
           closeHandler = handler
         },
-        destroy,
+        destroy: destroy,
       }),
     }))
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        throw new Error('Disk full')
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
+    overrideSessionCommands({
+      set_setting: (args) => {
+        if (args?.key === 'session.state') throw new Error('Disk full')
+        return null
       },
     })
+
+    seedActiveSession('session-1')
     useWorkspaceStore.getState().openQueryTab('session-1', 'Close Save Query')
-    ;(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = (
-      window as Window & { __TAURI_INTERNALS__?: unknown }
-    ).__TAURI_INTERNALS__ ?? { invoke: vi.fn() }
+    ensureMockTauriInternals()
 
     await registerCloseHandler()
 
@@ -2354,16 +1389,18 @@ describe('registerCloseHandler', () => {
         ) => {
           closeHandler = handler
         },
-        destroy,
+        destroy: destroy,
       }),
     }))
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
+    overrideSessionCommands({
+      set_setting: (args) => {
+        if (args?.key !== 'session.state') return null
         saveCount++
         savedStates.push(
-          JSON.parse(String(a.value)) as { connections: Array<{ tabs: Array<{ sql?: string }> }> }
+          JSON.parse(String(args.value)) as {
+            connections: Array<{ tabs: Array<{ sql?: string }> }>
+          }
         )
         if (saveCount === 1) {
           return new Promise((resolve) => {
@@ -2371,49 +1408,14 @@ describe('registerCloseHandler', () => {
           })
         }
         return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test MySQL',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
       },
     })
 
+    seedActiveSession('session-1')
+
     const tabId = useWorkspaceStore.getState().openQueryTab('session-1', 'Close Save Query')
     useQueryStore.getState().setContent(tabId, 'SELECT 1')
-    ;(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = (
-      window as Window & { __TAURI_INTERNALS__?: unknown }
-    ).__TAURI_INTERNALS__ ?? { invoke: vi.fn() }
+    ensureMockTauriInternals()
 
     await registerCloseHandler()
 
@@ -2448,50 +1450,8 @@ describe('registerCloseHandler', () => {
 
 describe('useSessionRestoreStore — saveSession with schema-info tabs', () => {
   it('serializes schema-info tabs correctly', async () => {
-    let savedValue: string | null = null
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedValue = a.value as string
-        return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
-
-    useConnectionStore.setState({
-      activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'testdb',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: 'testdb',
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
-      },
-    })
+    const capture = captureSavedSession()
+    seedActiveSession('session-1', { name: 'Test' })
 
     useWorkspaceStore.getState().openTab({
       type: 'schema-info',
@@ -2504,7 +1464,7 @@ describe('useSessionRestoreStore — saveSession with schema-info tabs', () => {
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(savedValue!)
+    const parsed = JSON.parse(capture.read()!)
     expect(parsed.connections[0].tabs).toHaveLength(1)
     expect(parsed.connections[0].tabs[0].type).toBe('schema-info')
     expect(parsed.connections[0].tabs[0].databaseName).toBe('testdb')
@@ -2515,74 +1475,20 @@ describe('useSessionRestoreStore — saveSession with schema-info tabs', () => {
 
 describe('useSessionRestoreStore — active connection order persistence', () => {
   it('saves connections using normalized active connection order', async () => {
-    let savedValue: string | null = null
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        savedValue = String(a.value)
-        return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
+    const capture = captureSavedSession()
 
     useConnectionStore.setState({
       activeConnections: {
-        'session-a': {
-          id: 'session-a',
-          profile: {
-            id: 'profile-a',
-            name: 'A',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'a',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
-        'session-b': {
-          id: 'session-b',
-          profile: {
-            id: 'profile-b',
-            name: 'B',
-            host: '127.0.0.1',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: 'b',
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
+        'session-a': activeSession(
+          'session-a',
+          { id: 'profile-a', name: 'A', defaultDatabase: 'a' },
+          { sessionDatabase: undefined }
+        ),
+        'session-b': activeSession(
+          'session-b',
+          { id: 'profile-b', name: 'B', defaultDatabase: 'b' },
+          { sessionDatabase: undefined }
+        ),
       },
       activeConnectionOrder: ['stale', 'session-b'],
       activeTabId: 'session-a',
@@ -2590,74 +1496,34 @@ describe('useSessionRestoreStore — active connection order persistence', () =>
 
     await useSessionRestoreStore.getState().saveSession()
 
-    const parsed = JSON.parse(savedValue ?? '{}')
-    expect(parsed.connections.map((c: { profileId: string }) => c.profileId)).toEqual([
-      'profile-b',
-      'profile-a',
-    ])
+    const parsed = JSON.parse(capture.read() ?? '{}')
+    expect(
+      parsed.connections.map((connection: { profileId: string }) => connection.profileId)
+    ).toEqual(['profile-b', 'profile-a'])
     expect(parsed.activeConnectionIndex).toBe(1)
   })
 })
 
 describe('useSessionRestoreStore — restoreFromState', () => {
-  const SAVED_CONNECTIONS = [
-    {
-      id: 'profile-1',
-      name: 'Test MySQL',
-      host: '127.0.0.1',
-      port: 3306,
-      username: 'root',
-      hasPassword: true,
-      defaultDatabase: 'testdb',
-      sslMode: 'disabled',
-      lastConnectedAt: null,
-      sslCaPath: null,
-      sslCertPath: null,
-      sslKeyPath: null,
-      color: null,
-      groupId: null,
-      readOnly: false,
-      sortOrder: 0,
-      connectTimeoutSecs: 10,
-      keepaliveIntervalSecs: 60,
-      createdAt: '2024-01-01T00:00:00Z',
-      updatedAt: '2024-01-01T00:00:00Z',
-    },
-  ]
-
   it('reconnects and rebuilds tabs from a given SessionState', async () => {
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd) => {
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'list_connections':
-          return SAVED_CONNECTIONS
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          return { sessionId: 'session-profile-1', serverVersion: '8.0.0' }
-        default:
-          return null
-      }
+    overrideSessionCommands({
+      open_connection: () => ({ sessionId: 'session-profile-1', serverVersion: '8.0.0' }),
     })
 
-    const state: SessionState = {
-      version: 1,
-      connections: [
-        {
-          profileId: 'profile-1',
-          activeTabIndex: 0,
-          tabs: [
-            {
-              type: 'query-editor',
-              tabId: 'old-tab-1',
-              sql: 'SELECT 42',
-              label: 'Direct Restore',
-            },
-          ],
-        },
-      ],
-    }
+    const state = savedSessionState([
+      {
+        profileId: 'profile-1',
+        activeTabIndex: 0,
+        tabs: [
+          {
+            type: 'query-editor',
+            tabId: 'old-tab-1',
+            sql: 'SELECT 42',
+            label: 'Direct Restore',
+          },
+        ],
+      },
+    ])
 
     await useSessionRestoreStore.getState().restoreFromState(state)
 
@@ -2665,20 +1531,16 @@ describe('useSessionRestoreStore — restoreFromState', () => {
     const connStore = useConnectionStore.getState()
     expect(Object.keys(connStore.activeConnections)).toContain('session-profile-1')
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    expect(tabs.some((t) => t.type === 'query-editor')).toBe(true)
+    expect(tabs.some((tab) => tab.type === 'query-editor')).toBe(true)
   })
 
   it('returns early for an empty state without reconnecting', async () => {
     let openCount = 0
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd) => {
-      if (cmd === 'open_connection') {
+    overrideSessionCommands({
+      open_connection: () => {
         openCount++
         return { sessionId: 'session-x', serverVersion: '8.0.0' }
-      }
-      if (cmd === 'log_frontend') return undefined
-      if (cmd === 'list_connections') return SAVED_CONNECTIONS
-      if (cmd === 'list_connection_groups') return []
-      return null
+      },
     })
 
     await useSessionRestoreStore.getState().restoreFromState({ version: 1, connections: [] })
@@ -2690,62 +1552,36 @@ describe('useSessionRestoreStore — restoreFromState', () => {
   it('honors the isRestoring re-entrancy guard', async () => {
     useSessionRestoreStore.setState({ isRestoring: true })
     let openCount = 0
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd) => {
-      if (cmd === 'open_connection') {
+    overrideSessionCommands({
+      open_connection: () => {
         openCount++
         return { sessionId: 'session-x', serverVersion: '8.0.0' }
-      }
-      if (cmd === 'log_frontend') return undefined
-      if (cmd === 'list_connections') return SAVED_CONNECTIONS
-      if (cmd === 'list_connection_groups') return []
-      return null
+      },
     })
 
-    await useSessionRestoreStore.getState().restoreFromState({
-      version: 1,
-      connections: [{ profileId: 'profile-1', activeTabIndex: 0, tabs: [] }],
-    })
+    await useSessionRestoreStore
+      .getState()
+      .restoreFromState(
+        savedSessionState([{ profileId: 'profile-1', activeTabIndex: 0, tabs: [] }])
+      )
 
-    // Guarded: should not reconnect while a restore is already in progress.
     expect(openCount).toBe(0)
   })
 
   it('restoreSession loads session.state and delegates to restoreFromState', async () => {
-    const savedState: SessionState = {
-      version: 1,
-      connections: [
-        {
-          profileId: 'profile-1',
-          activeTabIndex: 0,
-          tabs: [
-            { type: 'query-editor', tabId: 'old-1', sql: 'SELECT 1', label: 'Launch Restore' },
-          ],
-        },
-      ],
-    }
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      switch (cmd) {
-        case 'log_frontend':
-          return undefined
-        case 'get_setting':
-          if (a?.key === 'session.state') return JSON.stringify(savedState)
-          return null
-        case 'list_connections':
-          return SAVED_CONNECTIONS
-        case 'list_connection_groups':
-          return []
-        case 'open_connection':
-          return { sessionId: 'session-profile-1', serverVersion: '8.0.0' }
-        default:
-          return null
-      }
-    })
+    const savedState = savedSessionState([
+      {
+        profileId: 'profile-1',
+        activeTabIndex: 0,
+        tabs: [{ type: 'query-editor', tabId: 'old-1', sql: 'SELECT 1', label: 'Launch Restore' }],
+      },
+    ])
+    overrideSavedState(savedState)
 
     await useSessionRestoreStore.getState().restoreSession()
 
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    expect(tabs.some((t) => t.type === 'query-editor')).toBe(true)
+    expect(tabs.some((tab) => tab.type === 'query-editor')).toBe(true)
   })
 })
 
@@ -2765,26 +1601,21 @@ describe('useSessionRestoreStore — pre-close hooks', () => {
         ) => {
           closeHandler = handler
         },
-        destroy,
+        destroy: destroy,
       }),
     }))
 
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd, args) => {
-      const a = args as Record<string, unknown> | undefined
-      if (cmd === 'set_setting' && a?.key === 'session.state') {
-        calls.push('save')
+    overrideSessionCommands({
+      set_setting: (args) => {
+        if (args?.key === 'session.state') calls.push('save')
         return null
-      }
-      if (cmd === 'log_frontend') return undefined
-      return null
+      },
     })
 
     registerPreCloseHook(async () => {
       calls.push('hook')
     })
-    ;(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = (
-      window as Window & { __TAURI_INTERNALS__?: unknown }
-    ).__TAURI_INTERNALS__ ?? { invoke: vi.fn() }
+    ensureMockTauriInternals()
 
     await registerCloseHandler()
     if (!closeHandler) {
@@ -2810,21 +1641,14 @@ describe('useSessionRestoreStore — pre-close hooks', () => {
         ) => {
           closeHandler = handler
         },
-        destroy,
+        destroy: destroy,
       }),
     }))
-
-    overrideNamedCommands(SESSION_RESTORE_COMMANDS, (cmd) => {
-      if (cmd === 'log_frontend') return undefined
-      return null
-    })
 
     registerPreCloseHook(async () => {
       throw new Error('hook boom')
     })
-    ;(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = (
-      window as Window & { __TAURI_INTERNALS__?: unknown }
-    ).__TAURI_INTERNALS__ ?? { invoke: vi.fn() }
+    ensureMockTauriInternals()
 
     await registerCloseHandler()
     if (!closeHandler) {
@@ -2840,22 +1664,15 @@ describe('useSessionRestoreStore — pre-close hooks', () => {
 
 describe('useSessionRestoreStore — runtime stack recency', () => {
   it('does not seed stack recency from restore order', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'session.restore': 'true',
         'results.tableTabsInBottomPanel': 'false',
-      },
-      pendingChanges: {},
-      isLoading: false,
-      isDirty: false,
-      activeSection: 'general',
-    })
+      })
+    )
 
-    const state: SessionState = {
-      version: 1,
-      activeConnectionIndex: 0,
-      connections: [
+    const state = savedSessionState(
+      [
         {
           profileId: 'profile-1',
           activeTabIndex: 1,
@@ -2872,7 +1689,8 @@ describe('useSessionRestoreStore — runtime stack recency', () => {
           ],
         },
       ],
-    }
+      0
+    )
 
     await useSessionRestoreStore.getState().restoreFromState(state)
 
@@ -2887,17 +1705,12 @@ describe('useSessionRestoreStore — runtime stack recency', () => {
   })
 
   it('resets stack recency again when restore fails', async () => {
-    useSettingsStore.setState({
-      settings: {
-        ...SETTINGS_DEFAULTS,
+    resetSettingsStore(
+      settingsWith({
         'session.restore': 'true',
         'results.tableTabsInBottomPanel': 'false',
-      },
-      pendingChanges: {},
-      isLoading: false,
-      isDirty: false,
-      activeSection: 'general',
-    })
+      })
+    )
 
     const workspaceStore = useWorkspaceStore.getState()
     const resetStackRecencySpy = vi.spyOn(workspaceStore, 'resetStackRecency')
@@ -2905,20 +1718,19 @@ describe('useSessionRestoreStore — runtime stack recency', () => {
       throw new Error('load failed')
     })
     useConnectionStore.setState({
-      fetchSavedConnections,
+      fetchSavedConnections: fetchSavedConnections,
     })
 
-    const state: SessionState = {
-      version: 1,
-      activeConnectionIndex: 0,
-      connections: [
+    const state = savedSessionState(
+      [
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
           tabs: [{ type: 'query-editor', tabId: 'saved-query-1', sql: 'SELECT 1', label: 'Q1' }],
         },
       ],
-    }
+      0
+    )
 
     await useSessionRestoreStore.getState().restoreFromState(state)
 

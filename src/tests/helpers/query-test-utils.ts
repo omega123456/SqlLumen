@@ -23,7 +23,11 @@ import {
   type CachedRow,
 } from '../../lib/result-window-cache'
 import type { ExecuteQueryResult } from '../../lib/query-commands'
-import type { MultiQueryResultItem, ResultViewSpec } from '../../types/schema'
+import type { ColumnMeta, MultiQueryResultItem, ResultViewSpec } from '../../types/schema'
+import { DEFAULT_ROW_CEILING, FIRST_WINDOW_ROWS } from './shared-ipc-fixtures'
+import { TEST_CONNECTION_ID } from './test-constants'
+
+export const ID_INT_COLUMNS: ColumnMeta[] = [{ name: 'id', dataType: 'INT' }]
 
 /**
  * Shorthand: get a flat (tab + active result) view for the given tab ID.
@@ -181,15 +185,17 @@ function rowsSlotOf(view: DataViewPatch, rows: unknown[][]): DataViewPatch {
   }
 }
 
+function viewVersionOf(view: DataViewPatch): number {
+  return view.checked?.viewVersion ?? view.slot?.viewVersion ?? 0
+}
+
 function resultViewPatchOf(overrides: MakeTabStateOverrides, view: DataViewPatch): DataViewPatch {
   const withChecked = mergeViewPatches(checkedRangesOf(overrides), view)
   const rows = overrides.rows
   const withRowsSlot = rows
     ? mergeViewPatches(withChecked, rowsSlotOf(withChecked, rows))
     : withChecked
-  const checkedViewVersion =
-    withRowsSlot.checked?.viewVersion ?? withRowsSlot.slot?.viewVersion ?? 0
-  return mergeViewPatches(withRowsSlot, { checked: { viewVersion: checkedViewVersion } })
+  return mergeViewPatches(withRowsSlot, { checked: { viewVersion: viewVersionOf(withRowsSlot) } })
 }
 
 function rowsVersionOf(overrides: MakeTabStateOverrides, view: DataViewPatch): ResultPatch {
@@ -265,27 +271,26 @@ beforeEach(() => {
   seededRowArrays = new WeakSet()
 })
 
-/**
- * Seed the real page cache with `rows` (base indices 0..n-1, identity view)
- * for a result surface.
- */
-export function seedResultRows(
-  tabId: string,
-  resultIndex: number,
-  result: SingleResultState,
-  rows: unknown[][],
-  connectionId = 'conn-1'
-): void {
+export interface SeedResultRowsParams {
+  tabId: string
+  resultIndex: number
+  result: SingleResultState
+  rows: unknown[][]
+  connectionId?: string
+}
+
+export function seedResultRows(params: SeedResultRowsParams): void {
+  const { tabId, resultIndex, result, rows, connectionId = TEST_CONNECTION_ID } = params
   seedResultWindow({
     route: 'query',
-    connectionId,
-    tabId,
-    resultIndex,
+    connectionId: connectionId,
+    tabId: tabId,
+    resultIndex: resultIndex,
     queryId: result.view.slot.queryId ?? 'q-test',
     viewVersion: result.view.slot.viewVersion,
     viewRowCount: result.view.slot.viewRowCount,
     columns: result.view.slot.columns,
-    window: { offset: 0, rows, baseIndices: rows.map((_, index) => index) },
+    window: { offset: 0, rows: rows, baseIndices: rows.map((_, index) => index) },
   })
 }
 
@@ -295,26 +300,26 @@ useQueryStore.subscribe((state) => {
       const rows = pendingRowsOf(result)
       if (!rows || seededRowArrays.has(rows)) return
       seededRowArrays.add(rows)
-      seedResultRows(tabId, resultIndex, result, rows, tab.connectionId || 'conn-1')
+      seedResultRows({
+        tabId: tabId,
+        resultIndex: resultIndex,
+        result: result,
+        rows: rows,
+        connectionId: tab.connectionId || TEST_CONNECTION_ID,
+      })
     })
   }
 })
 
-// ---------------------------------------------------------------------------
-// Windowed IPC response builders
-// ---------------------------------------------------------------------------
-
-/** First window for `rows` (offset 0, base indices 0..n-1, capped at 1,000 rows). */
 export function firstWindowFor(rows: unknown[][], baseIndices?: number[]) {
-  const shown = rows.slice(0, 1000)
+  const shown = rows.slice(0, FIRST_WINDOW_ROWS)
   return {
     offset: 0,
     rows: shown,
-    baseIndices: baseIndices?.slice(0, 1000) ?? shown.map((_, index) => index),
+    baseIndices: baseIndices?.slice(0, FIRST_WINDOW_ROWS) ?? shown.map((_, index) => index),
   }
 }
 
-/** An `execute_query` response for `rows` (identity view, untruncated by default). */
 export function windowedResponse(
   overrides: Partial<ExecuteQueryResult> & { rows?: unknown[][] } = {}
 ): ExecuteQueryResult {
@@ -330,7 +335,7 @@ export function windowedResponse(
     viewRowCount: rest.totalRows ?? rows.length,
     viewVersion: 1,
     truncated: false,
-    rowCeiling: 100_000,
+    rowCeiling: DEFAULT_ROW_CEILING,
     appliedRowLimit: null,
     fullExportBlockedReason: null,
     firstWindow: firstWindowFor(rows),

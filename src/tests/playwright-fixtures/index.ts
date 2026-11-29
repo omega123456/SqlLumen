@@ -432,63 +432,72 @@ function getQueryResultLookupKey(sql: string | null | undefined): string {
   return 'default'
 }
 
-function getOverrideOrDefault<TKey extends string, TValue>(
-  overrideMap: Record<string, TValue>,
-  defaultMap: Record<string, TValue>,
-  key: TKey,
+interface OverrideLookup<TKey extends string, TValue> {
+  overrideMap: Record<string, TValue>
+  defaultMap: Record<string, TValue>
+  key: TKey
   fallback: TValue
+}
+
+function getOverrideOrDefault<TKey extends string, TValue>(
+  lookup: OverrideLookup<TKey, TValue>
 ): TValue {
-  return overrideMap[key] ?? defaultMap[key] ?? fallback
+  return lookup.overrideMap[lookup.key] ?? lookup.defaultMap[lookup.key] ?? lookup.fallback
 }
 
 export function getTableDataFixture(table: string | null | undefined): PlaywrightTableDataResult {
   const tableKey = normalizeLookupKey(table)
 
-  return getOverrideOrDefault(
-    overrides.tableData,
-    DEFAULT_TABLE_DATA_BY_TABLE,
-    tableKey,
-    DEFAULT_TABLE_DATA
-  )
+  return getOverrideOrDefault({
+    overrideMap: overrides.tableData,
+    defaultMap: DEFAULT_TABLE_DATA_BY_TABLE,
+    key: tableKey,
+    fallback: DEFAULT_TABLE_DATA,
+  })
 }
 
 export function getColumnsFixture(table: string | null | undefined): PlaywrightListColumn[] {
   const tableKey = normalizeLookupKey(table)
 
-  return getOverrideOrDefault(
-    overrides.columns,
-    DEFAULT_COLUMNS_BY_TABLE,
-    tableKey,
-    DEFAULT_TABLE_LIST_COLUMNS
-  )
+  return getOverrideOrDefault({
+    overrideMap: overrides.columns,
+    defaultMap: DEFAULT_COLUMNS_BY_TABLE,
+    key: tableKey,
+    fallback: DEFAULT_TABLE_LIST_COLUMNS,
+  })
 }
 
 export function getForeignKeysFixture(table: string | null | undefined): PlaywrightForeignKey[] {
   const tableKey = normalizeLookupKey(table)
 
-  return getOverrideOrDefault(overrides.foreignKeys, DEFAULT_FOREIGN_KEYS_BY_TABLE, tableKey, [])
+  return getOverrideOrDefault({
+    overrideMap: overrides.foreignKeys,
+    defaultMap: DEFAULT_FOREIGN_KEYS_BY_TABLE,
+    key: tableKey,
+    fallback: [],
+  })
 }
 
 export function getSchemaInfoFixture(objectType: string | null | undefined): PlaywrightSchemaInfo {
   const objectTypeKey = normalizeLookupKey(objectType)
 
-  return getOverrideOrDefault(
-    overrides.schemaInfo,
-    SCHEMA_INFO_BY_OBJECT_TYPE,
-    objectTypeKey,
-    DEFAULT_SCHEMA_INFO
-  )
+  return getOverrideOrDefault({
+    overrideMap: overrides.schemaInfo,
+    defaultMap: SCHEMA_INFO_BY_OBJECT_TYPE,
+    key: objectTypeKey,
+    fallback: DEFAULT_SCHEMA_INFO,
+  })
 }
 
 export function getSchemaObjectsFixture(objectType: string | null | undefined): string[] {
   const objectTypeKey = normalizeLookupKey(objectType)
 
-  return getOverrideOrDefault(
-    overrides.schemaObjects,
-    DEFAULT_SCHEMA_OBJECTS_BY_TYPE,
-    objectTypeKey,
-    []
-  )
+  return getOverrideOrDefault({
+    overrideMap: overrides.schemaObjects,
+    defaultMap: DEFAULT_SCHEMA_OBJECTS_BY_TYPE,
+    key: objectTypeKey,
+    fallback: [],
+  })
 }
 
 export function getQueryResultFixture(
@@ -590,21 +599,29 @@ function liveRowCount(state: ResultSlotState): number {
   return state.fixture.rows.length - state.tombstones.size
 }
 
-function storeResult(
-  tabId: string,
-  resultIndex: number,
-  fixture: PlaywrightQueryResultFixture,
+interface StoreResultParams {
+  tabId: string
+  resultIndex: number
+  fixture: PlaywrightQueryResultFixture
   spec: PlaywrightViewSpec | null
-): PlaywrightQueryResult {
+}
+
+function storeResult(params: StoreResultParams): PlaywrightQueryResult {
+  const { tabId, resultIndex, fixture, spec } = params
   const state: ResultSlotState = {
-    fixture,
+    fixture: fixture,
     viewVersion: 1,
     view: buildResultView(fixture, spec),
     tombstones: new Set(),
-    spec,
+    spec: spec,
   }
   resultSlots.set(slotKey(tabId, resultIndex), state)
-  return toWindowedQueryResult(fixture, state.view, state.viewVersion, liveRowCount(state))
+  return toWindowedQueryResult({
+    fixture: fixture,
+    view: state.view,
+    viewVersion: state.viewVersion,
+    liveRows: liveRowCount(state),
+  })
 }
 
 /** The slot for a request; a replaced query or a missing slot is refused like Rust does. */
@@ -625,14 +642,23 @@ export function executeQueryFixture(args: ExecuteQueryFixtureArgs): PlaywrightQu
   for (const key of [...resultSlots.keys()]) {
     if (key.startsWith(`${args.tabId}:`)) resultSlots.delete(key)
   }
-  return storeResult(args.tabId, 0, fixture, args.viewSpec ?? null)
+  return storeResult({
+    tabId: args.tabId,
+    resultIndex: 0,
+    fixture: fixture,
+    spec: args.viewSpec ?? null,
+  })
 }
 
 function storeAll(tabId: string, fixtures: PlaywrightQueryResultFixture[]) {
   for (const key of [...resultSlots.keys()]) {
     if (key.startsWith(`${tabId}:`)) resultSlots.delete(key)
   }
-  return { results: fixtures.map((fixture, index) => storeResult(tabId, index, fixture, null)) }
+  return {
+    results: fixtures.map((fixture, index) =>
+      storeResult({ tabId: tabId, resultIndex: index, fixture: fixture, spec: null })
+    ),
+  }
 }
 
 export function executeMultiQueryFixture(args: { tabId: string }) {
@@ -649,12 +675,12 @@ export function executeCallQueryFixture(args: { tabId: string; sql: string }) {
 }
 
 export function reexecuteSingleResultFixture(args: ReexecuteFixtureArgs): PlaywrightQueryResult {
-  return storeResult(
-    args.tabId,
-    args.resultIndex,
-    createReexecuteResultFixture(args.sql),
-    args.viewSpec ?? null
-  )
+  return storeResult({
+    tabId: args.tabId,
+    resultIndex: args.resultIndex,
+    fixture: createReexecuteResultFixture(args.sql),
+    spec: args.viewSpec ?? null,
+  })
 }
 
 export function setResultViewFixture(args: SetResultViewFixtureArgs): SetResultViewFixtureResult {
@@ -674,7 +700,12 @@ export function setResultViewFixture(args: SetResultViewFixtureArgs): SetResultV
     viewVersion: state.viewVersion,
     viewRowCount: state.view.length,
     totalRows: liveRowCount(state),
-    firstWindow: sliceResultWindow(state.fixture, state.view, 0, FIRST_WINDOW_ROWS),
+    firstWindow: sliceResultWindow({
+      fixture: state.fixture,
+      view: state.view,
+      offset: 0,
+      limit: FIRST_WINDOW_ROWS,
+    }),
   }
 }
 
@@ -692,7 +723,12 @@ export function fetchResultWindowFixture(
     limit: args.limit,
   })
   return {
-    ...sliceResultWindow(state.fixture, state.view, args.offset, args.limit),
+    ...sliceResultWindow({
+      fixture: state.fixture,
+      view: state.view,
+      offset: args.offset,
+      limit: args.limit,
+    }),
     viewRowCount: state.view.length,
     viewVersion: state.viewVersion,
   }
@@ -744,7 +780,12 @@ function tablePageFixture(table: PlaywrightTableDataResult): PlaywrightQueryResu
 export function fetchTablePageFixture(args: FetchTablePageFixtureArgs) {
   const table = getTableDataFixture(args.table)
   const fixture = tablePageFixture(table)
-  const stored = storeResult(args.tabId, TABLE_PAGE_RESULT_INDEX, fixture, null)
+  const stored = storeResult({
+    tabId: args.tabId,
+    resultIndex: TABLE_PAGE_RESULT_INDEX,
+    fixture: fixture,
+    spec: null,
+  })
   return {
     queryId: fixture.queryId,
     columns: table.columns,
@@ -775,7 +816,12 @@ export function appendResultRowFixture(args: AppendResultRowFixtureArgs) {
     viewVersion: state.viewVersion,
     viewRowCount: state.view.length,
     totalRows: liveRowCount(state),
-    window: sliceResultWindow(state.fixture, state.view, lastViewIndex, 1),
+    window: sliceResultWindow({
+      fixture: state.fixture,
+      view: state.view,
+      offset: lastViewIndex,
+      limit: 1,
+    }),
   }
 }
 
@@ -797,12 +843,12 @@ export function getAnalyzeQueryForEditFixture(
 export function getObjectBodyFixture(objectType: string | null | undefined): string {
   const objectTypeKey = normalizeLookupKey(objectType)
 
-  return getOverrideOrDefault(
-    overrides.objectBody,
-    OBJECT_BODY_BY_TYPE,
-    objectTypeKey,
-    DEFAULT_OBJECT_BODY
-  )
+  return getOverrideOrDefault({
+    overrideMap: overrides.objectBody,
+    defaultMap: OBJECT_BODY_BY_TYPE,
+    key: objectTypeKey,
+    fallback: DEFAULT_OBJECT_BODY,
+  })
 }
 
 export function getRoutineParamsFixture(
@@ -810,14 +856,14 @@ export function getRoutineParamsFixture(
 ): PlaywrightRoutineParametersResponse {
   const routineTypeKey = normalizeLookupKey(routineType)
 
-  return getOverrideOrDefault(
-    overrides.routineParams,
-    {
+  return getOverrideOrDefault({
+    overrideMap: overrides.routineParams,
+    defaultMap: {
       function: FUNCTION_ROUTINE_PARAMETERS_WITH_RETURN_TYPE,
     },
-    routineTypeKey,
-    DEFAULT_ROUTINE_PARAMETERS_WITH_RETURN_TYPE
-  )
+    key: routineTypeKey,
+    fallback: DEFAULT_ROUTINE_PARAMETERS_WITH_RETURN_TYPE,
+  })
 }
 
 export function getCopyableObjectsFixture(database: string | null | undefined): CopyableObjects {
@@ -971,12 +1017,12 @@ export function getWindowBackdropFixture(): WindowBackdrop {
 export function getTableDdlPreviewFixture(mode: string | null | undefined): GenerateDdlResponse {
   const modeKey = normalizeLookupKey(mode)
 
-  return getOverrideOrDefault(
-    overrides.tableDdlPreview,
-    TABLE_DDL_PREVIEW_BY_MODE,
-    modeKey,
-    TABLE_DDL_PREVIEW_BY_MODE.default
-  )
+  return getOverrideOrDefault({
+    overrideMap: overrides.tableDdlPreview,
+    defaultMap: TABLE_DDL_PREVIEW_BY_MODE,
+    key: modeKey,
+    fallback: TABLE_DDL_PREVIEW_BY_MODE.default,
+  })
 }
 
 export function getStaticFixture<TName extends PlaywrightStaticFixtureName>(

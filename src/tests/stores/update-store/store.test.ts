@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ipc } from '../../ipc-mock'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
+import {
+  captureWindowProperty,
+  restoreWindowProperty,
+  tauriTestWindow,
+  type CapturedWindowProperty,
+} from '../../helpers/tauri-window-test-utils'
 import { useSettingsStore } from '../../../stores/settings-store'
 import { useUpdateStore } from '../../../stores/update-store'
 
@@ -8,16 +15,6 @@ type MockProgressEvent =
   | { event: 'Started'; data?: { contentLength?: number } }
   | { event: 'Progress'; data: { chunkLength: number } }
   | { event: 'Finished' }
-
-type TauriTestWindow = Window & {
-  __TAURI_INTERNALS__?: unknown
-  __TAURI_OS_PLUGIN_INTERNALS__?: { platform: string }
-}
-
-type WindowPropertySnapshot = {
-  hadValue: boolean
-  value: unknown
-}
 
 function makeAvailableUpdateMetadata(version = '2.0.0') {
   return {
@@ -73,58 +70,18 @@ function setReadyToFinishState(version: string, platform: 'macos' | 'windows' | 
 }
 
 function resetStores(): void {
-  useSettingsStore.setState({
-    settings: {},
-    pendingChanges: {},
-    isLoading: false,
-    isDirty: false,
-    activeSection: 'general',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
-
+  resetSettingsStore({})
   useUpdateStore.getState().stopPeriodicCheck()
-  useUpdateStore.setState({
-    status: 'idle',
-    currentPlatform: 'unknown',
-    readyToFinishAction: 'relaunch',
-    readyToFinishCta: 'Restart app',
-    readyToFinishMessage: 'Restart SqlLumen to finish installing version the latest version.',
-    availableVersion: null,
-    downloadProgress: 0,
-    errorMessage: null,
-    updateObject: null,
-  })
-}
-
-function captureWindowProperty<K extends keyof TauriTestWindow>(
-  property: K
-): WindowPropertySnapshot {
-  return {
-    hadValue: property in window,
-    value: (window as TauriTestWindow)[property],
-  }
-}
-
-function restoreWindowProperty<K extends keyof TauriTestWindow>(
-  property: K,
-  snapshot: WindowPropertySnapshot
-): void {
-  if (snapshot.hadValue) {
-    ;(window as TauriTestWindow)[property] = snapshot.value as TauriTestWindow[K]
-    return
-  }
-
-  delete (window as TauriTestWindow)[property]
+  useUpdateStore.setState(useUpdateStore.getInitialState(), true)
 }
 
 function setMockPlatform(platform: 'macos' | 'windows' | 'linux'): void {
-  Object.assign(window, { __TAURI_OS_PLUGIN_INTERNALS__: { platform } })
+  tauriTestWindow().__TAURI_OS_PLUGIN_INTERNALS__ = { platform: platform }
 }
 
 describe('useUpdateStore', () => {
-  let tauriInternalsSnapshot: WindowPropertySnapshot
-  let osPluginInternalsSnapshot: WindowPropertySnapshot
+  let tauriInternalsSnapshot: CapturedWindowProperty<'__TAURI_INTERNALS__'>
+  let osPluginInternalsSnapshot: CapturedWindowProperty<'__TAURI_OS_PLUGIN_INTERNALS__'>
 
   beforeEach(() => {
     vi.useFakeTimers()

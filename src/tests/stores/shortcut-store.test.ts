@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ipc } from '../ipc-mock'
+import { silenceConsole } from '../helpers/console-test-utils'
 import {
   DEFAULT_SHORTCUTS,
   EDITOR_CONTEXT_ACTIONS,
@@ -10,15 +11,7 @@ import {
 let mockGetSettingResult: string | null = null
 
 beforeEach(() => {
-  // Reset store to initial state
-  useShortcutStore.setState({
-    shortcuts: { ...DEFAULT_SHORTCUTS },
-    recordingActionId: null,
-    conflictActionId: null,
-    _pendingBinding: null,
-    _pendingActionId: null,
-    _actions: {},
-  })
+  useShortcutStore.setState(useShortcutStore.getInitialState(), true)
 
   mockGetSettingResult = null
 
@@ -85,12 +78,11 @@ describe('useShortcutStore', () => {
     })
 
     it('handles invalid JSON gracefully', () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      silenceConsole('error')
       useShortcutStore.getState().loadShortcuts('not valid json')
 
       const state = useShortcutStore.getState()
       expect(state.shortcuts).toEqual(DEFAULT_SHORTCUTS)
-      consoleSpy.mockRestore()
     })
   })
 
@@ -264,7 +256,7 @@ describe('useShortcutStore', () => {
     })
 
     it('handles IPC errors gracefully and keeps defaults', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleSpy = silenceConsole('error')
       ipc.override('get_setting', () => {
         throw new Error('IPC failure')
       })
@@ -275,7 +267,6 @@ describe('useShortcutStore', () => {
       const state = useShortcutStore.getState()
       expect(state.shortcuts).toEqual(DEFAULT_SHORTCUTS)
       expect(consoleSpy).not.toHaveBeenCalled()
-      consoleSpy.mockRestore()
     })
 
     it('merges partial persisted shortcuts over defaults', async () => {

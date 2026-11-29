@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { ipc } from '../ipc-mock'
+import { settingsWith } from '../helpers/settings-test-utils'
+import { withoutTauriInternals } from '../helpers/tauri-window-test-utils'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 import {
   useAiMemoryStore,
   initAiMemoryStore,
@@ -164,33 +167,31 @@ describe('initAiMemoryStore', () => {
   })
 
   it('skips listen when hasTauriApis is false — event does not update state', async () => {
-    const saved = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
-    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
-
-    initAiMemoryStore()
-    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = saved
+    withoutTauriInternals(() => {
+      initAiMemoryStore()
+    })
 
     await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'conn-1',
+      ownerKey: TEST_CONNECTION_ID,
       phase: 'embedding',
       done: 2,
       total: 5,
     })
-    expect(useAiMemoryStore.getState().reembedStatus['conn-1']).toBeUndefined()
+    expect(useAiMemoryStore.getState().reembedStatus[TEST_CONNECTION_ID]).toBeUndefined()
   })
 
   it('model change triggers a single reembedAllMemories call', async () => {
     vi.useRealTimers()
 
     useSettingsStore.setState({
-      settings: { 'ai.embeddingModel': 'model-a' },
-    } as never)
+      settings: settingsWith({ 'ai.embeddingModel': 'model-a' }),
+    })
 
     initAiMemoryStore()
 
     useSettingsStore.setState({
-      settings: { 'ai.embeddingModel': 'model-b' },
-    } as never)
+      settings: settingsWith({ 'ai.embeddingModel': 'model-b' }),
+    })
 
     await vi.waitFor(() => {
       expect(ipc.calls('reembed_all_memories')).toHaveLength(1)
@@ -201,14 +202,14 @@ describe('initAiMemoryStore', () => {
     vi.useRealTimers()
 
     useSettingsStore.setState({
-      settings: { 'ai.embeddingModel': 'model-a' },
-    } as never)
+      settings: settingsWith({ 'ai.embeddingModel': 'model-a' }),
+    })
 
     initAiMemoryStore()
     ipc.reset()
     ipc.override('reembed_all_memories', () => undefined)
 
-    useSettingsStore.setState({ settings: {} } as never)
+    useSettingsStore.setState({ settings: {} })
 
     expect(ipc.calls('reembed_all_memories')).toHaveLength(0)
   })
@@ -220,21 +221,19 @@ describe('initAiMemoryStore', () => {
     })
 
     useSettingsStore.setState({
-      settings: { 'ai.embeddingModel': 'model-a' },
-    } as never)
+      settings: settingsWith({ 'ai.embeddingModel': 'model-a' }),
+    })
 
     initAiMemoryStore()
 
     useSettingsStore.setState({
-      settings: { 'ai.embeddingModel': 'model-d' },
-    } as never)
+      settings: settingsWith({ 'ai.embeddingModel': 'model-d' }),
+    })
 
     await vi.waitFor(() => {
-      const logCalls = ipc.payloads('log_frontend')
+      const logCalls = ipc.payloads<{ level?: string; message?: string }>('log_frontend')
       const hasReembedError = logCalls.some(
-        (call) =>
-          (call as Record<string, unknown>)?.level === 'error' &&
-          String((call as Record<string, unknown>)?.message ?? '').includes('Re-embed failed')
+        (call) => call.level === 'error' && String(call.message ?? '').includes('Re-embed failed')
       )
       expect(hasReembedError).toBe(true)
     })

@@ -1,8 +1,9 @@
 /**
  * Tests for session-restore-commands IPC wrappers.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { ipc } from '../ipc-mock'
+import { silenceConsole } from '../helpers/console-test-utils'
 import type { SessionState } from '../../lib/session-restore-commands'
 import { saveSessionState, loadSessionState } from '../../lib/session-restore-commands'
 
@@ -29,7 +30,7 @@ describe('saveSessionState', () => {
 
     await saveSessionState(state)
 
-    const args = ipc.payloads('set_setting')[0] as { key: string; value: string }
+    const args = ipc.payloadOf<{ key: string; value: string }>('set_setting')!
     expect(args.key).toBe('session.state')
     expect(args.value).not.toBeNull()
     const parsed = JSON.parse(args.value)
@@ -43,7 +44,7 @@ describe('saveSessionState', () => {
     const state: SessionState = { version: 1, connections: [] }
     await saveSessionState(state)
 
-    const args = ipc.payloads('set_setting')[0] as { key: string; value: string }
+    const args = ipc.payloadOf<{ key: string; value: string }>('set_setting')!
     expect(args.key).toBe('session.state')
     const parsed = JSON.parse(args.value)
     expect(parsed.connections).toHaveLength(0)
@@ -98,27 +99,24 @@ describe('loadSessionState', () => {
   })
 
   it('returns null for invalid JSON', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const warnSpy = silenceConsole('warn')
     getSettingReturn = 'not-json{{'
     const result = await loadSessionState()
     expect(result).toBeNull()
     expect(warnSpy).not.toHaveBeenCalled()
-    warnSpy.mockRestore()
   })
 
   it('returns null for wrong version', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    silenceConsole('warn')
     getSettingReturn = JSON.stringify({ version: 99, connections: [] })
     const result = await loadSessionState()
     expect(result).toBeNull()
-    warnSpy.mockRestore()
   })
 
   it('returns null when connections field is missing', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    silenceConsole('warn')
     getSettingReturn = JSON.stringify({ version: 1 })
     const result = await loadSessionState()
     expect(result).toBeNull()
-    warnSpy.mockRestore()
   })
 })

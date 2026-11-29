@@ -1,7 +1,7 @@
 import { countRanges } from '../../../lib/view-ranges'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useQueryStore, activeQuerySurfaceRef } from '../../../stores/query-store'
-import { useToastStore } from '../../../stores/toast-store'
+import { expectToast } from '../../ipc-mock'
 import { flat, withRows } from '../../helpers/query-test-utils'
 import { patchResult, registerQueryStoreSetup } from '../../helpers/query-store-fixtures'
 
@@ -73,13 +73,7 @@ describe('setViewMode', () => {
     await Promise.resolve()
 
     expect(flat('tab-text-save-fail').view.mode).toBe('grid')
-    expect(
-      useToastStore
-        .getState()
-        .toasts.some(
-          (toast) => toast.variant === 'error' && toast.title === 'Cannot switch to text view'
-        )
-    ).toBe(true)
+    await expectToast('error', 'Cannot switch to text view')
   })
 })
 

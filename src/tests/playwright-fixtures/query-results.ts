@@ -3,6 +3,12 @@
  * registry uses to serve them the way the Rust result cache does: a view
  * (sort + filter + tombstones) over the base rows, sliced into windows.
  */
+import {
+  DEFAULT_ROW_CEILING,
+  FIRST_WINDOW_ROWS,
+  MAX_WINDOW_ROWS,
+  SAMPLE_PNG_1X1_BASE64,
+} from '../helpers/shared-ipc-fixtures'
 import type {
   PlaywrightQueryResult,
   PlaywrightQueryResultFixture,
@@ -10,12 +16,7 @@ import type {
   PlaywrightViewSpec,
 } from './types'
 
-/** First-window size of every execute response (as in Rust). */
-export const FIRST_WINDOW_ROWS = 1000
-/** Maximum rows per window request (as in Rust). */
-export const MAX_WINDOW_ROWS = 2000
-/** Default row ceiling (`results.maxRows`). */
-export const DEFAULT_ROW_CEILING = 100_000
+export { DEFAULT_ROW_CEILING, FIRST_WINDOW_ROWS, MAX_WINDOW_ROWS }
 
 export function createCurrentDatabaseQueryResult(
   activeMockDatabase: string | null
@@ -102,8 +103,7 @@ export const JSON_QUERY_RESULT: PlaywrightQueryResultFixture = {
  * as base64 (the same 1x1 PNG the blob-value fixture serves). Used to exercise
  * the view-only BlobViewerDialog opened from a query-result grid.
  */
-const BLOB_QUERY_BASE64 =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+const BLOB_QUERY_BASE64 = SAMPLE_PNG_1X1_BASE64
 
 export const BLOB_QUERY_RESULT: PlaywrightQueryResultFixture = {
   queryId: 'mock-query-blob',
@@ -380,27 +380,36 @@ export function buildResultView(
   return indices
 }
 
-/** Slice a window of the view (limit clamped to 2,000; offset clamped to the view). */
-export function sliceResultWindow(
-  fixture: Pick<PlaywrightQueryResultFixture, 'rows'>,
-  view: readonly number[],
-  offset: number,
+export interface SliceResultWindowParams {
+  fixture: Pick<PlaywrightQueryResultFixture, 'rows'>
+  view: readonly number[]
+  offset: number
   limit: number
-): PlaywrightResultWindow {
+}
+
+export function sliceResultWindow(params: SliceResultWindowParams): PlaywrightResultWindow {
+  const { fixture, view, offset, limit } = params
   const start = Math.max(0, Math.min(offset, view.length))
   const end = Math.min(view.length, start + Math.max(0, Math.min(limit, MAX_WINDOW_ROWS)))
   const baseIndices = view.slice(start, end)
   return { offset: start, rows: baseIndices.map((base) => fixture.rows[base]), baseIndices }
 }
 
-/** The windowed execute response for a fixture and its current view. */
-export function toWindowedQueryResult(
-  fixture: PlaywrightQueryResultFixture,
-  view: readonly number[],
-  viewVersion: number,
+export interface WindowedQueryResultParams {
+  fixture: PlaywrightQueryResultFixture
+  view: readonly number[]
+  viewVersion: number
   liveRows: number
-): PlaywrightQueryResult {
-  const firstWindow = sliceResultWindow(fixture, view, 0, FIRST_WINDOW_ROWS)
+}
+
+export function toWindowedQueryResult(params: WindowedQueryResultParams): PlaywrightQueryResult {
+  const { fixture, view, viewVersion, liveRows } = params
+  const firstWindow = sliceResultWindow({
+    fixture: fixture,
+    view: view,
+    offset: 0,
+    limit: FIRST_WINDOW_ROWS,
+  })
   return {
     queryId: fixture.queryId,
     columns: fixture.columns,
@@ -410,12 +419,12 @@ export function toWindowedQueryResult(
     affectedRows: fixture.affectedRows,
     autoLimitApplied: fixture.autoLimitApplied,
     viewRowCount: view.length,
-    viewVersion,
+    viewVersion: viewVersion,
     truncated: fixture.truncated ?? false,
     rowCeiling: fixture.rowCeiling ?? DEFAULT_ROW_CEILING,
     appliedRowLimit: fixture.appliedRowLimit ?? null,
     fullExportBlockedReason: fixture.fullExportBlockedReason ?? null,
-    firstWindow,
+    firstWindow: firstWindow,
     ...(fixture.sourceSql !== undefined
       ? {
           sourceSql: fixture.sourceSql,

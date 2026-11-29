@@ -5,7 +5,7 @@ import { useSchemaStore } from '../../../stores/schema-store'
 import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 
 function resetStores() {
-  useObjectEditorStore.setState({ tabs: {} })
+  useObjectEditorStore.setState(useObjectEditorStore.getInitialState(), true)
   useToastStore.setState({ toasts: [] })
   _resetToastTimeoutsForTests()
 }

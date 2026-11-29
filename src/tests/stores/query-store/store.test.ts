@@ -12,6 +12,7 @@ import { useTableDataStore } from '../../../stores/table-data-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import {
+  ID_INT_COLUMNS,
   baseIndicesOf,
   flat,
   firstWindowFor,
@@ -20,14 +21,17 @@ import {
   rowsOf,
   hasNoLoadedRows,
 } from '../../helpers/query-test-utils'
-import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
+import { seedResidentTableTab } from '../../helpers/table-data-test-utils'
+import {
+  makeEditTable,
+  makePrimaryKey,
+  makeTableColumnMeta,
+} from '../../helpers/column-meta-fixtures'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { act, waitFor } from '@testing-library/react'
 import { useSettingsStore } from '../../../stores/settings-store'
-import type {
-  FilterCondition,
-  QueryTableEditInfo,
-  TableDataColumnMeta,
-} from '../../../types/schema'
+import type { FilterCondition } from '../../../types/schema'
 import {
   BOOLEAN_ALIAS_COLUMNS,
   QUERY_STORE_COMMANDS,
@@ -39,6 +43,15 @@ import {
 } from '../../helpers/query-store-fixtures'
 
 registerQueryStoreSetup()
+
+function registerQueryTab(connectionId: string, tabId: string): void {
+  useWorkspaceStore.setState({
+    tabsByConnection: {
+      [connectionId]: [{ id: tabId, type: 'query-editor', label: 'Query', connectionId }],
+    },
+    activeTabByConnection: { [connectionId]: tabId },
+  })
+}
 
 describe('useQueryStore — getTabState', () => {
   it('returns the default tab state and flat view for an unknown tab', () => {
@@ -61,48 +74,49 @@ describe('useQueryStore — getTabState', () => {
 })
 
 describe('useQueryStore — activeBottomPanelItem', () => {
-  it('sets the active bottom panel item for a tab', () => {
-    useQueryStore.getState().setContent('tab-bottom-panel', 'SELECT 1')
-    useQueryStore.setState((prev) => ({
+  function setupBottomPanelQueryTab(options: {
+    visible: boolean
+    activeBottomPanelItem?: { type: 'table-data'; tabId: string } | { type: 'result' }
+  }): void {
+    useQueryStore.setState({
       tabs: {
-        ...prev.tabs,
-        'tab-bottom-panel': {
-          ...prev.tabs['tab-bottom-panel']!,
-          connectionId: 'conn-1',
-        },
+        'tab-bottom-panel': makeTabState({
+          content: 'SELECT 1',
+          connectionId: TEST_CONNECTION_ID,
+          activeBottomPanelItem: options.activeBottomPanelItem ?? { type: 'result' },
+        }),
       },
-    }))
-    resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
+    })
+    if (options.visible) {
+      resetWorkspaceStore({ visibleConnectionSessionId: TEST_CONNECTION_ID })
+      registerQueryTab(TEST_CONNECTION_ID, 'tab-bottom-panel')
+      return
+    }
+    resetWorkspaceStore()
     useWorkspaceStore.setState({
       tabsByConnection: {
-        'conn-1': [
+        [TEST_CONNECTION_ID]: [
           {
             id: 'tab-bottom-panel',
             type: 'query-editor',
             label: 'Query 1',
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
+          },
+          {
+            id: 'tab-visible',
+            type: 'query-editor',
+            label: 'Query 2',
+            connectionId: TEST_CONNECTION_ID,
           },
         ],
       },
-      activeTabByConnection: {
-        'conn-1': 'tab-bottom-panel',
-      },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: 'tab-visible' },
     })
-    useTableDataStore.setState({
-      tabs: {
-        'table-tab-1': makeTableDataTabState({
-          view: {
-            residency: {
-              rows: {
-                status: 'resident',
-                isActive: false,
-                inactiveSince: 123,
-              },
-            },
-          },
-        }),
-      },
-    })
+  }
+
+  it('sets the active bottom panel item for a tab', () => {
+    setupBottomPanelQueryTab({ visible: true })
+    seedResidentTableTab('table-tab-1', { isActive: false, inactiveSince: 123 })
 
     useQueryStore
       .getState()
@@ -120,33 +134,7 @@ describe('useQueryStore — activeBottomPanelItem', () => {
   })
 
   it('does not touch a bottom-panel table-data item when the query tab is hidden', () => {
-    useQueryStore.getState().setContent('tab-bottom-panel', 'SELECT 1')
-    useQueryStore.setState((prev) => ({
-      tabs: {
-        ...prev.tabs,
-        'tab-bottom-panel': {
-          ...prev.tabs['tab-bottom-panel']!,
-          connectionId: 'conn-1',
-        },
-      },
-    }))
-    resetWorkspaceStore()
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'tab-bottom-panel',
-            type: 'query-editor',
-            label: 'Query 1',
-            connectionId: 'conn-1',
-          },
-          { id: 'tab-visible', type: 'query-editor', label: 'Query 2', connectionId: 'conn-1' },
-        ],
-      },
-      activeTabByConnection: {
-        'conn-1': 'tab-visible',
-      },
-    })
+    setupBottomPanelQueryTab({ visible: false })
 
     useQueryStore
       .getState()
@@ -160,48 +148,8 @@ describe('useQueryStore — activeBottomPanelItem', () => {
   })
 
   it('does not activate a hidden bottom-panel table-data item', () => {
-    useQueryStore.getState().setContent('tab-bottom-panel', 'SELECT 1')
-    useQueryStore.setState((prev) => ({
-      tabs: {
-        ...prev.tabs,
-        'tab-bottom-panel': {
-          ...prev.tabs['tab-bottom-panel']!,
-          connectionId: 'conn-1',
-        },
-      },
-    }))
-    resetWorkspaceStore()
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'tab-bottom-panel',
-            type: 'query-editor',
-            label: 'Query 1',
-            connectionId: 'conn-1',
-          },
-          { id: 'tab-visible', type: 'query-editor', label: 'Query 2', connectionId: 'conn-1' },
-        ],
-      },
-      activeTabByConnection: {
-        'conn-1': 'tab-visible',
-      },
-    })
-    useTableDataStore.setState({
-      tabs: {
-        'table-tab-1': makeTableDataTabState({
-          view: {
-            residency: {
-              rows: {
-                status: 'resident',
-                isActive: false,
-                inactiveSince: 123,
-              },
-            },
-          },
-        }),
-      },
-    })
+    setupBottomPanelQueryTab({ visible: false })
+    seedResidentTableTab('table-tab-1', { isActive: false, inactiveSince: 123 })
 
     useQueryStore
       .getState()
@@ -215,48 +163,14 @@ describe('useQueryStore — activeBottomPanelItem', () => {
   })
 
   it('marks the previous visible table-data item inactive when switching back to results', () => {
-    useQueryStore.getState().setContent('tab-bottom-panel', 'SELECT 1')
-    useQueryStore.setState((prev) => ({
-      tabs: {
-        ...prev.tabs,
-        'tab-bottom-panel': {
-          ...prev.tabs['tab-bottom-panel']!,
-          connectionId: 'conn-1',
-          activeBottomPanelItem: { type: 'table-data', tabId: 'table-tab-1' },
-        },
-      },
-    }))
-    resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        'conn-1': [
-          {
-            id: 'tab-bottom-panel',
-            type: 'query-editor',
-            label: 'Query 1',
-            connectionId: 'conn-1',
-          },
-        ],
-      },
-      activeTabByConnection: {
-        'conn-1': 'tab-bottom-panel',
-      },
+    setupBottomPanelQueryTab({
+      visible: true,
+      activeBottomPanelItem: { type: 'table-data', tabId: 'table-tab-1' },
     })
-    useTableDataStore.setState({
-      tabs: {
-        'table-tab-1': makeTableDataTabState({
-          view: {
-            residency: {
-              rows: {
-                status: 'resident',
-                isActive: true,
-                inactiveSince: null,
-              },
-            },
-            slot: { viewRowCount: 1 },
-          },
-        }),
-      },
+    seedResidentTableTab('table-tab-1', {
+      isActive: true,
+      inactiveSince: null,
+      viewRowCount: 1,
     })
 
     useQueryStore.getState().setActiveBottomPanelItem('tab-bottom-panel', { type: 'result' })
@@ -370,11 +284,11 @@ describe('useQueryStore — executeQuery', () => {
   })
 
   it('treats missing or non-array analyze_query_for_edit result as no edit tables', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const errSpy = silenceConsole('error')
     overrideCommands({
       execute_query: () => ({
         queryId: 'q-analyze-null',
-        columns: [{ name: 'id', dataType: 'INT' }],
+        columns: ID_INT_COLUMNS,
         totalRows: 1,
         executionTimeMs: 1,
         affectedRows: 0,
@@ -394,10 +308,9 @@ describe('useQueryStore — executeQuery', () => {
 
     expect(flat('tab-null-analyze').view.editTarget.tables).toEqual({})
     const analyzeErrors = errSpy.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && c[0].includes('analyze_query_for_edit')
+      (call) => typeof call[0] === 'string' && call[0].includes('analyze_query_for_edit')
     )
     expect(analyzeErrors).toHaveLength(0)
-    errSpy.mockRestore()
   })
 
   it('returns early without executing when tab is already running', async () => {
@@ -790,14 +703,10 @@ describe('useQueryStore — sortResults', () => {
   function setupSortableTab(overrides: ResultPatch = {}) {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        'tab-1': makeTabState({
           content: 'CALL proc()',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith(
               overrides,
@@ -805,7 +714,7 @@ describe('useQueryStore — sortResults', () => {
                 view: {
                   slot: {
                     queryId: 'q1',
-                    columns: [{ name: 'id', dataType: 'INT' }],
+                    columns: ID_INT_COLUMNS,
                     totalRows: 3,
                   },
                   spec: { sort: { column: 'id', direction: 'asc' as const } },
@@ -816,13 +725,7 @@ describe('useQueryStore — sortResults', () => {
               })
             ),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
   }
@@ -1109,14 +1012,10 @@ describe('useQueryStore — changeRowLimit', () => {
   it('shows warning toast for non-reExecutable results', async () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        'tab-1': makeTabState({
           content: 'CALL proc()',
-          selectedText: '',
-          filePath: null,
           tabStatus: 'success',
-          prevTabStatus: 'idle',
-          cursorPosition: null,
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               resultStatus: 'success',
@@ -1124,17 +1023,11 @@ describe('useQueryStore — changeRowLimit', () => {
               reExecutable: false,
               lastExecutedSql: 'CALL proc()',
               view: {
-                slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 },
+                slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 1 },
               },
             }),
           ],
-          activeResultIndex: 0,
-          executionStartedAt: null,
-          isCancelling: false,
-          wasCancelled: false,
-          runExport: null,
-          activeBottomPanelItem: { type: 'result' },
-        },
+        }),
       },
     })
 
@@ -1394,8 +1287,7 @@ describe('useQueryStore — cancelQuery', () => {
     expect(state.isCancelling).toBe(true)
     expect(state.wasCancelled).toBe(true) // stays true for error handler
 
-    const toasts = useToastStore.getState().toasts
-    expect(toasts.some((t) => t.variant === 'success' && t.title === 'Query cancelled')).toBe(true)
+    await expectToast('success', 'Query cancelled')
   })
 
   it('resets flags on no-op (query already finished) with no toast', async () => {
@@ -1451,8 +1343,7 @@ describe('useQueryStore — cancelQuery', () => {
     expect(state.isCancelling).toBe(false)
     expect(state.wasCancelled).toBe(false) // reset on error
 
-    const toasts = useToastStore.getState().toasts
-    expect(toasts.some((t) => t.variant === 'error' && t.title === 'Cancel failed')).toBe(true)
+    await expectToast('error', 'Cancel failed')
   })
 
   it('prevents double-cancel when isCancelling is already true', async () => {
@@ -1669,16 +1560,6 @@ describe('useQueryStore — totalTimeMs propagation', () => {
 })
 
 describe('useQueryStore — connection-aware async completion', () => {
-  /** Register a query tab as the selected tab for the given connection. */
-  function registerQueryTab(connectionId: string, tabId: string): void {
-    useWorkspaceStore.setState({
-      tabsByConnection: {
-        [connectionId]: [{ id: tabId, type: 'query-editor', label: 'Query', connectionId }],
-      },
-      activeTabByConnection: { [connectionId]: tabId },
-    })
-  }
-
   it('marks a completed result active when its connection is globally visible', async () => {
     resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
     registerQueryTab('conn-1', 'tab-visible')
@@ -2252,20 +2133,16 @@ describe('multi-result actions', () => {
     function setupMultiResult() {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          'tab-1': makeTabState({
             content: 'SELECT 1; SELECT 2',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             results: [
               resultWith({
                 resultStatus: 'success',
                 ...withRows([[1]]),
                 view: {
-                  slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 },
+                  slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 1 },
                 },
               }),
               resultWith({
@@ -2280,13 +2157,7 @@ describe('multi-result actions', () => {
                 },
               }),
             ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
     }
@@ -2358,21 +2229,16 @@ describe('multi-result actions', () => {
     it('selecting a row and switching view mode only affect the active result', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            content: '',
-            selectedText: '',
-            filePath: null,
+          'tab-1': makeTabState({
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             results: [
               resultWith({
                 resultStatus: 'success',
                 ...withRows([[1], [2]]),
                 view: {
                   mode: 'grid',
-                  slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 2 },
+                  slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 2 },
                 },
               }),
               resultWith({
@@ -2388,13 +2254,7 @@ describe('multi-result actions', () => {
                 },
               }),
             ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
 
@@ -2425,25 +2285,14 @@ describe('multi-result actions', () => {
       const { hasAnyUnsavedEdits } = await import('../../../stores/query-store')
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            content: '',
-            selectedText: '',
-            filePath: null,
+          'tab-1': makeTabState({
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             results: [
               resultWith({ resultStatus: 'success' }),
               resultWith({ resultStatus: 'success' }),
             ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
 
@@ -2455,14 +2304,9 @@ describe('multi-result actions', () => {
       const { hasAnyUnsavedEdits } = await import('../../../stores/query-store')
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            content: '',
-            selectedText: '',
-            filePath: null,
+          'tab-1': makeTabState({
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             results: [
               resultWith({ resultStatus: 'success' }),
               resultWith({
@@ -2480,13 +2324,7 @@ describe('multi-result actions', () => {
                 },
               }),
             ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
 
@@ -2508,14 +2346,10 @@ describe('multi-result actions', () => {
     function setupMultiResultForAnalysis() {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          'tab-1': makeTabState({
             content: 'SELECT 1; SELECT name FROM users',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             results: [
               resultWith({
                 resultStatus: 'success',
@@ -2524,7 +2358,7 @@ describe('multi-result actions', () => {
                 lastExecutedSql: 'SELECT 1',
                 reExecutable: true,
                 view: {
-                  slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 },
+                  slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 1 },
                 },
               }),
               resultWith({
@@ -2542,13 +2376,7 @@ describe('multi-result actions', () => {
                 },
               }),
             ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
     }
@@ -2610,14 +2438,10 @@ describe('multi-result actions', () => {
     it('discards clean editState when switching result', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          'tab-1': makeTabState({
             content: 'SELECT 1; SELECT 2',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             results: [
               resultWith({
                 resultStatus: 'success',
@@ -2633,7 +2457,7 @@ describe('multi-result actions', () => {
                     },
                     rowIndex: 0,
                   },
-                  slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 },
+                  slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 1 },
                 },
               }),
               resultWith({
@@ -2648,13 +2472,7 @@ describe('multi-result actions', () => {
                 },
               }),
             ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
 
@@ -2701,20 +2519,17 @@ describe('multi-result actions', () => {
     it('targets the active result index and leaves the other results untouched', async () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          'tab-1': makeTabState({
             content: 'SELECT 1; SELECT 2',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
+            activeResultIndex: 1,
             results: [
               resultWith({
                 resultStatus: 'success',
                 ...withRows([[1]]),
                 view: {
-                  slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 },
+                  slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 1 },
                 },
               }),
               resultWith({
@@ -2729,13 +2544,7 @@ describe('multi-result actions', () => {
                 },
               }),
             ],
-            activeResultIndex: 1,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
       ipc.override('set_result_view', () => ({
@@ -2766,14 +2575,10 @@ describe('multi-result actions', () => {
     function setupMultiResultForPageSize() {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          'tab-1': makeTabState({
             content: 'SELECT 1; SELECT 2',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             results: [
               resultWith({
                 resultStatus: 'success',
@@ -2781,7 +2586,7 @@ describe('multi-result actions', () => {
                 lastExecutedSql: 'SELECT 1',
                 reExecutable: true,
                 view: {
-                  slot: { queryId: 'q1', columns: [{ name: 'id', dataType: 'INT' }], totalRows: 1 },
+                  slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 1 },
                 },
               }),
               resultWith({
@@ -2798,20 +2603,14 @@ describe('multi-result actions', () => {
                 },
               }),
             ],
-            activeResultIndex: 0,
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-            activeBottomPanelItem: { type: 'result' },
-          },
+          }),
         },
       })
     }
 
     it('discards stale changeRowLimit re-execution when queryId changes during await', async () => {
       setupMultiResultForPageSize()
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const warnSpy = silenceConsole('warn')
 
       overrideNamedCommands(QUERY_STORE_MULTI_COMMANDS, (cmd) => {
         if (cmd === 'reexecute_single_result') {
@@ -2858,7 +2657,6 @@ describe('multi-result actions', () => {
       expect(rowsOf('tab-1', 0)).toEqual([[777]])
       expect(tab.results[0].view.slot.queryId).toBe('q1-replaced-newer')
       expect(warnSpy).not.toHaveBeenCalled()
-      warnSpy.mockRestore()
     })
 
     it('applies changeRowLimit normally when queryId is unchanged', async () => {
@@ -2895,16 +2693,6 @@ describe('multi-result actions', () => {
   })
 
   describe('useQueryStore — multi-result connection-aware completion', () => {
-    /** Register a query tab as the selected tab for the given connection. */
-    function registerQueryTab(connectionId: string, tabId: string): void {
-      useWorkspaceStore.setState({
-        tabsByConnection: {
-          [connectionId]: [{ id: tabId, type: 'query-editor', label: 'Query', connectionId }],
-        },
-        activeTabByConnection: { [connectionId]: tabId },
-      })
-    }
-
     it('activates only the first result when the connection is globally visible', async () => {
       resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
       registerQueryTab('conn-1', 'tab-multi')
@@ -2939,43 +2727,29 @@ describe('expired results', () => {
   const TAB_ID = 'tab-expired-test'
   const CONN_ID = 'conn-expired-test'
   const FILTER_EQ_ID_2: FilterCondition[] = [{ column: 'id', operator: '==', value: '2' }]
-  const TEST_EDIT_TABLE_COLUMNS: TableDataColumnMeta[] = [
-    {
+  const TEST_EDIT_TABLE_COLUMNS = [
+    makeTableColumnMeta({
       name: 'id',
       dataType: 'INT',
-      isBooleanAlias: false,
       isNullable: false,
       isPrimaryKey: true,
       isUniqueKey: true,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
-      isAutoIncrement: false,
-    },
+    }),
   ]
-  const TEST_EDIT_TABLE_INFO: QueryTableEditInfo = {
+  const TEST_EDIT_TABLE_INFO = makeEditTable({
     database: 'db',
     table: 'users',
     columns: TEST_EDIT_TABLE_COLUMNS,
-    primaryKey: {
-      keyColumns: ['id'],
-      hasAutoIncrement: false,
-      isUniqueKeyFallback: false,
-    },
-    foreignKeys: [],
-  }
+    primaryKey: makePrimaryKey(['id'], { hasAutoIncrement: false }),
+  })
 
   function setupTabWithResult() {
     act(() => {
       useQueryStore.setState({
         tabs: {
-          [TAB_ID]: {
+          [TAB_ID]: makeTabState({
             content: 'SELECT * FROM users',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
             connectionId: CONN_ID,
             results: [
               resultWith({
@@ -2986,19 +2760,13 @@ describe('expired results', () => {
                   slot: {
                     connectionId: CONN_ID,
                     queryId: 'q-test-1',
-                    columns: [{ name: 'id', dataType: 'INT' }],
+                    columns: ID_INT_COLUMNS,
                     totalRows: 1,
                   },
                 },
               }),
             ],
-            activeResultIndex: 0,
-            activeBottomPanelItem: { type: 'result' },
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-          },
+          }),
         },
       })
     })
@@ -3008,12 +2776,9 @@ describe('expired results', () => {
     act(() => {
       useQueryStore.setState({
         tabs: {
-          [TAB_ID]: {
+          [TAB_ID]: makeTabState({
             content: 'SELECT * FROM users; SELECT * FROM orders;',
-            selectedText: '',
-            filePath: null,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
             cursorPosition: { lineNumber: 1, column: 10 },
             connectionId: CONN_ID,
             results: [
@@ -3025,7 +2790,7 @@ describe('expired results', () => {
                   slot: {
                     connectionId: CONN_ID,
                     queryId: 'q-test-1',
-                    columns: [{ name: 'id', dataType: 'INT' }],
+                    columns: ID_INT_COLUMNS,
                     totalRows: 1,
                   },
                 },
@@ -3038,19 +2803,13 @@ describe('expired results', () => {
                   slot: {
                     connectionId: CONN_ID,
                     queryId: 'q-test-2',
-                    columns: [{ name: 'id', dataType: 'INT' }],
+                    columns: ID_INT_COLUMNS,
                     totalRows: 1,
                   },
                 },
               }),
             ],
-            activeResultIndex: 0,
-            activeBottomPanelItem: { type: 'result' },
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-          },
+          }),
         },
       })
     })

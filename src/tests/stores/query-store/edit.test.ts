@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { ipc } from '../../ipc-mock'
+import { describe, it, expect, beforeEach } from 'vitest'
+import { ipc, expectToast, overrideIpcCommands } from '../../ipc-mock'
 import {
   useQueryStore,
   isEditableSelectSql,
@@ -18,8 +18,14 @@ import type {
   SetResultViewResult,
 } from '../../../types/schema'
 import {
+  makeEditTable,
+  makePrimaryKey,
+  makeTableColumnMeta,
+} from '../../helpers/column-meta-fixtures'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import {
   flat,
-  firstWindowFor,
+  ID_INT_COLUMNS,
   makeTabState,
   rowsOf,
   windowedItem,
@@ -33,7 +39,8 @@ import {
   seedResultWindow,
 } from '../../../lib/result-window-cache'
 import {
-  QUERY_STORE_EDIT_COMMANDS,
+  aliceBobExecuteQueryResult,
+  beginEditingFirstRow,
   executeAndAnalyze,
   flushMicrotasks,
   mockAnalyzeResult,
@@ -42,10 +49,10 @@ import {
   mockOrderPrimaryKey,
   mockPrimaryKey,
   mockTableColumns,
-  overrideNamedCommands,
   registerQueryEditStoreSetup,
   resultWith,
 } from '../../helpers/query-store-fixtures'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
 
 registerQueryEditStoreSetup()
 
@@ -83,41 +90,12 @@ describe('useQueryStore — setEditMode', () => {
       },
     ]
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      switch (cmd) {
-        case 'execute_query':
-          return {
-            queryId: 'q-mock',
-            columns: [
-              { name: 'id', dataType: 'INT' },
-              { name: 'name', dataType: 'VARCHAR' },
-              { name: 'email', dataType: 'VARCHAR' },
-            ],
-            totalRows: 2,
-            executionTimeMs: 10,
-            affectedRows: 0,
-            firstWindow: firstWindowFor([
-              [1, 'Alice', 'alice@test.com'],
-              [2, 'Bob', 'bob@test.com'],
-            ]),
-
-            autoLimitApplied: false,
-          }
-        case 'analyze_query_for_edit':
-          return analyzeWithForeignKeys
-        case 'update_table_row':
-        case 'update_result_cell':
-        case 'evict_results':
-          return null
-        default:
-          return null
-      }
-    })
+    ipc.override('analyze_query_for_edit', () => analyzeWithForeignKeys)
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.foreignKeys).toEqual([
       {
         columnName: 'email',
@@ -131,10 +109,10 @@ describe('useQueryStore — setEditMode', () => {
 
   it('disables edit mode when tableName is null', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), null)
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), null)
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
     expect(tab.view.editTarget.editableColumns.size).toBe(0)
     expect(tab.view.editTarget.bindings.size).toBe(0)
@@ -142,151 +120,86 @@ describe('useQueryStore — setEditMode', () => {
   })
 
   it('shows error toast when table metadata is not available', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [{ name: 'id', dataType: 'INT' }],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1]]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return [] // no tables detected
-      if (cmd === 'evict_results') return null
-      return null
+    overrideIpcCommands({
+      execute_query: () => aliceBobExecuteQueryResult({ columns: ID_INT_COLUMNS, rows: [[1]] }),
+      analyze_query_for_edit: () => [],
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT 1')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT 1')
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'somedb.nonexistent')
+    await useQueryStore
+      .getState()
+      .setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'somedb.nonexistent')
 
-    const tab = flat('tab-1')
-    expect(tab.view.editTarget.tableName).toBeNull()
-
-    const toasts = useToastStore.getState().toasts
-    expect(toasts.some((t) => t.variant === 'error' && t.message?.includes('nonexistent'))).toBe(
-      true
-    )
+    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBeNull()
+    await expectToast('error', 'nonexistent')
   })
 
   it('shows error toast when PK columns are missing from result', async () => {
-    // Result has 'name' but not 'id' — PK column missing
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [{ name: 'name', dataType: 'VARCHAR' }],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([['Alice']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult // table has PK on 'id'
-      if (cmd === 'evict_results') return null
-      return null
-    })
-
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT name FROM users')
-    await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-
-    const tab = flat('tab-1')
-    expect(tab.view.editTarget.tableName).toBeNull()
-
-    const toasts = useToastStore.getState().toasts
-    expect(
-      toasts.some((t) => t.variant === 'error' && t.message?.includes('unique key columns'))
-    ).toBe(true)
-  })
-
-  it('shows error toast when PK columns are ambiguous', async () => {
-    // Result has duplicate 'id' columns
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [
-            { name: 'id', dataType: 'INT' },
-            { name: 'name', dataType: 'VARCHAR' },
-            { name: 'id', dataType: 'INT' },
-          ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice', 2]]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
-    })
+    ipc.override('execute_query', () =>
+      aliceBobExecuteQueryResult({
+        columns: [{ name: 'name', dataType: 'VARCHAR' }],
+        rows: [['Alice']],
+      })
+    )
 
     await useQueryStore
       .getState()
-      .executeQuery('conn-1', 'tab-1', 'SELECT * FROM users JOIN orders')
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT name FROM users')
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
-    expect(tab.view.editTarget.tableName).toBeNull()
+    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBeNull()
+    await expectToast('error', 'unique key columns')
+  })
 
-    const toasts = useToastStore.getState().toasts
-    const errorToasts = toasts.filter((t) => t.variant === 'error')
-    // Should have either the "missing key" or "ambiguous key" error
+  it('shows error toast when PK columns are ambiguous', async () => {
+    ipc.override('execute_query', () =>
+      aliceBobExecuteQueryResult({
+        columns: [
+          { name: 'id', dataType: 'INT' },
+          { name: 'name', dataType: 'VARCHAR' },
+          { name: 'id', dataType: 'INT' },
+        ],
+        rows: [[1, 'Alice', 2]],
+      })
+    )
+
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM users JOIN orders')
+    await flushMicrotasks()
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+
+    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBeNull()
+
+    const errorToasts = useToastStore.getState().toasts.filter((toast) => toast.variant === 'error')
     expect(errorToasts.length).toBeGreaterThan(0)
   })
 
   it('shows warning toast for ambiguous non-key columns but enables editing', async () => {
-    // Result has duplicate 'name' (non-key) but 'id' (key) is fine
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [
-            { name: 'id', dataType: 'INT' },
-            { name: 'name', dataType: 'VARCHAR' },
-            { name: 'name', dataType: 'VARCHAR' },
-          ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice', 'Bob']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
-    })
-
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM users')
-    await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-
-    const tab = flat('tab-1')
-    expect(tab.view.editTarget.tableName).toBe('testdb.users') // editing is enabled
-
-    const toasts = useToastStore.getState().toasts
-    expect(toasts.some((t) => t.variant === 'warning' && t.message?.includes('ambiguous'))).toBe(
-      true
+    ipc.override('execute_query', () =>
+      aliceBobExecuteQueryResult({
+        columns: [
+          { name: 'id', dataType: 'INT' },
+          { name: 'name', dataType: 'VARCHAR' },
+          { name: 'name', dataType: 'VARCHAR' },
+        ],
+        rows: [[1, 'Alice', 'Bob']],
+      })
     )
+
+    await executeAndAnalyze()
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+
+    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBe('testdb.users')
+    await expectToast('warning', 'ambiguous')
   })
 
   it('enables edit mode for joined SELECT * results when the selected table key is duplicated by another table', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           columns: [
             { name: 'id', dataType: 'INT' },
             { name: 'name', dataType: 'VARCHAR' },
@@ -295,34 +208,26 @@ describe('useQueryStore — setEditMode', () => {
             { name: 'user_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice', 'alice@test.com', 101, 1, '99.95']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockJoinAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
+          rows: [[1, 'Alice', 'alice@test.com', 101, 1, '99.95']],
+        }),
+      analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
 
     await useQueryStore
       .getState()
       .executeQuery(
-        'conn-1',
-        'tab-1',
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
         'SELECT users.*, orders.* FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    let tab = flat('tab-1')
+    let tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBe('testdb.users')
 
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    tab = flat('tab-1')
+    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    tab = flat(TEST_TAB_ID)
     expect(tab.view.edit.state?.rowKey).toEqual({ id: 1 })
     expect(tab.view.edit.state?.originalValues).toMatchObject({
       id: 1,
@@ -332,10 +237,9 @@ describe('useQueryStore — setEditMode', () => {
   })
 
   it('enables edit mode when joined key columns are aliased in the query result', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           columns: [
             { name: 'user_id', dataType: 'INT' },
             { name: 'name', dataType: 'VARCHAR' },
@@ -343,34 +247,26 @@ describe('useQueryStore — setEditMode', () => {
             { name: 'order_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice', 'alice@test.com', 101, '99.95']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockJoinAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
+          rows: [[1, 'Alice', 'alice@test.com', 101, '99.95']],
+        }),
+      analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
 
     await useQueryStore
       .getState()
       .executeQuery(
-        'conn-1',
-        'tab-1',
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
         'SELECT users.id AS user_id, users.name, users.email, orders.id AS order_id, orders.total FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    let tab = flat('tab-1')
+    let tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBe('testdb.users')
 
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    tab = flat('tab-1')
+    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    tab = flat(TEST_TAB_ID)
     expect(tab.view.edit.state?.rowKey).toEqual({ id: 1 })
     expect(tab.view.edit.state?.originalValues).toMatchObject({
       id: 1,
@@ -380,57 +276,27 @@ describe('useQueryStore — setEditMode', () => {
   })
 
   it('does not warn about ambiguous non-key columns when explicit bindings disambiguate the selected table column', async () => {
-    const usersWithCreatedAt: TableDataColumnMeta[] = [
-      ...mockTableColumns,
-      {
-        name: 'created_at',
-        dataType: 'DATETIME',
-        isBooleanAlias: false,
-        isNullable: true,
-        isPrimaryKey: false,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: false,
-        isAutoIncrement: false,
-      },
-    ]
-    const ordersWithCreatedAt: TableDataColumnMeta[] = [
-      ...mockOrderColumns,
-      {
-        name: 'created_at',
-        dataType: 'DATETIME',
-        isBooleanAlias: false,
-        isNullable: true,
-        isPrimaryKey: false,
-        isUniqueKey: false,
-        hasDefault: false,
-        columnDefault: null,
-        isBinary: false,
-        isAutoIncrement: false,
-      },
-    ]
+    const createdAtCol = makeTableColumnMeta({ name: 'created_at', dataType: 'DATETIME' })
+    const usersWithCreatedAt: TableDataColumnMeta[] = [...mockTableColumns, createdAtCol]
+    const ordersWithCreatedAt: TableDataColumnMeta[] = [...mockOrderColumns, createdAtCol]
     const analyzeResultWithCreatedAt: QueryTableEditInfo[] = [
-      {
-        database: 'testdb',
+      makeEditTable({
+        database: TEST_DATABASE,
         table: 'users',
         columns: usersWithCreatedAt,
         primaryKey: mockPrimaryKey,
-        foreignKeys: [],
-      },
-      {
-        database: 'testdb',
+      }),
+      makeEditTable({
+        database: TEST_DATABASE,
         table: 'orders',
         columns: ordersWithCreatedAt,
         primaryKey: mockOrderPrimaryKey,
-        foreignKeys: [],
-      },
+      }),
     ]
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           columns: [
             { name: 'id', dataType: 'INT' },
             { name: 'name', dataType: 'VARCHAR' },
@@ -438,32 +304,22 @@ describe('useQueryStore — setEditMode', () => {
             { name: 'id', dataType: 'INT' },
             { name: 'created_at', dataType: 'DATETIME' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([
-            [1, 'Alice', '2025-01-01 12:00:00', 101, '2025-01-02 09:30:00'],
-          ]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return analyzeResultWithCreatedAt
-      if (cmd === 'evict_results') return null
-      return null
+          rows: [[1, 'Alice', '2025-01-01 12:00:00', 101, '2025-01-02 09:30:00']],
+        }),
+      analyze_query_for_edit: () => analyzeResultWithCreatedAt,
     })
 
     await useQueryStore
       .getState()
       .executeQuery(
-        'conn-1',
-        'tab-1',
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
         'SELECT users.id, users.name, users.created_at, orders.id, orders.created_at FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBe('testdb.users')
     expect(tab.view.editTarget.editableColumns.get(2)).toBe(true)
 
@@ -476,228 +332,148 @@ describe('useQueryStore — setEditMode', () => {
   })
 
   it('does not enable edit mode when only another joined table contributes the key column name', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [{ name: 'id', dataType: 'INT' }],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[101]]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockJoinAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
+    overrideIpcCommands({
+      execute_query: () => aliceBobExecuteQueryResult({ columns: ID_INT_COLUMNS, rows: [[101]] }),
+      analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
 
     await useQueryStore
       .getState()
       .executeQuery(
-        'conn-1',
-        'tab-1',
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
         'SELECT orders.id FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
     expect(tab.view.editTarget.bindings.size).toBe(0)
   })
 
   it('does not enable edit mode when an expression aliases itself to a key column name', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [
-            { name: 'id', dataType: 'BIGINT' },
-            { name: 'name', dataType: 'VARCHAR' },
-          ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[5, 'Alice']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
-    })
+    ipc.override('execute_query', () =>
+      aliceBobExecuteQueryResult({
+        columns: [
+          { name: 'id', dataType: 'BIGINT' },
+          { name: 'name', dataType: 'VARCHAR' },
+        ],
+        rows: [[5, 'Alice']],
+      })
+    )
 
     await useQueryStore
       .getState()
-      .executeQuery('conn-1', 'tab-1', 'SELECT COUNT(*) AS id, users.name FROM users')
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT COUNT(*) AS id, users.name FROM users')
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
     expect(tab.view.editTarget.bindings.size).toBe(0)
-    expect(
-      useToastStore.getState().toasts.some((t) => t.message?.includes('unique key columns'))
-    ).toBe(true)
+    await expectToast('error', 'unique key columns')
   })
 
   it('does not enable edit mode for single-table expression aliases that mimic key columns', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [{ name: 'id', dataType: 'BIGINT' }],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[5]]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
-    })
+    ipc.override('execute_query', () =>
+      aliceBobExecuteQueryResult({
+        columns: [{ name: 'id', dataType: 'BIGINT' }],
+        rows: [[5]],
+      })
+    )
 
     await useQueryStore
       .getState()
-      .executeQuery('conn-1', 'tab-1', 'SELECT COUNT(*) AS id FROM users')
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT COUNT(*) AS id FROM users')
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
     expect(tab.view.editTarget.bindings.size).toBe(0)
   })
 
   it('does not enable edit mode for expression aliases without AS that mimic key columns', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [{ name: 'id', dataType: 'BIGINT' }],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[5]]),
+    ipc.override('execute_query', () =>
+      aliceBobExecuteQueryResult({
+        columns: [{ name: 'id', dataType: 'BIGINT' }],
+        rows: [[5]],
+      })
+    )
 
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
-    })
-
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT id + 1 id FROM users')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT id + 1 id FROM users')
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
     expect(tab.view.editTarget.bindings.size).toBe(0)
   })
 
   it('does not enable edit mode for unresolved wildcard subquery projections', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [
-            { name: 'id', dataType: 'BIGINT' },
-            { name: 'name', dataType: 'VARCHAR' },
-          ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[5, 'Alice']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
-    })
+    ipc.override('execute_query', () =>
+      aliceBobExecuteQueryResult({
+        columns: [
+          { name: 'id', dataType: 'BIGINT' },
+          { name: 'name', dataType: 'VARCHAR' },
+        ],
+        rows: [[5, 'Alice']],
+      })
+    )
 
     await useQueryStore
       .getState()
       .executeQuery(
-        'conn-1',
-        'tab-1',
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
         'SELECT x.* FROM (SELECT COUNT(*) AS id, MAX(name) AS name FROM users) x'
       )
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
     expect(tab.view.editTarget.bindings.size).toBe(0)
   })
 
   it('uses cached metadata on second call', async () => {
     let analyzeCallCount = 0
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           columns: [
             { name: 'id', dataType: 'INT' },
             { name: 'name', dataType: 'VARCHAR' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') {
+          rows: [[1, 'Alice']],
+        }),
+      analyze_query_for_edit: () => {
         analyzeCallCount++
         return mockAnalyzeResult
-      }
-      if (cmd === 'evict_results') return null
-      return null
+      },
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM users')
-    await flushMicrotasks()
-
-    // First call populates from background analysis
+    await executeAndAnalyze()
     const countBefore = analyzeCallCount
 
-    // Disable then re-enable
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
     const countAfterFirst = analyzeCallCount
 
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), null)
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), null)
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
     const countAfterSecond = analyzeCallCount
 
-    // setEditMode should find cached metadata (from background analysis in executeQuery)
-    // so no additional calls beyond background + possibly the first setEditMode call
-    // The key assertion: the second setEditMode doesn't trigger a new analyze call
     expect(countAfterSecond).toBe(countAfterFirst)
-
-    // But ensure the metadata survived disable/enable
-    // After disable, editTableMetadata is cleared. After re-enable, setEditMode calls analyze again.
-    // Actually, disable calls patchTab with editTableMetadata not cleared (only editMode, editableColumnMap, etc.)
-    // Let me verify: The setEditMode(null) only clears specific fields, not editTableMetadata.
-    // So the metadata should still be cached.
-    expect(countAfterFirst).toBe(countBefore) // background already populated it
+    expect(countAfterFirst).toBe(countBefore)
   })
 
   it('enables joined edit mode on the first attempt without waiting for background analysis', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           columns: [
             { name: 'id', dataType: 'INT' },
             { name: 'name', dataType: 'VARCHAR' },
@@ -706,90 +482,54 @@ describe('useQueryStore — setEditMode', () => {
             { name: 'user_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice', 'alice@test.com', 101, 1, '99.95']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockJoinAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
+          rows: [[1, 'Alice', 'alice@test.com', 101, 1, '99.95']],
+        }),
+      analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
 
     await useQueryStore
       .getState()
       .executeQuery(
-        'conn-1',
-        'tab-1',
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
         'SELECT users.*, orders.* FROM users JOIN orders ON users.id = orders.user_id'
       )
 
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
-    expect(tab.view.editTarget.tableName).toBe('testdb.users')
+    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBe('testdb.users')
   })
 
   it('shows error toast when no primary key exists', async () => {
     const noPkResult: QueryTableEditInfo[] = [
-      {
-        database: 'testdb',
+      makeEditTable({
+        database: TEST_DATABASE,
         table: 'users',
         columns: mockTableColumns,
         primaryKey: null,
-        foreignKeys: [],
-      },
+      }),
     ]
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [{ name: 'id', dataType: 'INT' }],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1]]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return noPkResult
-      if (cmd === 'evict_results') return null
-      return null
+    overrideIpcCommands({
+      execute_query: () => aliceBobExecuteQueryResult({ columns: ID_INT_COLUMNS, rows: [[1]] }),
+      analyze_query_for_edit: () => noPkResult,
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM users')
-    await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await executeAndAnalyze()
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const tab = flat('tab-1')
-    expect(tab.view.editTarget.tableName).toBeNull()
-
-    const toasts = useToastStore.getState().toasts
-    expect(toasts.some((t) => t.variant === 'error' && t.message?.includes('no primary'))).toBe(
-      true
-    )
+    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBeNull()
+    await expectToast('error', 'no primary')
   })
 })
 
-// ---------------------------------------------------------------------------
-// clearEditState
-// ---------------------------------------------------------------------------
-
 describe('useQueryStore — clearEditState', () => {
   it('resets all edit-related fields to defaults', async () => {
-    await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Changed')
+    await beginEditingFirstRow({ columnIndex: 1, value: 'Changed' })
 
-    useQueryStore.getState().clearEditState(activeQuerySurfaceRef('tab-1'))
+    useQueryStore.getState().clearEditState(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
     expect(tab.view.edit.state).toBeNull()
     expect(tab.view.editTarget.editableColumns.size).toBe(0)
@@ -800,33 +540,24 @@ describe('useQueryStore — clearEditState', () => {
   })
 
   it('is called when executeQuery runs', async () => {
-    await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Changed')
+    await beginEditingFirstRow({ columnIndex: 1, value: 'Changed' })
 
-    // Verify edit state is active
-    expect(flat('tab-1').view.editTarget.tableName).toBe('testdb.users')
+    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBe('testdb.users')
 
-    // Execute a new query
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT 1')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT 1')
     await flushMicrotasks()
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
     expect(tab.view.edit.state).toBeNull()
   })
 })
 
-// ---------------------------------------------------------------------------
-// executeQuery — background analysis
-// ---------------------------------------------------------------------------
-
 describe('useQueryStore — executeQuery background analysis', () => {
   it('populates editTableMetadata after successful query with columns', async () => {
     await executeAndAnalyze()
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     const tables = Object.values(tab.view.editTarget.tables)
     expect(tables).toHaveLength(1)
     expect(tables[0].table).toBe('users')
@@ -835,90 +566,66 @@ describe('useQueryStore — executeQuery background analysis', () => {
   })
 
   it('does not analyze for DML results (no columns)', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-dml',
-          columns: [], // no columns — DML
-          totalRows: 0,
+          columns: [],
+          rows: [],
           executionTimeMs: 5,
           affectedRows: 3,
-          firstWindow: firstWindowFor([]),
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') {
+        }),
+      analyze_query_for_edit: () => {
         throw new Error('Should not be called for DML')
-      }
-      if (cmd === 'evict_results') return null
-      return null
+      },
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'DELETE FROM users')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'DELETE FROM users')
     await flushMicrotasks()
 
-    const tab = flat('tab-1')
-    expect(Object.keys(tab.view.editTarget.tables)).toEqual([])
+    expect(Object.keys(flat(TEST_TAB_ID).view.editTarget.tables)).toEqual([])
   })
 
   it('handles analysis failure gracefully', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [{ name: 'id', dataType: 'INT' }],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1]]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') throw new Error('Analysis failed')
-      if (cmd === 'evict_results') return null
-      return null
+    const consoleSpy = silenceConsole('error')
+    overrideIpcCommands({
+      execute_query: () => aliceBobExecuteQueryResult({ columns: ID_INT_COLUMNS, rows: [[1]] }),
+      analyze_query_for_edit: () => {
+        throw new Error('Analysis failed')
+      },
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT 1')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT 1')
     await flushMicrotasks()
 
     expect(consoleSpy).not.toHaveBeenCalled()
-    consoleSpy.mockRestore()
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.isAnalyzingQuery).toBe(false)
     expect(Object.keys(tab.view.editTarget.tables)).toEqual([])
-    // Query should still be successful
     expect(tab.resultStatus).toBe('success')
   })
 
   it('does not analyze for SHOW/DESCRIBE/EXPLAIN even when columns are returned', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-show',
           columns: [{ name: 'Tables_in_db', dataType: 'VARCHAR' }],
-          totalRows: 3,
+          rows: [['users'], ['orders'], ['products']],
           executionTimeMs: 5,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([['users'], ['orders'], ['products']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') {
+        }),
+      analyze_query_for_edit: () => {
         throw new Error('Should not be called for SHOW')
-      }
-      if (cmd === 'evict_results') return null
-      return null
+      },
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SHOW TABLES')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SHOW TABLES')
     await flushMicrotasks()
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(Object.keys(tab.view.editTarget.tables)).toEqual([])
     expect(tab.isAnalyzingQuery).toBe(false)
     expect(tab.resultStatus).toBe('success')
@@ -926,45 +633,32 @@ describe('useQueryStore — executeQuery background analysis', () => {
 
   it('discards stale analysis when queryId has changed', async () => {
     const analysisResolvers: Array<(tables: unknown[]) => void> = []
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-' + Math.random(),
-          columns: [{ name: 'id', dataType: 'INT' }],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1]]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') {
-        // Return a promise that we control
-        return new Promise((resolve) => {
+          columns: ID_INT_COLUMNS,
+          rows: [[1]],
+        }),
+      analyze_query_for_edit: () =>
+        new Promise((resolve) => {
           analysisResolvers.push(resolve)
-        })
-      }
-      if (cmd === 'evict_results') return null
-      return null
+        }),
     })
 
-    // Execute first query — analysis starts
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM users')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM users')
     const [resolveFirstAnalysis] = analysisResolvers
 
-    // Execute second query — new analysis starts, queryId changes
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM orders')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM orders')
 
-    // Now resolve the FIRST analysis — it should be discarded because queryId changed
     resolveFirstAnalysis(mockAnalyzeResult)
     await flushMicrotasks()
 
-    // The metadata should either be empty (from second query whose analysis hasn't resolved)
-    // or from the second query — never from the first
-    const tab = flat('tab-1')
-    // First query's analysis should have been discarded
-    expect(Object.keys(tab.view.editTarget.tables)).toEqual([])
+    expect(Object.keys(flat(TEST_TAB_ID).view.editTarget.tables)).toEqual([])
   })
 })
 
@@ -1123,71 +817,22 @@ describe('useQueryStore — sortResults sort-clear clears edit state', () => {
   })
 
   it('does not clear edit state for normal sort (asc/desc)', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [
-            { name: 'id', dataType: 'INT' },
-            { name: 'name', dataType: 'VARCHAR' },
-            { name: 'email', dataType: 'VARCHAR' },
-          ],
-          totalRows: 2,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([
-            [1, 'Alice', 'alice@test.com'],
-            [2, 'Bob', 'bob@test.com'],
-          ]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'set_result_view') {
-        return {
-          viewVersion: 2,
-          viewRowCount: 2,
-          totalRows: 2,
-          firstWindow: firstWindowFor([
-            [1, 'Alice', 'alice@test.com'],
-            [2, 'Bob', 'bob@test.com'],
-          ]),
-        }
-      }
-      if (cmd === 'evict_results') return null
-      if (cmd === 'update_table_row') return null
-      if (cmd === 'update_result_cell') return null
-      return null
-    })
-
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    // Normal sort (asc) should not clear edit mode
     await useQueryStore
       .getState()
-      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: 'asc' })
+      .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'id', direction: 'asc' })
 
-    const after = flat('tab-1')
+    const after = flat(TEST_TAB_ID)
     expect(after.view.editTarget.tableName).toBe('testdb.users')
     expect(after.view.editTarget.editableColumns.size).toBeGreaterThan(0)
   })
 })
 
 describe('result view filter and sort', () => {
-  /**
-   * Sort and filter run in Rust over a view of the cached result. The store only
-   * sends view specs (`set_result_view`) and paints the returned first window.
-   *
-   * Covers the compare-and-swap protocol (D15): request sequence numbers, the
-   * latest known view version, at most one re-issue after `view_superseded`,
-   * and the terminal rule (revert + "Couldn't apply sort or filter" band).
-   * Filter operator semantics are covered by the Rust view tests.
-   */
-
-  const TAB = 'tab-1'
-  const CONN = 'conn-1'
+  const TAB = TEST_TAB_ID
+  const CONN = TEST_CONNECTION_ID
 
   const COLUMNS: ColumnMeta[] = [
     { name: 'id', dataType: 'INT' },
@@ -1204,19 +849,18 @@ describe('result view filter and sort', () => {
   const FILTER_A: FilterCondition[] = [{ column: 'age', operator: '>', value: '26' }]
 
   function windowOf(rows: unknown[][], baseIndices: number[]): ResultWindow {
-    return { offset: 0, rows, baseIndices }
+    return { offset: 0, rows: rows, baseIndices: baseIndices }
   }
 
   function viewResponse(
     viewVersion: number,
     rows: unknown[][],
-    baseIndices: number[],
-    totalRows = ROWS.length
+    baseIndices: number[]
   ): SetResultViewResult {
     return {
-      viewVersion,
+      viewVersion: viewVersion,
       viewRowCount: rows.length,
-      totalRows,
+      totalRows: ROWS.length,
       firstWindow: windowOf(rows, baseIndices),
     }
   }
@@ -1497,9 +1141,7 @@ describe('result view filter and sort', () => {
       expect(reverted.view.spec.error).toBe('view_superseded: current=2')
       expect(reverted.view.spec.applying).not.toBe('sort')
       expect(rowsOf(TAB)).toEqual([ROWS[0], ROWS[2]])
-      expect(
-        useToastStore.getState().toasts.some((t) => t.title === "Couldn't apply sort or filter")
-      ).toBe(true)
+      await expectToast('error', "Couldn't apply sort or filter")
     })
 
     it('a newer request failing with a non-superseded error reverts to the latest success without re-issuing', async () => {
@@ -1772,22 +1414,12 @@ describe('windowed results', () => {
     act(() => {
       useQueryStore.setState({
         tabs: {
-          [TAB]: {
-            content,
-            selectedText: '',
-            filePath: null,
+          [TAB]: makeTabState({
+            content: content,
             tabStatus: 'success',
-            prevTabStatus: 'idle',
-            cursorPosition: null,
             connectionId: CONN,
             results: results,
-            activeResultIndex: 0,
-            activeBottomPanelItem: { type: 'result' },
-            executionStartedAt: null,
-            isCancelling: false,
-            wasCancelled: false,
-            runExport: null,
-          },
+          }),
         },
       })
     })
@@ -1894,9 +1526,7 @@ describe('windowed results', () => {
         await useQueryStore.getState().changeRowLimit(CONN, TAB, 10)
       })
 
-      expect('viewSpec' in (ipc.payloads('execute_query')[0] as Record<string, unknown>)).toBe(
-        false
-      )
+      expect('viewSpec' in ipc.payloadOf<Record<string, unknown>>('execute_query')!).toBe(false)
     })
 
     it('restoring an expired single result re-runs once with the view spec', async () => {
@@ -1924,38 +1554,21 @@ describe('windowed results', () => {
     })
 
     it('the re-run after a clone insert passes the view spec', async () => {
-      const tableInfo: QueryTableEditInfo = {
+      const tableInfo: QueryTableEditInfo = makeEditTable({
         database: 'db',
         table: 't',
         columns: [
-          {
+          makeTableColumnMeta({
             name: 'id',
             dataType: 'INT',
-            isBooleanAlias: false,
             isNullable: false,
             isPrimaryKey: true,
-            isUniqueKey: false,
-            hasDefault: false,
-            columnDefault: null,
-            isBinary: false,
             isAutoIncrement: true,
-          },
-          {
-            name: 'name',
-            dataType: 'VARCHAR',
-            isBooleanAlias: false,
-            isNullable: true,
-            isPrimaryKey: false,
-            isUniqueKey: false,
-            hasDefault: false,
-            columnDefault: null,
-            isBinary: false,
-            isAutoIncrement: false,
-          },
+          }),
+          makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
         ],
-        primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
-        foreignKeys: [],
-      }
+        primaryKey: makePrimaryKey(['id']),
+      })
       setTab([
         resultWith(
           {

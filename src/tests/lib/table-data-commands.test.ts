@@ -407,7 +407,7 @@ describe('readFileBytes / writeFileBytes', () => {
   it('writeFileBytes invokes write_file_bytes with path and base64', async () => {
     ipc.override('write_file_bytes', () => undefined)
     await writeFileBytes('/tmp/out.bin', 'aGk=')
-    const args = ipc.payloads('write_file_bytes')[0] as Record<string, unknown>
+    const args = ipc.payloadOf<{ path: string; base64: string }>('write_file_bytes')!
     expect(args.path).toBe('/tmp/out.bin')
     expect(args.base64).toBe('aGk=')
   })

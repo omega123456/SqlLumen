@@ -1,43 +1,43 @@
 import { describe, it, expect } from 'vitest'
-import { ipc, expectToast } from '../../ipc-mock'
+import { ipc, expectToast, overrideIpcCommands } from '../../ipc-mock'
 import { bytesEnvelope } from '../../../lib/blob-utils'
 import { useQueryStore, activeQuerySurfaceRef } from '../../../stores/query-store'
-import { useToastStore } from '../../../stores/toast-store'
 import type { QueryTableEditInfo } from '../../../types/schema'
-import { flat, firstWindowFor } from '../../helpers/query-test-utils'
+import { flat, ID_INT_COLUMNS } from '../../helpers/query-test-utils'
 import { loadTablePage } from '../../helpers/table-data-test-utils'
-import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import {
+  makeEditTable,
+  makePrimaryKey,
+  makeTableColumnMeta,
+} from '../../helpers/column-meta-fixtures'
 import { tableSurfaceRef, useTableDataStore } from '../../../stores/table-data-store'
 import { setSelectedRow } from '../../../stores/data-view/view-actions'
 import { cloneSelectedRow } from '../../../stores/data-view/row-clone'
 import { saveCurrentRow } from '../../../stores/data-view/row-save'
 import {
-  QUERY_STORE_EDIT_COMMANDS,
+  ALICE_BOB_ROWS,
+  aliceBobExecuteQueryResult,
+  beginEditingFirstRow,
   executeAndAnalyze,
   flushMicrotasks,
   mockAnalyzeResult,
   mockNaturalAnalyzeResult,
   mockPrimaryKey,
-  overrideNamedCommands,
   registerQueryEditStoreSetup,
 } from '../../helpers/query-store-fixtures'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
 
 registerQueryEditStoreSetup()
-
-// ---------------------------------------------------------------------------
-// cloneSelectedRow
-// ---------------------------------------------------------------------------
 
 describe('cloneSelectedRow', () => {
   it('creates one unsaved insert draft with blank primary key values and copied non-key values', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
 
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const tab = flat('tab-1')
-    // The draft is a virtual row right after the last view row; cached rows are untouched.
+    const tab = flat(TEST_TAB_ID)
     expect(tab.rows).toHaveLength(2)
     expect(tab.view.selection.rowIndex).toBe(2)
     expect(tab.view.edit.rowIndex).toBe(2)
@@ -61,34 +61,30 @@ describe('cloneSelectedRow', () => {
   })
 
   it('copies natural primary-key values into the clone instead of leaving them blank', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-natural',
           columns: [
             { name: 'code', dataType: 'VARCHAR' },
             { name: 'name', dataType: 'VARCHAR' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([['p-001', 'Alpha']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockNaturalAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
+          rows: [['p-001', 'Alpha']],
+        }),
+      analyze_query_for_edit: () => mockNaturalAnalyzeResult,
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM projects')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM projects')
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.projects')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    await useQueryStore
+      .getState()
+      .setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.projects')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.edit.draftRow).toEqual(['p-001', 'Alpha'])
     expect(tab.view.edit.state?.currentValues.code).toBe('p-001')
     expect(tab.view.edit.state?.modifiedColumns.has('code')).toBe(true)
@@ -96,15 +92,15 @@ describe('cloneSelectedRow', () => {
 
   it('clones the only checkbox-checked row and refuses while several rows are checked', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    useQueryStore.getState().setCheckedRanges(activeQuerySurfaceRef('tab-1'), [[0, 2]])
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
-    expect(flat('tab-1').view.edit.draftRow).toBeNull()
+    useQueryStore.getState().setCheckedRanges(activeQuerySurfaceRef(TEST_TAB_ID), [[0, 2]])
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
+    expect(flat(TEST_TAB_ID).view.edit.draftRow).toBeNull()
 
-    useQueryStore.getState().setCheckedRanges(activeQuerySurfaceRef('tab-1'), [[1, 2]])
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
-    expect(flat('tab-1').view.edit.draftRow).toEqual([null, 'Bob', 'bob@test.com'])
+    useQueryStore.getState().setCheckedRanges(activeQuerySurfaceRef(TEST_TAB_ID), [[1, 2]])
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
+    expect(flat(TEST_TAB_ID).view.edit.draftRow).toEqual([null, 'Bob', 'bob@test.com'])
   })
 
   it('clones a row when edit metadata is using a unique-key fallback', async () => {
@@ -118,129 +114,79 @@ describe('cloneSelectedRow', () => {
       },
     ]
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-fallback',
-          columns: [
-            { name: 'id', dataType: 'INT' },
-            { name: 'name', dataType: 'VARCHAR' },
-            { name: 'email', dataType: 'VARCHAR' },
-          ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice', 'alice@test.com']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return fallbackAnalyzeResult
-      if (cmd === 'evict_results') return null
-      return null
+          rows: [ALICE_BOB_ROWS[0]],
+        }),
+      analyze_query_for_edit: () => fallbackAnalyzeResult,
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM users')
-    await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
+    await executeAndAnalyze()
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
 
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.edit.draftRow).toEqual([null, 'Alice', 'alice@test.com'])
     expect(tab.view.edit.state?.isNewRow).toBe(true)
   })
 
   it('refuses clone when current row has unsaved edits that would be lost', async () => {
-    await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Unsaved')
+    await beginEditingFirstRow()
+    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Unsaved')
 
-    const before = flat('tab-1')
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    const before = flat(TEST_TAB_ID)
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.rows).toEqual(before.rows)
     expect(tab.view.edit.rowIndex).toBe(0)
     expect(tab.view.edit.state?.isNewRow).toBe(false)
     expect(tab.view.edit.state?.currentValues.name).toBe('Unsaved')
-    expect(
-      useToastStore
-        .getState()
-        .toasts.some(
-          (toast) => toast.variant === 'error' && toast.message?.includes('Save or discard')
-        )
-    ).toBe(true)
+    await expectToast('error', 'Save or discard')
   })
 
   it('does not create a clone draft when no non-primary bound columns can produce an insert payload', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-no-clone-path',
-          columns: [{ name: 'id', dataType: 'INT' }],
-          totalRows: 1,
+          columns: ID_INT_COLUMNS,
+          rows: [[1]],
           executionTimeMs: 5,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1]]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') {
-        return [
-          {
-            database: 'testdb',
-            table: 'users',
-            columns: [
-              {
-                name: 'id',
-                dataType: 'INT',
-                isNullable: false,
-                isPrimaryKey: true,
-                isUniqueKey: false,
-                hasDefault: false,
-                columnDefault: null,
-                isBinary: false,
-                isAutoIncrement: true,
-                isBooleanAlias: false,
-              },
-              {
-                name: 'server_only',
-                dataType: 'VARCHAR',
-                isNullable: true,
-                isPrimaryKey: false,
-                isUniqueKey: false,
-                hasDefault: false,
-                columnDefault: null,
-                isBinary: false,
-                isAutoIncrement: false,
-                isBooleanAlias: false,
-              },
-            ],
-            primaryKey: {
-              keyColumns: ['id'],
-              hasAutoIncrement: true,
-              isUniqueKeyFallback: false,
-            },
-            foreignKeys: [],
-          },
-        ]
-      }
-      if (cmd === 'evict_results') return null
-      return null
+        }),
+      analyze_query_for_edit: () => [
+        makeEditTable({
+          database: TEST_DATABASE,
+          table: 'users',
+          columns: [
+            makeTableColumnMeta({
+              name: 'id',
+              dataType: 'INT',
+              isNullable: false,
+              isPrimaryKey: true,
+              isAutoIncrement: true,
+            }),
+            makeTableColumnMeta({ name: 'server_only', dataType: 'VARCHAR' }),
+          ],
+          primaryKey: makePrimaryKey(['id']),
+        }),
+      ],
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT id FROM users')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT id FROM users')
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
 
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.rows).toHaveLength(1)
     expect(tab.view.edit.state).toBeNull()
     expect(tab.view.selection.rowIndex).toBe(0)
@@ -252,35 +198,31 @@ describe('cloneSelectedRow', () => {
       table: 'files',
       columns: [
         mockAnalyzeResult[0].columns[0],
-        { ...mockAnalyzeResult[0].columns[1], name: 'photo', dataType: 'BLOB', isBinary: true },
-        { ...mockAnalyzeResult[0].columns[1], name: 'scan', dataType: 'BLOB', isBinary: true },
+        makeTableColumnMeta({ name: 'photo', dataType: 'BLOB', isBinary: true }),
+        makeTableColumnMeta({ name: 'scan', dataType: 'BLOB', isBinary: true }),
       ],
     }
 
     async function editFileRow() {
-      overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-        if (cmd === 'execute_query') {
-          return {
+      overrideIpcCommands({
+        execute_query: () =>
+          aliceBobExecuteQueryResult({
             queryId: 'q-files',
             columns: [
               { name: 'id', dataType: 'INT' },
               { name: 'photo', dataType: 'BLOB' },
               { name: 'scan', dataType: 'BLOB' },
             ],
-            totalRows: 1,
-            executionTimeMs: 10,
-            affectedRows: 0,
-            firstWindow: firstWindowFor([[7, '[BLOB - 3 B]', '[BLOB - 20 MB]']]),
-            autoLimitApplied: false,
-          }
-        }
-        if (cmd === 'analyze_query_for_edit') return [blobTable]
-        return null
+            rows: [[7, '[BLOB - 3 B]', '[BLOB - 20 MB]']],
+          }),
+        analyze_query_for_edit: () => [blobTable],
       })
-      await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM files')
+      await useQueryStore
+        .getState()
+        .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM files')
       await flushMicrotasks()
-      await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.files')
-      useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
+      await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.files')
+      useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     }
 
     it('loads placeholder cells by primary key and leaves BLOBs over 10 MB empty with a warning', async () => {

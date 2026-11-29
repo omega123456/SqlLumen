@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ipc } from '../../ipc-mock'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { useAiStore } from '../../../stores/ai-store'
 import type { TabAiState } from '../../../stores/ai-store'
 import { useQueryStore } from '../../../stores/query-store'
@@ -21,16 +23,11 @@ const defaultSettings: Record<string, string> = {
   'ai.retrieval.expansionMaxQueries': '8',
 }
 
-let mockSettings: Record<string, string> = { ...defaultSettings }
-let mockPendingChanges: Record<string, string> = {}
-
-const mockSendAiChat = vi.fn().mockResolvedValue(undefined)
-const mockCancelAiStream = vi.fn().mockResolvedValue(undefined)
-const mockAiQueryExpand = vi.fn().mockResolvedValue({
+const DEFAULT_QUERY_EXPANSION = {
   text: '{"queries":["search query 1","search query 2","search query 3"],"hypotheticalSql":"SELECT * FROM users","entities":["users","orders"],"joins":["users → orders"],"metrics":["count"]}',
-})
+}
 
-const mockSemanticSearch = vi.fn().mockResolvedValue([
+const DEFAULT_SEMANTIC_CHUNKS = [
   {
     chunkId: 1,
     chunkKey: 'testdb.users:table',
@@ -42,28 +39,29 @@ const mockSemanticSearch = vi.fn().mockResolvedValue([
     refTableName: null,
     score: 0.9,
   },
-])
+]
 
-const mockSearchMemories = vi.fn().mockResolvedValue([])
-
-let mockIndexStatus: {
-  status: string
-  tablesDone: number
-  tablesTotal: number
-  lastBuildTimestamp: number
-} = {
-  status: 'ready',
-  tablesDone: 0,
-  tablesTotal: 0,
-  lastBuildTimestamp: Date.now(),
+function defaultIndexStatus() {
+  return {
+    status: 'ready',
+    tablesDone: 0,
+    tablesTotal: 0,
+    lastBuildTimestamp: Date.now(),
+  }
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+let mockSettings: Record<string, string> = { ...defaultSettings }
+let mockPendingChanges: Record<string, string> = {}
 
-const INITIAL_STATE = { tabs: {} as Record<string, TabAiState> }
-const SCHEMA_SESSION_ID = 'conn-1'
+const mockSendAiChat = vi.fn().mockResolvedValue(undefined)
+const mockCancelAiStream = vi.fn().mockResolvedValue(undefined)
+const mockAiQueryExpand = vi.fn().mockResolvedValue(DEFAULT_QUERY_EXPANSION)
+const mockSemanticSearch = vi.fn().mockResolvedValue(DEFAULT_SEMANTIC_CHUNKS)
+const mockSearchMemories = vi.fn().mockResolvedValue([])
+
+let mockIndexStatus = defaultIndexStatus()
+
+const SCHEMA_SESSION_ID = TEST_CONNECTION_ID
 
 function setSchemaIndexStatus(sessionId: string, status: typeof mockIndexStatus): void {
   mockIndexStatus = status
@@ -83,23 +81,12 @@ function setSchemaIndexStatus(sessionId: string, status: typeof mockIndexStatus)
 }
 
 function resetStores(): void {
-  useAiStore.setState(INITIAL_STATE)
-  useAiFeedbackStore.setState({ entries: [] })
-  useQueryStore.setState({ tabs: {} })
-  useSchemaIndexStore.setState({
-    connections: {},
-    profileToSessions: {},
-    sessionToProfile: {},
-  })
-  useSettingsStore.setState({
-    settings: mockSettings,
-    pendingChanges: mockPendingChanges,
-    isLoading: false,
-    isDirty: false,
-    activeSection: 'general',
-    isDialogOpen: false,
-    dialogSection: undefined,
-  })
+  useAiStore.setState(useAiStore.getInitialState(), true)
+  useAiFeedbackStore.setState(useAiFeedbackStore.getInitialState(), true)
+  useQueryStore.setState(useQueryStore.getInitialState(), true)
+  useSchemaIndexStore.setState(useSchemaIndexStore.getInitialState(), true)
+  resetSettingsStore(mockSettings)
+  useSettingsStore.setState({ pendingChanges: mockPendingChanges })
   useToastStore.setState({ toasts: [] })
   _resetToastTimeoutsForTests()
 }
@@ -108,10 +95,6 @@ function getTab(tabId: string): TabAiState | undefined {
   return useAiStore.getState().tabs[tabId]
 }
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   mockSettings = { ...defaultSettings }
   mockPendingChanges = {}
@@ -119,48 +102,21 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockSendAiChat.mockResolvedValue(undefined)
   mockCancelAiStream.mockResolvedValue(undefined)
-  mockAiQueryExpand.mockResolvedValue({
-    text: '{"queries":["search query 1","search query 2","search query 3"],"hypotheticalSql":"SELECT * FROM users","entities":["users","orders"],"joins":["users → orders"],"metrics":["count"]}',
-  })
-  mockSemanticSearch.mockResolvedValue([
-    {
-      chunkId: 1,
-      chunkKey: 'testdb.users:table',
-      dbName: 'testdb',
-      tableName: 'users',
-      chunkType: 'table',
-      ddlText: 'CREATE TABLE `testdb`.`users` (`id` INT, `name` VARCHAR(255));',
-      refDbName: null,
-      refTableName: null,
-      score: 0.9,
-    },
-  ])
-  mockIndexStatus = {
-    status: 'ready',
-    tablesDone: 0,
-    tablesTotal: 0,
-    lastBuildTimestamp: Date.now(),
-  }
+  mockAiQueryExpand.mockResolvedValue(DEFAULT_QUERY_EXPANSION)
+  mockSemanticSearch.mockResolvedValue(DEFAULT_SEMANTIC_CHUNKS)
+  mockIndexStatus = defaultIndexStatus()
   mockSearchMemories.mockResolvedValue([])
-  ipc.override('ai_chat', (args) =>
-    mockSendAiChat((args as Record<string, unknown>).request as Record<string, unknown>)
+  ipc.override('ai_chat', (args) => mockSendAiChat(args?.request))
+  ipc.override('ai_cancel', (args) => mockCancelAiStream(args?.streamId))
+  ipc.override('ai_query_expand', (args) => mockAiQueryExpand(args?.req))
+  ipc.overridePayload<{ sessionId: string; queries: unknown; hints: unknown }>(
+    'semantic_search',
+    (payload) => mockSemanticSearch(payload.sessionId, payload.queries, payload.hints)
   )
-  ipc.override('ai_cancel', (args) =>
-    mockCancelAiStream((args as Record<string, unknown>).streamId)
-  )
-  ipc.override('ai_query_expand', (args) =>
-    mockAiQueryExpand((args as Record<string, unknown>).req as Record<string, unknown>)
-  )
-  ipc.overridePayload('semantic_search', (args) => {
-    const payload = args as Record<string, unknown>
-    return mockSemanticSearch(payload.sessionId, payload.queries, payload.hints)
-  })
-  ipc.overridePayload('search_memories', (args) =>
-    mockSearchMemories(args as Record<string, unknown>)
-  )
+  ipc.overridePayload('search_memories', (payload) => mockSearchMemories(payload))
   ipc.override('get_all_settings', () => ({ ...mockSettings }))
   ipc.override('get_setting', (args) => {
-    const key = (args as Record<string, unknown>).key as string
+    const key = String(args?.key ?? '')
     return mockSettings[key] ?? null
   })
   ipc.override('get_index_status', () => ({ status: mockIndexStatus.status }))

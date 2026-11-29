@@ -1,122 +1,82 @@
 import { describe, it, expect, vi } from 'vitest'
-import { ipc } from '../../ipc-mock'
+import { ipc, expectToast, onPayload, overrideIpcCommands } from '../../ipc-mock'
 import { useQueryStore, activeQuerySurfaceRef } from '../../../stores/query-store'
 import { useToastStore } from '../../../stores/toast-store'
-import { flat, firstWindowFor } from '../../helpers/query-test-utils'
+import { makeEditTable, makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { flat } from '../../helpers/query-test-utils'
 import { bytesEnvelope } from '../../../lib/blob-utils'
 import {
-  QUERY_STORE_EDIT_COMMANDS,
+  ALICE_BOB_ROWS,
+  aliceBobExecuteQueryResult,
+  beginEditingFirstRow,
   executeAndAnalyze,
   flushMicrotasks,
-  mockAnalyzeResult,
   mockBlobEnvelope,
   mockJoinAnalyzeResult,
   mockNaturalAnalyzeResult,
   mockPrimaryKey,
   mockTableColumns,
-  overrideNamedCommands,
   patchResult,
   registerQueryEditStoreSetup,
 } from '../../helpers/query-store-fixtures'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
 
 registerQueryEditStoreSetup()
 
-// ---------------------------------------------------------------------------
-// saveCurrentRow
-// ---------------------------------------------------------------------------
-
 describe('saveCurrentRow', () => {
   it('calls updateTableRow and clears editState on success, returns true', async () => {
-    await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Updated')
+    await beginEditingFirstRow({ columnIndex: 1, value: 'Updated' })
 
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(true)
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.edit.state).toBeNull()
     expect(tab.view.edit.rowIndex).toBeNull()
     expect(tab.view.edit.saveError).toBeNull()
-    // Verify local row was updated
     expect(tab.rows[0][1]).toBe('Updated')
   })
 
   it('shows a success toast when row is saved successfully', async () => {
-    await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Saved Value')
+    await beginEditingFirstRow({ columnIndex: 1, value: 'Saved Value' })
 
-    await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const toasts = useToastStore.getState().toasts
-    expect(toasts.some((t) => t.variant === 'success' && t.title === 'Row saved')).toBe(true)
+    await expectToast('success', 'Row saved')
   })
 
   it('sets saveError and shows toast on IPC failure, returns false', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
-          columns: [
-            { name: 'id', dataType: 'INT' },
-            { name: 'name', dataType: 'VARCHAR' },
-            { name: 'email', dataType: 'VARCHAR' },
-          ],
-          totalRows: 2,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([
-            [1, 'Alice', 'alice@test.com'],
-            [2, 'Bob', 'bob@test.com'],
-          ]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'update_table_row') throw new Error('Duplicate entry')
-      if (cmd === 'evict_results') return null
-      return null
+    ipc.override('update_table_row', () => {
+      throw new Error('Duplicate entry')
     })
 
-    await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Updated')
+    await beginEditingFirstRow({ columnIndex: 1, value: 'Updated' })
 
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(false)
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.edit.saveError).toContain('Duplicate entry')
-    expect(tab.view.edit.state).not.toBeNull() // edit state preserved on failure
+    expect(tab.view.edit.state).not.toBeNull()
 
-    const toasts = useToastStore.getState().toasts
-    expect(toasts.some((t) => t.variant === 'error' && t.title === 'Save failed')).toBe(true)
+    await expectToast('error', 'Save failed')
   })
 
   it('clears editState without IPC when nothing is modified, returns true', async () => {
-    await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
+    await beginEditingFirstRow()
 
-    // No updateCellValue — nothing modified
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(true)
-    const tab = flat('tab-1')
-    expect(tab.view.edit.state).toBeNull()
+    expect(flat(TEST_TAB_ID).view.edit.state).toBeNull()
   })
 
   it('shows error when table metadata has no primary key, returns false', async () => {
     await executeAndAnalyze()
 
-    // Manually patch the cached metadata to have no PK
-    const tab = flat('tab-1')
-    patchResult('tab-1', {
+    const tab = flat(TEST_TAB_ID)
+    patchResult(TEST_TAB_ID, {
       view: {
         editTarget: {
           tableName: 'testdb.users',
@@ -127,7 +87,7 @@ describe('saveCurrentRow', () => {
             },
           },
         },
-        slot: { connectionId: 'conn-1' },
+        slot: { connectionId: TEST_CONNECTION_ID },
         edit: {
           rowIndex: 0,
           state: {
@@ -141,24 +101,20 @@ describe('saveCurrentRow', () => {
       },
     })
 
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(false)
-    const tabAfter = flat('tab-1')
-    expect(tabAfter.view.edit.saveError).toBe('No primary key info available')
-
-    const toasts = useToastStore.getState().toasts
-    expect(toasts.some((t) => t.variant === 'error' && t.title === 'Save failed')).toBe(true)
+    expect(flat(TEST_TAB_ID).view.edit.saveError).toBe('No primary key info available')
+    await expectToast('error', 'Save failed')
   })
 
   it('saves aliased joined columns using bound source names and result indexes', async () => {
     const updateTableRowSpy = vi.fn()
     const updateResultCellSpy = vi.fn()
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd, args) => {
-      if (cmd === 'execute_query') {
-        return {
-          queryId: 'q-mock',
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           columns: [
             { name: 'user_id', dataType: 'INT' },
             { name: 'name', dataType: 'VARCHAR' },
@@ -166,40 +122,32 @@ describe('saveCurrentRow', () => {
             { name: 'order_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice', 'alice@test.com', 101, '99.95']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockJoinAnalyzeResult
-      if (cmd === 'update_table_row') {
-        updateTableRowSpy(args)
+          rows: [[1, 'Alice', 'alice@test.com', 101, '99.95']],
+        }),
+      analyze_query_for_edit: () => mockJoinAnalyzeResult,
+      update_table_row: onPayload((payload) => {
+        updateTableRowSpy(payload)
         return null
-      }
-      if (cmd === 'update_result_cell') {
-        updateResultCellSpy(args)
+      }),
+      update_result_cell: onPayload((payload) => {
+        updateResultCellSpy(payload)
         return null
-      }
-      if (cmd === 'evict_results') return null
-      return null
+      }),
     })
 
     await useQueryStore
       .getState()
       .executeQuery(
-        'conn-1',
-        'tab-1',
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
         'SELECT users.id AS user_id, users.name, users.email, orders.id AS order_id, orders.total FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef('tab-1'), 0, 5)
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, 5)
 
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(true)
     expect(updateTableRowSpy).toHaveBeenCalledWith(
@@ -215,7 +163,7 @@ describe('saveCurrentRow', () => {
       })
     )
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.rows[0][0]).toBe(5)
     expect(tab.rows[0][3]).toBe(101)
   })
@@ -224,71 +172,50 @@ describe('saveCurrentRow', () => {
     const updateTableRowSpy = vi.fn()
     const updateResultCellSpy = vi.fn()
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd, args) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-blob-save',
           columns: [
             { name: 'id', dataType: 'INT' },
             { name: 'photo', dataType: 'BLOB' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'SGVsbG8=']]),
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') {
-        return [
-          {
-            database: 'testdb',
-            table: 'users',
-            columns: [
-              mockTableColumns[0],
-              {
-                name: 'photo',
-                dataType: 'BLOB',
-                isBooleanAlias: false,
-                isNullable: true,
-                isPrimaryKey: false,
-                isUniqueKey: false,
-                hasDefault: false,
-                columnDefault: null,
-                isBinary: true,
-                isAutoIncrement: false,
-              },
-            ],
-            primaryKey: mockPrimaryKey,
-            foreignKeys: [],
-          },
-        ]
-      }
-      if (cmd === 'update_table_row') {
-        updateTableRowSpy(args)
+          rows: [[1, 'SGVsbG8=']],
+        }),
+      analyze_query_for_edit: () => [
+        makeEditTable({
+          database: TEST_DATABASE,
+          table: 'users',
+          columns: [
+            mockTableColumns[0],
+            makeTableColumnMeta({ name: 'photo', dataType: 'BLOB', isBinary: true }),
+          ],
+          primaryKey: mockPrimaryKey,
+        }),
+      ],
+      update_table_row: onPayload((payload) => {
+        updateTableRowSpy(payload)
         return null
-      }
-      if (cmd === 'update_result_cell') {
-        updateResultCellSpy(args)
+      }),
+      update_result_cell: onPayload((payload) => {
+        updateResultCellSpy(payload)
         return null
-      }
-      if (cmd === 'evict_results') return null
-      return null
+      }),
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
 
-    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef('tab-1'), 1, mockBlobEnvelope)
+    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, mockBlobEnvelope)
 
-    const staged = flat('tab-1')
+    const staged = flat(TEST_TAB_ID)
     expect(staged.view.edit.rowIndex).toBe(0)
     expect(staged.view.edit.state?.originalValues.photo).toBe('SGVsbG8=')
     expect(staged.view.edit.state?.currentValues.photo).toEqual(mockBlobEnvelope)
     expect(staged.rows[0][1]).toBe('SGVsbG8=')
 
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(true)
     expect(updateTableRowSpy).toHaveBeenCalledWith(
@@ -297,8 +224,6 @@ describe('saveCurrentRow', () => {
         updatedValues: { photo: mockBlobEnvelope },
       })
     )
-    // The Rust cache gets the displayed value, never the blob envelope, so a
-    // refetch, sort, filter or export reads what the grid shows.
     expect(updateResultCellSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         rowIndex: 0,
@@ -307,130 +232,89 @@ describe('saveCurrentRow', () => {
       })
     )
 
-    const saved = flat('tab-1')
+    const saved = flat(TEST_TAB_ID)
     expect(saved.view.edit.state).toBeNull()
     expect(saved.view.edit.rowIndex).toBeNull()
     expect(saved.rows[0][1]).toBe('U1FMLUx1bWVu')
   })
 
   it('does not paint a saved row into a result a re-run replaced while the save ran', async () => {
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-race',
           columns: [
             { name: 'id', dataType: 'INT' },
             { name: 'name', dataType: 'VARCHAR' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice']]),
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') {
-        return [
-          {
-            database: 'testdb',
-            table: 'users',
-            columns: mockTableColumns.slice(0, 2),
-            primaryKey: mockPrimaryKey,
-            foreignKeys: [],
-          },
-        ]
-      }
-      if (cmd === 'update_result_cell') {
+          rows: [[1, 'Alice']],
+        }),
+      analyze_query_for_edit: () => [
+        makeEditTable({
+          database: TEST_DATABASE,
+          table: 'users',
+          columns: mockTableColumns.slice(0, 2),
+          primaryKey: mockPrimaryKey,
+        }),
+      ],
+      update_result_cell: () => {
         throw new Error('Results were refreshed during edit')
-      }
-      return null
+      },
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Alicia')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Alicia')
 
     await expect(
-      useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+      useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
     ).resolves.toBe(true)
 
-    expect(flat('tab-1').rows[0][1]).toBe('Alice')
+    expect(flat(TEST_TAB_ID).rows[0][1]).toBe('Alice')
     expect(ipc.payloads('log_frontend')).toContainEqual({
       level: 'info',
       message: expect.stringContaining('saved row not synced into a replaced result'),
     })
     const toasts = useToastStore.getState().toasts
     expect(toasts.some((toast) => toast.title === 'Cache sync warning')).toBe(false)
-    expect(toasts.some((toast) => toast.title === 'Row saved')).toBe(true)
+    await expectToast('success', 'Row saved')
   })
 
   it('inserts a cloned draft through the typed IPC boundary and re-executes the active result', async () => {
     const insertTableRowSpy = vi.fn()
     let executeQueryCount = 0
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd, args) => {
-      if (cmd === 'execute_query') {
+    overrideIpcCommands({
+      execute_query: () => {
         executeQueryCount += 1
         if (executeQueryCount === 1) {
-          return {
-            queryId: 'q-before',
-            columns: [
-              { name: 'id', dataType: 'INT' },
-              { name: 'name', dataType: 'VARCHAR' },
-              { name: 'email', dataType: 'VARCHAR' },
-            ],
-            totalRows: 2,
-            executionTimeMs: 10,
-            affectedRows: 0,
-            firstWindow: firstWindowFor([
-              [1, 'Alice', 'alice@test.com'],
-              [2, 'Bob', 'bob@test.com'],
-            ]),
-
-            autoLimitApplied: false,
-          }
+          return aliceBobExecuteQueryResult({ queryId: 'q-before' })
         }
-        return {
+        return aliceBobExecuteQueryResult({
           queryId: 'q-after',
-          columns: [
-            { name: 'id', dataType: 'INT' },
-            { name: 'name', dataType: 'VARCHAR' },
-            { name: 'email', dataType: 'VARCHAR' },
-          ],
-          totalRows: 3,
           executionTimeMs: 12,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([
-            [1, 'Alice', 'alice@test.com'],
-            [2, 'Bob', 'bob@test.com'],
-            [3, 'Alice', 'alice@test.com'],
-          ]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'insert_table_row') {
-        insertTableRowSpy(args)
+          rows: [...ALICE_BOB_ROWS, [3, 'Alice', 'alice@test.com']],
+        })
+      },
+      insert_table_row: onPayload((payload) => {
+        insertTableRowSpy(payload)
         return [['id', 3]]
-      }
-      if (cmd === 'evict_results') return null
-      return null
+      }),
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(true)
     expect(insertTableRowSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        connectionId: 'conn-1',
-        database: 'testdb',
+        connectionId: TEST_CONNECTION_ID,
+        database: TEST_DATABASE,
         table: 'users',
         values: {
           name: 'Alice',
@@ -440,7 +324,7 @@ describe('saveCurrentRow', () => {
     )
     expect(executeQueryCount).toBe(2)
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.rows).toHaveLength(3)
     expect(tab.rows[2]).toEqual([3, 'Alice', 'alice@test.com'])
     expect(tab.view.edit.state).toBeNull()
@@ -453,59 +337,49 @@ describe('saveCurrentRow', () => {
   it('keeps generated primary keys out of the insert payload but includes user-entered natural keys', async () => {
     const insertTableRowSpy = vi.fn()
     let executeQueryCount = 0
+    const projectColumns = [
+      { name: 'code', dataType: 'VARCHAR' },
+      { name: 'name', dataType: 'VARCHAR' },
+    ]
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd, args) => {
-      if (cmd === 'execute_query') {
+    overrideIpcCommands({
+      execute_query: () => {
         executeQueryCount += 1
         if (executeQueryCount === 1) {
-          return {
+          return aliceBobExecuteQueryResult({
             queryId: 'q-natural-before',
-            columns: [
-              { name: 'code', dataType: 'VARCHAR' },
-              { name: 'name', dataType: 'VARCHAR' },
-            ],
-            totalRows: 1,
-            executionTimeMs: 10,
-            affectedRows: 0,
-            firstWindow: firstWindowFor([['p-001', 'Alpha']]),
-
-            autoLimitApplied: false,
-          }
+            columns: projectColumns,
+            rows: [['p-001', 'Alpha']],
+          })
         }
-        return {
+        return aliceBobExecuteQueryResult({
           queryId: 'q-natural-after',
-          columns: [
-            { name: 'code', dataType: 'VARCHAR' },
-            { name: 'name', dataType: 'VARCHAR' },
-          ],
-          totalRows: 2,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([
+          columns: projectColumns,
+          rows: [
             ['p-001', 'Alpha'],
             ['p-002', 'Alpha'],
-          ]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockNaturalAnalyzeResult
-      if (cmd === 'insert_table_row') {
-        insertTableRowSpy(args)
+          ],
+        })
+      },
+      analyze_query_for_edit: () => mockNaturalAnalyzeResult,
+      insert_table_row: onPayload((payload) => {
+        insertTableRowSpy(payload)
         return [['code', 'p-002']]
-      }
-      if (cmd === 'evict_results') return null
-      return null
+      }),
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM projects')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM projects')
     await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.projects')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
-    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef('tab-1'), 0, 'p-002')
+    await useQueryStore
+      .getState()
+      .setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.projects')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
+    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, 'p-002')
 
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(true)
     expect(insertTableRowSpy).toHaveBeenCalledWith(
@@ -522,67 +396,44 @@ describe('saveCurrentRow', () => {
   it('clones BLOB values as byte envelopes so the insert writes the bytes, not their base64 text', async () => {
     const insertTableRowSpy = vi.fn()
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd, args) => {
-      if (cmd === 'execute_query') {
-        return {
+    overrideIpcCommands({
+      execute_query: () =>
+        aliceBobExecuteQueryResult({
           queryId: 'q-blob-before',
           columns: [
             { name: 'id', dataType: 'INT' },
             { name: 'name', dataType: 'VARCHAR' },
             { name: 'avatar_blob', dataType: 'BLOB' },
           ],
-          totalRows: 1,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[1, 'Alice', 'q80=']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') {
-        return [
-          {
-            database: 'testdb',
-            table: 'users',
-            columns: [
-              { ...mockTableColumns[0] },
-              { ...mockTableColumns[1] },
-              {
-                name: 'avatar_blob',
-                dataType: 'BLOB',
-                isBooleanAlias: false,
-                isNullable: true,
-                isPrimaryKey: false,
-                isUniqueKey: false,
-                hasDefault: false,
-                columnDefault: null,
-                isBinary: true,
-                isAutoIncrement: false,
-              },
-            ],
-            primaryKey: mockPrimaryKey,
-            foreignKeys: [],
-          },
-        ]
-      }
-      if (cmd === 'insert_table_row') {
-        insertTableRowSpy(args)
+          rows: [[1, 'Alice', 'q80=']],
+        }),
+      analyze_query_for_edit: () => [
+        makeEditTable({
+          database: TEST_DATABASE,
+          table: 'users',
+          columns: [
+            { ...mockTableColumns[0] },
+            { ...mockTableColumns[1] },
+            makeTableColumnMeta({ name: 'avatar_blob', dataType: 'BLOB', isBinary: true }),
+          ],
+          primaryKey: mockPrimaryKey,
+        }),
+      ],
+      insert_table_row: onPayload((payload) => {
+        insertTableRowSpy(payload)
         return [['id', 2]]
-      }
-      if (cmd === 'evict_results') return null
-      return null
+      }),
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM users')
-    await flushMicrotasks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    await executeAndAnalyze()
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const cloned = flat('tab-1')
+    const cloned = flat(TEST_TAB_ID)
     expect(cloned.view.edit.draftRow).toEqual([null, 'Alice', bytesEnvelope('q80=')])
 
-    await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(insertTableRowSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -597,169 +448,94 @@ describe('saveCurrentRow', () => {
   it('marks the previous result stale and clears the clone draft when refresh fails after a successful insert', async () => {
     let executeQueryCount = 0
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
+    overrideIpcCommands({
+      execute_query: () => {
         executeQueryCount += 1
         if (executeQueryCount > 1) {
           throw new Error('Refresh failed')
         }
-        return {
-          queryId: 'q-before-stale',
-          columns: [
-            { name: 'id', dataType: 'INT' },
-            { name: 'name', dataType: 'VARCHAR' },
-            { name: 'email', dataType: 'VARCHAR' },
-          ],
-          totalRows: 2,
-          executionTimeMs: 10,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([
-            [1, 'Alice', 'alice@test.com'],
-            [2, 'Bob', 'bob@test.com'],
-          ]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'insert_table_row') return [['id', 3]]
-      if (cmd === 'evict_results') return null
-      return null
+        return aliceBobExecuteQueryResult({ queryId: 'q-before-stale' })
+      },
+      insert_table_row: () => [['id', 3]],
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(result).toBe(true)
-    const tab = flat('tab-1')
-    expect(tab.rows).toEqual([
-      [1, 'Alice', 'alice@test.com'],
-      [2, 'Bob', 'bob@test.com'],
-    ])
+    const tab = flat(TEST_TAB_ID)
+    expect(tab.rows).toEqual(ALICE_BOB_ROWS)
     expect(tab.view.edit.state).toBeNull()
     expect(tab.view.edit.rowIndex).toBeNull()
     expect(tab.view.selection.rowIndex).toBeNull()
     expect(tab.view.edit.isStale).toBe(true)
     expect(tab.view.slot.queryId).toBe('q-before-stale')
     expect(tab.view.edit.saveError).toBeNull()
-    expect(
-      useToastStore
-        .getState()
-        .toasts.some(
-          (toast) => toast.variant === 'error' && toast.message?.includes('could not be refreshed')
-        )
-    ).toBe(true)
+    await expectToast('error', 'could not be refreshed')
   })
 
   it('discards stale single-result insert refresh responses when queryId changes during await', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const warnSpy = silenceConsole('warn')
     let resolveRefresh: (value: unknown) => void = () => {
       throw new Error('Expected delayed refresh resolver to be captured')
     }
     let executeQueryCount = 0
 
-    overrideNamedCommands(QUERY_STORE_EDIT_COMMANDS, (cmd) => {
-      if (cmd === 'execute_query') {
+    overrideIpcCommands({
+      execute_query: () => {
         executeQueryCount += 1
         if (executeQueryCount === 1) {
-          return {
-            queryId: 'q-initial',
-            columns: [
-              { name: 'id', dataType: 'INT' },
-              { name: 'name', dataType: 'VARCHAR' },
-              { name: 'email', dataType: 'VARCHAR' },
-            ],
-            totalRows: 2,
-            executionTimeMs: 10,
-            affectedRows: 0,
-            firstWindow: firstWindowFor([
-              [1, 'Alice', 'alice@test.com'],
-              [2, 'Bob', 'bob@test.com'],
-            ]),
-
-            autoLimitApplied: false,
-          }
+          return aliceBobExecuteQueryResult({ queryId: 'q-initial' })
         }
-
         if (executeQueryCount === 2) {
           return new Promise((resolve) => {
             resolveRefresh = resolve
           })
         }
-
-        return {
+        return aliceBobExecuteQueryResult({
           queryId: 'q-newer',
-          columns: [
-            { name: 'id', dataType: 'INT' },
-            { name: 'name', dataType: 'VARCHAR' },
-            { name: 'email', dataType: 'VARCHAR' },
-          ],
-          totalRows: 1,
           executionTimeMs: 8,
-          affectedRows: 0,
-          firstWindow: firstWindowFor([[9, 'Latest', 'latest@test.com']]),
-
-          autoLimitApplied: false,
-        }
-      }
-      if (cmd === 'analyze_query_for_edit') return mockAnalyzeResult
-      if (cmd === 'insert_table_row') return [['id', 3]]
-      if (cmd === 'evict_results') return null
-      return null
+          rows: [[9, 'Latest', 'latest@test.com']],
+        })
+      },
+      insert_table_row: () => [['id', 3]],
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef('tab-1'))
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
-    const savePromise = useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const savePromise = useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
     await flushMicrotasks()
     await useQueryStore
       .getState()
-      .executeQuery('conn-1', 'tab-1', 'SELECT * FROM users WHERE id = 9')
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM users WHERE id = 9')
 
-    resolveRefresh({
-      queryId: 'q-late-refresh',
-      columns: [
-        { name: 'id', dataType: 'INT' },
-        { name: 'name', dataType: 'VARCHAR' },
-        { name: 'email', dataType: 'VARCHAR' },
-      ],
-      totalRows: 3,
-      executionTimeMs: 15,
-      affectedRows: 0,
-      firstWindow: firstWindowFor([
-        [1, 'Alice', 'alice@test.com'],
-        [2, 'Bob', 'bob@test.com'],
-        [3, 'Cloned', 'alice@test.com'],
-      ]),
-      autoLimitApplied: false,
-    })
+    resolveRefresh(
+      aliceBobExecuteQueryResult({
+        queryId: 'q-late-refresh',
+        executionTimeMs: 15,
+        rows: [...ALICE_BOB_ROWS, [3, 'Cloned', 'alice@test.com']],
+      })
+    )
     await savePromise
 
-    const tab = flat('tab-1')
+    const tab = flat(TEST_TAB_ID)
     expect(tab.view.slot.queryId).toBe('q-newer')
     expect(tab.rows).toEqual([[9, 'Latest', 'latest@test.com']])
     expect(warnSpy).not.toHaveBeenCalled()
-
-    warnSpy.mockRestore()
   })
 })
-
-// ---------------------------------------------------------------------------
-// saveCurrentRow — return value for no-op cases
-// ---------------------------------------------------------------------------
 
 describe('saveCurrentRow return value edge cases', () => {
   it('returns true when no editState exists', async () => {
     await executeAndAnalyze()
-    // No edit mode enabled — no editState
-    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef('tab-1'))
+    const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
     expect(result).toBe(true)
   })
 })

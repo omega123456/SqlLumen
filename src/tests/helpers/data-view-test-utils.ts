@@ -1,11 +1,3 @@
-/**
- * Test harness for the shared data views (`DataGridView`, `DataFormView`,
- * `DataTextView`). The views read everything from the store through a
- * surface ref, so a test describes one query result (rows, edit target,
- * selection) as a fixture; the harness writes it into the query store, seeds
- * the page cache with the rows (identity view, base indices 0..n-1) and hands
- * back the route source the view renders from.
- */
 import { act } from '@testing-library/react'
 import { querySurfaceRef, useQueryStore } from '../../stores/query-store'
 import { buildBoundColumnIndexMap } from '../../lib/query-edit-utils'
@@ -22,12 +14,16 @@ import type {
 import type { ViewMode } from '../../types/shared-data-view'
 import type { DataViewSource } from '../../components/shared/data-view/data-view-source'
 import { queryDataViewSource } from '../../components/query-editor/result-panel/query-data-view-source'
+import { makeEditTable, makePrimaryKey } from './column-meta-fixtures'
 import { resultWith } from './query-store-fixtures'
 import { makeTabState, seedResultRows } from './query-test-utils'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from './test-constants'
 
-export const DATA_VIEW_TAB_ID = 'tab-1'
+export {
+  TEST_CONNECTION_ID as DATA_VIEW_CONNECTION_ID,
+  TEST_TAB_ID as DATA_VIEW_TAB_ID,
+} from './test-constants'
 export const DATA_VIEW_QUERY_ID = 'q-grid'
-export const DATA_VIEW_CONNECTION_ID = 'conn-1'
 
 export interface DataViewFixture {
   columns: ColumnMeta[]
@@ -58,13 +54,12 @@ function editTableOf(fixture: DataViewFixture, editMode: string): QueryTableEdit
   const keyColumns = tableColumns
     .filter((column) => column.isPrimaryKey)
     .map((column) => column.name)
-  return {
+  return makeEditTable({
     database: fixture.editDatabase ?? 'db',
     table: fixture.editTable ?? editMode,
     columns: tableColumns,
-    primaryKey: { keyColumns: keyColumns, hasAutoIncrement: false, isUniqueKeyFallback: false },
-    foreignKeys: [],
-  }
+    primaryKey: makePrimaryKey(keyColumns, { hasAutoIncrement: false }),
+  })
 }
 
 function editTablesOf(fixture: DataViewFixture): Record<string, QueryTableEditInfo> {
@@ -94,7 +89,7 @@ function fixtureResult(fixture: DataViewFixture) {
         viewVersion: 1,
         viewRowCount: viewRowCount,
         totalRows: viewRowCount,
-        connectionId: DATA_VIEW_CONNECTION_ID,
+        connectionId: TEST_CONNECTION_ID,
       },
       selection: {
         rowIndex: fixture.selectedRowIndex ?? null,
@@ -124,16 +119,22 @@ export function seedDataView(fixture: DataViewFixture): DataViewSource {
   const result = fixtureResult(fixture)
   const tab = makeTabState({
     tabStatus: 'success',
-    connectionId: DATA_VIEW_CONNECTION_ID,
+    connectionId: TEST_CONNECTION_ID,
   })
   act(() => {
     useQueryStore.setState((state) => ({
-      tabs: { ...state.tabs, [DATA_VIEW_TAB_ID]: { ...tab, results: [result] } },
+      tabs: { ...state.tabs, [TEST_TAB_ID]: { ...tab, results: [result] } },
     }))
   })
-  seedResultRows(DATA_VIEW_TAB_ID, 0, result, fixture.rows, DATA_VIEW_CONNECTION_ID)
+  seedResultRows({
+    tabId: TEST_TAB_ID,
+    resultIndex: 0,
+    result: result,
+    rows: fixture.rows,
+    connectionId: TEST_CONNECTION_ID,
+  })
   return queryDataViewSource({
-    ref: querySurfaceRef(DATA_VIEW_TAB_ID, 0),
+    ref: querySurfaceRef(TEST_TAB_ID, 0),
     isActive: fixture.isActive ?? true,
     isTruncated: fixture.truncated ?? false,
     canEdit: fixture.editMode != null,
@@ -141,5 +142,5 @@ export function seedDataView(fixture: DataViewFixture): DataViewSource {
 }
 
 export function dataViewResult() {
-  return useQueryStore.getState().tabs[DATA_VIEW_TAB_ID].results[0].view
+  return useQueryStore.getState().tabs[TEST_TAB_ID].results[0].view
 }

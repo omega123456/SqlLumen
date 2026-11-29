@@ -1,5 +1,8 @@
 import type { CopyProgress, CopyableObjects } from '../../lib/copy-to-host-commands'
+import { COPY_TO_HOST_START_JOB_ID } from '../helpers/shared-ipc-fixtures'
 import { PLAYWRIGHT_MOCK_DATABASE } from './connections'
+
+export { COPY_TO_HOST_START_JOB_ID }
 
 export const COPY_TO_HOST_TARGET_DATABASES = [
   PLAYWRIGHT_MOCK_DATABASE,
@@ -18,8 +21,6 @@ export const COPY_TO_HOST_OBJECTS: CopyableObjects = {
   triggers: ['trg_orders_after_insert'],
   events: ['ev_prune_audit_log'],
 }
-
-export const COPY_TO_HOST_START_JOB_ID = 'copy-job-1'
 
 export const COPY_TO_HOST_PROGRESS_RUNNING: CopyProgress = {
   jobId: COPY_TO_HOST_START_JOB_ID,
