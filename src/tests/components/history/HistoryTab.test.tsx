@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { milliseconds } from 'date-fns'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HistoryTab } from '../../../components/history/HistoryTab'
@@ -10,12 +11,13 @@ import { useQueryStore } from '../../../stores/query-store'
 import type { HistoryEntry } from '../../../types/schema'
 import { makeActiveConnection, resetConnectionStore } from '../../helpers/connection-test-utils'
 import { historyTab } from '../../helpers/workspace-tab-fixtures'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
 
 function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   return {
     id: 1,
-    connectionId: 'conn-1',
-    databaseName: 'testdb',
+    connectionId: TEST_CONNECTION_ID,
+    databaseName: TEST_DATABASE,
     sqlText: 'SELECT * FROM users',
     timestamp: new Date().toISOString(),
     durationMs: 42,
@@ -27,7 +29,9 @@ function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   }
 }
 
-const TAB = historyTab('tab-1')
+const TAB = historyTab(TEST_TAB_ID)
+const PAST_24H_MIN_AGE_HOURS = 23
+const PAST_24H_MAX_AGE_HOURS = 25
 
 beforeEach(() => {
   useHistoryStore.setState({
@@ -42,7 +46,7 @@ beforeEach(() => {
     pageSize: 50,
   })
   resetConnectionStore()
-  resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
+  resetWorkspaceStore({ visibleConnectionSessionId: TEST_CONNECTION_ID })
   useQueryStore.setState({ tabs: {} })
   vi.clearAllMocks()
 })
@@ -57,8 +61,8 @@ describe('HistoryTab', () => {
   it('renders filter panel, table, and detail panel when connected', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<HistoryTab tab={TAB} />)
@@ -73,8 +77,8 @@ describe('HistoryTab', () => {
   it('loads history on mount with no time-range cutoff', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     const loadHistorySpy = vi.fn()
@@ -83,15 +87,15 @@ describe('HistoryTab', () => {
     render(<HistoryTab tab={TAB} />)
 
     await waitFor(() => {
-      expect(loadHistorySpy).toHaveBeenCalledWith('conn-1', { page: 1, since: null })
+      expect(loadHistorySpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, { page: 1, since: null })
     })
   })
 
   it('does not load history while the tab is inactive', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     const loadHistorySpy = vi.fn()
@@ -105,7 +109,7 @@ describe('HistoryTab', () => {
     // Becoming active refreshes (covers the "open the tab" auto-refresh).
     rerender(<HistoryTab tab={TAB} isActive />)
     await waitFor(() => {
-      expect(loadHistorySpy).toHaveBeenCalledWith('conn-1', { page: 1, since: null })
+      expect(loadHistorySpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, { page: 1, since: null })
     })
   })
 
@@ -113,8 +117,8 @@ describe('HistoryTab', () => {
     const user = userEvent.setup()
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     const loadHistorySpy = vi.fn()
@@ -123,7 +127,7 @@ describe('HistoryTab', () => {
     render(<HistoryTab tab={TAB} />)
 
     await waitFor(() => {
-      expect(loadHistorySpy).toHaveBeenCalledWith('conn-1', { page: 1, since: null })
+      expect(loadHistorySpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, { page: 1, since: null })
     })
 
     // Switch to "Past 24h" — backend reload requested with a ~24h cutoff.
@@ -132,13 +136,12 @@ describe('HistoryTab', () => {
     await waitFor(() => {
       const calls = loadHistorySpy.mock.calls
       const lastCall = calls[calls.length - 1]
-      expect(lastCall?.[0]).toBe('conn-1')
+      expect(lastCall?.[0]).toBe(TEST_CONNECTION_ID)
       expect(lastCall?.[1].page).toBe(1)
       const since = lastCall?.[1].since as string
       const ageMs = Date.now() - new Date(since).getTime()
-      // Within a small tolerance of 24 hours.
-      expect(ageMs).toBeGreaterThan(23 * 60 * 60 * 1000)
-      expect(ageMs).toBeLessThan(25 * 60 * 60 * 1000)
+      expect(ageMs).toBeGreaterThan(milliseconds({ hours: PAST_24H_MIN_AGE_HOURS }))
+      expect(ageMs).toBeLessThan(milliseconds({ hours: PAST_24H_MAX_AGE_HOURS }))
     })
   })
 
@@ -146,8 +149,8 @@ describe('HistoryTab', () => {
     const user = userEvent.setup()
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     const entry = makeHistoryEntry({
@@ -160,8 +163,8 @@ describe('HistoryTab', () => {
     // Mock loadHistory so the on-activation refresh does not replace the
     // pre-seeded rows with the empty default IPC fixture.
     useHistoryStore.setState({
-      entriesByConnection: { 'conn-1': [entry] },
-      totalByConnection: { 'conn-1': 1 },
+      entriesByConnection: { [TEST_CONNECTION_ID]: [entry] },
+      totalByConnection: { [TEST_CONNECTION_ID]: 1 },
       loadHistory: vi.fn(),
     })
 
@@ -191,8 +194,8 @@ describe('HistoryTab', () => {
     const user = userEvent.setup()
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     const entry = makeHistoryEntry({
@@ -201,8 +204,8 @@ describe('HistoryTab', () => {
     })
 
     useHistoryStore.setState({
-      entriesByConnection: { 'conn-1': [entry] },
-      totalByConnection: { 'conn-1': 1 },
+      entriesByConnection: { [TEST_CONNECTION_ID]: [entry] },
+      totalByConnection: { [TEST_CONNECTION_ID]: 1 },
       loadHistory: vi.fn(),
     })
 
@@ -217,13 +220,11 @@ describe('HistoryTab', () => {
     })
     await user.click(screen.getByTestId('history-open-in-editor'))
 
-    // Should have created a workspace tab
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    expect(tabs).toHaveLength(1)
-    expect(tabs[0].type).toBe('query-editor')
-    expect(tabs[0].label).toBe('History query')
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
+    expect(tabs).toEqual([
+      expect.objectContaining({ type: 'query-editor', label: 'History query' }),
+    ])
 
-    // Should have set content in query store
     const queryTab = useQueryStore.getState().tabs[tabs[0].id]
     expect(queryTab?.content).toBe('SELECT * FROM orders')
   })
@@ -231,12 +232,12 @@ describe('HistoryTab', () => {
   it('shows loading state when loading with no entries', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     useHistoryStore.setState({
-      isLoadingByConnection: { 'conn-1': true },
+      isLoadingByConnection: { [TEST_CONNECTION_ID]: true },
       entriesByConnection: {},
       loadHistory: vi.fn(),
     })
@@ -253,13 +254,13 @@ describe('HistoryTab', () => {
     const user = userEvent.setup()
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     const loadHistorySpy = vi.fn()
     useHistoryStore.setState({
-      errorByConnection: { 'conn-1': 'Failed to load history' },
+      errorByConnection: { [TEST_CONNECTION_ID]: 'Failed to load history' },
       loadHistory: loadHistorySpy,
     })
 
@@ -271,6 +272,6 @@ describe('HistoryTab', () => {
     })
 
     await user.click(screen.getByTestId('history-retry'))
-    expect(loadHistorySpy).toHaveBeenCalledWith('conn-1', { page: 1, since: null })
+    expect(loadHistorySpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, { page: 1, since: null })
   })
 })

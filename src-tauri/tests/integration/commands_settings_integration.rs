@@ -76,9 +76,11 @@ fn test_get_all_settings_impl_with_values() {
     )
     .expect("set font");
     let all = get_all_settings_impl(&state).expect("should get all");
-    assert_eq!(all.len(), 2);
-    assert_eq!(all.get("theme"), Some(&"dark".to_string()));
-    assert_eq!(all.get("font"), Some(&"mono".to_string()));
+    let expected: std::collections::HashMap<String, String> = [("theme", "dark"), ("font", "mono")]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+    assert_eq!(all, expected);
 }
 
 #[test]

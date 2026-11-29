@@ -6,24 +6,24 @@ import { TextTableLayout } from '../../../../components/shared/data-view/text-fo
 import { useQueryStore } from '../../../../stores/query-store'
 import { expectToast, ipc } from '../../../ipc-mock'
 import { DATA_VIEW_TAB_ID, seedDataView } from '../../../helpers/data-view-test-utils'
-import type { ColumnMeta } from '../../../../types/schema'
-
-// Real context-menu-utils is used. In jsdom, writeClipboardText falls through to
-// navigator.clipboard.writeText (polyfilled in setup.ts as a vi.fn).
+import {
+  EXPECTED_CAPPED_FETCH_WINDOWS,
+  TEXT_VIEW_COLUMNS,
+  TEXT_VIEW_ROWS,
+} from './DataTextView.fixtures'
 
 const JSDOM_TEXT_LINE_HEIGHT_PX = 21
+const TEXT_VIEW_CAP_ROWS = 5000
+const CAPPED_VIEW_ROW_COUNT = 12340
+const TRUNCATED_VIEW_ROW_COUNT = 100000
+const FAILED_LOAD_VIEW_ROW_COUNT = 9000
+const DEEP_SCROLL_ROW = 3000
+const INITIAL_WINDOW_ROW_COUNT = 32
+const SCROLLED_WINDOW_START_ROW = 2944
+const SCROLLED_WINDOW_ROW_COUNT = 96
 
-const columns: ColumnMeta[] = [
-  { name: 'id', dataType: 'INT' },
-  { name: 'name', dataType: 'VARCHAR' },
-  { name: 'email', dataType: 'VARCHAR' },
-]
-
-const rows: unknown[][] = [
-  [1, 'Alice', 'alice@example.com'],
-  [2, 'Bob', null],
-  [3, 'Charlie', 'charlie@example.com'],
-]
+const columns = TEXT_VIEW_COLUMNS
+const rows = TEXT_VIEW_ROWS
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -64,7 +64,7 @@ describe('DataTextView', () => {
       expect(text).toContain('NULL')
     })
     expect(screen.getByTestId('text-view-header')).toHaveTextContent(/^id\s+name\s+email/)
-    expect(ipc.payloads('fetch_result_window')).toHaveLength(0)
+    expect(ipc.payloads('fetch_result_window')).toEqual([])
   })
 
   it('shows "Copy all" without a strip when the view has at most 5,000 rows', async () => {
@@ -109,11 +109,11 @@ describe('DataTextView', () => {
         offset: offset,
         rows: windowRows,
         baseIndices: windowRows.map((row) => row[0] as number),
-        viewRowCount: 12340,
+        viewRowCount: CAPPED_VIEW_ROW_COUNT,
         viewVersion: 1,
       }
     })
-    renderTextView({ viewRowCount: 12340, loaded: [] })
+    renderTextView({ viewRowCount: CAPPED_VIEW_ROW_COUNT, loaded: [] })
 
     const strip = await screen.findByTestId('result-text-view-cap-strip')
     expect(strip).toHaveTextContent('Showing first 5,000 of 12,340 rows in this view.')
@@ -126,21 +126,38 @@ describe('DataTextView', () => {
     await waitFor(() => expect(button).toBeEnabled())
     const scroller = screen.getByTestId('text-view-scroller')
     expect(scroller).toHaveAttribute('aria-busy', 'false')
-    const initialRows = renderedRowTexts()
-    expect(initialRows.length).toBeLessThan(100)
-    expect(initialRows[0]).toMatch(/^0\s/)
 
-    scroller.scrollTop = JSDOM_TEXT_LINE_HEIGHT_PX * 3000
+    const expectedCappedRows = Array.from({ length: TEXT_VIEW_CAP_ROWS }, (_, rowIndex) => [
+      rowIndex,
+      'x',
+      null,
+    ])
+    const expectedLayout = TextTableLayout.fromRows(columns, expectedCappedRows)
+
+    const initialRows = renderedRowTexts()
+    expect(initialRows).toEqual(
+      Array.from({ length: INITIAL_WINDOW_ROW_COUNT }, (_, rowIndex) =>
+        expectedLayout.rowLine(rowIndex)
+      )
+    )
+
+    scroller.scrollTop = JSDOM_TEXT_LINE_HEIGHT_PX * DEEP_SCROLL_ROW
     fireEvent.scroll(scroller)
     await waitFor(() => expect(renderedRowTexts()).toContainEqual(expect.stringMatching(/^3000\s/)))
-    expect(renderedRowTexts().length).toBeLessThan(100)
+    expect(renderedRowTexts()).toEqual(
+      Array.from({ length: SCROLLED_WINDOW_ROW_COUNT }, (_, offset) =>
+        expectedLayout.rowLine(SCROLLED_WINDOW_START_ROW + offset)
+      )
+    )
 
     await user.click(button)
-    await waitFor(() => expect(writeText).toHaveBeenCalled())
-    expect(String(writeText.mock.calls[0][0]).split('\n')).toHaveLength(5002)
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(expectedLayout.fullText())
+    )
     const calls = ipc.payloads<Record<string, number>>('fetch_result_window')
-    expect(calls.reduce((sum, call) => sum + call.limit, 0)).toBe(5000)
-    expect(Math.max(...calls.map((call) => call.limit))).toBeLessThanOrEqual(2000)
+    expect(calls.map((call) => ({ offset: call.offset, limit: call.limit }))).toEqual(
+      EXPECTED_CAPPED_FETCH_WINDOWS
+    )
   })
 
   it('uses the truncated copy when the result hit the row ceiling', async () => {
@@ -148,10 +165,10 @@ describe('DataTextView', () => {
       offset: Number(args?.offset),
       rows: [],
       baseIndices: [],
-      viewRowCount: 100000,
+      viewRowCount: TRUNCATED_VIEW_ROW_COUNT,
       viewVersion: 1,
     }))
-    renderTextView({ viewRowCount: 100000, loaded: [], truncated: true })
+    renderTextView({ viewRowCount: TRUNCATED_VIEW_ROW_COUNT, loaded: [], truncated: true })
     expect(await screen.findByTestId('result-text-view-cap-strip')).toHaveTextContent(
       'Showing first 5,000 of 100,000+ rows · truncated'
     )
@@ -161,7 +178,7 @@ describe('DataTextView', () => {
     ipc.override('fetch_result_window', () => {
       throw new Error('results_expired: gone')
     })
-    renderTextView({ viewRowCount: 9000, loaded: [] })
+    renderTextView({ viewRowCount: FAILED_LOAD_VIEW_ROW_COUNT, loaded: [] })
     await waitFor(() =>
       expect(
         useQueryStore.getState().tabs[DATA_VIEW_TAB_ID].results[0].view.residency.isExpired
@@ -173,7 +190,7 @@ describe('DataTextView', () => {
     ipc.override('fetch_result_window', () => {
       throw new Error('offline')
     })
-    renderTextView({ viewRowCount: 9000, loaded: [] })
+    renderTextView({ viewRowCount: FAILED_LOAD_VIEW_ROW_COUNT, loaded: [] })
     await expectToast('error', "Couldn't load rows")
   })
 

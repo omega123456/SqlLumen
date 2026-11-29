@@ -12,6 +12,7 @@ import type {
   CopyToHostParams,
   CopyProgress,
 } from '../../lib/copy-to-host-commands'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -31,18 +32,17 @@ describe('listCopyableObjects', () => {
     }
     ipc.override('list_copyable_objects', () => mockResponse)
 
-    const result = await listCopyableObjects('conn-1', 'shop')
+    const result = await listCopyableObjects(TEST_CONNECTION_ID, 'shop')
     expect(ipc.payloads('list_copyable_objects')).toEqual([
-      { connectionId: 'conn-1', database: 'shop' },
+      { connectionId: TEST_CONNECTION_ID, database: 'shop' },
     ])
     expect(result).toEqual(mockResponse)
-    expect(result.tables).toHaveLength(2)
-    expect(result.tables[0]).toEqual({ name: 'users', estimatedRows: 100 })
+    expect(result.tables).toEqual(mockResponse.tables)
     expect(result.procedures).toEqual(['sp_recalc', 'sp_purge'])
   })
 
   it('returns empty categories from the default fixture without crashing', async () => {
-    const result = await listCopyableObjects('conn-1', 'shop')
+    const result = await listCopyableObjects(TEST_CONNECTION_ID, 'shop')
     expect(result.events).toEqual([])
     expect(Array.isArray(result.functions)).toBe(true)
   })
@@ -144,7 +144,7 @@ describe('getCopyProgress', () => {
     expect(ipc.calls('get_copy_progress')).toEqual([{ jobId: 'copy-job-1' }])
     expect(result).toEqual(mockProgress)
     expect(result.status).toBe('running')
-    expect(result.rowsDone).toBe(15420)
+    expect(result.rowsDone).toBe(mockProgress.rowsDone)
   })
 
   it('returns the completed default-fixture shape', async () => {

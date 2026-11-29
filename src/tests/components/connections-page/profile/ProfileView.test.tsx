@@ -141,7 +141,7 @@ describe('ProfileView', () => {
     expect(
       await screen.findByText('Add the client key that goes with the certificate')
     ).toBeVisible()
-    expect(ipc.calls('update_connection')).toHaveLength(0)
+    expect(ipc.calls('update_connection')).toEqual([])
   })
 
   it('tests the settings on screen and reports the result under the header', async () => {
@@ -171,7 +171,7 @@ describe('ProfileView', () => {
     await user.click(screen.getByRole('button', { name: 'Connect' }))
     expect(useConnectionStore.getState().activeTabId).toBe('sess-o')
     expect(useConnectionsPageStore.getState().isOpen).toBe(false)
-    expect(ipc.calls('open_connection')).toHaveLength(0)
+    expect(ipc.calls('open_connection')).toEqual([])
   })
 
   it('creates a new profile with its errors opened, then shows the saved profile', async () => {

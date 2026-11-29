@@ -26,17 +26,65 @@ import {
   subscribeToRowPatches,
 } from '../../lib/result-window-cache'
 import type { ColumnMeta } from '../../types/schema'
+import { FIRST_WINDOW_ROWS, MAX_WINDOW_ROWS } from '../helpers/shared-ipc-fixtures'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
+import {
+  EXPECTED_CLEARED_SURFACE_METADATA,
+  EXPECTED_DUPLICATE_PAGE_SEVEN_OFFSETS,
+  EXPECTED_FAILED_WINDOW_RANGE,
+  EXPECTED_FIRST_LOADED_ROW,
+  EXPECTED_FIRST_WINDOW_POSITIONS,
+  EXPECTED_LAST_FIRST_WINDOW_ROW,
+  EXPECTED_PENDING_WINDOW_RANGE,
+  EXPECTED_PREFETCH_NOTIFIED_RANGE,
+  EXPECTED_PREFETCH_OFFSETS,
+  EXPECTED_SAVED_EDIT_UNCHANGED_ROW,
+  EXPECTED_SEED_SURFACE_METADATA,
+  EXPECTED_SMALL_SEED_RANGE,
+  EXPECTED_STALE_AND_REFRESHED_WINDOW_OFFSETS,
+  EXPECTED_STALE_WINDOW_OFFSETS,
+} from './result-window-cache.expected'
+import {
+  SAVED_ROW_UPDATES,
+  STALE_VIEW_OLD_RESPONSE,
+  UPDATED_VIEW_METADATA,
+  WINDOW_RANGES,
+} from './result-window-cache.fixtures'
 
-const TAB = 'tab-w'
+const TAB_ID = 'tab-w'
+const OTHER_TAB_ID = 'other'
+const UNKNOWN_TAB_ID = 'nope'
+const FETCH_RESULT_WINDOW_COMMAND = 'fetch_result_window'
 
-const TAB_SURFACE = { route: 'query', tabId: TAB, resultIndex: 0 }
+const TAB_SURFACE = { route: 'query', tabId: TAB_ID, resultIndex: 0 }
 const COLUMNS: ColumnMeta[] = [{ name: 'id', dataType: 'INT' }]
 
-/** A virtual result of `total` rows: row i is [i], base index = i. */
+const SUPERSEDED_VERSION = 7
+const SECOND_RESULT_INDEX = 2
+const SECOND_VIEW_VERSION = 2
+const SEED_TOTAL_ROWS = 1200
+const LAST_FIRST_WINDOW_INDEX = FIRST_WINDOW_ROWS - 1
+const NEGATIVE_ROW_INDEX = -1
+const SMALL_SEED_ROWS = 10
+const SAVED_ROW_BASE_INDEX = 4
+const RESEED_ROW_COUNT = 3
+const MEDIUM_RESULT_ROWS = 3000
+const FIVE_THOUSAND_ROWS = 5000
+const NINE_THOUSAND_ROWS = 9000
+const EVICTION_RESULT_ROWS = 20000
+const FIRST_OFF_WINDOW_PAGE = 2
+const EXTRA_PAGES_BEYOND_CAP = 4
+const MID_PAGE_ROW_OFFSET = 200
+const VISIBLE_RANGE_WINDOW_SPAN = 10
+const PREFETCH_CHECK_ROW = 2100
+const UNFETCHED_PAGE_OFFSET = 2500
+const STALE_CHECK_ROW = 2000
+const PAGE_SEVEN_OFFSET = 3500
+
 function serveWindows(total: number, viewVersion = 1) {
-  ipc.overridePayload('fetch_result_window', (args) => {
+  ipc.overridePayload(FETCH_RESULT_WINDOW_COMMAND, (args) => {
     const offset = Math.min(Number(args?.offset), total)
-    const limit = Math.min(Number(args?.limit), 2000)
+    const limit = Math.min(Number(args?.limit), MAX_WINDOW_ROWS)
     const end = Math.min(total, offset + limit)
     const rows = Array.from({ length: end - offset }, (_, rowIndex) => [offset + rowIndex])
     return {
@@ -49,12 +97,12 @@ function serveWindows(total: number, viewVersion = 1) {
   })
 }
 
-function seed(total: number, firstRows = Math.min(total, 1000), viewVersion = 1) {
+function seed(total: number, firstRows = Math.min(total, FIRST_WINDOW_ROWS), viewVersion = 1) {
   const rows = Array.from({ length: firstRows }, (_, rowIndex) => [rowIndex])
   seedResultWindow({
     route: 'query',
-    connectionId: 'conn-1',
-    tabId: TAB,
+    connectionId: TEST_CONNECTION_ID,
+    tabId: TAB_ID,
     resultIndex: 0,
     queryId: 'q-1',
     viewVersion: viewVersion,
@@ -64,16 +112,19 @@ function seed(total: number, firstRows = Math.min(total, 1000), viewVersion = 1)
   })
 }
 
-/** View positions of the loaded rows of the test surface. */
 function loadedPositions(): number[] {
-  const total = getResultSurface(TAB, 0)?.viewRowCount ?? 0
+  const total = getResultSurface(TAB_ID, 0)?.viewRowCount ?? 0
   return Array.from({ length: total }, (_, position) => position).filter(
-    (position) => getLoadedRow(TAB, 0, position) !== undefined
+    (position) => getLoadedRow(TAB_ID, 0, position) !== undefined
   )
 }
 
 function windowCalls(): Array<Record<string, unknown>> {
-  return ipc.payloads<Record<string, unknown>>('fetch_result_window')
+  return ipc.payloads<Record<string, unknown>>(FETCH_RESULT_WINDOW_COMMAND)
+}
+
+function windowCallOffsets(): unknown[] {
+  return windowCalls().map((call) => call.offset)
 }
 
 afterEach(() => {
@@ -87,144 +138,137 @@ describe('error helpers', () => {
     expect(isViewStaleError(new Error('view_stale: old'))).toBe(true)
     expect(isViewStaleError('nope')).toBe(false)
     expect(isResultsExpiredError('results_expired: gone')).toBe(true)
-    expect(parseSupersededVersion('view_superseded: current=7')).toBe(7)
+    expect(parseSupersededVersion('view_superseded: current=7')).toBe(SUPERSEDED_VERSION)
     expect(parseSupersededVersion('view_superseded: ???')).toBeNull()
     expect(parseSupersededVersion(new Error('other'))).toBeNull()
     expect(isAbortError(new DOMException('x', 'AbortError'))).toBe(true)
     expect(isAbortError(new Error('x'))).toBe(false)
-    expect(resultSurfaceKey('t', 2)).toBe('t:2')
+    expect(resultSurfaceKey('t', SECOND_RESULT_INDEX)).toBe('t:2')
   })
 })
 
 describe('seeding and reading loaded rows', () => {
   it('splits the first window into pages and serves rows by view position', () => {
-    seed(1200)
-    expect(getResultSurface(TAB, 0)).toMatchObject({ viewVersion: 1, viewRowCount: 1200 })
-    expect(getLoadedRow(TAB, 0, 0)).toEqual({ row: [0], baseIndex: 0 })
-    expect(getLoadedRow(TAB, 0, 999)).toEqual({ row: [999], baseIndex: 999 })
-    expect(getLoadedRow(TAB, 0, 1000)).toBeUndefined()
-    expect(getLoadedRow(TAB, 0, -1)).toBeUndefined()
+    seed(SEED_TOTAL_ROWS)
+    expect(getResultSurface(TAB_ID, 0)).toMatchObject(EXPECTED_SEED_SURFACE_METADATA)
+    expect(getLoadedRow(TAB_ID, 0, 0)).toEqual(EXPECTED_FIRST_LOADED_ROW)
+    expect(getLoadedRow(TAB_ID, 0, LAST_FIRST_WINDOW_INDEX)).toEqual(EXPECTED_LAST_FIRST_WINDOW_ROW)
+    expect(getLoadedRow(TAB_ID, 0, FIRST_WINDOW_ROWS)).toBeUndefined()
+    expect(getLoadedRow(TAB_ID, 0, NEGATIVE_ROW_INDEX)).toBeUndefined()
     expect(getLoadedRow('missing', 0, 0)).toBeUndefined()
-    expect(loadedPositions()).toHaveLength(1000)
+    expect(loadedPositions()).toEqual(EXPECTED_FIRST_WINDOW_POSITIONS)
   })
 
   it('ignores a saved row edit for a replaced query or an unknown surface', () => {
-    seed(10)
+    seed(SMALL_SEED_ROWS)
     const patches = vi.fn()
-    subscribeToRowPatches(TAB, 0, patches)
+    subscribeToRowPatches(TAB_ID, 0, patches)
     applySavedRowValues({
-      tabId: TAB,
+      tabId: TAB_ID,
       resultIndex: 0,
       queryId: 'q-old',
-      baseIndex: 4,
-      updates: { 0: 44 },
+      baseIndex: SAVED_ROW_BASE_INDEX,
+      updates: SAVED_ROW_UPDATES,
     })
     applySavedRowValues({
-      tabId: 'nope',
+      tabId: UNKNOWN_TAB_ID,
       resultIndex: 0,
       queryId: 'q-1',
-      baseIndex: 4,
-      updates: { 0: 44 },
+      baseIndex: SAVED_ROW_BASE_INDEX,
+      updates: SAVED_ROW_UPDATES,
     })
-    expect(getLoadedRow(TAB, 0, 4)?.row).toEqual([4])
+    expect(getLoadedRow(TAB_ID, 0, SAVED_ROW_BASE_INDEX)?.row).toEqual(
+      EXPECTED_SAVED_EDIT_UNCHANGED_ROW
+    )
     expect(patches).not.toHaveBeenCalled()
   })
 
   it('lets a grid subscribe before the first seed and keeps the listener', () => {
     const listener = vi.fn()
     const patches = vi.fn()
-    const unsubscribe = subscribeToResultWindow(TAB, 0, listener)
+    const unsubscribe = subscribeToResultWindow(TAB_ID, 0, listener)
     const unsubscribePatches = subscribeToRowPatches('tab-early', 0, patches)
-    seed(3)
-    expect(listener).toHaveBeenCalledWith([0, 3], { reseeded: true })
+    seed(RESEED_ROW_COUNT)
+    expect(listener).toHaveBeenCalledExactlyOnceWith(EXPECTED_SMALL_SEED_RANGE, { reseeded: true })
     unsubscribe()
     unsubscribePatches()
-    seed(3)
-    expect(listener).toHaveBeenCalledTimes(1)
+    seed(RESEED_ROW_COUNT)
+    expect(listener).toHaveBeenCalledExactlyOnceWith(EXPECTED_SMALL_SEED_RANGE, { reseeded: true })
   })
 })
 
 describe('visible-range loading', () => {
   it('fetches the missing pages around the visible range (half-page prefetch)', async () => {
-    serveWindows(5000)
-    seed(5000)
+    serveWindows(FIVE_THOUSAND_ROWS)
+    seed(FIVE_THOUSAND_ROWS)
     const listener = vi.fn()
-    subscribeToResultWindow(TAB, 0, listener)
+    subscribeToResultWindow(TAB_ID, 0, listener)
 
-    requestVisibleRange(TAB, 0, [2100, 2140])
-    await vi.waitFor(() => expect(getLoadedRow(TAB, 0, 2100)).toBeDefined())
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.prefetchVisible)
+    await vi.waitFor(() => expect(getLoadedRow(TAB_ID, 0, PREFETCH_CHECK_ROW)).toBeDefined())
 
-    // Pages 3 (1500–2000) and 4 (2000–2500) are covered by prefetch; page 5 is not.
-    const offsets = windowCalls().map((call) => call.offset)
-    expect(offsets).toEqual(expect.arrayContaining([1500, 2000]))
-    expect(offsets).not.toContain(2500)
+    const offsets = windowCallOffsets()
+    expect(offsets).toEqual(expect.arrayContaining(EXPECTED_PREFETCH_OFFSETS))
+    expect(offsets).not.toContain(UNFETCHED_PAGE_OFFSET)
     expect(windowCalls()[0]).toMatchObject({ viewVersion: 1, limit: RESULT_PAGE_SIZE })
-    expect(listener).toHaveBeenCalledWith([2000, 2500])
+    expect(listener).toHaveBeenCalledWith(EXPECTED_PREFETCH_NOTIFIED_RANGE)
   })
 
   it('evicts least-recently-used pages beyond the cap', async () => {
-    serveWindows(20000)
-    seed(20000)
-    for (let page = 2; page < 2 + RESULT_MAX_PAGES + 4; page += 1) {
-      const start = page * RESULT_PAGE_SIZE + 200
-      requestVisibleRange(TAB, 0, [start, start + 10])
-      await vi.waitFor(() => expect(getLoadedRow(TAB, 0, start)).toBeDefined())
+    serveWindows(EVICTION_RESULT_ROWS)
+    seed(EVICTION_RESULT_ROWS)
+    const pageLimit = FIRST_OFF_WINDOW_PAGE + RESULT_MAX_PAGES + EXTRA_PAGES_BEYOND_CAP
+    for (let page = FIRST_OFF_WINDOW_PAGE; page < pageLimit; page += 1) {
+      const start = page * RESULT_PAGE_SIZE + MID_PAGE_ROW_OFFSET
+      requestVisibleRange(TAB_ID, 0, [start, start + VISIBLE_RANGE_WINDOW_SPAN])
+      await vi.waitFor(() => expect(getLoadedRow(TAB_ID, 0, start)).toBeDefined())
     }
     const loadedPages = new Set(
       loadedPositions().map((position) => Math.floor(position / RESULT_PAGE_SIZE))
     )
     expect(loadedPages.size).toBeLessThanOrEqual(RESULT_MAX_PAGES)
-    // The first window's pages were the least recently used.
-    expect(getLoadedRow(TAB, 0, 0)).toBeUndefined()
+    expect(getLoadedRow(TAB_ID, 0, 0)).toBeUndefined()
   })
 
   it('discards a response for an old view version (never painted)', async () => {
-    serveWindows(3000, 1)
-    seed(3000, 1000, 1)
+    serveWindows(MEDIUM_RESULT_ROWS, 1)
+    seed(MEDIUM_RESULT_ROWS, FIRST_WINDOW_ROWS, 1)
     const listener = vi.fn()
-    subscribeToResultWindow(TAB, 0, listener)
+    subscribeToResultWindow(TAB_ID, 0, listener)
     let release: (() => void) | undefined
     ipc.override(
-      'fetch_result_window',
+      FETCH_RESULT_WINDOW_COMMAND,
       () =>
         new Promise((resolve) => {
-          release = () =>
-            resolve({
-              offset: 2000,
-              rows: [[1]],
-              baseIndices: [1],
-              viewRowCount: 3000,
-              viewVersion: 1,
-            })
+          release = () => resolve(STALE_VIEW_OLD_RESPONSE)
         })
     )
-    requestVisibleRange(TAB, 0, [2100, 2110])
-    // A new view arrives before the old response.
-    applyResultView(TAB, 0, { viewVersion: 2, viewRowCount: 3000 })
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.pendingVisible)
+    applyResultView(TAB_ID, 0, UPDATED_VIEW_METADATA)
     listener.mockClear()
     release?.()
     await Promise.resolve()
     await Promise.resolve()
-    expect(getLoadedRow(TAB, 0, 2000)).toBeUndefined()
+    expect(getLoadedRow(TAB_ID, 0, STALE_CHECK_ROW)).toBeUndefined()
     expect(listener).not.toHaveBeenCalled()
   })
 
   it('ignores view_stale and replaced-query errors silently', async () => {
     const status = vi.fn()
     setWindowStatusHandler(status)
-    ipc.override('fetch_result_window', () => {
+    ipc.override(FETCH_RESULT_WINDOW_COMMAND, () => {
       throw new Error('view_stale: old version')
     })
-    seed(3000)
-    requestVisibleRange(TAB, 0, [2000, 2010])
-    await vi.waitFor(() => expect(windowCalls()).toHaveLength(2))
-    ipc.override('fetch_result_window', () => {
+    seed(MEDIUM_RESULT_ROWS)
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.staleVisible)
+    await vi.waitFor(() => expect(windowCallOffsets()).toEqual(EXPECTED_STALE_WINDOW_OFFSETS))
+    ipc.override(FETCH_RESULT_WINDOW_COMMAND, () => {
       throw new Error('Results were refreshed. Re-run the query.')
     })
-    // Stale and failed responses must not re-issue the same pages.
-    requestVisibleRange(TAB, 0, [2800, 2810])
-    // Page 5 only: the view ends at 3,000 rows.
-    await vi.waitFor(() => expect(windowCalls()).toHaveLength(3))
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.tailVisible)
+    await vi.waitFor(() =>
+      expect(windowCallOffsets()).toEqual(EXPECTED_STALE_AND_REFRESHED_WINDOW_OFFSETS)
+    )
     await Promise.resolve()
     expect(status).not.toHaveBeenCalledWith(
       expect.objectContaining({ surface: TAB_SURFACE, failure: expect.anything() })
@@ -238,80 +282,86 @@ describe('visible-range loading', () => {
   })
 
   it('keeps a newer fetch of the same page in flight when an older fetch settles', async () => {
-    const releases = new Map<number, Array<() => void>>()
+    const releases = new Map<number, Array<{ offset: number; release: () => void }>>()
     ipc.overridePayload(
-      'fetch_result_window',
+      FETCH_RESULT_WINDOW_COMMAND,
       (args) =>
         new Promise((resolve) => {
           const offset = Number(args?.offset)
           const list = releases.get(offset) ?? []
-          list.push(() =>
-            resolve({
-              offset: offset,
-              rows: [[offset]],
-              baseIndices: [offset],
-              viewRowCount: 5000,
-              viewVersion: 1,
-            })
-          )
+          list.push({
+            offset: offset,
+            release: () =>
+              resolve({
+                offset: offset,
+                rows: [[offset]],
+                baseIndices: [offset],
+                viewRowCount: FIVE_THOUSAND_ROWS,
+                viewVersion: 1,
+              }),
+          })
           releases.set(offset, list)
         })
     )
-    seed(5000)
-    requestVisibleRange(TAB, 0, [3600, 3610])
-    await vi.waitFor(() => expect(releases.get(3500)).toHaveLength(1))
-    // Inactive-tab eviction while page 7 is in flight, then the tab comes back.
-    clearResultWindowPages(TAB, 0)
-    requestVisibleRange(TAB, 0, [3600, 3610])
-    await vi.waitFor(() => expect(releases.get(3500)).toHaveLength(2))
+    const pageSevenOffsets = () =>
+      (releases.get(PAGE_SEVEN_OFFSET) ?? []).map((entry) => entry.offset)
 
-    // The old fetch settles: it must not clear the new fetch's in-flight marker.
-    releases.get(3500)![0]()
+    seed(FIVE_THOUSAND_ROWS)
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.pageSevenVisible)
+    await vi.waitFor(() => expect(pageSevenOffsets()).toEqual([PAGE_SEVEN_OFFSET]))
+
+    clearResultWindowPages(TAB_ID, 0)
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.pageSevenVisible)
+    await vi.waitFor(() =>
+      expect(pageSevenOffsets()).toEqual(EXPECTED_DUPLICATE_PAGE_SEVEN_OFFSETS)
+    )
+
+    releases.get(PAGE_SEVEN_OFFSET)?.[0]?.release()
     await Promise.resolve()
     await Promise.resolve()
-    requestVisibleRange(TAB, 0, [3600, 3610])
-    expect(releases.get(3500)).toHaveLength(2)
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.pageSevenVisible)
+    expect(pageSevenOffsets()).toEqual(EXPECTED_DUPLICATE_PAGE_SEVEN_OFFSETS)
 
-    releases.get(3500)![1]()
-    await vi.waitFor(() => expect(getLoadedRow(TAB, 0, 3500)).toBeDefined())
+    releases.get(PAGE_SEVEN_OFFSET)?.[1]?.release()
+    await vi.waitFor(() => expect(getLoadedRow(TAB_ID, 0, PAGE_SEVEN_OFFSET)).toBeDefined())
   })
 
   it('routes results_expired to the expired handler', async () => {
     const expired = vi.fn()
     setWindowExpiredHandler(expired)
-    ipc.override('fetch_result_window', () => {
+    ipc.override(FETCH_RESULT_WINDOW_COMMAND, () => {
       throw new Error('results_expired: evicted')
     })
-    seed(3000)
-    requestVisibleRange(TAB, 0, [2000, 2010])
+    seed(MEDIUM_RESULT_ROWS)
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.staleVisible)
     await vi.waitFor(() => expect(expired).toHaveBeenCalledWith(TAB_SURFACE))
   })
 
   it('records a failed range for the Retry band and refetches on retry', async () => {
     const status = vi.fn()
     setWindowStatusHandler(status)
-    ipc.override('fetch_result_window', () => {
+    ipc.override(FETCH_RESULT_WINDOW_COMMAND, () => {
       throw new Error('connection reset')
     })
-    seed(3000)
-    requestVisibleRange(TAB, 0, [2100, 2120])
+    seed(MEDIUM_RESULT_ROWS)
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.failedVisible)
     await vi.waitFor(() =>
       expect(status).toHaveBeenCalledWith({
         surface: TAB_SURFACE,
-        patch: { failedRange: [2100, 2120] },
+        patch: { failedRange: EXPECTED_FAILED_WINDOW_RANGE },
         failure: { message: 'connection reset' },
       })
     )
 
-    serveWindows(3000)
-    retryFailedWindow(TAB, 0)
+    serveWindows(MEDIUM_RESULT_ROWS)
+    retryFailedWindow(TAB_ID, 0)
     expect(status).toHaveBeenCalledWith({
       surface: TAB_SURFACE,
       patch: { failedRange: null },
       failure: undefined,
     })
-    await vi.waitFor(() => expect(getLoadedRow(TAB, 0, 2100)).toBeDefined())
-    retryFailedWindow('nope', 0)
+    await vi.waitFor(() => expect(getLoadedRow(TAB_ID, 0, PREFETCH_CHECK_ROW)).toBeDefined())
+    retryFailedWindow(UNKNOWN_TAB_ID, 0)
   })
 
   it('reports the pending range only after the 1 s threshold', async () => {
@@ -320,7 +370,7 @@ describe('visible-range loading', () => {
     setWindowStatusHandler(status)
     const releases: Array<() => void> = []
     ipc.overridePayload(
-      'fetch_result_window',
+      FETCH_RESULT_WINDOW_COMMAND,
       (args) =>
         new Promise((resolve) => {
           releases.push(() =>
@@ -328,20 +378,20 @@ describe('visible-range loading', () => {
               offset: args?.offset,
               rows: [[1]],
               baseIndices: [1],
-              viewRowCount: 3000,
+              viewRowCount: MEDIUM_RESULT_ROWS,
               viewVersion: 1,
             })
           )
         })
     )
-    seed(3000)
-    requestVisibleRange(TAB, 0, [2100, 2110])
+    seed(MEDIUM_RESULT_ROWS)
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.pendingVisible)
     vi.advanceTimersByTime(RESULT_LOADING_STATUS_DELAY_MS - 1)
     expect(status).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     expect(status).toHaveBeenCalledWith({
       surface: TAB_SURFACE,
-      patch: { pendingRange: [2100, 2110] },
+      patch: { pendingRange: EXPECTED_PENDING_WINDOW_RANGE },
       failure: undefined,
     })
     releases.forEach((release) => release())
@@ -355,28 +405,28 @@ describe('visible-range loading', () => {
   })
 
   it('ignores requests for unknown or empty surfaces', () => {
-    requestVisibleRange('nope', 0, [0, 10])
+    requestVisibleRange(UNKNOWN_TAB_ID, 0, WINDOW_RANGES.emptySurfaceVisible)
     seed(0, 0)
-    requestVisibleRange(TAB, 0, [0, 10])
-    expect(windowCalls()).toHaveLength(0)
+    requestVisibleRange(TAB_ID, 0, WINDOW_RANGES.emptySurfaceVisible)
+    expect(windowCalls()).toEqual([])
   })
 })
 
 describe('eviction and teardown', () => {
   it('clearResultWindowPages drops pages but keeps the surface metadata', () => {
-    seed(10)
-    clearResultWindowPages(TAB, 0)
+    seed(SMALL_SEED_ROWS)
+    clearResultWindowPages(TAB_ID, 0)
     expect(loadedPositions()).toEqual([])
-    expect(getResultSurface(TAB, 0)).toMatchObject({ viewRowCount: 10 })
-    clearResultWindowPages('nope', 0)
+    expect(getResultSurface(TAB_ID, 0)).toMatchObject(EXPECTED_CLEARED_SURFACE_METADATA)
+    clearResultWindowPages(UNKNOWN_TAB_ID, 0)
   })
 
   it('dropTabResultWindows and clearAllResultWindows forget surfaces', () => {
-    seed(10)
+    seed(SMALL_SEED_ROWS)
     seedResultWindow({
       route: 'query',
-      connectionId: 'conn-1',
-      tabId: 'other',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: OTHER_TAB_ID,
       resultIndex: 0,
       queryId: 'q-2',
       viewVersion: 1,
@@ -384,31 +434,31 @@ describe('eviction and teardown', () => {
       columns: COLUMNS,
       window: { offset: 0, rows: [], baseIndices: [] },
     })
-    dropTabResultWindows(TAB)
-    expect(getResultSurface(TAB, 0)).toBeUndefined()
-    expect(getResultSurface('other', 0)).toBeDefined()
+    dropTabResultWindows(TAB_ID)
+    expect(getResultSurface(TAB_ID, 0)).toBeUndefined()
+    expect(getResultSurface(OTHER_TAB_ID, 0)).toBeDefined()
     clearAllResultWindows()
-    expect(getResultSurface('other', 0)).toBeUndefined()
+    expect(getResultSurface(OTHER_TAB_ID, 0)).toBeUndefined()
   })
 })
 
 describe('off-window reads', () => {
   it('readViewRange fails with view_stale when the view changes mid-read', async () => {
-    serveWindows(5000, 2)
-    seed(5000)
+    serveWindows(FIVE_THOUSAND_ROWS, SECOND_VIEW_VERSION)
+    seed(FIVE_THOUSAND_ROWS)
     await expect(
-      readViewRange({ tabId: TAB, resultIndex: 0, range: [2000, 2100] })
+      readViewRange({ tabId: TAB_ID, resultIndex: 0, range: WINDOW_RANGES.offWindowStale })
     ).rejects.toThrow(/view_stale/)
   })
 
   it('readViewRange aborts between chunks', async () => {
-    serveWindows(9000)
-    seed(9000)
+    serveWindows(NINE_THOUSAND_ROWS)
+    seed(NINE_THOUSAND_ROWS)
     const controller = new AbortController()
     const read = readViewRange({
-      tabId: TAB,
+      tabId: TAB_ID,
       resultIndex: 0,
-      range: [1000, 9000],
+      range: WINDOW_RANGES.offWindowAbort,
       options: {
         signal: controller.signal,
         onProgress: () => controller.abort(),
@@ -418,8 +468,8 @@ describe('off-window reads', () => {
   })
 
   it('readViewRange fails for unknown surfaces', async () => {
-    await expect(readViewRange({ tabId: 'nope', resultIndex: 0, range: [0, 1] })).rejects.toThrow(
-      /not available/
-    )
+    await expect(
+      readViewRange({ tabId: UNKNOWN_TAB_ID, resultIndex: 0, range: [0, 1] })
+    ).rejects.toThrow(/not available/)
   })
 })

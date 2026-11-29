@@ -82,7 +82,7 @@ describe('FkLookupDialog', () => {
     const user = userEvent.setup()
 
     render(<FkLookupDialog {...props} onApply={onApply} onClose={onClose} />)
-    await waitFor(() => expect(canvasCalls.length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getByTestId('fk-lookup-grid')).toBeInTheDocument())
     const gridProps = canvasCalls[canvasCalls.length - 1] as {
       rows: Record<string, unknown>[]
       onRowClick: (row: Record<string, unknown>) => void
@@ -99,7 +99,7 @@ describe('FkLookupDialog', () => {
     const onApply = vi.fn()
     const onClose = vi.fn()
     render(<FkLookupDialog {...props} onApply={onApply} onClose={onClose} />)
-    await waitFor(() => expect(canvasCalls.length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getByTestId('fk-lookup-grid')).toBeInTheDocument())
     const gridProps = canvasCalls[canvasCalls.length - 1] as {
       rows: Record<string, unknown>[]
       onRowDoubleClicked: (row: Record<string, unknown>) => void

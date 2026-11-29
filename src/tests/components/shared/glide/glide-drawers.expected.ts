@@ -1,0 +1,7 @@
+export const SELECTED_ROW_ACCENT_RECT_ARGS = [1, 2, 2, 40]
+export const DARK_INDICATOR_START = [0, 6]
+export const DARK_INDICATOR_END = [6, 0]
+export const READ_ONLY_OVERLAY_RECT_ARGS = [1, 2, 30, 40]
+export const FOREIGN_KEY_ELLIPSIS_POSITION = [22, 14]
+export const CELL_TEXT_POSITION = [10, 14]
+export const SKELETON_BAR_RECT_ARGS = [4, 2, 42, 6]

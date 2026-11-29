@@ -8,6 +8,7 @@ import { useConnectionStore } from '../../../stores/connection-store'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
 
 /** Convenience: panel-open tab state (AiPanel tests render with the panel open). */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
@@ -27,12 +28,12 @@ beforeEach(() => {
     })
   )
 
-  useAiStore.setState({ tabs: { 'tab-1': emptyTabState() } })
+  useAiStore.setState({ tabs: { [TEST_TAB_ID]: emptyTabState() } })
 })
 
 describe('AiPanel', () => {
   it('renders with correct data-testid, renders the header and 5 more checks', () => {
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
     expect(screen.getByTestId('ai-panel-header')).toBeInTheDocument()
     expect(screen.getByTestId('ai-chat-messages')).toBeInTheDocument()
@@ -45,12 +46,12 @@ describe('AiPanel', () => {
     const scrollIntoViewMock = vi.fn()
     Element.prototype.scrollIntoView = scrollIntoViewMock
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     // Add messages to the store to trigger auto-scroll
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({
+        [TEST_TAB_ID]: emptyTabState({
           messages: [
             { id: '1', role: 'user', content: 'Hello', timestamp: Date.now() },
             { id: '2', role: 'assistant', content: 'Hi there!', timestamp: Date.now() },
@@ -65,7 +66,7 @@ describe('AiPanel', () => {
   })
 
   it('shows all three sections: header, messages, and input', () => {
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const panel = screen.getByTestId('ai-panel')
     expect(panel.querySelector('[data-testid="ai-panel-header"]')).toBeInTheDocument()
     expect(panel.querySelector('[data-testid="ai-chat-messages"]')).toBeInTheDocument()
@@ -74,7 +75,7 @@ describe('AiPanel', () => {
 
   it('suggestion chips fill the textarea', async () => {
     const user = userEvent.setup()
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     // Click a suggestion chip
     const chips = screen.getAllByTestId('ai-suggestion-chip')
@@ -89,7 +90,13 @@ describe('AiPanel', () => {
 
   it('passes onTriggerDiff through to messages area', () => {
     const onTriggerDiff = vi.fn()
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" onTriggerDiff={onTriggerDiff} />)
+    render(
+      <AiPanel
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        onTriggerDiff={onTriggerDiff}
+      />
+    )
     // Panel renders without error with the diff callback
     expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
   })
@@ -99,7 +106,7 @@ describe('AiPanel', () => {
     const range = { startLineNumber: 1, endLineNumber: 3, startColumn: 1, endColumn: 10 }
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({
+        [TEST_TAB_ID]: emptyTabState({
           attachedContext: { sql: 'SELECT 1', range: range },
           messages: [
             { id: '1', role: 'user', content: 'Explain', timestamp: Date.now() },
@@ -109,7 +116,13 @@ describe('AiPanel', () => {
       },
     })
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" onTriggerDiff={onTriggerDiff} />)
+    render(
+      <AiPanel
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        onTriggerDiff={onTriggerDiff}
+      />
+    )
 
     expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
   })
@@ -118,13 +131,19 @@ describe('AiPanel', () => {
     const onTriggerDiff = vi.fn()
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({
+        [TEST_TAB_ID]: emptyTabState({
           attachedContext: null,
         }),
       },
     })
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" onTriggerDiff={onTriggerDiff} />)
+    render(
+      <AiPanel
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        onTriggerDiff={onTriggerDiff}
+      />
+    )
     expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
     // onTriggerDiff should not have been called yet
     expect(onTriggerDiff).not.toHaveBeenCalled()
@@ -133,13 +152,13 @@ describe('AiPanel', () => {
   it('shows waiting for index indicator when isWaitingForIndex is true', () => {
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({
+        [TEST_TAB_ID]: emptyTabState({
           isWaitingForIndex: true,
         }),
       },
     })
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-index-waiting')).toBeInTheDocument()
     expect(screen.getByText('Waiting for schema index...')).toBeInTheDocument()
   })
@@ -156,13 +175,13 @@ describe('AiPanel — setup required state', () => {
       })
     )
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-setup-required')).toBeInTheDocument()
     expect(screen.getByTestId('ai-panel-header')).toBeInTheDocument()
   })
 
   it('does not show AiSetupRequired when embedding model is configured', () => {
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.queryByTestId('ai-setup-required')).not.toBeInTheDocument()
   })
 
@@ -176,7 +195,7 @@ describe('AiPanel — setup required state', () => {
       })
     )
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.queryByTestId('ai-chat-messages')).not.toBeInTheDocument()
     // Chat input should be present but disabled
     expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
@@ -188,7 +207,7 @@ describe('AiPanel — setup required state', () => {
   it('does not show setup required when AI is disabled', () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'false', 'ai.embeddingModel': '' }))
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.queryByTestId('ai-setup-required')).not.toBeInTheDocument()
   })
 
@@ -202,7 +221,7 @@ describe('AiPanel — setup required state', () => {
       })
     )
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-setup-required')).toBeInTheDocument()
 
     // Simulate user configuring the embedding model
@@ -227,8 +246,8 @@ describe('AiPanel — re-embedding banner', () => {
     // Set up connection store so conn-1 session maps to profile-1
     useConnectionStore.setState({
       activeConnections: {
-        'conn-1': {
-          id: 'conn-1',
+        [TEST_CONNECTION_ID]: {
+          id: TEST_CONNECTION_ID,
           profile: {
             id: 'profile-1',
             name: 'Test',
@@ -239,7 +258,7 @@ describe('AiPanel — re-embedding banner', () => {
             color: null,
             group: null,
           } as never,
-          sessionDatabase: 'testdb',
+          sessionDatabase: TEST_DATABASE,
           serverVersion: '8.0',
         } as never,
       },
@@ -247,7 +266,7 @@ describe('AiPanel — re-embedding banner', () => {
   })
 
   it('does not show re-embedding banner when status is idle', () => {
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.queryByTestId('ai-memory-reembed-banner')).not.toBeInTheDocument()
   })
 
@@ -260,7 +279,7 @@ describe('AiPanel — re-embedding banner', () => {
       })
     })
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const banner = screen.getByTestId('ai-memory-reembed-banner')
     expect(banner).toBeInTheDocument()
     expect(banner.textContent).toContain('3/10')
@@ -275,7 +294,7 @@ describe('AiPanel — re-embedding banner', () => {
       })
     })
 
-    render(<AiPanel tabId="tab-1" connectionId="conn-1" />)
+    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-memory-reembed-banner')).toBeInTheDocument()
 
     act(() => {

@@ -6,6 +6,7 @@ import type { CellEditorParams } from '../../../components/shared/useCellEditor'
 import type { EditorCallbacksContextType } from '../../../components/shared/editor-callbacks-context'
 import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 import { makeCellEditorProps } from '../../helpers/monaco-fakes'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 
 function makeColumnMeta(
   name: string,
@@ -64,7 +65,7 @@ function recordEditedCellValue(_tabId: string, column: string, value: unknown) {
 function ignoreCellSync() {}
 
 const TEST_EDITOR_CALLBACKS: EditorCallbacksContextType = {
-  tabId: 'tab-1',
+  tabId: TEST_TAB_ID,
   updateCellValue: recordEditedCellValue,
   syncCellValue: ignoreCellSync,
 }

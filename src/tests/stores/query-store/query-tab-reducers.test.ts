@@ -20,6 +20,7 @@ import {
 } from '../../../stores/query-store'
 import { makeTabState } from '../../helpers/query-test-utils'
 import { resultWith } from '../../helpers/query-store-fixtures'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
 const EVICTED_AT = 1_700_000_000_000
 const MISSING_RESULT_INDEX = 5
@@ -33,12 +34,12 @@ function tabWith(results: SingleResultState[]): TabQueryState {
 }
 
 function stateWith(results: SingleResultState[]) {
-  return { tabs: { 'tab-1': tabWith(results) } }
+  return { tabs: { [TEST_TAB_ID]: tabWith(results) } }
 }
 
 function exportJob(overrides: Partial<ResultExportJob> = {}): ResultExportJob {
   return {
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     resultIndex: 0,
     format: 'csv',
     filePath: '/tmp/out.csv',
@@ -59,12 +60,12 @@ describe('query tab reducers', () => {
     const fallbackTab = makeTabState()
     const state = stateWith([threeRowResultWith()])
     const patched = patchQueryTab(state, {
-      tabId: 'tab-1',
+      tabId: TEST_TAB_ID,
       partial: { content: 'SELECT 1' },
       fallbackTab: fallbackTab,
     })
-    expect(patched.tabs['tab-1'].content).toBe('SELECT 1')
-    expect(patched.tabs['tab-1'].results).toBe(state.tabs['tab-1'].results)
+    expect(patched.tabs[TEST_TAB_ID].content).toBe('SELECT 1')
+    expect(patched.tabs[TEST_TAB_ID].results).toBe(state.tabs[TEST_TAB_ID].results)
     const seeded = patchQueryTab(
       { tabs: {} },
       { tabId: 'tab-2', partial: { content: 'x' }, fallbackTab: fallbackTab }
@@ -75,15 +76,19 @@ describe('query tab reducers', () => {
   it('patches one result and ignores a result index that does not exist', () => {
     const state = stateWith([threeRowResultWith(), threeRowResultWith()])
     const patched = patchQueryResult(state, {
-      tabId: 'tab-1',
+      tabId: TEST_TAB_ID,
       resultIndex: 1,
       partial: { view: { prompts: { isExportOpen: true } } },
     })
-    expect(patched.tabs['tab-1'].results.map((result) => result.view.prompts.isExportOpen)).toEqual(
-      [false, true]
-    )
     expect(
-      patchQueryResult(state, { tabId: 'tab-1', resultIndex: MISSING_RESULT_INDEX, partial: {} })
+      patched.tabs[TEST_TAB_ID].results.map((result) => result.view.prompts.isExportOpen)
+    ).toEqual([false, true])
+    expect(
+      patchQueryResult(state, {
+        tabId: TEST_TAB_ID,
+        resultIndex: MISSING_RESULT_INDEX,
+        partial: {},
+      })
     ).toBe(state)
     expect(patchQueryResult(state, { tabId: 'missing', resultIndex: 0, partial: {} })).toBe(state)
   })
@@ -91,11 +96,11 @@ describe('query tab reducers', () => {
   it('patches the residency of one result', () => {
     const state = stateWith([threeRowResultWith()])
     const patched = patchQueryResultResidency(state, {
-      tabId: 'tab-1',
+      tabId: TEST_TAB_ID,
       resultIndex: 0,
       partial: { isActive: true },
     })
-    expect(patched.tabs['tab-1'].results[0].view.residency.rows).toEqual({
+    expect(patched.tabs[TEST_TAB_ID].results[0].view.residency.rows).toEqual({
       ...DEFAULT_RESULT_STATE.view.residency.rows,
       isActive: true,
     })
@@ -109,18 +114,18 @@ describe('query tab reducers', () => {
       },
     })
     const evicted = evictQueryResultRows(stateWith([inactive]), {
-      tabId: 'tab-1',
+      tabId: TEST_TAB_ID,
       resultIndex: 0,
       evictedAt: EVICTED_AT,
     })
-    expect(evicted.tabs['tab-1'].results[0].view).toMatchObject({
+    expect(evicted.tabs[TEST_TAB_ID].results[0].view).toMatchObject({
       edit: { rowIndex: null, state: null },
       residency: { evictedAt: EVICTED_AT, rows: { status: 'evicted', isActive: false } },
     })
   })
 
   it('does not evict an active, expired or missing result', () => {
-    const eviction = { tabId: 'tab-1', resultIndex: 0, evictedAt: EVICTED_AT }
+    const eviction = { tabId: TEST_TAB_ID, resultIndex: 0, evictedAt: EVICTED_AT }
     const active = stateWith([
       threeRowResultWith({
         view: { residency: { rows: { status: 'resident', isActive: true, inactiveSince: null } } },
@@ -137,19 +142,17 @@ describe('query tab reducers', () => {
       threeRowResultWith(),
       threeRowResultWith({ view: { residency: { isExpired: true } } }),
     ])
-    const expired = setQueryResultsExpired(state, { tabId: 'tab-1', isExpired: true })
-    expect(expired.tabs['tab-1'].results.map((result) => result.view.residency.isExpired)).toEqual([
-      true,
-      true,
-    ])
-    expect(expired.tabs['tab-1'].results[1]).toBe(state.tabs['tab-1'].results[1])
-    expect(setQueryResultsExpired(expired, { tabId: 'tab-1', isExpired: true })).toBe(expired)
-    const cleared = setQueryResultsExpired(expired, { tabId: 'tab-1', isExpired: false })
-    expect(cleared.tabs['tab-1'].results.map((result) => result.view.residency.isExpired)).toEqual([
-      false,
-      false,
-    ])
-    expect(setQueryResultsExpired({ tabs: {} }, { tabId: 'tab-1', isExpired: true })).toEqual({
+    const expired = setQueryResultsExpired(state, { tabId: TEST_TAB_ID, isExpired: true })
+    expect(
+      expired.tabs[TEST_TAB_ID].results.map((result) => result.view.residency.isExpired)
+    ).toEqual([true, true])
+    expect(expired.tabs[TEST_TAB_ID].results[1]).toBe(state.tabs[TEST_TAB_ID].results[1])
+    expect(setQueryResultsExpired(expired, { tabId: TEST_TAB_ID, isExpired: true })).toBe(expired)
+    const cleared = setQueryResultsExpired(expired, { tabId: TEST_TAB_ID, isExpired: false })
+    expect(
+      cleared.tabs[TEST_TAB_ID].results.map((result) => result.view.residency.isExpired)
+    ).toEqual([false, false])
+    expect(setQueryResultsExpired({ tabs: {} }, { tabId: TEST_TAB_ID, isExpired: true })).toEqual({
       tabs: {},
     })
   })
@@ -159,12 +162,12 @@ describe('query tab reducers', () => {
       threeRowResultWith({ view: { prompts: { isExportOpen: true } } }),
       threeRowResultWith(),
     ])
-    const closed = closeQueryExportDialogs(state, 'tab-1')
-    expect(closed.tabs['tab-1'].results.some((result) => result.view.prompts.isExportOpen)).toBe(
-      false
-    )
-    expect(closed.tabs['tab-1'].results[1]).toBe(state.tabs['tab-1'].results[1])
-    expect(closeQueryExportDialogs(closed, 'tab-1')).toBe(closed)
+    const closed = closeQueryExportDialogs(state, TEST_TAB_ID)
+    expect(
+      closed.tabs[TEST_TAB_ID].results.some((result) => result.view.prompts.isExportOpen)
+    ).toBe(false)
+    expect(closed.tabs[TEST_TAB_ID].results[1]).toBe(state.tabs[TEST_TAB_ID].results[1])
+    expect(closeQueryExportDialogs(closed, TEST_TAB_ID)).toBe(closed)
   })
 
   it('removes several tabs at once', () => {
@@ -173,11 +176,11 @@ describe('query tab reducers', () => {
   })
 
   it('puts, patches and removes an export job', () => {
-    const started = putExportJob({ exportJobs: {} }, { tabId: 'tab-1', job: exportJob() })
-    const patched = patchExportJob(started, { tabId: 'tab-1', partial: { jobId: 'job-1' } })
-    expect(patched.exportJobs['tab-1'].jobId).toBe('job-1')
+    const started = putExportJob({ exportJobs: {} }, { tabId: TEST_TAB_ID, job: exportJob() })
+    const patched = patchExportJob(started, { tabId: TEST_TAB_ID, partial: { jobId: 'job-1' } })
+    expect(patched.exportJobs[TEST_TAB_ID].jobId).toBe('job-1')
     expect(patchExportJob(started, { tabId: 'missing', partial: { jobId: 'x' } })).toBe(started)
-    expect(removeExportJob(patched, 'tab-1')).toEqual({ exportJobs: {} })
+    expect(removeExportJob(patched, TEST_TAB_ID)).toEqual({ exportJobs: {} })
     expect(removeExportJob(patched, 'missing')).toBe(patched)
   })
 })

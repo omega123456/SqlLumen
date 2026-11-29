@@ -71,7 +71,9 @@ describe('ConnectionsBoard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Connect to Sample MySQL' }))
     await waitFor(() => expect(useConnectionsPageStore.getState().isOpen).toBe(false))
-    expect(ipc.calls('open_connection')).toHaveLength(1)
+    expect(ipc.payloads('open_connection')).toEqual([
+      expect.objectContaining({ profileId: 'sample' }),
+    ])
   })
 
   it('switches to an open profile on click, and opens another session from its icon or menu', async () => {
@@ -93,17 +95,26 @@ describe('ConnectionsBoard', () => {
     await user.click(screen.getByRole('button', { name: 'Connect to Sample MySQL' }))
     expect(useConnectionStore.getState().activeTabId).toBe('sess-s')
     expect(useConnectionsPageStore.getState().isOpen).toBe(false)
-    expect(ipc.calls('open_connection')).toHaveLength(0)
+    expect(ipc.calls('open_connection')).toEqual([])
 
     act(() => useConnectionsPageStore.getState().openPage())
     await user.click(screen.getByRole('button', { name: 'Open Sample MySQL in a new session' }))
-    await waitFor(() => expect(ipc.calls('open_connection')).toHaveLength(1))
+    await waitFor(() =>
+      expect(ipc.payloads('open_connection')).toEqual([
+        expect.objectContaining({ profileId: 'sample' }),
+      ])
+    )
     expect(useConnectionsPageStore.getState().isOpen).toBe(false)
 
     act(() => useConnectionsPageStore.getState().openPage())
     await user.click(screen.getByRole('button', { name: 'More actions for Sample MySQL' }))
     await user.click(screen.getByRole('menuitem', { name: 'Open in new session' }))
-    await waitFor(() => expect(ipc.calls('open_connection')).toHaveLength(2))
+    await waitFor(() =>
+      expect(ipc.payloads('open_connection')).toEqual([
+        expect.objectContaining({ profileId: 'sample' }),
+        expect.objectContaining({ profileId: 'sample' }),
+      ])
+    )
   })
 
   it('asks for a password after access denied, and connects and saves it', async () => {
@@ -131,7 +142,9 @@ describe('ConnectionsBoard', () => {
     expect(ipc.calls('open_connection')[1]).toMatchObject({
       payload: { profileId: 'sample', password: 'pw' },
     })
-    expect(ipc.calls('update_connection')).toHaveLength(1)
+    expect(ipc.payloads('update_connection')).toEqual([
+      expect.objectContaining({ id: 'sample', data: expect.objectContaining({ password: 'pw' }) }),
+    ])
   })
 
   it('shows other connect failures on the tile with an Edit link', async () => {
@@ -249,18 +262,21 @@ describe('ConnectionsBoard', () => {
     await openMenu()
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
     await user.click(screen.getByTestId('confirm-confirm-button'))
-    await waitFor(() => expect(ipc.calls('delete_connection')).toHaveLength(1))
+    await waitFor(() => expect(ipc.calls('delete_connection')).toEqual([{ id: 'orders' }]))
 
     await openMenu()
     const moveTargets = screen.getAllByRole('menuitemradio')
     expect(moveTargets.map((target) => target.textContent)).toEqual(['Ungrouped', 'Production'])
     expect(moveTargets[1]).toHaveAttribute('aria-checked', 'true')
     await user.click(moveTargets[0])
-    await waitFor(() => expect(ipc.payloads('update_connection')).toHaveLength(1))
-    expect(ipc.payloads('update_connection')[0]).toMatchObject({
-      id: 'orders',
-      data: { groupId: null },
-    })
+    await waitFor(() =>
+      expect(ipc.payloads('update_connection')).toEqual([
+        expect.objectContaining({
+          id: 'orders',
+          data: expect.objectContaining({ groupId: null }),
+        }),
+      ])
+    )
 
     await user.pointer({ keys: '[MouseRight]', target: tileOf('Orders primary') })
     expect(screen.queryByRole('menuitem', { name: 'Edit group…' })).toBeNull()
@@ -288,7 +304,7 @@ describe('ConnectionsBoard', () => {
 
     await user.click(screen.getByRole('button', { name: 'New group' }))
     await user.type(screen.getByLabelText('New group name'), 'Staging{Enter}')
-    await waitFor(() => expect(ipc.calls('create_connection_group')).toHaveLength(1))
+    await waitFor(() => expect(ipc.calls('create_connection_group')).toEqual([{ name: 'Staging' }]))
 
     const pencil = screen.getByRole('button', { name: 'Edit group Production' })
     await user.click(pencil)
@@ -310,12 +326,12 @@ describe('ConnectionsBoard', () => {
     expect(within(screen.getByTestId('group-edit-popover')).getByText('None')).toBeVisible()
     await user.click(screen.getByLabelText('Group name'))
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(ipc.payloads('update_connection_group')).toHaveLength(2))
-    expect(ipc.payloads('update_connection_group')[1]).toEqual({
-      id: 'prod',
-      name: 'Production',
-      color: null,
-    })
+    await waitFor(() =>
+      expect(ipc.payloads('update_connection_group')).toEqual([
+        { id: 'prod', name: 'Live', color: '#3366ff' },
+        { id: 'prod', name: 'Production', color: null },
+      ])
+    )
     expect(screen.queryByTestId('group-edit-popover')).toBeNull()
 
     await user.pointer({

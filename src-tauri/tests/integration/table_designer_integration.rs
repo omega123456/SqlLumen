@@ -559,7 +559,15 @@ fn test_generate_ddl_request_serialization() {
     assert_eq!(deserialized.mode, "alter");
     assert!(deserialized.original_schema.is_some());
     assert_eq!(deserialized.current_schema.table_name, "users");
-    assert_eq!(deserialized.current_schema.columns.len(), 2);
+    assert_eq!(
+        deserialized
+            .current_schema
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["id", "email"]
+    );
 }
 
 #[test]
@@ -1632,8 +1640,14 @@ mod command_wrapper_integration {
         assert_eq!(schema.properties.auto_increment, Some(NEXT_USER_ID));
         assert_eq!(schema.properties.row_format, "Dynamic");
         assert_eq!(schema.properties.comment, "users table");
-        assert_eq!(schema.indexes.len(), 1);
-        assert_eq!(schema.indexes[0].name, "PRIMARY");
+        assert_eq!(
+            schema
+                .indexes
+                .iter()
+                .map(|index| index.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["PRIMARY"]
+        );
         assert_eq!(schema.indexes[0].index_type, "PRIMARY");
         assert_eq!(schema.indexes[0].columns, vec!["id".to_string()]);
     }
@@ -1651,7 +1665,14 @@ mod command_wrapper_integration {
         let schema = load_users_schema_via_ipc(server.port);
 
         assert_eq!(schema.table_name, "users");
-        assert_eq!(schema.columns.len(), 3);
+        assert_eq!(
+            schema
+                .columns
+                .iter()
+                .map(|column| column.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["id", "created_at", "tracking_id"]
+        );
         assert_id_and_created_at_columns(&schema);
         assert_tracking_column_properties_and_indexes(&schema);
 

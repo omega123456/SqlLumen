@@ -9,37 +9,53 @@ use std::thread;
 
 use crate::common::result_cache_expiry::wait_for_ttl_expiry;
 
-/// Helper: build a minimal `StoredResult` for testing.
+const DEFAULT_TTL_SECS: u64 = 1800;
+const UPDATED_TTL_SECS: u64 = 900;
+const MIN_AVAILABLE_MEMORY_DIVISOR: u64 = 100;
+const OUT_OF_RANGE_SLOT_INDEX: usize = 5;
+const CONCURRENT_ROW_COUNT: usize = 8;
+const CONN_PRIMARY: &str = "conn1";
+const CONN_SECONDARY: &str = "conn2";
+const TAB_FIRST: &str = "tab1";
+const TAB_SECOND: &str = "tab2";
+const TAB_THIRD: &str = "tab3";
+
 fn stub_result(query_id: &str) -> StoredResult {
     crate::common::stored_result(query_id, vec![], vec![])
+}
+
+fn query_ids(results: &[StoredResult]) -> Vec<&str> {
+    results
+        .iter()
+        .map(|result| result.query_id.as_str())
+        .collect()
 }
 
 #[test]
 fn insert_and_get() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
 
     let entry = cache
-        .get("conn1", "tab1")
+        .get(CONN_PRIMARY, TAB_FIRST)
         .into_entry()
         .expect("should find entry");
-    assert_eq!(entry.value.len(), 1);
-    assert_eq!(entry.value[0].query_id, "q1");
+    assert_eq!(query_ids(&entry.value), vec!["q1"]);
 }
 
 #[test]
 fn cache_miss_returns_never_stored() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
-    assert!(!cache.get("conn1", "tab1").is_available());
+    assert!(!cache.get(CONN_PRIMARY, TAB_FIRST).is_available());
     assert!(matches!(
-        cache.get("conn1", "tab1"),
+        cache.get(CONN_PRIMARY, TAB_FIRST),
         sqllumen_lib::mysql::result_cache::ResultCacheGet::NeverStored
     ));
 }
@@ -47,26 +63,26 @@ fn cache_miss_returns_never_stored() {
 #[test]
 fn remove_invalidates_entry() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
-    cache.remove("conn1", "tab1");
+    cache.remove(CONN_PRIMARY, TAB_FIRST);
     cache.run_pending_tasks();
 
-    assert!(!cache.get("conn1", "tab1").is_available());
+    assert!(!cache.get(CONN_PRIMARY, TAB_FIRST).is_available());
 }
 
 #[test]
 fn set_ttl_updates_atomic() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
-    assert_eq!(cache.ttl_seconds(), 1800);
-    cache.set_ttl(900);
-    assert_eq!(cache.ttl_seconds(), 900);
+    assert_eq!(cache.ttl_seconds(), DEFAULT_TTL_SECS);
+    cache.set_ttl(UPDATED_TTL_SECS);
+    assert_eq!(cache.ttl_seconds(), UPDATED_TTL_SECS);
 }
 
 #[test]
@@ -75,116 +91,130 @@ fn short_ttl_evicts_entry() {
     let cache = ResultCache::new_for_test(1, cache_dir.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
-    assert!(cache.get("conn1", "tab1").is_available());
+    assert!(cache.get(CONN_PRIMARY, TAB_FIRST).is_available());
 
     assert!(
         wait_for_ttl_expiry(&cache),
         "the one-second TTL evicts the entry"
     );
 
-    // After TTL expiry, result should be spilled to disk and re-warmable,
-    // so get() returns ReWarmed (still available).
-    // The entry_count in moka may be 0, but get() re-warms from disk.
-    let result = cache.get("conn1", "tab1");
+    let result = cache.get(CONN_PRIMARY, TAB_FIRST);
     assert!(result.is_available());
 }
 
 #[test]
 fn lru_ordering_reflects_access() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab2"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_SECOND),
         vec![stub_result("q2")],
     );
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab3"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_THIRD),
         vec![stub_result("q3")],
     );
 
-    // LRU order: tab1 (least recent), tab2, tab3 (most recent)
     let lru = cache.lru_snapshot();
-    assert_eq!(lru.len(), 3);
-    assert_eq!(lru[0], ("conn1".to_string(), "tab1".to_string()));
-    assert_eq!(lru[2], ("conn1".to_string(), "tab3".to_string()));
+    assert_eq!(
+        lru,
+        vec![
+            (CONN_PRIMARY.to_string(), TAB_FIRST.to_string()),
+            (CONN_PRIMARY.to_string(), TAB_SECOND.to_string()),
+            (CONN_PRIMARY.to_string(), TAB_THIRD.to_string()),
+        ]
+    );
 
-    // Access tab1 — it should move to the back.
-    cache.get("conn1", "tab1");
+    cache.get(CONN_PRIMARY, TAB_FIRST);
     let lru = cache.lru_snapshot();
-    assert_eq!(lru[0], ("conn1".to_string(), "tab2".to_string()));
-    assert_eq!(lru[2], ("conn1".to_string(), "tab1".to_string()));
+    assert_eq!(
+        lru,
+        vec![
+            (CONN_PRIMARY.to_string(), TAB_SECOND.to_string()),
+            (CONN_PRIMARY.to_string(), TAB_THIRD.to_string()),
+            (CONN_PRIMARY.to_string(), TAB_FIRST.to_string()),
+        ]
+    );
 }
 
 #[test]
 fn lru_remove_cleans_up() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab2"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_SECOND),
         vec![stub_result("q2")],
     );
 
-    cache.remove("conn1", "tab1");
+    cache.remove(CONN_PRIMARY, TAB_FIRST);
 
     let lru = cache.lru_snapshot();
-    assert_eq!(lru.len(), 1);
-    assert_eq!(lru[0], ("conn1".to_string(), "tab2".to_string()));
+    assert_eq!(
+        lru,
+        vec![(CONN_PRIMARY.to_string(), TAB_SECOND.to_string())]
+    );
 }
 
 #[test]
 fn multiple_entries_tracked_independently() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn2", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_SECONDARY, TAB_FIRST),
         vec![stub_result("q2")],
     );
 
-    let e1 = cache.get("conn1", "tab1").into_entry().expect("entry 1");
-    let e2 = cache.get("conn2", "tab1").into_entry().expect("entry 2");
-    assert_eq!(e1.value[0].query_id, "q1");
-    assert_eq!(e2.value[0].query_id, "q2");
+    let first_entry = cache
+        .get(CONN_PRIMARY, TAB_FIRST)
+        .into_entry()
+        .expect("entry 1");
+    let second_entry = cache
+        .get(CONN_SECONDARY, TAB_FIRST)
+        .into_entry()
+        .expect("entry 2");
+    assert_eq!(query_ids(&first_entry.value), vec!["q1"]);
+    assert_eq!(query_ids(&second_entry.value), vec!["q2"]);
 
-    // Remove one; the other survives.
-    cache.remove("conn1", "tab1");
+    cache.remove(CONN_PRIMARY, TAB_FIRST);
     cache.run_pending_tasks();
-    assert!(!cache.get("conn1", "tab1").is_available());
-    assert!(cache.get("conn2", "tab1").is_available());
+    assert!(!cache.get(CONN_PRIMARY, TAB_FIRST).is_available());
+    assert!(cache.get(CONN_SECONDARY, TAB_FIRST).is_available());
 }
 
 #[test]
 fn session_id_is_uuid_v4() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     let id = cache.session_id();
-    assert_eq!(id.len(), 36); // UUID v4 standard format
-    assert!(uuid::Uuid::parse_str(id).is_ok());
+    let parsed = uuid::Uuid::parse_str(id).expect("session id parses as UUID");
+    assert_eq!(parsed.get_version(), Some(uuid::Version::Random));
+    assert_eq!(id, parsed.hyphenated().to_string());
 }
 
 #[test]
 fn spill_dir_returns_configured_path() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
     let expected = cache_dir.path().to_path_buf();
-    let cache = ResultCache::new_for_test(1800, expected.clone());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, expected.clone());
 
     assert_eq!(cache.spill_dir(), &expected);
 }
@@ -192,22 +222,22 @@ fn spill_dir_returns_configured_path() {
 #[test]
 fn insert_replaces_existing_entry() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q2")],
     );
 
     let entry = cache
-        .get("conn1", "tab1")
+        .get(CONN_PRIMARY, TAB_FIRST)
         .into_entry()
         .expect("should find entry");
-    assert_eq!(entry.value[0].query_id, "q2");
+    assert_eq!(query_ids(&entry.value), vec!["q2"]);
     cache.run_pending_tasks();
     assert_eq!(cache.entry_count(), 1);
 }
@@ -225,26 +255,26 @@ fn versioned_slot(
 #[test]
 fn slot_replacement_keeps_the_old_slot_and_refuses_an_overlapped_earlier_replacement() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
-    let key = sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1");
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
+    let key = sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST);
     cache.insert(key, vec![stub_result("old")]);
 
-    let earlier = cache.begin_slot_replacement("conn1", "tab1");
-    let later = cache.begin_slot_replacement("conn1", "tab1");
+    let earlier = cache.begin_slot_replacement(CONN_PRIMARY, TAB_FIRST);
+    let later = cache.begin_slot_replacement(CONN_PRIMARY, TAB_FIRST);
     assert_ne!(earlier, later);
     let still_cached = cache
-        .get("conn1", "tab1")
+        .get(CONN_PRIMARY, TAB_FIRST)
         .into_entry()
         .expect("old slot kept");
-    assert_eq!(still_cached.value[0].query_id, "old");
+    assert_eq!(query_ids(&still_cached.value), vec!["old"]);
 
     assert!(!cache.insert_if_current(key, versioned_slot(earlier, "earlier")));
     assert!(cache.insert_if_current(key, versioned_slot(later, "later")));
     let replaced = cache
-        .get("conn1", "tab1")
+        .get(CONN_PRIMARY, TAB_FIRST)
         .into_entry()
         .expect("replaced slot");
-    assert_eq!(replaced.value[0].query_id, "later");
+    assert_eq!(query_ids(&replaced.value), vec!["later"]);
 }
 
 #[test]
@@ -255,20 +285,14 @@ fn sysinfo_snapshot_reports_sane_available_memory() {
     let total = snapshot.total_bytes();
     let available = snapshot.available_bytes();
 
-    // A real machine always has some total RAM and some reclaimable RAM.
     assert!(total > 0, "total memory should be reported");
     assert!(available > 0, "available memory should be reported");
-    // Available can never exceed total.
     assert!(
         available <= total,
         "available ({available}) must not exceed total ({total})"
     );
-    // Regression guard: on macOS the previous implementation undercounted
-    // reclaimable (inactive) pages so badly that available looked like a tiny
-    // sliver of total, firing false RAM-pressure on idle machines. Reclaimable
-    // memory should be a meaningful fraction of total (>1%).
     assert!(
-        available > total / 100,
+        available > total / MIN_AVAILABLE_MEMORY_DIVISOR,
         "available ({available}) is implausibly small vs total ({total})"
     );
 }
@@ -276,24 +300,31 @@ fn sysinfo_snapshot_reports_sane_available_memory() {
 #[test]
 fn generation_increments_on_insert() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
-    let g1 = cache.get("conn1", "tab1").into_entry().unwrap().generation;
+    let first_generation = cache
+        .get(CONN_PRIMARY, TAB_FIRST)
+        .into_entry()
+        .unwrap()
+        .generation;
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q2")],
     );
-    let g2 = cache.get("conn1", "tab1").into_entry().unwrap().generation;
+    let second_generation = cache
+        .get(CONN_PRIMARY, TAB_FIRST)
+        .into_entry()
+        .unwrap()
+        .generation;
 
-    assert!(g2 > g1);
+    assert!(second_generation > first_generation);
 }
 
-/// Helper: build a `StoredResult` with the given rows.
 fn stub_result_with_rows(query_id: &str, rows: Vec<Vec<serde_json::Value>>) -> StoredResult {
     StoredResult {
         query_id: query_id.to_string(),
@@ -302,7 +333,6 @@ fn stub_result_with_rows(query_id: &str, rows: Vec<Vec<serde_json::Value>>) -> S
     }
 }
 
-/// Swap the rows of one slot through the slot-level, version-checked modifier.
 struct SlotPosition {
     version: u64,
     index: usize,
@@ -313,17 +343,14 @@ fn swap_rows(
     position: SlotPosition,
     rows: sqllumen_lib::mysql::query_executor::SharedRows,
 ) -> SlotWrite<()> {
-    let SlotPosition {
-        version,
-        index: idx,
-    } = position;
+    let SlotPosition { version, index } = position;
     cache
         .modify_slot_in_place_if_current(
             &sqllumen_lib::mysql::result_cache::SlotWriteTarget {
-                connection_id: "conn1",
-                tab_id: "tab1",
+                connection_id: CONN_PRIMARY,
+                tab_id: TAB_FIRST,
                 expected_invalidation_version: version,
-                index: idx,
+                index,
                 expected_query_id: None,
                 base_view_version: None,
             },
@@ -338,17 +365,18 @@ fn swap_rows(
 #[test]
 fn slot_write_matching_version_swaps_rows_in_place() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
+    let sibling_rows = crate::common::shared_rows(vec![vec![serde_json::json!("sib")]]);
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![
             stub_result_with_rows("q1", vec![vec![serde_json::json!(2)]]),
             stub_result_with_rows("q-sibling", vec![vec![serde_json::json!("sib")]]),
         ],
     );
 
-    let version = cache.current_invalidation_version("conn1", "tab1");
+    let version = cache.current_invalidation_version(CONN_PRIMARY, TAB_FIRST);
     let new_rows =
         crate::common::shared_rows(vec![vec![serde_json::json!(1)], vec![serde_json::json!(2)]]);
 
@@ -359,33 +387,35 @@ fn slot_write_matching_version_swaps_rows_in_place() {
     );
     assert_eq!(outcome, SlotWrite::Applied(()), "matching version applies");
 
-    let entry = cache.get("conn1", "tab1").into_entry().expect("entry");
-    // Target slot rows were swapped.
+    let entry = cache
+        .get(CONN_PRIMARY, TAB_FIRST)
+        .into_entry()
+        .expect("entry");
     assert_eq!(entry.value[0].rows.as_ref(), new_rows.as_ref());
-    // Sibling slot untouched.
     assert_eq!(entry.value[1].query_id, "q-sibling");
-    assert_eq!(entry.value[1].rows.len(), 1);
-    // Version unchanged (no generation bump / invalidation churn).
-    assert_eq!(cache.current_invalidation_version("conn1", "tab1"), version);
+    assert_eq!(entry.value[1].rows.as_ref(), sibling_rows.as_ref());
+    assert_eq!(
+        cache.current_invalidation_version(CONN_PRIMARY, TAB_FIRST),
+        version
+    );
 }
 
 #[test]
 fn slot_write_on_a_stale_version_is_refused_and_keeps_the_new_result() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result_with_rows(
             "q1",
             vec![vec![serde_json::json!(1)]],
         )],
     );
-    let stale_version = cache.current_invalidation_version("conn1", "tab1");
+    let stale_version = cache.current_invalidation_version(CONN_PRIMARY, TAB_FIRST);
 
-    // A re-run lands between the edit's version read and its write-back.
-    cache.remove_with_spill_cleanup("conn1", "tab1");
+    cache.remove_with_spill_cleanup(CONN_PRIMARY, TAB_FIRST);
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result_with_rows(
             "q2",
             vec![vec![serde_json::json!(2)]],
@@ -395,8 +425,8 @@ fn slot_write_on_a_stale_version_is_refused_and_keeps_the_new_result() {
     let mut called = false;
     let outcome = cache.modify_slot_in_place_if_current(
         &sqllumen_lib::mysql::result_cache::SlotWriteTarget {
-            connection_id: "conn1",
-            tab_id: "tab1",
+            connection_id: CONN_PRIMARY,
+            tab_id: TAB_FIRST,
             expected_invalidation_version: stale_version,
             index: 0,
             expected_query_id: None,
@@ -410,29 +440,35 @@ fn slot_write_on_a_stale_version_is_refused_and_keeps_the_new_result() {
     assert_eq!(outcome, Ok(SlotWrite::Invalidated));
     assert!(!called, "closure must not run on a stale version");
 
-    let entry = cache.get("conn1", "tab1").into_entry().unwrap();
-    assert_eq!(entry.value[0].query_id, "q2");
+    let entry = cache.get(CONN_PRIMARY, TAB_FIRST).into_entry().unwrap();
+    assert_eq!(query_ids(&entry.value), vec!["q2"]);
     assert_eq!(&*entry.value[0].rows[0], &[serde_json::json!(2)]);
 }
 
 #[test]
 fn slot_write_closure_error_leaves_cache_unchanged() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result_with_rows(
             "q1",
             vec![vec![serde_json::json!(1)]],
         )],
     );
-    let version = cache.current_invalidation_version("conn1", "tab1");
-    let before =
-        std::sync::Arc::clone(&cache.get("conn1", "tab1").into_entry().unwrap().value[0].rows);
+    let version = cache.current_invalidation_version(CONN_PRIMARY, TAB_FIRST);
+    let before = std::sync::Arc::clone(
+        &cache
+            .get(CONN_PRIMARY, TAB_FIRST)
+            .into_entry()
+            .unwrap()
+            .value[0]
+            .rows,
+    );
 
     let target = sqllumen_lib::mysql::result_cache::SlotWriteTarget {
-        connection_id: "conn1",
-        tab_id: "tab1",
+        connection_id: CONN_PRIMARY,
+        tab_id: TAB_FIRST,
         expected_invalidation_version: version,
         index: 0,
         expected_query_id: None,
@@ -444,14 +480,14 @@ fn slot_write_closure_error_leaves_cache_unchanged() {
     });
     assert_eq!(outcome, Err("closure failed".to_string()));
 
-    let after = cache.get("conn1", "tab1").into_entry().unwrap();
+    let after = cache.get(CONN_PRIMARY, TAB_FIRST).into_entry().unwrap();
     assert!(std::sync::Arc::ptr_eq(&after.value[0].rows, &before));
 }
 
 #[test]
 fn slot_write_missing_entry_or_slot_is_refused() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(DEFAULT_TTL_SECS, cache_dir.path().to_path_buf());
 
     assert_eq!(
         swap_rows(
@@ -467,14 +503,17 @@ fn slot_write_missing_entry_or_slot_is_refused() {
     );
 
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result("q1")],
     );
-    let version = cache.current_invalidation_version("conn1", "tab1");
+    let version = cache.current_invalidation_version(CONN_PRIMARY, TAB_FIRST);
     assert_eq!(
         swap_rows(
             &cache,
-            SlotPosition { version, index: 5 },
+            SlotPosition {
+                version,
+                index: OUT_OF_RANGE_SLOT_INDEX,
+            },
             std::sync::Arc::new(vec![])
         ),
         SlotWrite::Invalidated,
@@ -486,8 +525,8 @@ fn edit_row_in_first_slot(cache: &ResultCache, version: u64, row: usize) -> Slot
     cache
         .modify_slot_in_place_if_current(
             &sqllumen_lib::mysql::result_cache::SlotWriteTarget {
-                connection_id: "conn1",
-                tab_id: "tab1",
+                connection_id: CONN_PRIMARY,
+                tab_id: TAB_FIRST,
                 expected_invalidation_version: version,
                 index: 0,
                 expected_query_id: None,
@@ -509,20 +548,21 @@ fn set_row_to_its_number(slot: &mut StoredResult, row: usize) -> Result<(), Stri
 fn slot_write_concurrent_edits_do_not_lose_updates() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = std::sync::Arc::new(ResultCache::new_for_test(
-        1800,
+        DEFAULT_TTL_SECS,
         cache_dir.path().to_path_buf(),
     ));
-    let row_count = 8;
     cache.insert(
-        sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
+        sqllumen_lib::mysql::result_cache::CacheKey::new(CONN_PRIMARY, TAB_FIRST),
         vec![stub_result_with_rows(
             "q1",
-            (0..row_count).map(|_| vec![serde_json::json!(0)]).collect(),
+            (0..CONCURRENT_ROW_COUNT)
+                .map(|_| vec![serde_json::json!(0)])
+                .collect(),
         )],
     );
-    let version = cache.current_invalidation_version("conn1", "tab1");
+    let version = cache.current_invalidation_version(CONN_PRIMARY, TAB_FIRST);
 
-    let handles: Vec<_> = (0..row_count)
+    let handles: Vec<_> = (0..CONCURRENT_ROW_COUNT)
         .map(|row| {
             let cache = std::sync::Arc::clone(&cache);
             thread::spawn(move || edit_row_in_first_slot(&cache, version, row))
@@ -536,8 +576,9 @@ fn slot_write_concurrent_edits_do_not_lose_updates() {
         );
     }
 
-    let entry = cache.get("conn1", "tab1").into_entry().unwrap();
-    for row in 0..row_count {
-        assert_eq!(entry.value[0].rows[row][0], serde_json::json!(row + 1));
-    }
+    let entry = cache.get(CONN_PRIMARY, TAB_FIRST).into_entry().unwrap();
+    let expected_rows: Vec<_> = (0..CONCURRENT_ROW_COUNT)
+        .map(|row| vec![serde_json::json!(row + 1)].into())
+        .collect();
+    assert_eq!(*entry.value[0].rows, expected_rows);
 }

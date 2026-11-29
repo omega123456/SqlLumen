@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react'
 import { IndexesPanel } from '../../../components/schema-info/IndexesPanel'
 import type { IndexInfo } from '../../../types/schema'
 
+const SAMPLE_CARDINALITY = 45000
+
 function makeIndex(overrides: Partial<IndexInfo> = {}): IndexInfo {
   return {
     name: 'PRIMARY',
@@ -26,8 +28,10 @@ describe('IndexesPanel', () => {
 
     expect(screen.getByTestId('indexes-panel')).toBeInTheDocument()
     const rows = screen.getAllByRole('row')
-    // 1 header + 2 data rows
-    expect(rows).toHaveLength(3)
+    expect(rows.slice(1).map((row) => row.textContent)).toEqual([
+      expect.stringContaining('PRIMARY'),
+      expect.stringContaining('idx_email'),
+    ])
   })
 
   it('shows PRIMARY badge', () => {
@@ -50,15 +54,13 @@ describe('IndexesPanel', () => {
   })
 
   it('formats cardinality with thousands separator', () => {
-    const indexes = [makeIndex({ cardinality: 45000 })]
+    const indexes = [makeIndex({ cardinality: SAMPLE_CARDINALITY })]
 
     render(<IndexesPanel indexes={indexes} />)
 
-    // toLocaleString() for 45000 should produce "45,000" in en-US
     const cell = screen.getByText(/45/)
     expect(cell).toBeInTheDocument()
-    // Verify it's formatted (not just "45000")
-    expect(cell.textContent).toBe(Number(45000).toLocaleString())
+    expect(cell.textContent).toBe(Number(SAMPLE_CARDINALITY).toLocaleString())
   })
 
   it('shows column pills', () => {
@@ -75,8 +77,6 @@ describe('IndexesPanel', () => {
 
     render(<IndexesPanel indexes={indexes} />)
 
-    // Find the dash character
-    const cells = screen.getAllByText('—')
-    expect(cells.length).toBeGreaterThan(0)
+    expect(screen.getAllByText('—').map((cell) => cell.textContent)).toEqual(['—'])
   })
 })

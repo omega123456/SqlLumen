@@ -83,6 +83,9 @@ fn test_utils_builds_never_apply_mica_even_on_windows_11() {
 #[test]
 fn window_theme_errors_name_the_failure() {
     let message = window_theme_error(&tauri::Error::WindowNotFound, Some("dark"));
-    assert!(message.starts_with("Failed to set the window theme: "));
-    assert!(message.len() > "Failed to set the window theme: ".len());
+    let failure_detail = message.strip_prefix("Failed to set the window theme: ");
+    assert!(
+        failure_detail.is_some_and(|detail| !detail.is_empty()),
+        "message names the failure after the prefix: {message}"
+    );
 }

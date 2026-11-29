@@ -1,6 +1,9 @@
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
-use crate::common::mock_session::{MockSession, register_unreachable_session};
+use crate::common::mock_session::{
+    MOCK_HOST, MockSession, REGISTERED_SERVER_VERSION, UNREACHABLE_MYSQL_PORT,
+    register_unreachable_session,
+};
 use sqllumen_lib::mysql::pool::SslSettings;
 
 use sqllumen_lib::commands::session::select_database_impl;
@@ -11,6 +14,15 @@ use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConne
 use sqllumen_lib::state::AppState;
 use std::sync::Mutex;
 use tokio_util::sync::CancellationToken;
+
+const INITIAL_DATABASE: &str = "ecommerce_db";
+const TARGET_DATABASE: &str = "analytics_db";
+const DEFAULT_PROFILE_ID: &str = "profile-1";
+const SUCCESS_PROFILE_ID: &str = "profile-select-success";
+const FAILURE_PROFILE_ID: &str = "profile-select-failure";
+const DUMMY_USERNAME: &str = "dummy";
+const TEST_PASSWORD: &str = "secret";
+const CONNECT_TIMEOUT_SECS: u64 = 10;
 
 static SELECT_DATABASE_HOOK_LOCK: Mutex<()> = Mutex::new(());
 static POOL_FACTORY_LOCK: Mutex<()> = Mutex::new(());
@@ -30,8 +42,8 @@ fn register_connection(state: &AppState, connection_id: &str) {
     register_unreachable_session(
         state,
         MockSession {
-            default_database: Some("ecommerce_db"),
-            profile_id: "profile-1",
+            default_database: Some(INITIAL_DATABASE),
+            profile_id: DEFAULT_PROFILE_ID,
             ..MockSession::new(connection_id)
         },
     );
@@ -45,18 +57,18 @@ fn register_connection_with_password(state: &AppState, connection_id: &str, prof
             session_id: connection_id.to_string(),
             profile_id: profile_id.to_string(),
             status: ConnectionStatus::Connected,
-            server_version: "8.0.0".to_string(),
+            server_version: REGISTERED_SERVER_VERSION.to_string(),
             cancellation_token: CancellationToken::new(),
             connection_params: StoredConnectionParams {
                 profile_id: profile_id.to_string(),
-                host: "127.0.0.1".to_string(),
-                port: 13306,
-                username: "dummy".to_string(),
+                host: MOCK_HOST.to_string(),
+                port: UNREACHABLE_MYSQL_PORT,
+                username: DUMMY_USERNAME.to_string(),
                 has_password: true,
                 keychain_ref: Some(profile_id.to_string()),
-                default_database: Some("ecommerce_db".to_string()),
+                default_database: Some(INITIAL_DATABASE.to_string()),
                 ssl: SslSettings::default(),
-                connect_timeout_secs: 10,
+                connect_timeout_secs: CONNECT_TIMEOUT_SECS,
                 keepalive_interval_secs: 0,
                 session_password: None,
             },
@@ -104,7 +116,7 @@ async fn select_database_updates_registry_default_database() {
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
-            database_name: "analytics_db".to_string(),
+            database_name: TARGET_DATABASE.to_string(),
         },
     )
     .await
@@ -114,7 +126,7 @@ async fn select_database_updates_registry_default_database() {
         .registry
         .get_connection_params(DEFAULT_CONNECTION_ID)
         .expect("connection params should exist");
-    assert_eq!(params.default_database.as_deref(), Some("analytics_db"));
+    assert_eq!(params.default_database.as_deref(), Some(TARGET_DATABASE));
 }
 
 #[tokio::test]
@@ -125,7 +137,7 @@ async fn select_database_rejects_missing_connection() {
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: "missing".to_string(),
-            database_name: "analytics_db".to_string(),
+            database_name: TARGET_DATABASE.to_string(),
         },
     )
     .await
@@ -161,7 +173,7 @@ async fn select_database_hook_errors_do_not_update_registry_default_database() {
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
-            database_name: "analytics_db".to_string(),
+            database_name: TARGET_DATABASE.to_string(),
         },
     )
     .await
@@ -172,7 +184,7 @@ async fn select_database_hook_errors_do_not_update_registry_default_database() {
         .registry
         .get_connection_params(DEFAULT_CONNECTION_ID)
         .expect("connection params should exist");
-    assert_eq!(params.default_database.as_deref(), Some("ecommerce_db"));
+    assert_eq!(params.default_database.as_deref(), Some(INITIAL_DATABASE));
 }
 
 #[tokio::test]
@@ -180,15 +192,15 @@ async fn select_database_reconnects_with_password_and_updates_registry_without_h
     let _guard = common::fake_credentials::isolate_fake_keychain();
     let _pool_guard = install_test_pool_factory(forced_pool_success);
     let state = crate::common::test_app_state();
-    register_connection_with_password(&state, DEFAULT_CONNECTION_ID, "profile-select-success");
-    sqllumen_lib::credentials::store_password("profile-select-success", "secret")
+    register_connection_with_password(&state, DEFAULT_CONNECTION_ID, SUCCESS_PROFILE_ID);
+    sqllumen_lib::credentials::store_password(SUCCESS_PROFILE_ID, TEST_PASSWORD)
         .expect("password should be stored");
 
     select_database_impl(
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
-            database_name: "analytics_db".to_string(),
+            database_name: TARGET_DATABASE.to_string(),
         },
     )
     .await
@@ -198,7 +210,7 @@ async fn select_database_reconnects_with_password_and_updates_registry_without_h
         .registry
         .get_connection_params(DEFAULT_CONNECTION_ID)
         .expect("connection params should exist");
-    assert_eq!(params.default_database.as_deref(), Some("analytics_db"));
+    assert_eq!(params.default_database.as_deref(), Some(TARGET_DATABASE));
 }
 
 #[tokio::test]
@@ -206,40 +218,40 @@ async fn select_database_surfaces_pool_errors_after_password_lookup() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
     let _pool_guard = install_test_pool_factory(forced_pool_error);
     let state = crate::common::test_app_state();
-    register_connection_with_password(&state, DEFAULT_CONNECTION_ID, "profile-select-failure");
-    sqllumen_lib::credentials::store_password("profile-select-failure", "secret")
+    register_connection_with_password(&state, DEFAULT_CONNECTION_ID, FAILURE_PROFILE_ID);
+    sqllumen_lib::credentials::store_password(FAILURE_PROFILE_ID, TEST_PASSWORD)
         .expect("password should be stored");
 
     let err = select_database_impl(
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
-            database_name: "analytics_db".to_string(),
+            database_name: TARGET_DATABASE.to_string(),
         },
     )
     .await
     .expect_err("pool error should surface");
-    assert!(err.contains("Failed to select database 'analytics_db'"));
+    assert!(err.contains(&format!("Failed to select database '{TARGET_DATABASE}'")));
 
     let params = state
         .registry
         .get_connection_params(DEFAULT_CONNECTION_ID)
         .expect("connection params should exist");
-    assert_eq!(params.default_database.as_deref(), Some("ecommerce_db"));
+    assert_eq!(params.default_database.as_deref(), Some(INITIAL_DATABASE));
 }
 
 #[tokio::test]
 async fn select_database_errors_when_password_lookup_fails() {
     let _guard = common::fake_credentials::isolate_fake_keychain();
     let state = crate::common::test_app_state();
-    register_connection_with_password(&state, DEFAULT_CONNECTION_ID, "profile-select-failure");
+    register_connection_with_password(&state, DEFAULT_CONNECTION_ID, FAILURE_PROFILE_ID);
     common::fake_credentials::queue_fake_credential_error("missing secret");
 
     let err = select_database_impl(
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
-            database_name: "analytics_db".to_string(),
+            database_name: TARGET_DATABASE.to_string(),
         },
     )
     .await
@@ -250,7 +262,7 @@ async fn select_database_errors_when_password_lookup_fails() {
         .registry
         .get_connection_params(DEFAULT_CONNECTION_ID)
         .expect("connection params should exist");
-    assert_eq!(params.default_database.as_deref(), Some("ecommerce_db"));
+    assert_eq!(params.default_database.as_deref(), Some(INITIAL_DATABASE));
 }
 
 fn install_test_hook() -> HookGuard {
@@ -315,6 +327,14 @@ mod pool_swap {
             .expect("the held checkout still runs queries");
     }
 
+    fn has_init_db_query(server: &MockMySqlServer, database: &str) -> bool {
+        let expected_sql = format!("USE {database}");
+        server
+            .recorded_queries()
+            .iter()
+            .any(|query| query.kind == MockQueryKind::InitDb && query.sql == expected_sql)
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn select_database_swaps_in_a_new_pool_while_an_old_checkout_keeps_working() {
         set_test_pool_factory(None);
@@ -325,19 +345,15 @@ mod pool_swap {
             &state,
             &sqllumen_lib::commands::session::SelectDatabaseRequest {
                 connection_id: SWAP_CONNECTION_ID.to_string(),
-                database_name: "analytics_db".to_string(),
+                database_name: TARGET_DATABASE.to_string(),
             },
         )
         .await
         .expect("select database succeeds");
 
         run_probe(&mut old_checkout).await;
-        let new_pool_connected_with_database = server
-            .recorded_queries()
-            .iter()
-            .any(|query| query.kind == MockQueryKind::InitDb && query.sql == "USE analytics_db");
         assert!(
-            new_pool_connected_with_database,
+            has_init_db_query(&server, TARGET_DATABASE),
             "{:?}",
             server.recorded_queries()
         );
@@ -345,7 +361,7 @@ mod pool_swap {
             .registry
             .get_connection_params(SWAP_CONNECTION_ID)
             .expect("connection params");
-        assert_eq!(params.default_database.as_deref(), Some("analytics_db"));
+        assert_eq!(params.default_database.as_deref(), Some(TARGET_DATABASE));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

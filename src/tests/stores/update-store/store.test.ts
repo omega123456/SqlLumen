@@ -10,33 +10,40 @@ import {
 } from '../../helpers/tauri-window-test-utils'
 import { useSettingsStore } from '../../../stores/settings-store'
 import { useUpdateStore } from '../../../stores/update-store'
+import {
+  COMPLETE_DOWNLOAD_PERCENT,
+  FULL_PROGRESS_CHUNKS,
+  MACOS_PROGRESS_CHUNKS,
+  MOCK_UPDATE_RID,
+  PARTIAL_DOWNLOAD_PERCENT,
+  PARTIAL_PROGRESS_CHUNKS,
+  makeAvailableUpdateMetadata,
+} from './store.fixtures'
+
+const UPDATER_CHECK_COMMAND = 'plugin:updater|check'
+const UPDATER_DOWNLOAD_COMMAND = 'plugin:updater|download_and_install'
+const PROCESS_RESTART_COMMAND = 'plugin:process|restart'
+const CHECK_INTERVAL_SETTING_KEY = 'updates.checkInterval'
+const UP_TO_DATE_BEFORE_EXPIRY_MS = 4_999
+const UP_TO_DATE_DURATION_MS = 5_000
+const ONE_HOUR_MS = 3_600_000
+const TWO_HOURS_MS = 7_200_000
 
 type MockProgressEvent =
   | { event: 'Started'; data?: { contentLength?: number } }
   | { event: 'Progress'; data: { chunkLength: number } }
   | { event: 'Finished' }
 
-function makeAvailableUpdateMetadata(version = '2.0.0') {
-  return {
-    rid: 101,
-    version: version,
-    currentVersion: '1.0.0',
-    date: '2026-05-17T12:00:00.000Z',
-    body: `Release ${version}`,
-    rawJson: null,
-  }
-}
-
 function overrideAvailableUpdate(
   version = '2.0.0',
-  progressChunks: number[] = [100],
+  progressChunks: number[] = FULL_PROGRESS_CHUNKS,
   options?: { downloadError?: string; emitFinished?: boolean }
 ): void {
-  ipc.override('plugin:updater|check', () => makeAvailableUpdateMetadata(version))
-  ipc.override('plugin:updater|download_and_install', (args) => {
+  ipc.override(UPDATER_CHECK_COMMAND, () => makeAvailableUpdateMetadata(version))
+  ipc.override(UPDATER_DOWNLOAD_COMMAND, (args) => {
     const onEvent = args?.onEvent as { onmessage?: (event: MockProgressEvent) => void } | undefined
 
-    onEvent?.onmessage?.({ event: 'Started', data: { contentLength: 100 } })
+    onEvent?.onmessage?.({ event: 'Started', data: { contentLength: COMPLETE_DOWNLOAD_PERCENT } })
     for (const chunkLength of progressChunks) {
       onEvent?.onmessage?.({ event: 'Progress', data: { chunkLength } })
     }
@@ -63,7 +70,7 @@ function setReadyToFinishState(version: string, platform: 'macos' | 'windows' | 
       ? `Quit and reopen SqlLumen to finish installing version ${version}.`
       : `Restart SqlLumen to finish installing version ${version}.`,
     availableVersion: version,
-    downloadProgress: 100,
+    downloadProgress: COMPLETE_DOWNLOAD_PERCENT,
     errorMessage: null,
     updateObject: null,
   })
@@ -103,7 +110,7 @@ describe('useUpdateStore', () => {
 
     await useUpdateStore.getState().checkForUpdate(true)
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(1)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}])
     expect(useUpdateStore.getState()).toMatchObject({
       status: 'available',
       availableVersion: '2.0.0',
@@ -113,7 +120,7 @@ describe('useUpdateStore', () => {
   })
 
   it('manual check errors set error state and message', async () => {
-    ipc.override('plugin:updater|check', () => {
+    ipc.override(UPDATER_CHECK_COMMAND, () => {
       throw new Error('manual failure')
     })
 
@@ -130,12 +137,12 @@ describe('useUpdateStore', () => {
   })
 
   it('manual check with no update shows up-to-date then returns to idle after 5 seconds', async () => {
-    ipc.override('plugin:updater|check', () => null)
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     await useUpdateStore.getState().checkForUpdate(true)
     expect(useUpdateStore.getState().status).toBe('up-to-date')
 
-    await vi.advanceTimersByTimeAsync(4_999)
+    await vi.advanceTimersByTimeAsync(UP_TO_DATE_BEFORE_EXPIRY_MS)
     expect(useUpdateStore.getState().status).toBe('up-to-date')
 
     await vi.advanceTimersByTimeAsync(1)
@@ -143,7 +150,7 @@ describe('useUpdateStore', () => {
   })
 
   it('automatic check with no update returns to idle directly', async () => {
-    ipc.override('plugin:updater|check', () => null)
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     await useUpdateStore.getState().checkForUpdate(false)
 
@@ -156,7 +163,7 @@ describe('useUpdateStore', () => {
 
   it('check from error state resets to checking and proceeds', async () => {
     useUpdateStore.setState({ status: 'error', errorMessage: 'previous failure' })
-    ipc.override('plugin:updater|check', () => null)
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     const pending = useUpdateStore.getState().checkForUpdate(true)
     expect(useUpdateStore.getState()).toMatchObject({ status: 'checking', errorMessage: null })
@@ -169,7 +176,7 @@ describe('useUpdateStore', () => {
     let resolveCheck:
       ((value: ReturnType<typeof makeAvailableUpdateMetadata> | null) => void) | undefined
     ipc.override(
-      'plugin:updater|check',
+      UPDATER_CHECK_COMMAND,
       () =>
         new Promise<ReturnType<typeof makeAvailableUpdateMetadata> | null>((resolve) => {
           resolveCheck = resolve
@@ -179,7 +186,7 @@ describe('useUpdateStore', () => {
     const firstCheck = useUpdateStore.getState().checkForUpdate(true)
     const secondCheck = useUpdateStore.getState().checkForUpdate(true)
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(1)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}])
 
     resolveCheck?.(null)
     await firstCheck
@@ -191,11 +198,11 @@ describe('useUpdateStore', () => {
 
     await useUpdateStore.getState().checkForUpdate(true)
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(0)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([])
   })
 
   it('cancels pending up-to-date timeout when a new check starts', async () => {
-    ipc.override('plugin:updater|check', () => null)
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     await useUpdateStore.getState().checkForUpdate(true)
     expect(useUpdateStore.getState().status).toBe('up-to-date')
@@ -203,26 +210,28 @@ describe('useUpdateStore', () => {
     overrideAvailableUpdate('3.1.0')
 
     await useUpdateStore.getState().checkForUpdate(true)
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(UP_TO_DATE_DURATION_MS)
 
     expect(useUpdateStore.getState().status).toBe('available')
     expect(useUpdateStore.getState().availableVersion).toBe('3.1.0')
   })
 
   it('downloadAndInstall tracks progress and relaunches after finish on macOS', async () => {
-    overrideAvailableUpdate('4.0.0', [25, 25, 50])
+    overrideAvailableUpdate('4.0.0', MACOS_PROGRESS_CHUNKS)
     await useUpdateStore.getState().checkForUpdate(true)
 
     await useUpdateStore.getState().downloadAndInstall()
 
-    expect(ipc.calls('plugin:updater|download_and_install')).toHaveLength(1)
+    expect(ipc.calls(UPDATER_DOWNLOAD_COMMAND)).toEqual([
+      expect.objectContaining({ rid: MOCK_UPDATE_RID }),
+    ])
     expect(useUpdateStore.getState()).toMatchObject({
       status: 'installing',
-      downloadProgress: 100,
+      downloadProgress: COMPLETE_DOWNLOAD_PERCENT,
       errorMessage: null,
       updateObject: null,
     })
-    expect(ipc.calls('plugin:process|restart')).toHaveLength(1)
+    expect(ipc.calls(PROCESS_RESTART_COMMAND)).toEqual([{}])
   })
 
   it.each([
@@ -257,11 +266,11 @@ describe('useUpdateStore', () => {
         readyToFinishCta: readyToFinishCta,
         readyToFinishMessage: readyToFinishMessage,
         availableVersion: version,
-        downloadProgress: 100,
+        downloadProgress: COMPLETE_DOWNLOAD_PERCENT,
         errorMessage: null,
         updateObject: null,
       })
-      expect(ipc.calls('plugin:process|restart')).toHaveLength(0)
+      expect(ipc.calls(PROCESS_RESTART_COMMAND)).toEqual([])
     }
   )
 
@@ -271,7 +280,7 @@ describe('useUpdateStore', () => {
 
     await useUpdateStore.getState().restartApp()
 
-    expect(ipc.calls('plugin:process|restart')).toHaveLength(1)
+    expect(ipc.calls(PROCESS_RESTART_COMMAND)).toEqual([{}])
   })
 
   it('restartApp does not relaunch on Linux from ready-to-finish', async () => {
@@ -280,17 +289,17 @@ describe('useUpdateStore', () => {
 
     await useUpdateStore.getState().restartApp()
 
-    expect(ipc.calls('plugin:process|restart')).toHaveLength(0)
+    expect(ipc.calls(PROCESS_RESTART_COMMAND)).toEqual([])
     expect(useUpdateStore.getState()).toMatchObject({
       status: 'ready-to-finish',
       availableVersion: '4.1.0',
-      downloadProgress: 100,
+      downloadProgress: COMPLETE_DOWNLOAD_PERCENT,
     })
   })
 
   it('restartApp keeps ready-to-finish state when relaunch fails', async () => {
     setMockPlatform('windows')
-    ipc.override('plugin:process|restart', () => {
+    ipc.override(PROCESS_RESTART_COMMAND, () => {
       throw new Error('restart failed')
     })
     setReadyToFinishState('4.0.0', 'windows')
@@ -304,13 +313,13 @@ describe('useUpdateStore', () => {
     expect(useUpdateStore.getState()).toMatchObject({
       status: 'ready-to-finish',
       availableVersion: '4.0.0',
-      downloadProgress: 100,
+      downloadProgress: COMPLETE_DOWNLOAD_PERCENT,
       errorMessage: 'restart failed',
     })
   })
 
   it('downloadAndInstall stores error state on failure', async () => {
-    overrideAvailableUpdate('4.0.0', [40], {
+    overrideAvailableUpdate('4.0.0', PARTIAL_PROGRESS_CHUNKS, {
       downloadError: 'download failed',
       emitFinished: false,
     })
@@ -320,43 +329,43 @@ describe('useUpdateStore', () => {
 
     expect(useUpdateStore.getState()).toMatchObject({
       status: 'error',
-      downloadProgress: 40,
+      downloadProgress: PARTIAL_DOWNLOAD_PERCENT,
       errorMessage: 'download failed',
     })
     expect(ipc.payloads('log_frontend')).toContainEqual({
       level: 'error',
       message: '[update-store] Install failed: download failed',
     })
-    expect(ipc.calls('plugin:process|restart')).toHaveLength(0)
+    expect(ipc.calls(PROCESS_RESTART_COMMAND)).toEqual([])
   })
 
   it('allows re-checks when update is already available to catch newer versions', async () => {
     useUpdateStore.setState({ status: 'available', availableVersion: '1.2.3' })
-    ipc.override('plugin:updater|check', () => makeAvailableUpdateMetadata('1.2.4'))
+    ipc.override(UPDATER_CHECK_COMMAND, () => makeAvailableUpdateMetadata('1.2.4'))
 
     await useUpdateStore.getState().checkForUpdate(false)
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(1)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}])
     expect(useUpdateStore.getState().availableVersion).toBe('1.2.4')
   })
 
   it('keeps cached update when re-check from available returns null', async () => {
     useUpdateStore.setState({ status: 'available', availableVersion: '1.2.3' })
-    ipc.override('plugin:updater|check', () => null)
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     await useUpdateStore.getState().checkForUpdate(false)
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(1)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}])
     expect(useUpdateStore.getState().status).toBe('available')
     expect(useUpdateStore.getState().availableVersion).toBe('1.2.3')
   })
 
   it('does not create interval if periodic check was stopped during initial await', async () => {
-    useSettingsStore.setState({ settings: { 'updates.checkInterval': '1h' } })
+    useSettingsStore.setState({ settings: { [CHECK_INTERVAL_SETTING_KEY]: '1h' } })
 
     let resolveCheck: (() => void) | undefined
     ipc.override(
-      'plugin:updater|check',
+      UPDATER_CHECK_COMMAND,
       () =>
         new Promise<null>((resolve) => {
           resolveCheck = () => resolve(null)
@@ -368,65 +377,65 @@ describe('useUpdateStore', () => {
     resolveCheck?.()
     await startPromise
 
-    await vi.advanceTimersByTimeAsync(3_600_000)
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}])
   })
 
   it('startPeriodicCheck with 1h interval runs immediately and again after interval', async () => {
-    useSettingsStore.setState({ settings: { 'updates.checkInterval': '1h' } })
-    ipc.override('plugin:updater|check', () => null)
+    useSettingsStore.setState({ settings: { [CHECK_INTERVAL_SETTING_KEY]: '1h' } })
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     await useUpdateStore.getState().startPeriodicCheck()
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(1)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}])
 
-    await vi.advanceTimersByTimeAsync(3_600_000)
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}, {}])
   })
 
   it('startPeriodicCheck with off does not schedule or run immediate checks', async () => {
-    useSettingsStore.setState({ settings: { 'updates.checkInterval': 'off' } })
+    useSettingsStore.setState({ settings: { [CHECK_INTERVAL_SETTING_KEY]: 'off' } })
 
     await useUpdateStore.getState().startPeriodicCheck()
-    await vi.advanceTimersByTimeAsync(7_200_000)
+    await vi.advanceTimersByTimeAsync(TWO_HOURS_MS)
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(0)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([])
   })
 
   it('startPeriodicCheck is idempotent when called twice', async () => {
-    useSettingsStore.setState({ settings: { 'updates.checkInterval': '1h' } })
-    ipc.override('plugin:updater|check', () => null)
+    useSettingsStore.setState({ settings: { [CHECK_INTERVAL_SETTING_KEY]: '1h' } })
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     await useUpdateStore.getState().startPeriodicCheck()
     await useUpdateStore.getState().startPeriodicCheck()
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(2)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}, {}])
 
-    await vi.advanceTimersByTimeAsync(3_600_000)
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}, {}, {}])
   })
 
   it('stopPeriodicCheck clears the periodic timer', async () => {
-    useSettingsStore.setState({ settings: { 'updates.checkInterval': '1h' } })
-    ipc.override('plugin:updater|check', () => null)
+    useSettingsStore.setState({ settings: { [CHECK_INTERVAL_SETTING_KEY]: '1h' } })
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     await useUpdateStore.getState().startPeriodicCheck()
     useUpdateStore.getState().stopPeriodicCheck()
-    await vi.advanceTimersByTimeAsync(3_600_000)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(1)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}])
   })
 
   it('restartPeriodicCheck recreates the periodic timer', async () => {
-    useSettingsStore.setState({ settings: { 'updates.checkInterval': '1h' } })
-    ipc.override('plugin:updater|check', () => null)
+    useSettingsStore.setState({ settings: { [CHECK_INTERVAL_SETTING_KEY]: '1h' } })
+    ipc.override(UPDATER_CHECK_COMMAND, () => null)
 
     await useUpdateStore.getState().startPeriodicCheck()
     await useUpdateStore.getState().restartPeriodicCheck()
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(2)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}, {}])
 
-    await vi.advanceTimersByTimeAsync(3_600_000)
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([{}, {}, {}])
   })
 
   it('all actions are no-ops when Tauri APIs are unavailable', async () => {
@@ -438,10 +447,10 @@ describe('useUpdateStore', () => {
     await useUpdateStore.getState().startPeriodicCheck()
     await useUpdateStore.getState().restartPeriodicCheck()
     useUpdateStore.getState().stopPeriodicCheck()
-    await vi.advanceTimersByTimeAsync(3_600_000)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(ipc.calls('plugin:updater|check')).toHaveLength(0)
-    expect(ipc.calls('plugin:process|restart')).toHaveLength(0)
+    expect(ipc.calls(UPDATER_CHECK_COMMAND)).toEqual([])
+    expect(ipc.calls(PROCESS_RESTART_COMMAND)).toEqual([])
     expect(useUpdateStore.getState()).toMatchObject({
       status: 'idle',
       availableVersion: null,
@@ -489,7 +498,7 @@ describe('useUpdateStore', () => {
   )
 
   it('automatic check errors are logged and keep status idle', async () => {
-    ipc.override('plugin:updater|check', () => {
+    ipc.override(UPDATER_CHECK_COMMAND, () => {
       throw new Error('network down')
     })
 

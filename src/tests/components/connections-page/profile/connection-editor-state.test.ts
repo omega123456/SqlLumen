@@ -20,6 +20,11 @@ import { useSettingsStore } from '../../../../stores/settings-store'
 import type { ConnectionFormData } from '../../../../types/connection'
 import { makeSavedConnection } from '../../../helpers/connection-test-utils'
 import { resetSettingsStore } from '../../../helpers/settings-test-utils'
+import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+
+const CONFIGURED_TIMEOUT_SECS = 25
+const DEFAULT_KEEPALIVE_SECS = 60
+const DEFAULT_MYSQL_PORT = 3306
 
 function validFormData(overrides: Partial<ConnectionFormData> = {}): ConnectionFormData {
   return {
@@ -45,9 +50,9 @@ describe('getDefaultFormData', () => {
       settings: { 'connection.defaultTimeout': '25', 'connection.defaultKeepalive': 'bogus' },
     })
     const formData = getDefaultFormData()
-    expect(formData.connectTimeoutSecs).toBe(25)
-    expect(formData.keepaliveIntervalSecs).toBe(60)
-    expect(formData.port).toBe(3306)
+    expect(formData.connectTimeoutSecs).toBe(CONFIGURED_TIMEOUT_SECS)
+    expect(formData.keepaliveIntervalSecs).toBe(DEFAULT_KEEPALIVE_SECS)
+    expect(formData.port).toBe(DEFAULT_MYSQL_PORT)
     expect(formData.sslMode).toBe('preferred')
   })
 })
@@ -113,7 +118,7 @@ describe('resolveCurrentConnectionId', () => {
     expect(resolveCurrentConnectionId(editorWith({ savedId: 'saved' }), editingConnection)).toBe(
       'saved'
     )
-    expect(resolveCurrentConnectionId(editorWith({}), editingConnection)).toBe('conn-1')
+    expect(resolveCurrentConnectionId(editorWith({}), editingConnection)).toBe(TEST_CONNECTION_ID)
     expect(resolveCurrentConnectionId(editorWith({}), undefined)).toBeNull()
   })
 })
@@ -123,7 +128,7 @@ describe('editorStateFor', () => {
     const editor = editorStateFor(makeSavedConnection(), undefined)
     expect(editor.formData.host).toBe('127.0.0.1')
     expect(editor.formData.password).toBe('')
-    expect(editor.savedId).toBe('conn-1')
+    expect(editor.savedId).toBe(TEST_CONNECTION_ID)
     expect(editor.hasSavedPassword).toBe(true)
 
     const seed = { data: validFormData({ host: 'seeded' }), sourceHadPassword: true }

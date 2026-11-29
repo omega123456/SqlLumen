@@ -15,7 +15,15 @@ import {
   resetConnectionStore,
 } from '../../helpers/connection-test-utils'
 import { ID_INT_COLUMNS } from '../../helpers/query-test-utils'
-import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+
+const AI_ENABLED_SETTING_KEY = 'ai.enabled'
+const DIALOG_SAVE_COMMAND = 'plugin:dialog|save'
+const DIALOG_OPEN_COMMAND = 'plugin:dialog|open'
+const TEMP_SQL_FILE_PATH = '/tmp/query.sql'
+const SINGLE_QUERY_EXECUTION_MS = 10
+const MULTI_QUERY_EXECUTION_MS = 5
+const SECOND_STATEMENT_VALUE = 2
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
@@ -23,14 +31,14 @@ beforeEach(() => {
   resetConnectionStore()
   useAiStore.setState({ tabs: {} })
   useSettingsStore.setState({
-    settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
+    settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
   })
 
   ipc.override('execute_query', () => ({
     queryId: 'q1',
     columns: ID_INT_COLUMNS,
     totalRows: 1,
-    executionTimeMs: 10,
+    executionTimeMs: SINGLE_QUERY_EXECUTION_MS,
     affectedRows: 0,
     rows: [[1]],
     autoLimitApplied: false,
@@ -42,7 +50,7 @@ beforeEach(() => {
         sourceSql: 'SELECT 1',
         columns: ID_INT_COLUMNS,
         totalRows: 1,
-        executionTimeMs: 5,
+        executionTimeMs: MULTI_QUERY_EXECUTION_MS,
         affectedRows: 0,
         rows: [[1]],
         autoLimitApplied: false,
@@ -54,9 +62,9 @@ beforeEach(() => {
         sourceSql: 'SELECT 2',
         columns: ID_INT_COLUMNS,
         totalRows: 1,
-        executionTimeMs: 5,
+        executionTimeMs: MULTI_QUERY_EXECUTION_MS,
         affectedRows: 0,
-        rows: [[2]],
+        rows: [[SECOND_STATEMENT_VALUE]],
         autoLimitApplied: false,
         error: null,
         reExecutable: true,
@@ -70,9 +78,9 @@ beforeEach(() => {
 describe('EditorToolbar', () => {
   function renderToolbar(content = '') {
     if (content) {
-      useQueryStore.getState().setContent('tab-1', content)
+      useQueryStore.getState().setContent(TEST_TAB_ID, content)
     }
-    return render(<EditorToolbar connectionId="conn-1" tabId="tab-1" />)
+    return render(<EditorToolbar connectionId={TEST_CONNECTION_ID} tabId={TEST_TAB_ID} />)
   }
 
   it('renders all toolbar buttons', () => {
@@ -89,9 +97,9 @@ describe('EditorToolbar', () => {
 
   it('import SQL button is enabled for non-read-only connections', () => {
     renderToolbar()
-    const importBtn = screen.getByTestId('toolbar-import-sql')
-    expect(importBtn).toBeInTheDocument()
-    expect(importBtn).not.toBeDisabled()
+    const importButton = screen.getByTestId('toolbar-import-sql')
+    expect(importButton).toBeInTheDocument()
+    expect(importButton).not.toBeDisabled()
   })
 
   it('import SQL button is disabled for read-only connections', () => {
@@ -104,9 +112,9 @@ describe('EditorToolbar', () => {
       },
     })
     renderToolbar()
-    const importBtn = screen.getByTestId('toolbar-import-sql')
-    expect(importBtn).toBeInTheDocument()
-    expect(importBtn).toBeDisabled()
+    const importButton = screen.getByTestId('toolbar-import-sql')
+    expect(importButton).toBeInTheDocument()
+    expect(importButton).toBeDisabled()
   })
 
   it('execute-all button is disabled when no content', () => {
@@ -122,7 +130,7 @@ describe('EditorToolbar', () => {
   it('format button reformats SQL content', () => {
     renderToolbar('select id,name from users where id=1')
     fireEvent.click(screen.getByTestId('toolbar-format'))
-    const content = useQueryStore.getState().tabs['tab-1']?.content ?? ''
+    const content = useQueryStore.getState().tabs[TEST_TAB_ID]?.content ?? ''
     // sql-formatter should capitalize keywords
     expect(content.toLowerCase()).toContain('select')
   })
@@ -131,7 +139,7 @@ describe('EditorToolbar', () => {
     renderToolbar('')
     fireEvent.click(screen.getByTestId('toolbar-format'))
     // Should not throw, content stays empty
-    const content = useQueryStore.getState().tabs['tab-1']?.content ?? ''
+    const content = useQueryStore.getState().tabs[TEST_TAB_ID]?.content ?? ''
     expect(content).toBe('')
   })
 
@@ -141,7 +149,7 @@ describe('EditorToolbar', () => {
       fireEvent.click(screen.getByTestId('toolbar-execute-all'))
     })
     // After execution, query store should have result status
-    const tabState = useQueryStore.getState().tabs['tab-1']
+    const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tabState?.tabStatus).toBe('success')
   })
 
@@ -153,16 +161,21 @@ describe('EditorToolbar', () => {
     expect(screen.getByRole('menuitem', { name: 'Copy last run file path' })).toBeDisabled()
     await user.click(screen.getByRole('menuitem', { name: /Execute all and copy result path/ }))
 
-    await waitFor(() => expect(ipc.calls('execute_multi_query')).toHaveLength(1))
-    expect(ipc.payloads('start_run_export')[0]).toMatchObject({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
-      statements: ['SELECT 1', 'SELECT 2'],
-    })
-    expect(ipc.payloads('execute_multi_query')[0]).toMatchObject({
-      statements: ['SELECT 1', 'SELECT 2'],
-      runExport: { runId: 'run-1' },
-    })
+    await waitFor(() =>
+      expect(ipc.payloads('execute_multi_query')).toEqual([
+        expect.objectContaining({
+          statements: ['SELECT 1', 'SELECT 2'],
+          runExport: expect.objectContaining({ runId: 'run-1' }),
+        }),
+      ])
+    )
+    expect(ipc.payloads('start_run_export')).toEqual([
+      expect.objectContaining({
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
+        statements: ['SELECT 1', 'SELECT 2'],
+      }),
+    ])
     await waitFor(() => expectToast('success', 'Run started, path copied'))
 
     await user.click(screen.getByRole('button', { name: 'More run options' }))
@@ -174,7 +187,7 @@ describe('EditorToolbar', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-execute-all'))
     })
-    const tabState = useQueryStore.getState().tabs['tab-1']
+    const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tabState?.tabStatus).toBe('success')
   })
 
@@ -185,7 +198,7 @@ describe('EditorToolbar', () => {
       fireEvent.click(screen.getByTestId('toolbar-execute-all'))
     })
     // Tab state should not have been created (no execute happened)
-    const tabState = useQueryStore.getState().tabs['tab-1']
+    const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tabState).toBeUndefined()
   })
 
@@ -194,65 +207,73 @@ describe('EditorToolbar', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-execute-all'))
     })
-    const tabState = useQueryStore.getState().tabs['tab-1']
+    const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tabState).toBeUndefined()
   })
 
   it('save button opens dialog (no-op on cancel)', async () => {
-    // Default fixture returns null (cancelled) for plugin:dialog|save
     renderToolbar('SELECT 1')
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-save'))
     })
     await vi.waitFor(() => {
-      expect(ipc.calls('plugin:dialog|save').length).toBeGreaterThan(0)
+      expect(ipc.calls(DIALOG_SAVE_COMMAND)).toEqual([
+        expect.objectContaining({ options: expect.objectContaining({ defaultPath: 'query.sql' }) }),
+      ])
     })
   })
 
   it('save button writes file when path selected', async () => {
-    ipc.override('plugin:dialog|save', () => '/tmp/query.sql')
+    ipc.override(DIALOG_SAVE_COMMAND, () => TEMP_SQL_FILE_PATH)
 
     renderToolbar('SELECT 1')
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-save'))
     })
     await vi.waitFor(() => {
-      expect(ipc.calls('plugin:dialog|save').length).toBeGreaterThan(0)
+      expect(ipc.calls(DIALOG_SAVE_COMMAND)).toEqual([
+        expect.objectContaining({ options: expect.objectContaining({ defaultPath: 'query.sql' }) }),
+      ])
     })
-    // File path should be set on the tab
-    const tabState = useQueryStore.getState().tabs['tab-1']
-    expect(tabState?.filePath).toBe('/tmp/query.sql')
+    const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
+    expect(tabState?.filePath).toBe(TEMP_SQL_FILE_PATH)
   })
 
   it('open button opens dialog (no-op on cancel)', async () => {
-    // Default fixture returns null (cancelled) for plugin:dialog|open
     renderToolbar()
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-open'))
     })
     await vi.waitFor(() => {
-      expect(ipc.calls('plugin:dialog|open').length).toBeGreaterThan(0)
+      expect(ipc.calls(DIALOG_OPEN_COMMAND)).toEqual([
+        expect.objectContaining({ options: expect.objectContaining({ multiple: false }) }),
+      ])
     })
   })
 
   it('open button reads file and creates new tab when path selected', async () => {
-    ipc.override('plugin:dialog|open', () => '/tmp/query.sql')
+    ipc.override(DIALOG_OPEN_COMMAND, () => TEMP_SQL_FILE_PATH)
 
     renderToolbar()
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-open'))
     })
     await vi.waitFor(() => {
-      expect(ipc.calls('plugin:dialog|open').length).toBeGreaterThan(0)
+      expect(ipc.calls(DIALOG_OPEN_COMMAND)).toEqual([
+        expect.objectContaining({ options: expect.objectContaining({ multiple: false }) }),
+      ])
     })
-    // A new query tab should have been created
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    expect(tabs).toBeDefined()
-    expect(tabs.length).toBeGreaterThan(0)
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
+    expect(tabs).toEqual([
+      expect.objectContaining({
+        type: 'query-editor',
+        label: 'query.sql',
+        connectionId: TEST_CONNECTION_ID,
+      }),
+    ])
   })
 
   it('execute all stops on error', async () => {
-    // execute_multi_query is the IPC command used by "execute all"
     ipc.override('execute_multi_query', () => {
       throw new Error('Query failed')
     })
@@ -261,7 +282,7 @@ describe('EditorToolbar', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-execute-all'))
     })
-    const tabState = useQueryStore.getState().tabs['tab-1']
+    const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tabState?.tabStatus).toBe('error')
   })
 
@@ -272,7 +293,7 @@ describe('EditorToolbar', () => {
 
   it('does not show AI toggle on the toolbar when ai.enabled is true', () => {
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
     })
     renderToolbar()
     expect(screen.queryByTestId('toolbar-ai-toggle')).not.toBeInTheDocument()

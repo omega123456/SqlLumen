@@ -6,6 +6,17 @@ import {
 } from '../../stores/command-palette-recents-store'
 import { SETTINGS_DEFAULTS } from '../../stores/settings-store'
 
+const PROFILE_ONE_ID = 'profile-1'
+const PROFILE_TWO_ID = 'profile-2'
+const RECENTS_SETTING_KEY = 'commandPalette.recents'
+const EXTRA_RECENT_COUNT = 2
+const MINUTE_PAD_WIDTH = 2
+const BASE_TIMESTAMP = '2026-06-06T12:00:00.000Z'
+
+function minuteTimestamp(minuteOffset: number): string {
+  return `2026-06-06T12:${String(minuteOffset).padStart(MINUTE_PAD_WIDTH, '0')}:00.000Z`
+}
+
 const mockGetSetting = vi.fn<(key: string) => string | null>(() => null)
 const mockSetSetting = vi.fn<(key: string, value: string) => Promise<void>>(() => Promise.resolve())
 const mockLogFrontend = vi.fn<(level: string, message: string) => void>(() => undefined)
@@ -38,18 +49,18 @@ describe('useCommandPaletteRecentsStore', () => {
   })
 
   it('adds a default for commandPalette.recents without exposing it via settings sections', () => {
-    expect(SETTINGS_DEFAULTS['commandPalette.recents']).toBe('{}')
+    expect(SETTINGS_DEFAULTS[RECENTS_SETTING_KEY]).toBe('{}')
   })
 
   it('loads persisted recents from settings', async () => {
     mockGetSetting.mockReturnValue(
       JSON.stringify({
-        'profile-1': [
+        [PROFILE_ONE_ID]: [
           {
             database: 'analytics',
             objectType: 'table',
             name: 'users',
-            lastUsedAt: '2026-06-06T12:00:00.000Z',
+            lastUsedAt: BASE_TIMESTAMP,
           },
         ],
       })
@@ -58,12 +69,12 @@ describe('useCommandPaletteRecentsStore', () => {
     await useCommandPaletteRecentsStore.getState().initializeFromBackend()
 
     expect(useCommandPaletteRecentsStore.getState().isInitialized).toBe(true)
-    expect(useCommandPaletteRecentsStore.getState().getRecents('profile-1')).toEqual([
+    expect(useCommandPaletteRecentsStore.getState().getRecents(PROFILE_ONE_ID)).toEqual([
       {
         database: 'analytics',
         objectType: 'table',
         name: 'users',
-        lastUsedAt: '2026-06-06T12:00:00.000Z',
+        lastUsedAt: BASE_TIMESTAMP,
       },
     ])
   })
@@ -74,7 +85,7 @@ describe('useCommandPaletteRecentsStore', () => {
     await useCommandPaletteRecentsStore.getState().initializeFromBackend()
 
     expect(useCommandPaletteRecentsStore.getState().isInitialized).toBe(true)
-    expect(useCommandPaletteRecentsStore.getState().getRecents('profile-1')).toEqual([])
+    expect(useCommandPaletteRecentsStore.getState().getRecents(PROFILE_ONE_ID)).toEqual([])
     expect(mockLogFrontend).toHaveBeenCalledWith(
       'error',
       expect.stringContaining('[command-palette-recents-store] Failed to parse recents:')
@@ -83,42 +94,44 @@ describe('useCommandPaletteRecentsStore', () => {
 
   it('orders newest first and deduplicates matching selections', () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-06-06T12:00:00.000Z'))
+    vi.setSystemTime(new Date(BASE_TIMESTAMP))
 
-    useCommandPaletteRecentsStore.getState().recordSelection('profile-1', {
+    useCommandPaletteRecentsStore.getState().recordSelection(PROFILE_ONE_ID, {
       database: 'analytics',
       objectType: 'table',
       name: 'users',
     })
 
-    vi.setSystemTime(new Date('2026-06-06T12:01:00.000Z'))
+    const firstUpdateTimestamp = minuteTimestamp(1)
+    vi.setSystemTime(new Date(firstUpdateTimestamp))
 
-    useCommandPaletteRecentsStore.getState().recordSelection('profile-1', {
+    useCommandPaletteRecentsStore.getState().recordSelection(PROFILE_ONE_ID, {
       database: 'analytics',
       objectType: 'view',
       name: 'active_users',
     })
 
-    vi.setSystemTime(new Date('2026-06-06T12:02:00.000Z'))
+    const secondUpdateTimestamp = minuteTimestamp(EXTRA_RECENT_COUNT)
+    vi.setSystemTime(new Date(secondUpdateTimestamp))
 
-    useCommandPaletteRecentsStore.getState().recordSelection('profile-1', {
+    useCommandPaletteRecentsStore.getState().recordSelection(PROFILE_ONE_ID, {
       database: 'analytics',
       objectType: 'table',
       name: 'users',
     })
 
-    expect(useCommandPaletteRecentsStore.getState().getRecents('profile-1')).toEqual([
+    expect(useCommandPaletteRecentsStore.getState().getRecents(PROFILE_ONE_ID)).toEqual([
       {
         database: 'analytics',
         objectType: 'table',
         name: 'users',
-        lastUsedAt: '2026-06-06T12:02:00.000Z',
+        lastUsedAt: secondUpdateTimestamp,
       },
       {
         database: 'analytics',
         objectType: 'view',
         name: 'active_users',
-        lastUsedAt: '2026-06-06T12:01:00.000Z',
+        lastUsedAt: firstUpdateTimestamp,
       },
     ])
 
@@ -127,33 +140,46 @@ describe('useCommandPaletteRecentsStore', () => {
 
   it('caps recents per profile and keeps profiles isolated', () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-06-06T12:00:00.000Z'))
+    vi.setSystemTime(new Date(BASE_TIMESTAMP))
 
-    for (let index = 0; index < COMMAND_PALETTE_RECENTS_MAX_PER_PROFILE + 2; index += 1) {
-      vi.setSystemTime(new Date(`2026-06-06T12:${String(index).padStart(2, '0')}:00.000Z`))
-      useCommandPaletteRecentsStore.getState().recordSelection('profile-1', {
+    const totalRecorded = COMMAND_PALETTE_RECENTS_MAX_PER_PROFILE + EXTRA_RECENT_COUNT
+    for (let index = 0; index < totalRecorded; index += 1) {
+      vi.setSystemTime(new Date(minuteTimestamp(index)))
+      useCommandPaletteRecentsStore.getState().recordSelection(PROFILE_ONE_ID, {
         database: 'analytics',
         objectType: 'table',
         name: `table_${index}`,
       })
     }
 
-    useCommandPaletteRecentsStore.getState().recordSelection('profile-2', {
+    useCommandPaletteRecentsStore.getState().recordSelection(PROFILE_TWO_ID, {
       database: 'sales',
       objectType: 'procedure',
       name: 'refresh_rollup',
     })
 
-    const profileOneRecents = useCommandPaletteRecentsStore.getState().getRecents('profile-1')
-    expect(profileOneRecents).toHaveLength(COMMAND_PALETTE_RECENTS_MAX_PER_PROFILE)
-    expect(profileOneRecents[0]?.name).toBe(`table_${COMMAND_PALETTE_RECENTS_MAX_PER_PROFILE + 1}`)
-    expect(profileOneRecents[profileOneRecents.length - 1]?.name).toBe('table_2')
-    expect(useCommandPaletteRecentsStore.getState().getRecents('profile-2')).toEqual([
+    const expectedProfileOneRecents = Array.from(
+      { length: COMMAND_PALETTE_RECENTS_MAX_PER_PROFILE },
+      (_, position) => {
+        const index = totalRecorded - 1 - position
+        return {
+          database: 'analytics',
+          objectType: 'table' as const,
+          name: `table_${index}`,
+          lastUsedAt: minuteTimestamp(index),
+        }
+      }
+    )
+
+    expect(useCommandPaletteRecentsStore.getState().getRecents(PROFILE_ONE_ID)).toEqual(
+      expectedProfileOneRecents
+    )
+    expect(useCommandPaletteRecentsStore.getState().getRecents(PROFILE_TWO_ID)).toEqual([
       {
         database: 'sales',
         objectType: 'procedure',
         name: 'refresh_rollup',
-        lastUsedAt: `2026-06-06T12:${String(COMMAND_PALETTE_RECENTS_MAX_PER_PROFILE + 1).padStart(2, '0')}:00.000Z`,
+        lastUsedAt: minuteTimestamp(totalRecorded - 1),
       },
     ])
 
@@ -162,23 +188,23 @@ describe('useCommandPaletteRecentsStore', () => {
 
   it('persists updates fire-and-forget', () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-06-06T12:00:00.000Z'))
+    vi.setSystemTime(new Date(BASE_TIMESTAMP))
 
-    useCommandPaletteRecentsStore.getState().recordSelection('profile-1', {
+    useCommandPaletteRecentsStore.getState().recordSelection(PROFILE_ONE_ID, {
       database: 'analytics',
       objectType: 'trigger',
       name: 'users_after_insert',
     })
 
     expect(mockSetSetting).toHaveBeenCalledWith(
-      'commandPalette.recents',
+      RECENTS_SETTING_KEY,
       JSON.stringify({
-        'profile-1': [
+        [PROFILE_ONE_ID]: [
           {
             database: 'analytics',
             objectType: 'trigger',
             name: 'users_after_insert',
-            lastUsedAt: '2026-06-06T12:00:00.000Z',
+            lastUsedAt: BASE_TIMESTAMP,
           },
         ],
       })
@@ -189,10 +215,10 @@ describe('useCommandPaletteRecentsStore', () => {
 
   it('logs persistence errors without rolling back in-memory state', async () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-06-06T12:00:00.000Z'))
+    vi.setSystemTime(new Date(BASE_TIMESTAMP))
     mockSetSetting.mockRejectedValueOnce(new Error('persist failed'))
 
-    useCommandPaletteRecentsStore.getState().recordSelection('profile-1', {
+    useCommandPaletteRecentsStore.getState().recordSelection(PROFILE_ONE_ID, {
       database: 'analytics',
       objectType: 'function',
       name: 'normalize_name',
@@ -200,12 +226,12 @@ describe('useCommandPaletteRecentsStore', () => {
 
     await vi.runAllTimersAsync()
 
-    expect(useCommandPaletteRecentsStore.getState().getRecents('profile-1')).toEqual([
+    expect(useCommandPaletteRecentsStore.getState().getRecents(PROFILE_ONE_ID)).toEqual([
       {
         database: 'analytics',
         objectType: 'function',
         name: 'normalize_name',
-        lastUsedAt: '2026-06-06T12:00:00.000Z',
+        lastUsedAt: BASE_TIMESTAMP,
       },
     ])
     expect(mockLogFrontend).toHaveBeenCalledWith(

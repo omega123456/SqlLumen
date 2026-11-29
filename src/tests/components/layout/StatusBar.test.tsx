@@ -31,8 +31,14 @@ import {
 import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
 import { makeActiveConnection, resetConnectionStore } from '../../helpers/connection-test-utils'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
-import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import { queryTab, schemaInfoTab, tableTab } from '../../helpers/workspace-tab-fixtures'
+
+const PENDING_WINDOW_START = 12000
+const PENDING_WINDOW_END = 13000
+const ANIMATION_FRAME_MS = 16
+const READY_FLASH_EXPIRE_MS = 2501
+const ERROR_FLASH_EXPIRE_MS = 3501
 
 function setupActiveConnection() {
   const conn = makeActiveConnection()
@@ -125,8 +131,8 @@ describe('StatusBar', () => {
   it('shows the connection name, host:port, status, server version and update indicator for the active connection', () => {
     useUpdateStore.setState({ status: 'available' })
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection() },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection() },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<StatusBar />)
@@ -143,8 +149,8 @@ describe('StatusBar', () => {
 
   it('shows the status text for reconnecting and disconnected connections', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection({ status: 'reconnecting' }) },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection({ status: 'reconnecting' }) },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<StatusBar />)
@@ -152,7 +158,9 @@ describe('StatusBar', () => {
 
     act(() => {
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': makeActiveConnection({ status: 'disconnected' }) },
+        activeConnections: {
+          [TEST_CONNECTION_ID]: makeActiveConnection({ status: 'disconnected' }),
+        },
       })
     })
     expect(screen.getByText('Disconnected')).toBeInTheDocument()
@@ -170,15 +178,15 @@ describe('StatusBar', () => {
     function setupQueryEditorTab() {
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
-      seedActiveWorkspaceTab(queryTab('tab-1', 'Query 1'))
+      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Query 1'))
     }
 
     it('renders the query-info cluster identically in light and dark themes', () => {
       setupQueryEditorTab()
-      useQueryStore.setState({ tabs: { 'tab-1': successQueryState } })
+      useQueryStore.setState({ tabs: { [TEST_TAB_ID]: successQueryState } })
 
       useThemeStore.setState({ resolvedTheme: 'dark' })
       const { unmount } = render(<StatusBar />)
@@ -199,7 +207,7 @@ describe('StatusBar', () => {
       setupQueryEditorTab()
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             status: 'success',
             view: { slot: { totalRows: 100000, viewRowCount: 100000, queryId: 'q1' } },
             truncated: true,
@@ -225,7 +233,7 @@ describe('StatusBar', () => {
       setupQueryEditorTab()
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             status: 'success',
             view: {
               slot: { totalRows: 12340, viewRowCount: 2340, queryId: 'q1' },
@@ -242,7 +250,7 @@ describe('StatusBar', () => {
       act(() => {
         useQueryStore.setState({
           tabs: {
-            'tab-1': makeTabState({
+            [TEST_TAB_ID]: makeTabState({
               status: 'success',
               view: { slot: { totalRows: 1000, viewRowCount: 1000, queryId: 'q1' } },
               autoLimitApplied: true,
@@ -260,11 +268,15 @@ describe('StatusBar', () => {
     it('does not show query info when active tab is not query-editor', () => {
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
       seedActiveWorkspaceTab(
-        schemaInfoTab('tab-1', { label: 'mydb.users', databaseName: 'mydb', objectName: 'users' })
+        schemaInfoTab(TEST_TAB_ID, {
+          label: 'mydb.users',
+          databaseName: 'mydb',
+          objectName: 'users',
+        })
       )
 
       render(<StatusBar />)
@@ -281,7 +293,7 @@ describe('StatusBar', () => {
         act(() => {
           useQueryStore.setState({
             tabs: {
-              'tab-1': makeTabState({
+              [TEST_TAB_ID]: makeTabState({
                 content: 'SELECT * FROM users',
                 status: status,
                 errorMessage: 'Syntax error near...',
@@ -297,7 +309,7 @@ describe('StatusBar', () => {
       setupQueryEditorTab()
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             content: 'SELECT * FROM users',
             status: 'running',
             executionStartedAt: Date.now(),
@@ -314,7 +326,7 @@ describe('StatusBar', () => {
 
     it('does not show running indicator when query status is success', () => {
       setupQueryEditorTab()
-      useQueryStore.setState({ tabs: { 'tab-1': successQueryState } })
+      useQueryStore.setState({ tabs: { [TEST_TAB_ID]: successQueryState } })
 
       render(<StatusBar />)
       expect(screen.queryByTestId('query-running-info')).not.toBeInTheDocument()
@@ -324,15 +336,19 @@ describe('StatusBar', () => {
     it('does not show running indicator when active tab is not query-editor', () => {
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
       seedActiveWorkspaceTab(
-        schemaInfoTab('tab-1', { label: 'mydb.users', databaseName: 'mydb', objectName: 'users' })
+        schemaInfoTab(TEST_TAB_ID, {
+          label: 'mydb.users',
+          databaseName: 'mydb',
+          objectName: 'users',
+        })
       )
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             content: 'SELECT * FROM users',
             status: 'running',
             executionStartedAt: Date.now(),
@@ -347,8 +363,8 @@ describe('StatusBar', () => {
     it('does not show query info when no workspace tab exists', () => {
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
       // No workspace tabs at all
       useWorkspaceStore.setState({
@@ -421,7 +437,7 @@ describe('StatusBar', () => {
       const onCancel = vi.fn()
       startVisibleTableCopy(onCancel)
       await user.click(screen.getByTestId('row-action-cancel'))
-      expect(onCancel).toHaveBeenCalledTimes(1)
+      expect(onCancel).toHaveBeenCalledExactlyOnceWith()
     })
 
     it('shows the row count and exec time in form view too', () => {
@@ -492,17 +508,17 @@ describe('StatusBar', () => {
       render(<StatusBar />)
       expect(screen.getByTestId('status-pending-work-label')).toHaveTextContent('Copying… 2 of 5')
       await user.click(screen.getByTestId('row-action-cancel'))
-      expect(onCancel).toHaveBeenCalledTimes(1)
+      expect(onCancel).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
   describe('query result pending work', () => {
     function setupQueryTab(overrides: MakeTabStateOverrides) {
       setupActiveConnection()
-      seedActiveWorkspaceTab(queryTab('tab-1', 'Query 1'))
+      seedActiveWorkspaceTab(queryTab(TEST_TAB_ID, 'Query 1'))
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState(
+          [TEST_TAB_ID]: makeTabState(
             mergedTabStateOverrides(
               {
                 status: 'success',
@@ -540,7 +556,7 @@ describe('StatusBar', () => {
 
     it('shows and announces "Loading rows X–Y…" for a pending window', () => {
       setupQueryTab({
-        view: { window: { pendingRange: [12000, 13000] } },
+        view: { window: { pendingRange: [PENDING_WINDOW_START, PENDING_WINDOW_END] } },
       })
       render(<StatusBar />)
       expect(screen.getByTestId('status-pending-work-label')).toHaveTextContent(
@@ -554,7 +570,7 @@ describe('StatusBar', () => {
       const onCancel = vi.fn()
       setupQueryTab({})
       act(() => {
-        useQueryStore.getState().beginRowAction(activeQuerySurfaceRef('tab-1'), {
+        useQueryStore.getState().beginRowAction(activeQuerySurfaceRef(TEST_TAB_ID), {
           verb: 'Copying',
           total: 12340,
           onCancel: onCancel,
@@ -564,12 +580,12 @@ describe('StatusBar', () => {
       expect(screen.queryByTestId('status-pending-work')).not.toBeInTheDocument()
 
       act(() => {
-        const result = useQueryStore.getState().tabs['tab-1'].results[0]
+        const result = useQueryStore.getState().tabs[TEST_TAB_ID].results[0]
         useQueryStore.setState((state) => ({
           tabs: {
             ...state.tabs,
-            'tab-1': {
-              ...state.tabs['tab-1'],
+            [TEST_TAB_ID]: {
+              ...state.tabs[TEST_TAB_ID],
               results: [
                 resultWith(
                   {
@@ -587,7 +603,7 @@ describe('StatusBar', () => {
       )
       expect(screen.getByRole('status')).toHaveTextContent('Copying… 12,340 rows')
       await user.click(screen.getByTestId('row-action-cancel'))
-      expect(onCancel).toHaveBeenCalledTimes(1)
+      expect(onCancel).toHaveBeenCalledExactlyOnceWith()
     })
 
     it('shows the delete progress without Cancel', () => {
@@ -625,17 +641,17 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useWorkspaceStore.setState({
         tabsByConnection: {
-          [TEST_CONNECTION_ID]: [queryTab('tab-1', 'Query 1'), queryTab('tab-2', 'Query 2')],
+          [TEST_CONNECTION_ID]: [queryTab(TEST_TAB_ID, 'Query 1'), queryTab('tab-2', 'Query 2')],
         },
-        activeTabByConnection: { [TEST_CONNECTION_ID]: 'tab-1' },
+        activeTabByConnection: { [TEST_CONNECTION_ID]: TEST_TAB_ID },
       })
-      seedVisibleConnection('conn-1')
+      seedVisibleConnection(TEST_CONNECTION_ID)
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({ status: 'idle' }),
+          [TEST_TAB_ID]: makeTabState({ status: 'idle' }),
           'tab-2': makeTabState({
             status: 'running',
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             runExport: {
               runId: 'run-1',
               runFilePath: '/tmp/run.md',
@@ -661,7 +677,7 @@ describe('StatusBar', () => {
 
       await user.click(label)
 
-      expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe('tab-2')
+      expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe('tab-2')
       expect(screen.getByTestId('status-run-progress-label')).toHaveTextContent(
         /^Writing statement 2 of 5/
       )
@@ -683,7 +699,7 @@ describe('StatusBar', () => {
     ])('labels the active tab run %o as %s', ({ progress, isCancelling }, expectedLabel) => {
       setupRunInSecondTab()
       act(() => {
-        useWorkspaceStore.setState({ activeTabByConnection: { 'conn-1': 'tab-2' } })
+        useWorkspaceStore.setState({ activeTabByConnection: { [TEST_CONNECTION_ID]: 'tab-2' } })
         useQueryStore.setState((state) => ({
           tabs: {
             ...state.tabs,
@@ -722,7 +738,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'embedding',
             tablesDone: 3,
@@ -743,7 +759,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'loading_schema',
             tablesDone: 0,
@@ -763,7 +779,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'loading_schema',
             tablesDone: 12,
@@ -783,7 +799,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'finalizing',
             tablesDone: 20,
@@ -807,7 +823,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: null,
             tablesDone: 0,
@@ -826,7 +842,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'loading_schema',
             tablesDone: 4,
@@ -848,7 +864,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'embedding',
             tablesDone: 10,
@@ -866,7 +882,7 @@ describe('StatusBar', () => {
       act(() => {
         useSchemaIndexStore.setState({
           connections: {
-            'conn-1': {
+            [TEST_CONNECTION_ID]: {
               status: 'ready',
               phase: null,
               tablesDone: 10,
@@ -879,7 +895,7 @@ describe('StatusBar', () => {
       })
 
       act(() => {
-        vi.advanceTimersByTime(16)
+        vi.advanceTimersByTime(ANIMATION_FRAME_MS)
       })
 
       expect(screen.getByTestId('indexing-ready')).toBeInTheDocument()
@@ -891,7 +907,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'embedding',
             tablesDone: 10,
@@ -907,7 +923,7 @@ describe('StatusBar', () => {
       act(() => {
         useSchemaIndexStore.setState({
           connections: {
-            'conn-1': {
+            [TEST_CONNECTION_ID]: {
               status: 'ready',
               phase: null,
               tablesDone: 10,
@@ -919,14 +935,14 @@ describe('StatusBar', () => {
       })
 
       act(() => {
-        vi.advanceTimersByTime(16)
+        vi.advanceTimersByTime(ANIMATION_FRAME_MS)
       })
 
       expect(screen.getByTestId('indexing-ready')).toBeInTheDocument()
 
       // Advance past the 2s flash duration + 500ms fade
       act(() => {
-        vi.advanceTimersByTime(2501)
+        vi.advanceTimersByTime(READY_FLASH_EXPIRE_MS)
       })
 
       expect(screen.queryByTestId('indexing-ready')).not.toBeInTheDocument()
@@ -937,7 +953,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'embedding',
             tablesDone: 5,
@@ -953,7 +969,7 @@ describe('StatusBar', () => {
       act(() => {
         useSchemaIndexStore.setState({
           connections: {
-            'conn-1': {
+            [TEST_CONNECTION_ID]: {
               status: 'error',
               phase: null,
               tablesDone: 5,
@@ -967,7 +983,7 @@ describe('StatusBar', () => {
       })
 
       act(() => {
-        vi.advanceTimersByTime(16)
+        vi.advanceTimersByTime(ANIMATION_FRAME_MS)
       })
 
       expect(screen.getByTestId('indexing-error')).toBeInTheDocument()
@@ -979,7 +995,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'embedding',
             tablesDone: 5,
@@ -995,7 +1011,7 @@ describe('StatusBar', () => {
       act(() => {
         useSchemaIndexStore.setState({
           connections: {
-            'conn-1': {
+            [TEST_CONNECTION_ID]: {
               status: 'error',
               phase: null,
               tablesDone: 5,
@@ -1008,14 +1024,14 @@ describe('StatusBar', () => {
       })
 
       act(() => {
-        vi.advanceTimersByTime(16)
+        vi.advanceTimersByTime(ANIMATION_FRAME_MS)
       })
 
       expect(screen.getByTestId('indexing-error')).toBeInTheDocument()
 
       // Advance past the 3s flash duration + 500ms fade
       act(() => {
-        vi.advanceTimersByTime(3501)
+        vi.advanceTimersByTime(ERROR_FLASH_EXPIRE_MS)
       })
 
       expect(screen.queryByTestId('indexing-error')).not.toBeInTheDocument()
@@ -1025,7 +1041,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'not_configured',
             phase: null,
             tablesDone: 0,
@@ -1052,7 +1068,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'embedding',
             tablesDone: 7,
@@ -1076,7 +1092,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          'conn-1': {
+          [TEST_CONNECTION_ID]: {
             status: 'building',
             phase: 'embedding',
             tablesDone: 1,

@@ -1,0 +1,11 @@
+export const RESTORED_TABLE_ROW = [7, 'restored']
+export const VISIBLE_RESTORED_TABLE_ROW = [42, 'visible']
+export const BOB_ROWS = [[2, 'bob']]
+export const GHOST_ROWS = [[9, 'ghost']]
+export const BACKGROUND_INACTIVE_SINCE = 123
+export const PINNED_TAB_COUNT = 2
+export const PAST_PINNED_TABS_INDEX = 2
+export const RESTORED_QUERY_ROWS = [[77]]
+export const VISIBLE_SESSION_RESTORED_ROWS = [[88]]
+export const NEXT_DIRTY_RESULT_INDEX = 2
+export const TWO_TABS_PER_GROUP = 2

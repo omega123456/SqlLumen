@@ -1,40 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from '@testing-library/react'
 import { expectToast, ipc } from '../../ipc-mock'
-import { windowedItem } from '../../helpers/query-test-utils'
 import { useQueryStore } from '../../../stores/query-store'
 import { SUCCESS_TOAST_DURATION_MS, useToastStore } from '../../../stores/toast-store'
 import type { MultiQueryResult } from '../../../types/schema'
-import type { RunExportProgress, RunOutcome } from '../../../types/run-export'
-
-const TARGET = {
-  connectionId: 'conn-1',
-  tabId: 'tab-1',
-  statements: ['SELECT 1', 'SELECT missing', 'DROP TABLE t'],
-}
-const RUN_FILE_PATH = '/tmp/sqllumen/agent-runs/run-2/run.md'
-const PROGRESS: RunExportProgress = {
-  runFilePath: RUN_FILE_PATH,
-  phase: 'writing',
-  statementNumber: 1,
-  statementCount: 3,
-  rowsWritten: 120_000,
-  bytesWritten: 4_096,
-}
-
-const TRUNCATED_RUN_ITEM = windowedItem({
-  queryId: 'q1',
-  columns: [{ name: 'n', dataType: 'BIGINT' }],
-  totalRows: 100_000,
-  exportedRowCount: 2_345_678,
-})
-
-function runResult(outcome: RunOutcome): MultiQueryResult {
-  return {
-    results: [TRUNCATED_RUN_ITEM],
-    runExport: { runFilePath: RUN_FILE_PATH, statementCount: 3, outcome: outcome },
-  }
-}
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import {
+  POST_FINISH_POLL_WAIT_MS,
+  PROGRESS,
+  PROGRESS_POLL_WAIT_MS,
+  RUN_FILE_PATH,
+  RUN_ID,
+  RUN_OUTCOME_CASES,
+  TARGET,
+  runResult,
+} from './run-and-copy.fixtures'
 
 function deferredRun() {
   let resolveRun: (result: MultiQueryResult) => void = () => {}
@@ -46,7 +26,7 @@ function deferredRun() {
 }
 
 function startRunAt(runFilePath: string) {
-  ipc.override('start_run_export', () => ({ runId: 'run-2', runFilePath: runFilePath }))
+  ipc.override('start_run_export', () => ({ runId: RUN_ID, runFilePath: runFilePath }))
 }
 
 async function runAndCopy() {
@@ -56,7 +36,7 @@ async function runAndCopy() {
 }
 
 function tabRunExport() {
-  return useQueryStore.getState().tabs['tab-1']?.runExport
+  return useQueryStore.getState().tabs[TEST_TAB_ID]?.runExport
 }
 
 function toastTitles(): string[] {
@@ -91,12 +71,12 @@ describe('executeAllAndCopyResultPath', () => {
     await expectToast('success', 'Run started, path copied')
     expect(ipc.payloads('execute_multi_query')[0]).toMatchObject({
       statements: TARGET.statements,
-      runExport: { runId: 'run-2' },
+      runExport: { runId: RUN_ID },
     })
-    expect(tabRunExport()).toMatchObject({ runId: 'run-2', isActive: true, progress: null })
+    expect(tabRunExport()).toMatchObject({ runId: RUN_ID, isActive: true, progress: null })
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(500)
+      await vi.advanceTimersByTimeAsync(PROGRESS_POLL_WAIT_MS)
     })
     expect(tabRunExport()?.progress).toEqual(PROGRESS)
 
@@ -111,14 +91,14 @@ describe('executeAllAndCopyResultPath', () => {
       .toasts.find((toast) => toast.title === 'Run complete')
     expect(completeToast?.message).toBe(`1 result set · 2,345,678 rows · ${RUN_FILE_PATH}`)
     expect(completeToast?.durationMs).toBe(SUCCESS_TOAST_DURATION_MS)
-    const callsAfterFinish = ipc.calls('get_run_export_progress').length
+    const callsAfterFinish = [...ipc.calls('get_run_export_progress')]
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_000)
+      await vi.advanceTimersByTimeAsync(POST_FINISH_POLL_WAIT_MS)
     })
-    expect(ipc.calls('get_run_export_progress')).toHaveLength(callsAfterFinish)
+    expect(ipc.calls('get_run_export_progress')).toEqual(callsAfterFinish)
 
     await act(async () => {
-      await useQueryStore.getState().copyLastRunFilePath('tab-1')
+      await useQueryStore.getState().copyLastRunFilePath(TEST_TAB_ID)
     })
     await expectToast('success', RUN_FILE_PATH)
   })
@@ -132,7 +112,7 @@ describe('executeAllAndCopyResultPath', () => {
     })
 
     await act(async () => {
-      await useQueryStore.getState().cancelQuery('conn-1', 'tab-1')
+      await useQueryStore.getState().cancelQuery(TEST_CONNECTION_ID, TEST_TAB_ID)
       finishRun(runResult({ kind: 'cancelled', statementNumber: 1 }))
       await running
     })
@@ -142,15 +122,7 @@ describe('executeAllAndCopyResultPath', () => {
     expect(toastTitles()).not.toContain('Query cancelled')
   })
 
-  it.each<[RunOutcome, 'warning' | 'error', string]>([
-    [{ kind: 'stopped', statementNumber: 2 }, 'warning', 'Run stopped at statement 2 of 3'],
-    [
-      { kind: 'writeFailed', statementNumber: 2, fileName: 'result-2.csv' },
-      'error',
-      "Run stopped: couldn't write result 2",
-    ],
-    [{ kind: 'failed', message: "Couldn't write the run file" }, 'warning', 'Run failed'],
-  ])('reports the %o outcome', async (outcome, variant, title) => {
+  it.each(RUN_OUTCOME_CASES)('reports the %o outcome', async (outcome, variant, title) => {
     ipc.override('execute_multi_query', () => runResult(outcome))
 
     await runAndCopy()
@@ -178,7 +150,7 @@ describe('executeAllAndCopyResultPath', () => {
       running = useQueryStore.getState().executeAllAndCopyResultPath(TARGET)
     })
     await act(async () => {
-      await useQueryStore.getState().cancelQuery('conn-1', 'tab-1')
+      await useQueryStore.getState().cancelQuery(TEST_CONNECTION_ID, TEST_TAB_ID)
       rejectRun(new Error('Query cancelled while waiting for the editor session'))
       await running
     })
@@ -206,13 +178,16 @@ describe('executeAllAndCopyResultPath', () => {
     await runAndCopy()
 
     await expectToast('error', "Couldn't start the run")
-    expect(ipc.calls('execute_multi_query')).toHaveLength(0)
+    expect(ipc.calls('execute_multi_query')).toEqual([])
     expect(tabRunExport() ?? null).toBeNull()
   })
 
   it.each([
-    ['tab', () => useQueryStore.getState().cleanupTab('conn-1', 'tab-1')],
-    ['connection', () => useQueryStore.getState().cleanupConnection('conn-1', ['tab-1'])],
+    ['tab', () => useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, TEST_TAB_ID)],
+    [
+      'connection',
+      () => useQueryStore.getState().cleanupConnection(TEST_CONNECTION_ID, [TEST_TAB_ID]),
+    ],
   ])('stops polling and drops the run when its %s closes during a run', async (_, closeTab) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     deferredRun()
@@ -223,27 +198,27 @@ describe('executeAllAndCopyResultPath', () => {
 
     act(closeTab)
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_000)
+      await vi.advanceTimersByTimeAsync(POST_FINISH_POLL_WAIT_MS)
     })
 
-    expect(ipc.calls('get_run_export_progress')).toHaveLength(0)
-    expect(useQueryStore.getState().tabs['tab-1']).toBeUndefined()
+    expect(ipc.calls('get_run_export_progress')).toEqual([])
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]).toBeUndefined()
   })
 
   it('does nothing while the tab is already running, or with no run file to re-copy', async () => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
     act(() => {
       useQueryStore.setState((state) => ({
-        tabs: { 'tab-1': { ...state.tabs['tab-1'], tabStatus: 'running' } },
+        tabs: { [TEST_TAB_ID]: { ...state.tabs[TEST_TAB_ID], tabStatus: 'running' } },
       }))
     })
 
     await runAndCopy()
     await act(async () => {
-      await useQueryStore.getState().copyLastRunFilePath('tab-1')
+      await useQueryStore.getState().copyLastRunFilePath(TEST_TAB_ID)
     })
 
-    expect(ipc.calls('start_run_export')).toHaveLength(0)
+    expect(ipc.calls('start_run_export')).toEqual([])
     expect(useToastStore.getState().toasts).toEqual([])
   })
 })

@@ -58,10 +58,12 @@ describe('buildDumpTables', () => {
   })
 })
 
+const EXPECTED_TOTAL_SELECTED_OBJECTS = 3
+
 describe('selectedObjectCount', () => {
   it('sums the selected objects across databases', () => {
     expect(
       selectedObjectCount({ shop: new Set(['orders', 'customers']), other: new Set(['x']) })
-    ).toBe(3)
+    ).toBe(EXPECTED_TOTAL_SELECTED_OBJECTS)
   })
 })

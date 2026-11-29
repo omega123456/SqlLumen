@@ -63,7 +63,13 @@ fn test_cosine_beats_low_lexical_on_nl_queries() {
 
     // With zero lexical weight, the RRF rank ordering (based on cosine distance) prevails
     // accounts (cosine=1.0, rank 1) beats users (cosine=~0, rank 2+)
-    assert!(results.len() >= 2);
+    assert_eq!(
+        results
+            .iter()
+            .map(|result| result.table_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["accounts", "users"]
+    );
     assert_eq!(results[0].table_name, "accounts");
 }
 
@@ -174,7 +180,13 @@ fn test_blended_score_is_additive_not_overwriting() {
     )
     .expect("search should succeed");
 
-    assert!(results.len() >= 2);
+    assert_eq!(
+        results
+            .iter()
+            .map(|result| result.table_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["users", "orders"]
+    );
     // "users" should have cosine ~1.0 + 0.2*0.8 = 1.16
     // "orders" should have cosine ~0.95 + 0 = 0.95
     // So users should be first
@@ -228,7 +240,13 @@ fn test_lexical_weight_zero_means_pure_cosine() {
     )
     .expect("search should succeed");
 
-    assert!(results.len() >= 2);
+    assert_eq!(
+        results
+            .iter()
+            .map(|result| result.table_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["accounts", "users"]
+    );
     // With λ=0, lexical is zeroed out; accounts (cosine=1.0) beats users (cosine=0.0)
     assert_eq!(results[0].table_name, "accounts");
 }

@@ -5,17 +5,20 @@ import {
   otherOccurrenceRanges,
 } from '../../../../components/query-editor/monaco-editor-wrapper/caret-occurrence-highlight'
 import type { StandaloneEditor } from '../../../../components/query-editor/monaco-editor-wrapper/editor-store-bindings'
+import {
+  CARET_AFTER_COMMA_SPAN,
+  CARET_INSIDE_ID_SPAN,
+  EXPECTED_ID_OCCURRENCE_RANGE,
+  EXPECTED_NAME_OCCURRENCE_RANGE,
+  HIGHLIGHT_SQL_LINES,
+  MULTI_LINE_SELECTION_SPAN,
+  NAME_DOUBLE_CLICKED_SPAN,
+  SELECTION_PAST_ID_SPAN,
+  type CaretSelectionSpan,
+} from './caret-occurrence-highlight.expected'
 
 const WORD_PATTERN = /\w+/g
 const WORD_SEPARATORS = '`~!@#$%^&*()-=+[{]}\\|;:\'",.<>/?'
-const SQL = ['SELECT id, name', 'FROM users', 'WHERE id > 10 AND name IS NOT NULL']
-
-interface SelectionSpan {
-  line: number
-  startColumn: number
-  endColumn: number
-  endLine?: number
-}
 
 function wordsOnLine(text: string, lineNumber: number) {
   return [...text.matchAll(WORD_PATTERN)].map((match) => ({
@@ -51,7 +54,7 @@ function createModel(lines: string[]): MonacoType.editor.ITextModel {
   return model as unknown as MonacoType.editor.ITextModel
 }
 
-function createSelection(span: SelectionSpan): MonacoType.Selection {
+function createSelection(span: CaretSelectionSpan): MonacoType.Selection {
   const endLine = span.endLine ?? span.line
   const selection = {
     startLineNumber: span.line,
@@ -63,50 +66,41 @@ function createSelection(span: SelectionSpan): MonacoType.Selection {
   return selection as unknown as MonacoType.Selection
 }
 
-function rangeOn(line: number, startColumn: number, endColumn: number): MonacoType.IRange {
-  return {
-    startLineNumber: line,
-    startColumn: startColumn,
-    endLineNumber: line,
-    endColumn: endColumn,
-  }
-}
-
 describe('otherOccurrenceRanges', () => {
-  const model = createModel(SQL)
+  const model = createModel(HIGHLIGHT_SQL_LINES)
 
   it('marks the other occurrences of the word under the caret but not the caret word', () => {
-    const caretInsideId = createSelection({ line: 1, startColumn: 9, endColumn: 9 })
-    expect(otherOccurrenceRanges(model, caretInsideId, WORD_SEPARATORS)).toEqual([rangeOn(3, 7, 9)])
+    const caretInsideId = createSelection(CARET_INSIDE_ID_SPAN)
+    expect(otherOccurrenceRanges(model, caretInsideId, WORD_SEPARATORS)).toEqual([
+      EXPECTED_ID_OCCURRENCE_RANGE,
+    ])
 
-    const nameDoubleClicked = createSelection({ line: 1, startColumn: 12, endColumn: 16 })
+    const nameDoubleClicked = createSelection(NAME_DOUBLE_CLICKED_SPAN)
     expect(otherOccurrenceRanges(model, nameDoubleClicked, WORD_SEPARATORS)).toEqual([
-      rangeOn(3, 19, 23),
+      EXPECTED_NAME_OCCURRENCE_RANGE,
     ])
   })
 
   it('marks nothing when the caret is not on a word', () => {
-    const caretAfterComma = createSelection({ line: 3, startColumn: 10, endColumn: 10 })
+    const caretAfterComma = createSelection(CARET_AFTER_COMMA_SPAN)
     expect(otherOccurrenceRanges(model, caretAfterComma, WORD_SEPARATORS)).toEqual([])
   })
 
   it('marks nothing when the selection reaches past one word or across lines', () => {
-    const selectionPastId = createSelection({ line: 1, startColumn: 8, endColumn: 14 })
+    const selectionPastId = createSelection(SELECTION_PAST_ID_SPAN)
     expect(otherOccurrenceRanges(model, selectionPastId, WORD_SEPARATORS)).toEqual([])
 
-    const multiLineSelection = createSelection({
-      line: 1,
-      startColumn: 8,
-      endColumn: 3,
-      endLine: 2,
-    })
+    const multiLineSelection = createSelection(MULTI_LINE_SELECTION_SPAN)
     expect(otherOccurrenceRanges(model, multiLineSelection, WORD_SEPARATORS)).toEqual([])
   })
 })
 
 describe('bindCaretOccurrenceHighlight', () => {
   function createEditor(model: MonacoType.editor.ITextModel | null) {
-    const decorations = { set: vi.fn(), clear: vi.fn() }
+    const decorations = {
+      set: vi.fn<(entries: Array<{ range: MonacoType.IRange }>) => void>(),
+      clear: vi.fn(),
+    }
     const listeners: Array<() => void> = []
     const register = (listener: () => void) => {
       listeners.push(listener)
@@ -117,7 +111,7 @@ describe('bindCaretOccurrenceHighlight', () => {
       onDidChangeCursorSelection: register,
       onDidChangeModelContent: register,
       getModel: () => model,
-      getSelection: () => createSelection({ line: 1, startColumn: 9, endColumn: 9 }),
+      getSelection: () => createSelection(CARET_INSIDE_ID_SPAN),
       getOption: () => WORD_SEPARATORS,
     }
     return {
@@ -132,18 +126,17 @@ describe('bindCaretOccurrenceHighlight', () => {
   } as unknown as typeof MonacoType
 
   it('redraws the decorations on caret and content changes and clears them on dispose', () => {
-    const { editor, decorations, listeners } = createEditor(createModel(SQL))
+    const { editor, decorations, listeners } = createEditor(createModel(HIGHLIGHT_SQL_LINES))
     const disposables = bindCaretOccurrenceHighlight(editor, monacoInstance)
 
     listeners.forEach((listener) => listener())
-    expect(decorations.set).toHaveBeenCalledTimes(listeners.length)
-    const [decorated] = decorations.set.mock.calls[0]
-    expect(decorated.map((decoration: { range: MonacoType.IRange }) => decoration.range)).toEqual([
-      rangeOn(3, 7, 9),
-    ])
+    const expectedRanges = [EXPECTED_ID_OCCURRENCE_RANGE]
+    expect(
+      decorations.set.mock.calls.map(([entries]) => entries.map((decoration) => decoration.range))
+    ).toEqual(listeners.map(() => expectedRanges))
 
     disposables.forEach((disposable) => disposable.dispose())
-    expect(decorations.clear).toHaveBeenCalledTimes(1)
+    expect(decorations.clear).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('draws nothing while the editor has no model', () => {

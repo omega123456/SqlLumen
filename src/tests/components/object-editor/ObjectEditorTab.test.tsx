@@ -8,9 +8,10 @@ import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { ipc } from '../../ipc-mock'
 import type { ObjectEditorTab as ObjectEditorTabType } from '../../../types/schema'
 import { objectEditorTab, objectEditorTabInput } from '../../helpers/workspace-tab-fixtures'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
 function makeTab(overrides: Partial<ObjectEditorTabType> = {}): ObjectEditorTabType {
-  return objectEditorTab('tab-1', {
+  return objectEditorTab(TEST_TAB_ID, {
     label: 'Stored Procedure: my_proc',
     databaseName: 'app_db',
     objectName: 'my_proc',
@@ -35,8 +36,8 @@ describe('ObjectEditorTab', () => {
   it('renders loading state while isLoading', () => {
     useObjectEditorStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -59,8 +60,8 @@ describe('ObjectEditorTab', () => {
   it('renders error state when error is set and content is empty (load failure)', () => {
     useObjectEditorStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -83,8 +84,8 @@ describe('ObjectEditorTab', () => {
   it('keeps editor visible when error is set but content exists (save failure)', () => {
     useObjectEditorStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -132,16 +133,15 @@ describe('ObjectEditorTab', () => {
       expect(screen.getByTestId('object-editor-toolbar')).toBeInTheDocument()
     })
     expect(screen.getByText('New Stored Procedure')).toBeInTheDocument()
-    // getObjectBody should NOT have been called in create mode
-    expect(ipc.payloads('get_object_body')).toHaveLength(0)
+    expect(ipc.payloads('get_object_body')).toEqual([])
   })
 
   it('save button click triggers saveBody', async () => {
     const user = userEvent.setup()
     useObjectEditorStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -164,7 +164,7 @@ describe('ObjectEditorTab', () => {
     await waitFor(() => {
       expect(ipc.calls('save_object')).toContainEqual({
         request: {
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -181,8 +181,8 @@ describe('ObjectEditorTab', () => {
     // window should NOT trigger saveBody directly from ObjectEditorTab.
     useObjectEditorStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -204,15 +204,14 @@ describe('ObjectEditorTab', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }))
     })
 
-    // saveObject should NOT have been called — no local handler exists anymore
-    expect(ipc.calls('save_object')).toHaveLength(0)
+    expect(ipc.calls('save_object')).toEqual([])
   })
 
   it('unsaved changes dialog appears when pendingNavigationAction is set', () => {
     useObjectEditorStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -254,7 +253,7 @@ describe('ObjectEditorTab', () => {
     )
 
     const workspaceTab = useWorkspaceStore.getState().tabsByConnection[
-      'conn-1'
+      TEST_CONNECTION_ID
     ][0] as ObjectEditorTabType
     const tabId = workspaceTab.id
 
@@ -262,7 +261,7 @@ describe('ObjectEditorTab', () => {
     useObjectEditorStore.setState({
       tabs: {
         [tabId]: {
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'new_procedure',
           objectType: 'procedure',
@@ -284,7 +283,7 @@ describe('ObjectEditorTab', () => {
 
     await waitFor(() => {
       const updatedTab = useWorkspaceStore.getState().tabsByConnection[
-        'conn-1'
+        TEST_CONNECTION_ID
       ][0] as ObjectEditorTabType
       expect(updatedTab.objectName).toBe('my_new_proc')
       expect(updatedTab.mode).toBe('alter')
@@ -309,8 +308,8 @@ describe('ObjectEditorTab', () => {
 
     useObjectEditorStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -331,7 +330,7 @@ describe('ObjectEditorTab', () => {
     await user.click(screen.getByTestId('btn-discard-changes'))
 
     await waitFor(() => {
-      expect(pendingAction).toHaveBeenCalledTimes(1)
+      expect(pendingAction).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
@@ -341,8 +340,8 @@ describe('ObjectEditorTab', () => {
 
     useObjectEditorStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -363,7 +362,7 @@ describe('ObjectEditorTab', () => {
     await user.click(screen.getByTestId('btn-cancel-changes'))
 
     await waitFor(() => {
-      expect(useObjectEditorStore.getState().tabs['tab-1']?.pendingNavigationAction).toBeNull()
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID]?.pendingNavigationAction).toBeNull()
     })
     expect(pendingAction).not.toHaveBeenCalled()
   })

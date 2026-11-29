@@ -8,21 +8,39 @@ import {
   wrapEditorAsGlideOverlay,
 } from '../../../../components/shared/glide/glide-editors'
 import type { CellEditorBaseProps } from '../../../../components/shared/grid-cell-editors'
+import {
+  CELL_WITHOUT_MARKERS,
+  CELL_WITH_TWO_MARKERS,
+  LARGE_VIEWPORT_HEIGHT,
+  MEDIUM_VIEWPORT_HEIGHT,
+  MOVE_TO_PREVIOUS_CELL,
+  NARROW_CELL_WITH_ONE_MARKER,
+  TALL_VIEWPORT_HEIGHT,
+  WIDE_CELL_WITH_ONE_MARKER,
+} from './glide-editors.expected'
 
 type EditorConfig = { editor: ComponentType<Record<string, unknown>> } | null
 
 describe('computeRequestedEditorWidth', () => {
+  function requestedWidthFor(cell: { cellWidth: number; markerCount: number }): number {
+    return computeRequestedEditorWidth(cell.cellWidth, cell.markerCount)
+  }
+
   it('keeps the cell width when no markers are present', () => {
-    expect(computeRequestedEditorWidth(80, 0)).toBe(80)
+    expect(requestedWidthFor(CELL_WITHOUT_MARKERS)).toBe(CELL_WITHOUT_MARKERS.requestedWidth)
   })
 
   it('expands width to preserve a 2/3 field and 1/3 marker split', () => {
-    expect(computeRequestedEditorWidth(38, 1)).toBe(152)
-    expect(computeRequestedEditorWidth(80, 2)).toBe(204)
+    expect(requestedWidthFor(NARROW_CELL_WITH_ONE_MARKER)).toBe(
+      NARROW_CELL_WITH_ONE_MARKER.requestedWidth
+    )
+    expect(requestedWidthFor(CELL_WITH_TWO_MARKERS)).toBe(CELL_WITH_TWO_MARKERS.requestedWidth)
   })
 
   it('does not shrink already-wide cells', () => {
-    expect(computeRequestedEditorWidth(240, 1)).toBe(240)
+    expect(requestedWidthFor(WIDE_CELL_WITH_ONE_MARKER)).toBe(
+      WIDE_CELL_WITH_ONE_MARKER.requestedWidth
+    )
   })
 })
 
@@ -253,7 +271,7 @@ describe('wrapEditorAsGlideOverlay', () => {
   })
 
   it('uses a taller textarea overlay for MySQL long-text columns', () => {
-    vi.stubGlobal('innerHeight', 900)
+    vi.stubGlobal('innerHeight', MEDIUM_VIEWPORT_HEIGHT)
     const editorConfig = getGlideEditor(
       { key: 'notes', name: 'Notes', dataType: 'LONGTEXT' },
       'text'
@@ -292,7 +310,7 @@ describe('wrapEditorAsGlideOverlay', () => {
   })
 
   it('caps multiline overlay height at 500px', () => {
-    vi.stubGlobal('innerHeight', 1400)
+    vi.stubGlobal('innerHeight', TALL_VIEWPORT_HEIGHT)
     const editorConfig = getGlideEditor(
       { key: 'notes', name: 'Notes', dataType: 'LONGTEXT' },
       'text'
@@ -324,7 +342,7 @@ describe('wrapEditorAsGlideOverlay', () => {
   })
 
   it('routes json editor types to the dedicated overlay shell', () => {
-    vi.stubGlobal('innerHeight', 1200)
+    vi.stubGlobal('innerHeight', LARGE_VIEWPORT_HEIGHT)
     const editorConfig = getGlideEditor(
       { key: 'payload', name: 'Payload', dataType: 'JSON' },
       'json'
@@ -435,7 +453,7 @@ describe('wrapEditorAsGlideOverlay', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Tab', shiftKey: true })
     expect(onFinishedEditing).toHaveBeenLastCalledWith(
       expect.objectContaining({ data: 'alpha' }),
-      [-1, 0]
+      MOVE_TO_PREVIOUS_CELL
     )
   })
 })

@@ -17,6 +17,8 @@ const EXPECTED_DATA_FILES = [
   'src/tests/**/*.fixtures.ts',
   'src/tests/helpers/*-fixtures.ts',
   'src/tests/playwright-fixtures/**',
+  'e2e/**/*.expected.ts',
+  'e2e/**/*.fixtures.ts',
 ]
 const CONSOLE_SINK_FILES = ['src/lib/app-log-commands.ts']
 const TEST_CONSOLE_SINK_FILES = ['src/tests/setup.ts']
@@ -151,7 +153,7 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     rules: { 'id-length': ID_LENGTH_SETTING },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     ignores: EXPECTED_DATA_FILES,
     rules: {
       'no-magic-numbers': 'off',
@@ -203,7 +205,7 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     rules: { 'max-lines': FILE_LENGTH_SETTING },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'local/no-count-only-assertions': 'error' },
   },
 ]

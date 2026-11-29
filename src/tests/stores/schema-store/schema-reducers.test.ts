@@ -7,6 +7,8 @@ import {
 } from '../../../stores/schema-store/schema-reducers'
 import { createDefaultConnectionState } from '../../../stores/schema-store/connection-tree'
 
+const SECOND_REVEAL_SEQUENCE = 2
+
 describe('schema reducers', () => {
   it('patches a connection tree, creating it when missing', () => {
     const patched = patchConnectionTree(
@@ -21,7 +23,8 @@ describe('schema reducers', () => {
   it('numbers successive reveal requests', () => {
     const first = nextRevealRequest({ revealRequest: null }, { connectionId: 'c', nodeId: 'n' })
     expect(first.revealRequest?.seq).toBe(1)
-    expect(nextRevealRequest(first, { connectionId: 'c', nodeId: 'n' }).revealRequest?.seq).toBe(2)
+    const second = nextRevealRequest(first, { connectionId: 'c', nodeId: 'n' })
+    expect(second.revealRequest?.seq).toBe(SECOND_REVEAL_SEQUENCE)
   })
 
   it('removes a connection tree', () => {

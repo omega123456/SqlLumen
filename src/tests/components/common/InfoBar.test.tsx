@@ -49,6 +49,9 @@ describe('InfoBar', () => {
     render(<InfoBar severity="info" message="Only a message" data-testid="bar" />)
     const bar = screen.getByTestId('bar')
     expect(bar.querySelector('b')).toBeNull()
-    expect(bar.children).toHaveLength(2)
+    expect(Array.from(bar.children).map((element) => element.textContent)).toEqual([
+      'i',
+      'Only a message',
+    ])
   })
 })

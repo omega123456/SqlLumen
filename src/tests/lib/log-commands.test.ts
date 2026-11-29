@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportLogs, listLogs } from '../../lib/log-commands'
 import { ipc } from '../ipc-mock'
 
+const SECOND_PAGE = 2
+const EXPORTED_LOG_COUNT = 42
+const LOG_EXPORT_PATH = '/tmp/logs.csv'
+
 beforeEach(() => {
   vi.clearAllMocks()
 })
@@ -19,28 +23,28 @@ describe('log-commands', () => {
         },
       ],
       total: 1,
-      page: 2,
+      page: SECOND_PAGE,
       pageSize: 50,
     }
     ipc.override('list_logs', () => response)
 
-    const result = await listLogs(2, 'warn')
+    const result = await listLogs(SECOND_PAGE, 'warn')
 
     expect(ipc.payloads('list_logs')[0]).toEqual({
-      page: 2,
+      page: SECOND_PAGE,
       level: 'warn',
     })
     expect(result).toEqual(response)
 
-    ipc.override('export_logs', () => 42)
+    ipc.override('export_logs', () => EXPORTED_LOG_COUNT)
 
-    const exportLogsResult = await exportLogs('2026-06-01', '2026-06-07', '/tmp/logs.csv')
+    const exportLogsResult = await exportLogs('2026-06-01', '2026-06-07', LOG_EXPORT_PATH)
 
     expect(ipc.payloads('export_logs')[0]).toEqual({
       startTimestamp: '2026-06-01',
       endTimestamp: '2026-06-07',
-      filePath: '/tmp/logs.csv',
+      filePath: LOG_EXPORT_PATH,
     })
-    expect(exportLogsResult).toBe(42)
+    expect(exportLogsResult).toBe(EXPORTED_LOG_COUNT)
   })
 })

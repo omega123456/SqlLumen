@@ -5,10 +5,18 @@ import { DateTimePicker } from '../../../components/shared/DateTimePicker'
 import type { TemporalColumnType } from '../../../lib/date-utils'
 import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-activity-events'
 import { domRect } from '../../helpers/dom-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+const AUTO_FOCUS_SETTLE_MS = 60
+const SAMPLE_DATETIME = '2023-11-24 14:30:00'
+const SAMPLE_DATE = '2023-11-24'
+const SAMPLE_TIME = '09:30:00'
+const WORKSPACE_TAB_ONE = 'workspace-tab-1'
+const WORKSPACE_TAB_TWO = 'workspace-tab-2'
 
 function createAnchorEl() {
   const div = document.createElement('div')
@@ -84,40 +92,35 @@ describe('DateTimePicker', () => {
 
   it('Apply button calls onApply with formatted MySQL string', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply: onApply, columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
+    renderPicker({ onApply: onApply, columnType: 'DATETIME', value: SAMPLE_DATETIME })
 
     const applyBtn = screen.getByTestId('btn-picker-apply')
     fireEvent.click(applyBtn)
 
-    expect(onApply).toHaveBeenCalledTimes(1)
-    // The value should be a formatted MySQL datetime string
-    const calledWith = onApply.mock.calls[0][0]
-    expect(calledWith).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(SAMPLE_DATETIME)
   })
 
   it('Apply button for DATE mode returns date-only format', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply: onApply, columnType: 'DATE', value: '2023-11-24' })
+    renderPicker({ onApply: onApply, columnType: 'DATE', value: SAMPLE_DATE })
 
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
 
-    expect(onApply).toHaveBeenCalledTimes(1)
-    expect(onApply.mock.calls[0][0]).toBe('2023-11-24')
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(SAMPLE_DATE)
   })
 
   it('Apply button for TIME mode returns time-only format', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply: onApply, columnType: 'TIME', value: '09:30:00' })
+    renderPicker({ onApply: onApply, columnType: 'TIME', value: SAMPLE_TIME })
 
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
 
-    expect(onApply).toHaveBeenCalledTimes(1)
-    expect(onApply.mock.calls[0][0]).toMatch(/^\d{2}:\d{2}:\d{2}$/)
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(SAMPLE_TIME)
   })
 
   it('selecting a calendar day applies the date immediately', () => {
     const onApply = vi.fn()
-    renderPicker({ onApply: onApply, columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
+    renderPicker({ onApply: onApply, columnType: 'DATETIME', value: SAMPLE_DATETIME })
 
     fireEvent.click(screen.getByLabelText(/choose wednesday, november 15th, 2023/i))
 
@@ -131,7 +134,7 @@ describe('DateTimePicker', () => {
     renderPicker({ onCancel })
 
     fireEvent.click(screen.getByTestId('btn-picker-cancel'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith(expect.any(Object))
   })
 
   it('Cancel does not call onApply', () => {
@@ -140,7 +143,7 @@ describe('DateTimePicker', () => {
     renderPicker({ onApply, onCancel })
 
     fireEvent.click(screen.getByTestId('btn-picker-cancel'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith(expect.any(Object))
     expect(onApply).not.toHaveBeenCalled()
   })
 
@@ -151,7 +154,7 @@ describe('DateTimePicker', () => {
     renderPicker({ onCancel })
 
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith()
   })
 
   // ---- Enter key ----
@@ -185,28 +188,27 @@ describe('DateTimePicker', () => {
     const onCancel = vi.fn()
     renderPicker({ onCancel })
 
-    // Click outside the popup
     fireEvent.mouseDown(document.body)
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('calls onCancel when its owning workspace tab deactivates', () => {
     const onCancel = vi.fn()
-    renderPicker({ onCancel: onCancel, workspaceTabId: 'workspace-tab-1' })
+    renderPicker({ onCancel: onCancel, workspaceTabId: WORKSPACE_TAB_ONE })
 
     act(() => {
-      dispatchWorkspaceTabDeactivated('workspace-tab-1', 'conn-1')
+      dispatchWorkspaceTabDeactivated(WORKSPACE_TAB_ONE, TEST_CONNECTION_ID)
     })
 
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('ignores workspace tab deactivation events for other tabs', () => {
     const onCancel = vi.fn()
-    renderPicker({ onCancel: onCancel, workspaceTabId: 'workspace-tab-1' })
+    renderPicker({ onCancel: onCancel, workspaceTabId: WORKSPACE_TAB_ONE })
 
     act(() => {
-      dispatchWorkspaceTabDeactivated('workspace-tab-2', 'conn-1')
+      dispatchWorkspaceTabDeactivated(WORKSPACE_TAB_TWO, TEST_CONNECTION_ID)
     })
 
     expect(onCancel).not.toHaveBeenCalled()
@@ -349,22 +351,18 @@ describe('DateTimePicker', () => {
     renderPicker({ onApply: onApply, columnType: 'TIME', value: '12:00:00' })
 
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
-    expect(onApply).toHaveBeenCalledTimes(1)
+    expect(onApply).toHaveBeenCalledExactlyOnceWith('12:00:00')
   })
-
-  // ---- Focus management ----
 
   it('auto-focuses the selected day inside the picker on mount', async () => {
     vi.useFakeTimers()
-    renderPicker({ columnType: 'DATE', value: '2023-11-24' })
+    renderPicker({ columnType: 'DATE', value: SAMPLE_DATE })
 
-    // The auto-focus fires after a 50ms setTimeout
     await act(async () => {
-      vi.advanceTimersByTime(60)
+      vi.advanceTimersByTime(AUTO_FOCUS_SETTLE_MS)
     })
 
     const popup = screen.getByTestId('date-time-picker-popup')
-    // Focus lands on the selected day, not the previous-month arrow
     expect(popup.contains(document.activeElement)).toBe(true)
     expect(document.activeElement).toHaveAttribute('aria-selected', 'true')
     expect(document.activeElement).toHaveTextContent('24')
@@ -373,28 +371,25 @@ describe('DateTimePicker', () => {
   })
 
   it('tab order cycles through interactive picker elements', () => {
-    renderPicker({ columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
+    renderPicker({ columnType: 'DATETIME', value: SAMPLE_DATETIME })
 
     const popup = screen.getByTestId('date-time-picker-popup')
-    // Collect all focusable elements in natural DOM order within the popup
     const focusableElements = popup.querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
     )
 
-    // Should have multiple focusable elements (header buttons, time input, cancel, apply)
-    expect(focusableElements.length).toBeGreaterThanOrEqual(4)
-
-    // Verify the order: header buttons come before time input, which comes before action buttons
     const labels = Array.from(focusableElements).map(
-      (el) => el.getAttribute('data-testid') || el.textContent?.trim() || el.tagName
+      (element) =>
+        element.getAttribute('data-testid') || element.textContent?.trim() || element.tagName
     )
-    const cancelIdx = labels.indexOf('btn-picker-cancel')
-    const applyIdx = labels.indexOf('btn-picker-apply')
-    const timeIdx = labels.indexOf('time-input')
-
-    // Cancel and Apply should be the last two focusable elements
-    expect(cancelIdx).toBeLessThan(applyIdx)
-    // Time input should come before cancel/apply
-    expect(timeIdx).toBeLessThan(cancelIdx)
+    expect(labels).toEqual([
+      'btn-prev-month',
+      'btn-next-month',
+      'btn-today',
+      '24',
+      'time-input',
+      'btn-picker-cancel',
+      'btn-picker-apply',
+    ])
   })
 })

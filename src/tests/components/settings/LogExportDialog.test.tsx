@@ -6,6 +6,13 @@ import { expectToast, ipc } from '../../ipc-mock'
 import { setInputValue } from '../../helpers/dom-test-utils'
 import { _resetToastTimeoutsForTests, useToastStore } from '../../../stores/toast-store'
 
+const EXPORTED_LOG_COUNT = 42
+const FIRST_WEEK_EXPORT_REQUEST = {
+  startTimestamp: '2026-06-01',
+  endTimestamp: '2026-06-07',
+  filePath: '/tmp/sql-lumen-logs.csv',
+}
+
 async function pickDate(
   user: ReturnType<typeof userEvent.setup>,
   testId: string,
@@ -25,7 +32,7 @@ describe('LogExportDialog', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-06-15T10:00:00Z'))
     ipc.override('plugin:dialog|save', () => '/tmp/sql-lumen-logs.csv')
-    ipc.override('export_logs', () => 42)
+    ipc.override('export_logs', () => EXPORTED_LOG_COUNT)
     useToastStore.setState({ toasts: [] })
     _resetToastTimeoutsForTests()
   })
@@ -90,10 +97,10 @@ describe('LogExportDialog', () => {
 
     expect(onClose).not.toHaveBeenCalled()
 
-    resolveExport(42)
+    resolveExport(EXPORTED_LOG_COUNT)
 
     await waitFor(() => {
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onClose).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
@@ -108,16 +115,10 @@ describe('LogExportDialog', () => {
     await user.click(screen.getByTestId('log-export-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.payloads('export_logs')
-      expect(calls).toHaveLength(1)
-      expect(calls[0]).toMatchObject({
-        startTimestamp: '2026-06-01',
-        endTimestamp: '2026-06-07',
-        filePath: '/tmp/sql-lumen-logs.csv',
-      })
+      expect(ipc.payloads('export_logs')).toEqual([FIRST_WEEK_EXPORT_REQUEST])
     })
 
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
     await expectToast('success', 'Export completed')
   })
 
@@ -134,10 +135,17 @@ describe('LogExportDialog', () => {
     await user.click(screen.getByTestId('log-export-submit-button'))
 
     await waitFor(() => {
-      expect(ipc.calls('plugin:dialog|save')).toHaveLength(1)
+      expect(ipc.calls('plugin:dialog|save')).toEqual([
+        {
+          options: {
+            defaultPath: 'sqllumen_logs_2026-06-01_2026-06-07.csv',
+            filters: [{ name: 'CSV files', extensions: ['csv'] }],
+          },
+        },
+      ])
     })
 
-    expect(ipc.payloads('export_logs')).toHaveLength(0)
+    expect(ipc.payloads('export_logs')).toEqual([])
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByTestId('log-export-submit-button')).toBeEnabled()
     expect(screen.getByTestId('log-export-cancel-button')).toBeEnabled()
@@ -153,11 +161,7 @@ describe('LogExportDialog', () => {
     await user.click(screen.getByTestId('log-export-submit-button'))
 
     await waitFor(() => {
-      expect(ipc.payloads('export_logs')).toHaveLength(1)
+      expect(ipc.payloads('export_logs')).toEqual([FIRST_WEEK_EXPORT_REQUEST])
     })
-
-    const [call] = ipc.payloads<Record<string, string>>('export_logs')
-    expect(call.startTimestamp).toBe('2026-06-01')
-    expect(call.endTimestamp).toBe('2026-06-07')
   })
 })

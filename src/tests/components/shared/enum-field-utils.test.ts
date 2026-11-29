@@ -9,11 +9,13 @@ import {
 } from '../../../components/shared/enum-field-utils'
 import type { TableDataColumnMeta } from '../../../types/schema'
 
+const EXPECTED_ENUM_NULL_SENTINEL = '__MYSQL_CLIENT_ENUM_NULL__'
+const NUMERIC_SET_ENTRY = 2
+
 describe('enum-field-utils', () => {
   describe('ENUM_NULL_SENTINEL', () => {
     it('is a defined string constant', () => {
-      expect(typeof ENUM_NULL_SENTINEL).toBe('string')
-      expect(ENUM_NULL_SENTINEL.length).toBeGreaterThan(0)
+      expect(ENUM_NULL_SENTINEL).toBe(EXPECTED_ENUM_NULL_SENTINEL)
     })
   })
 
@@ -55,7 +57,7 @@ describe('enum-field-utils', () => {
     })
 
     it('stringifies array values', () => {
-      expect(parseSetCellValue(['read', 2, true])).toEqual(['read', '2', 'true'])
+      expect(parseSetCellValue(['read', NUMERIC_SET_ENTRY, true])).toEqual(['read', '2', 'true'])
     })
 
     it('returns an empty array for an empty string', () => {

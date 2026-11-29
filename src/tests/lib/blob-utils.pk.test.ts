@@ -8,6 +8,13 @@ import {
   parseHexPrefixedBytes,
 } from '../../lib/blob-utils'
 import type { BlobEnvelope, TableDataColumnMeta } from '../../types/schema'
+import {
+  EXPECTED_BARE_HEX_BYTES,
+  EXPECTED_BINARY_PK_BYTES,
+  EXPECTED_NUMERIC_PK_PAIRS,
+} from './blob-utils.pk.expected'
+
+const NUMERIC_PK_ID = 42
 
 function column(name: string, isBinary: boolean): TableDataColumnMeta {
   return {
@@ -35,7 +42,7 @@ describe('parseHexPrefixedBytes', () => {
   it('parses a bare (unprefixed) hex string', () => {
     const result = parseHexPrefixedBytes('FF00')
     expect(result.ok).toBe(true)
-    if (result.ok) expect(Array.from(result.bytes)).toEqual([0xff, 0x00])
+    if (result.ok) expect(Array.from(result.bytes)).toEqual(EXPECTED_BARE_HEX_BYTES)
   })
 
   it('rejects an odd number of hex digits', () => {
@@ -73,16 +80,17 @@ describe('buildEnvelopedPrimaryKeyPairs', () => {
     })
     expect(result.ok).toBe(true)
     if (result.ok) {
-      expect(result.pairs.length).toBe(1)
-      expect(result.pairs[0][0]).toBe('id')
-      expect(Array.from(expectBytes(result.pairs[0][1]))).toEqual([0xab, 0xcd, 0xef, 0x01])
+      const [firstPair, ...extraPairs] = result.pairs
+      expect(extraPairs).toEqual([])
+      expect(firstPair[0]).toBe('id')
+      expect(Array.from(expectBytes(firstPair[1]))).toEqual(EXPECTED_BINARY_PK_BYTES)
     }
   })
 
   it('passes non-binary PK values through unchanged', () => {
     const columns = [column('id', false)]
-    const result = buildEnvelopedPrimaryKeyPairs(['id'], columns, { id: 42 })
+    const result = buildEnvelopedPrimaryKeyPairs(['id'], columns, { id: NUMERIC_PK_ID })
     expect(result.ok).toBe(true)
-    if (result.ok) expect(result.pairs).toEqual([['id', 42]])
+    if (result.ok) expect(result.pairs).toEqual(EXPECTED_NUMERIC_PK_PAIRS)
   })
 })

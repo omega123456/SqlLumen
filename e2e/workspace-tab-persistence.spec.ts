@@ -26,6 +26,9 @@ import {
 
 const ANIMATED_PROBE_TEST_ID = 'animated-probe'
 const ANIMATED_PROBE_CLASS_NAME = 'animate-spin-700ms window-blurred:animate-spin-700ms-paused'
+const GRID_SCROLL_TARGET_PX = 900
+const EXPECTED_MOUNTED_PANEL_COUNT = 5
+const EXPECTED_INACTIVE_PANEL_COUNT = 4
 
 async function appendAnimatedProbe(host: Locator): Promise<Locator> {
   await host.evaluate(
@@ -169,7 +172,7 @@ test.describe('Workspace tab persistence', () => {
   test('retains table-data grid scroll after switching tabs', async ({ page }) => {
     const tableTabId = await openScrollTableDataTab(page)
     const tableGrid = activePanel(page).getByTestId('table-data-grid')
-    const scrolledTop = await scrollGrid(tableGrid, 900)
+    const scrolledTop = await scrollGrid(tableGrid, GRID_SCROLL_TARGET_PX)
     expect(scrolledTop).toBeGreaterThan(0)
 
     const queryTabId = await openNewQueryEditorTab(page)
@@ -184,7 +187,7 @@ test.describe('Workspace tab persistence', () => {
   test('retains query result grid scroll after switching tabs', async ({ page }) => {
     const queryTabId = await openQueryEditorWithScrollableResults(page)
     const resultGrid = activePanel(page).getByTestId('result-grid')
-    const scrolledTop = await scrollGrid(resultGrid, 900)
+    const scrolledTop = await scrollGrid(resultGrid, GRID_SCROLL_TARGET_PX)
     expect(scrolledTop).toBeGreaterThan(0)
 
     const tableTabId = await openScrollTableDataTab(page)
@@ -200,12 +203,11 @@ test.describe('Workspace tab persistence', () => {
     await openScrollTableDataTab(page)
     await openNewQueryEditorTab(page)
 
-    // History, Process list, the connection's blank query tab, the table and the new query tab
     const panels = page.getByTestId('workspace-panel')
-    await expect(panels).toHaveCount(5, { timeout: APP_READY_MS })
+    await expect(panels).toHaveCount(EXPECTED_MOUNTED_PANEL_COUNT, { timeout: APP_READY_MS })
     await expect(page.locator('[data-testid="workspace-panel"][data-active="true"]')).toHaveCount(1)
     await expect(page.locator('[data-testid="workspace-panel"][data-active="false"]')).toHaveCount(
-      4
+      EXPECTED_INACTIVE_PANEL_COUNT
     )
   })
 
@@ -308,7 +310,7 @@ test.describe('Multi-session workspace persistence', () => {
   test('retains table-data grid scroll across a connection switch and back', async ({ page }) => {
     const tableTabId = await openScrollTableDataTab(page)
     const tableGrid = activePanel(page).getByTestId('table-data-grid')
-    const scrolledTop = await scrollGrid(tableGrid, 900)
+    const scrolledTop = await scrollGrid(tableGrid, GRID_SCROLL_TARGET_PX)
     expect(scrolledTop).toBeGreaterThan(0)
 
     await openSecondSession(page)
@@ -326,7 +328,7 @@ test.describe('Multi-session workspace persistence', () => {
   test('retains query-result grid scroll across a connection switch and back', async ({ page }) => {
     await openQueryEditorWithScrollableResults(page)
     const resultGrid = activePanel(page).getByTestId('result-grid')
-    const scrolledTop = await scrollGrid(resultGrid, 900)
+    const scrolledTop = await scrollGrid(resultGrid, GRID_SCROLL_TARGET_PX)
     expect(scrolledTop).toBeGreaterThan(0)
 
     await openSecondSession(page)

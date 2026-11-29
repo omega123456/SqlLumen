@@ -10,6 +10,8 @@ import {
 } from '../../lib/ai-commands'
 import type { AiChatParams } from '../../lib/ai-commands'
 
+const OLLAMA_ENDPOINT = 'http://localhost:11434/v1'
+
 beforeEach(() => {
   vi.clearAllMocks()
 })
@@ -21,7 +23,7 @@ describe('sendAiChat', () => {
         { role: 'system', content: 'You are a SQL assistant.' },
         { role: 'user', content: 'Show me all users' },
       ],
-      endpoint: 'http://localhost:11434/v1',
+      endpoint: OLLAMA_ENDPOINT,
       model: 'llama3',
       temperature: 0.5,
       maxTokens: 1024,
@@ -105,9 +107,10 @@ describe('listenToAiStream', () => {
     })
     await ipc.emit('ai-stream-error', { streamId: 'stream-aaa', error: 'timeout' })
 
-    expect(callbacks.onChunk).toHaveBeenNthCalledWith(1, 'hello', 'content')
-    expect(callbacks.onChunk).toHaveBeenNthCalledWith(2, 'reasoning...', 'thinking')
-    expect(callbacks.onChunk).toHaveBeenCalledTimes(2)
+    expect(callbacks.onChunk.mock.calls).toEqual([
+      ['hello', 'content'],
+      ['reasoning...', 'thinking'],
+    ])
     expect(callbacks.onDone).toHaveBeenCalledWith({
       responseId: 'resp_123',
       transport: 'responses',

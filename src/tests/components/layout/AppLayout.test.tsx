@@ -100,7 +100,7 @@ describe('AppLayout', () => {
       render(<AppLayout />)
 
       await waitFor(() => {
-        expect(initializeFromBackend).toHaveBeenCalledTimes(1)
+        expect(initializeFromBackend).toHaveBeenCalledExactlyOnceWith()
       })
     })
   })
@@ -259,8 +259,8 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('execute-query')
       })
 
-      expect(requestNavigationActionMock).toHaveBeenCalledWith('tab-1', expect.any(Function))
-      expect(executeQueryMock).toHaveBeenCalledWith('conn-1', 'tab-1', 'SELECT 1')
+      expect(requestNavigationActionMock).toHaveBeenCalledWith(TEST_TAB_ID, expect.any(Function))
+      expect(executeQueryMock).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT 1')
     })
 
     it('executes selected text when F9 has a selection', () => {
@@ -282,8 +282,8 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('execute-query')
       })
 
-      expect(requestNavigationActionMock).toHaveBeenCalledWith('tab-1', expect.any(Function))
-      expect(executeQueryMock).toHaveBeenCalledWith('conn-1', 'tab-1', 'ECT 1')
+      expect(requestNavigationActionMock).toHaveBeenCalledWith(TEST_TAB_ID, expect.any(Function))
+      expect(executeQueryMock).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_TAB_ID, 'ECT 1')
     })
 
     it('does not fall back to the statement at cursor when the selection is whitespace only', () => {
@@ -325,7 +325,11 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('execute-query')
       })
 
-      expect(executeCallQueryMock).toHaveBeenCalledWith('conn-1', 'tab-1', 'CALL my_proc()')
+      expect(executeCallQueryMock).toHaveBeenCalledWith(
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
+        'CALL my_proc()'
+      )
     })
 
     it('uses executeMultiQuery when the selection contains multiple statements', () => {
@@ -348,7 +352,7 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('execute-query')
       })
 
-      expect(executeMultiQueryMock).toHaveBeenCalledWith('conn-1', 'tab-1', [
+      expect(executeMultiQueryMock).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_TAB_ID, [
         'SELECT 1',
         'SELECT 2',
       ])
@@ -359,7 +363,7 @@ describe('AppLayout', () => {
       const executeQueryMock = vi.fn()
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: 'SELECT 1',
             cursorPosition: { lineNumber: 1, column: 1 },
             status: 'running',
@@ -384,7 +388,7 @@ describe('AppLayout', () => {
       const executeQueryMock = vi.fn()
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: '   ',
             cursorPosition: { lineNumber: 1, column: 1 },
             status: 'idle',
@@ -410,7 +414,7 @@ describe('AppLayout', () => {
       const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: 'CALL my_proc()',
             cursorPosition: { lineNumber: 1, column: 1 },
             status: 'idle',
@@ -428,7 +432,11 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('execute-query')
       })
 
-      expect(executeCallQueryMock).toHaveBeenCalledWith('conn-1', 'tab-1', 'CALL my_proc()')
+      expect(executeCallQueryMock).toHaveBeenCalledWith(
+        TEST_CONNECTION_ID,
+        TEST_TAB_ID,
+        'CALL my_proc()'
+      )
     })
   })
 
@@ -440,7 +448,7 @@ describe('AppLayout', () => {
       const requestNavigationActionMock = vi.fn((_tabId: string, action: () => void) => action())
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: 'SELECT 1;\nSELECT 2;',
             cursorPosition: { lineNumber: 1, column: 1 },
             status: 'idle',
@@ -458,8 +466,8 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('execute-all')
       })
 
-      expect(requestNavigationActionMock).toHaveBeenCalledWith('tab-1', expect.any(Function))
-      expect(executeMultiQueryMock).toHaveBeenCalledWith('conn-1', 'tab-1', [
+      expect(requestNavigationActionMock).toHaveBeenCalledWith(TEST_TAB_ID, expect.any(Function))
+      expect(executeMultiQueryMock).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_TAB_ID, [
         'SELECT 1',
         'SELECT 2',
       ])
@@ -469,8 +477,8 @@ describe('AppLayout', () => {
       })
 
       expect(executeAllAndCopyResultPathMock).toHaveBeenCalledWith({
-        connectionId: 'conn-1',
-        tabId: 'tab-1',
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
         statements: ['SELECT 1', 'SELECT 2'],
       })
     })
@@ -480,7 +488,7 @@ describe('AppLayout', () => {
       const executeMultiQueryMock = vi.fn()
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: '   ',
             status: 'idle',
             results: [],
@@ -516,7 +524,7 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('format-query')
       })
 
-      expect(setContentMock).toHaveBeenCalledTimes(1)
+      expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
       const resultContent = setContentMock.mock.calls[0][1] as string
       // The first statement should be formatted but the second statement should remain unchanged
       expect(resultContent).toContain('select 2;')
@@ -539,7 +547,7 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('format-query')
       })
 
-      expect(setContentMock).toHaveBeenCalledTimes(1)
+      expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
       const resultContent = setContentMock.mock.calls[0][1] as string
       // The first statement should remain unchanged
       expect(resultContent).toMatch(/^select 1;\n/)
@@ -561,7 +569,7 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('format-query')
       })
 
-      expect(setContentMock).toHaveBeenCalledTimes(1)
+      expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
       const resultContent = setContentMock.mock.calls[0][1] as string
       // The second statement should remain unchanged
       expect(resultContent).toContain('select 2;')
@@ -585,7 +593,7 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('format-query')
       })
 
-      expect(setContentMock).toHaveBeenCalledTimes(1)
+      expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
       const resultContent = setContentMock.mock.calls[0][1] as string
       // The first statement should remain unchanged
       expect(resultContent).toMatch(/^select 1;\n/)
@@ -606,7 +614,7 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('format-query')
       })
 
-      expect(setContentMock).toHaveBeenCalledWith('tab-1', expect.stringContaining('select'))
+      expect(setContentMock).toHaveBeenCalledWith(TEST_TAB_ID, expect.stringContaining('select'))
     })
 
     it('does nothing when content is empty', () => {
@@ -614,7 +622,7 @@ describe('AppLayout', () => {
       const setContentMock = vi.fn()
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: '   ',
             status: 'idle',
             results: [],
@@ -633,10 +641,10 @@ describe('AppLayout', () => {
     })
 
     it('does nothing when there is no active tab', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
+      useConnectionStore.setState({ activeTabId: TEST_CONNECTION_ID })
       useWorkspaceStore.setState({
-        tabsByConnection: { 'conn-1': [] },
-        activeTabByConnection: { 'conn-1': null },
+        tabsByConnection: { [TEST_CONNECTION_ID]: [] },
+        activeTabByConnection: { [TEST_CONNECTION_ID]: null },
       })
       const setContentMock = vi.fn()
       useQueryStore.setState({ setContent: setContentMock } as never)
@@ -663,7 +671,7 @@ describe('AppLayout', () => {
       const saveBodyMock = vi.fn(() => Promise.resolve())
       useObjectEditorStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: 'CREATE VIEW myview AS SELECT 2',
             originalContent: 'CREATE VIEW myview AS SELECT 1',
             isSaving: false,
@@ -679,7 +687,7 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('save-file')
       })
 
-      expect(saveBodyMock).toHaveBeenCalledWith('tab-1')
+      expect(saveBodyMock).toHaveBeenCalledWith(TEST_TAB_ID)
     })
 
     it('does not call saveBody when content matches originalContent', () => {
@@ -693,7 +701,7 @@ describe('AppLayout', () => {
       const saveBodyMock = vi.fn(() => Promise.resolve())
       useObjectEditorStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: 'same content',
             originalContent: 'same content',
             isSaving: false,
@@ -723,7 +731,7 @@ describe('AppLayout', () => {
       const saveBodyMock = vi.fn(() => Promise.resolve())
       useObjectEditorStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             content: 'changed',
             originalContent: 'original',
             isSaving: true,
@@ -745,11 +753,11 @@ describe('AppLayout', () => {
 
   describe('new-query-tab action', () => {
     it('opens a new query tab for the active connection', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
+      useConnectionStore.setState({ activeTabId: TEST_CONNECTION_ID })
       const openQueryTabMock = vi.fn(() => 'tab-new')
       useWorkspaceStore.setState({
-        tabsByConnection: { 'conn-1': [] },
-        activeTabByConnection: { 'conn-1': null },
+        tabsByConnection: { [TEST_CONNECTION_ID]: [] },
+        activeTabByConnection: { [TEST_CONNECTION_ID]: null },
         openQueryTab: openQueryTabMock,
       } as never)
 
@@ -759,7 +767,7 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('new-query-tab')
       })
 
-      expect(openQueryTabMock).toHaveBeenCalledWith('conn-1')
+      expect(openQueryTabMock).toHaveBeenCalledWith(TEST_CONNECTION_ID)
     })
 
     it('does nothing when there is no active connection', () => {
@@ -778,13 +786,20 @@ describe('AppLayout', () => {
 
   describe('close-tab action', () => {
     it('closes the active tab for the active connection', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
+      useConnectionStore.setState({ activeTabId: TEST_CONNECTION_ID })
       const closeTabMock = vi.fn()
       useWorkspaceStore.setState({
         tabsByConnection: {
-          'conn-1': [{ id: 'tab-1', type: 'query-editor', connectionId: 'conn-1', label: 'Q1' }],
+          [TEST_CONNECTION_ID]: [
+            {
+              id: TEST_TAB_ID,
+              type: 'query-editor',
+              connectionId: TEST_CONNECTION_ID,
+              label: 'Q1',
+            },
+          ],
         },
-        activeTabByConnection: { 'conn-1': 'tab-1' },
+        activeTabByConnection: { [TEST_CONNECTION_ID]: TEST_TAB_ID },
         closeTab: closeTabMock,
       } as never)
 
@@ -794,15 +809,15 @@ describe('AppLayout', () => {
         useShortcutStore.getState().dispatchAction('close-tab')
       })
 
-      expect(closeTabMock).toHaveBeenCalledWith('conn-1', 'tab-1')
+      expect(closeTabMock).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_TAB_ID)
     })
 
     it('does nothing when there is no active tab', () => {
-      useConnectionStore.setState({ activeTabId: 'conn-1' })
+      useConnectionStore.setState({ activeTabId: TEST_CONNECTION_ID })
       const closeTabMock = vi.fn()
       useWorkspaceStore.setState({
-        tabsByConnection: { 'conn-1': [] },
-        activeTabByConnection: { 'conn-1': null },
+        tabsByConnection: { [TEST_CONNECTION_ID]: [] },
+        activeTabByConnection: { [TEST_CONNECTION_ID]: null },
         closeTab: closeTabMock,
       } as never)
 

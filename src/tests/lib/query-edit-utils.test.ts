@@ -7,6 +7,7 @@ import {
   validateKeyColumnsPresent,
   buildRowEditState,
 } from '../../lib/query-edit-utils'
+import { TEST_DATABASE } from '../helpers/test-constants'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -35,7 +36,7 @@ function tableCol(name: string, overrides: Partial<TableDataColumnMeta> = {}): T
 function queryTable(
   table: string,
   columns: TableDataColumnMeta[],
-  database = 'testdb'
+  database = TEST_DATABASE
 ): {
   database: string
   table: string
@@ -51,6 +52,9 @@ function queryTable(
     foreignKeys: [],
   }
 }
+
+const THIRD_COLUMN_INDEX = 2
+const SAMPLE_USER_ID = 42
 
 const userTableColumns = [tableCol('id'), tableCol('name'), tableCol('email')]
 
@@ -86,7 +90,7 @@ describe('buildEditableColumnMap', () => {
     })
     expect(map.get(0)).toBe(true)
     expect(map.get(1)).toBe(false)
-    expect(map.get(2)).toBe(false)
+    expect(map.get(THIRD_COLUMN_INDEX)).toBe(false)
   })
 
   it('excludes ambiguous columns', () => {
@@ -99,9 +103,9 @@ describe('buildEditableColumnMap', () => {
       tableColumns: tableCols,
       ambiguousNames: ambiguous,
     })
-    expect(map.get(0)).toBe(false) // ambiguous
-    expect(map.get(1)).toBe(true) // not ambiguous, matches
-    expect(map.get(2)).toBe(false) // ambiguous
+    expect(map.get(0)).toBe(false)
+    expect(map.get(1)).toBe(true)
+    expect(map.get(THIRD_COLUMN_INDEX)).toBe(false)
   })
 })
 
@@ -299,7 +303,7 @@ describe('buildQueryEditColumnBindings', () => {
       new Map([
         [0, 'id'],
         [1, 'name'],
-        [2, 'email'],
+        [THIRD_COLUMN_INDEX, 'email'],
       ])
     )
   })
@@ -357,9 +361,9 @@ describe('buildRowEditState', () => {
     const editableMap = new Map([
       [0, true],
       [1, true],
-      [2, false],
+      [THIRD_COLUMN_INDEX, false],
     ])
-    const row = [42, 'Alice', 'alice@test.com']
+    const row = [SAMPLE_USER_ID, 'Alice', 'alice@test.com']
 
     const state = buildRowEditState({
       row: row,
@@ -368,9 +372,9 @@ describe('buildRowEditState', () => {
       primaryKeyColumnNames: ['id'],
     })
 
-    expect(state.originalValues).toEqual({ id: 42, name: 'Alice' })
-    expect(state.currentValues).toEqual({ id: 42, name: 'Alice' })
-    expect(state.modifiedColumns.size).toBe(0)
+    expect(state.originalValues).toEqual({ id: SAMPLE_USER_ID, name: 'Alice' })
+    expect(state.currentValues).toEqual({ id: SAMPLE_USER_ID, name: 'Alice' })
+    expect(state.modifiedColumns).toEqual(new Set())
     expect(state.isNewRow).toBe(false)
   })
 
@@ -379,9 +383,9 @@ describe('buildRowEditState', () => {
     const editableMap = new Map([
       [0, true],
       [1, true],
-      [2, true],
+      [THIRD_COLUMN_INDEX, true],
     ])
-    const row = [1, 42, 'Charlie']
+    const row = [1, SAMPLE_USER_ID, 'Charlie']
 
     const state = buildRowEditState({
       row: row,
@@ -389,6 +393,6 @@ describe('buildRowEditState', () => {
       editableMap: editableMap,
       primaryKeyColumnNames: ['tenant_id', 'user_id'],
     })
-    expect(state.rowKey).toEqual({ tenant_id: 1, user_id: 42 })
+    expect(state.rowKey).toEqual({ tenant_id: 1, user_id: SAMPLE_USER_ID })
   })
 })

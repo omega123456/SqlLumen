@@ -10,6 +10,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+const PLAYWRIGHT_FIXED_YEAR = 2025
+const PLAYWRIGHT_FIXED_NOON_HOUR = 12
+
 describe('processlist-time', () => {
   it('uses a fixed local noon timestamp for Playwright runs', async () => {
     vi.stubEnv('VITE_PLAYWRIGHT', 'true')
@@ -17,7 +20,9 @@ describe('processlist-time', () => {
     const { formatProcessListRefreshTime, getProcessListRefreshTimestamp } = await loadModule()
 
     const fixedTimestamp = getProcessListRefreshTimestamp()
-    expect(fixedTimestamp).toBe(new Date(2025, 0, 1, 12, 0, 0).getTime())
+    expect(fixedTimestamp).toBe(
+      new Date(PLAYWRIGHT_FIXED_YEAR, 0, 1, PLAYWRIGHT_FIXED_NOON_HOUR, 0, 0).getTime()
+    )
     expect(formatProcessListRefreshTime(fixedTimestamp)).toBe('12:00:00')
   })
 })

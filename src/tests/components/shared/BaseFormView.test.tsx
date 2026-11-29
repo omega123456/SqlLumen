@@ -8,6 +8,7 @@ import { bytesEnvelope } from '../../../lib/blob-utils'
 import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 import { stubClipboard } from '../../helpers/dom-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_DATABASE } from '../../helpers/test-constants'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -159,7 +160,7 @@ const fkColumns: GridColumnDescriptor[] = [
     isUniqueKey: false,
     foreignKey: {
       columnName: 'user_id',
-      referencedDatabase: 'testdb',
+      referencedDatabase: TEST_DATABASE,
       referencedTable: 'users',
       referencedColumn: 'id',
       constraintName: 'fk_orders_user',
@@ -319,14 +320,14 @@ describe('BaseFormView — navigation buttons', () => {
     const onNavigatePrev = vi.fn()
     renderForm({ isFirstRecord: false, onNavigatePrev: onNavigatePrev })
     fireEvent.click(screen.getByTestId('btn-form-previous'))
-    expect(onNavigatePrev).toHaveBeenCalledTimes(1)
+    expect(onNavigatePrev).toHaveBeenCalledExactlyOnceWith(expect.any(Object))
   })
 
   it('Next button calls onNavigateNext', () => {
     const onNavigateNext = vi.fn()
     renderForm({ isLastRecord: false, onNavigateNext: onNavigateNext })
     fireEvent.click(screen.getByTestId('btn-form-next'))
-    expect(onNavigateNext).toHaveBeenCalledTimes(1)
+    expect(onNavigateNext).toHaveBeenCalledExactlyOnceWith(expect.any(Object))
   })
 })
 
@@ -392,7 +393,7 @@ describe('BaseFormView — read-only vs edit mode', () => {
     }
     renderForm({ onSave, editState })
     fireEvent.click(screen.getByTestId('btn-form-save'))
-    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('discard button calls onDiscard when clicked', () => {
@@ -404,7 +405,7 @@ describe('BaseFormView — read-only vs edit mode', () => {
     }
     renderForm({ onSave: vi.fn(), onDiscard: onDiscard, editState: editState })
     fireEvent.click(screen.getByTestId('btn-form-discard'))
-    expect(onDiscard).toHaveBeenCalledTimes(1)
+    expect(onDiscard).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('non-editable fields show as read-only divs when no editCapability', () => {
@@ -538,9 +539,10 @@ describe('BaseFormView — BLOB field', () => {
       currentRowData: { id: 1, name: 'Alice', avatar: '[BLOB - 128 bytes]' },
     })
     await user.click(screen.getByTestId('btn-blob-view-avatar'))
-    expect(onBlobView).toHaveBeenCalledTimes(1)
-    expect(onBlobView.mock.calls[0][0]).toMatchObject({ key: 'avatar', isBinary: true })
-    expect(onBlobView.mock.calls[0][1]).toMatchObject({ avatar: '[BLOB - 128 bytes]' })
+    expect(onBlobView).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: 'avatar', isBinary: true }),
+      expect.objectContaining({ avatar: '[BLOB - 128 bytes]' })
+    )
   })
 
   it('disables the View/Edit button with a reason when blobViewDisabled is set', () => {
@@ -639,13 +641,10 @@ describe('BaseFormView — NULL toggle', () => {
       editState: editState,
     })
     fireEvent.click(screen.getByTestId('btn-null-created_at'))
-    expect(onUpdateCell).toHaveBeenCalledTimes(1)
-    const [key, value] = onUpdateCell.mock.calls[0]
-    expect(key).toBe('created_at')
-    // Should be a DATETIME string, not empty string
-    expect(value).not.toBe('')
-    expect(value).not.toBeNull()
-    expect(value).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    expect(onUpdateCell).toHaveBeenCalledExactlyOnceWith(
+      'created_at',
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    )
   })
 
   it('clicking NULL toggle on null enum field sets first enum value', () => {
@@ -885,12 +884,14 @@ describe('BaseFormView — enum fields', () => {
   })
 })
 
+const SAMPLE_FK_USER_ID = 101
+
 describe('BaseFormView — foreign key trigger', () => {
   it('renders FK lookup trigger for editable FK field when row data is provided', () => {
     renderForm({
       columns: fkColumns,
-      currentRow: [101],
-      currentRowData: { user_id: 101 },
+      currentRow: [SAMPLE_FK_USER_ID],
+      currentRowData: { user_id: SAMPLE_FK_USER_ID },
       onSave: vi.fn(),
     })
 
@@ -900,7 +901,7 @@ describe('BaseFormView — foreign key trigger', () => {
   it('does not render FK lookup trigger without row data', () => {
     renderForm({
       columns: fkColumns,
-      currentRow: [101],
+      currentRow: [SAMPLE_FK_USER_ID],
       currentRowData: null,
       onSave: vi.fn(),
     })
@@ -973,11 +974,8 @@ describe('BaseFormView — DateTimePicker integration', () => {
       onUpdateCell: onUpdateCell,
     })
     fireEvent.click(screen.getByTestId('calendar-btn-created_at'))
-    // Apply button in the real DateTimePicker
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
-    // The real picker applies the current date value (not a hardcoded '2023-11-24')
-    expect(onUpdateCell).toHaveBeenCalledTimes(1)
-    expect(onUpdateCell.mock.calls[0][0]).toBe('created_at')
+    expect(onUpdateCell).toHaveBeenCalledExactlyOnceWith('created_at', '2023-06-15 10:30:00')
   })
 
   it('picker onCancel closes the popup without calling onUpdateCell', () => {
@@ -990,7 +988,6 @@ describe('BaseFormView — DateTimePicker integration', () => {
     })
     fireEvent.click(screen.getByTestId('calendar-btn-created_at'))
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
-    // Cancel button in the real DateTimePicker
     fireEvent.click(screen.getByTestId('btn-picker-cancel'))
     expect(screen.queryByTestId('date-time-picker-popup')).not.toBeInTheDocument()
     expect(onUpdateCell).not.toHaveBeenCalled()
@@ -1002,10 +999,17 @@ describe('BaseFormView — DateTimePicker integration', () => {
       currentRow: [1, '2023-06-15 10:30:00', '14:30:00'],
       onSave: vi.fn(),
     })
+    const openPickerTimes = () =>
+      screen
+        .getAllByTestId('date-time-picker-popup')
+        .map(
+          (popup) =>
+            popup.querySelector<HTMLInputElement>('[data-testid="time-input"]')?.value ?? null
+        )
     fireEvent.click(screen.getByTestId('calendar-btn-created_at'))
-    expect(screen.getAllByTestId('date-time-picker-popup')).toHaveLength(1)
+    expect(openPickerTimes()).toEqual(['10:30:00'])
     fireEvent.click(screen.getByTestId('calendar-btn-login_time'))
-    expect(screen.getAllByTestId('date-time-picker-popup')).toHaveLength(1)
+    expect(openPickerTimes()).toEqual(['14:30:00'])
   })
 
   it('opens the picker from a NULL temporal field so a blank new row can pick a date', () => {
@@ -1021,8 +1025,10 @@ describe('BaseFormView — DateTimePicker integration', () => {
 
     fireEvent.click(screen.getByTestId('btn-today'))
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
-    expect(onUpdateCell).toHaveBeenCalledTimes(1)
-    expect(onUpdateCell.mock.calls[0][0]).toBe('created_at')
+    expect(onUpdateCell).toHaveBeenCalledExactlyOnceWith(
+      'created_at',
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    )
   })
 
   it('NULL toggle closes picker if it was open for that field', () => {

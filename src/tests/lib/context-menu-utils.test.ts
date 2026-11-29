@@ -65,10 +65,15 @@ describe('getContextMenuPortalRoot', () => {
   })
 })
 
+const PORTAL_VIEWPORT_WIDTH = 320
+const PORTAL_VIEWPORT_HEIGHT = 240
+
 describe('positionContextMenuInPortal', () => {
   it('uses viewport clamping when portal is document.body', () => {
-    const innerWidth = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(320)
-    const innerHeight = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(240)
+    const innerWidth = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(PORTAL_VIEWPORT_WIDTH)
+    const innerHeight = vi
+      .spyOn(window, 'innerHeight', 'get')
+      .mockReturnValue(PORTAL_VIEWPORT_HEIGHT)
     expect(
       positionContextMenuInPortal({
         portalRoot: document.body,

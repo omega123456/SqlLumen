@@ -150,15 +150,38 @@ fn vec_table_for_scope_resolves_and_validates() {
 
 // ── Insert / list / delete per scope ──────────────────────────────────────
 
+fn memory_summaries(memories: &[AiMemory]) -> Vec<(MemoryScope, Option<&str>, Option<&str>, &str)> {
+    memories
+        .iter()
+        .map(|memory| {
+            (
+                memory.scope,
+                memory.connection_id.as_deref(),
+                memory.group_id.as_deref(),
+                memory.content.as_str(),
+            )
+        })
+        .collect()
+}
+
+fn sorted_memory_contents(memories: &[AiMemory]) -> Vec<&str> {
+    let mut contents: Vec<&str> = memories
+        .iter()
+        .map(|memory| memory.content.as_str())
+        .collect();
+    contents.sort_unstable();
+    contents
+}
+
 #[test]
 fn insert_list_delete_connection_scope() {
     let conn = common::test_db_with_vec();
     let id = storage::insert_memory_scoped(&conn, connection_owner("c-1"), "Conn note").unwrap();
     let list = storage::list_memories_scoped(&conn, MemoryScope::Connection, Some("c-1")).unwrap();
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].scope, MemoryScope::Connection);
-    assert_eq!(list[0].connection_id.as_deref(), Some("c-1"));
-    assert!(list[0].group_id.is_none());
+    assert_eq!(
+        memory_summaries(&list),
+        vec![(MemoryScope::Connection, Some("c-1"), None, "Conn note")]
+    );
 
     storage::delete_memory_scoped(&conn, MemoryScope::Connection, id).unwrap();
     assert!(
@@ -173,10 +196,10 @@ fn insert_list_delete_group_scope() {
     let conn = common::test_db_with_vec();
     let id = storage::insert_memory_scoped(&conn, group_owner("g-1"), "Group note").unwrap();
     let list = storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-1")).unwrap();
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].scope, MemoryScope::Group);
-    assert_eq!(list[0].group_id.as_deref(), Some("g-1"));
-    assert!(list[0].connection_id.is_none());
+    assert_eq!(
+        memory_summaries(&list),
+        vec![(MemoryScope::Group, None, Some("g-1"), "Group note")]
+    );
 
     storage::delete_memory_scoped(&conn, MemoryScope::Group, id).unwrap();
     assert!(
@@ -191,10 +214,10 @@ fn insert_list_delete_global_scope() {
     let conn = common::test_db_with_vec();
     let id = storage::insert_memory_scoped(&conn, global_owner(), "Global note").unwrap();
     let list = storage::list_memories_scoped(&conn, MemoryScope::Global, None).unwrap();
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].scope, MemoryScope::Global);
-    assert!(list[0].connection_id.is_none());
-    assert!(list[0].group_id.is_none());
+    assert_eq!(
+        memory_summaries(&list),
+        vec![(MemoryScope::Global, None, None, "Global note")]
+    );
 
     storage::delete_memory_scoped(&conn, MemoryScope::Global, id).unwrap();
     assert!(
@@ -209,20 +232,13 @@ fn list_scoped_filters_by_owner() {
     let conn = common::test_db_with_vec();
     storage::insert_memory_scoped(&conn, connection_owner("c-1"), "A").unwrap();
     storage::insert_memory_scoped(&conn, connection_owner("c-2"), "B").unwrap();
-    assert_eq!(
-        storage::list_memories_scoped(&conn, MemoryScope::Connection, Some("c-1"))
-            .unwrap()
-            .len(),
-        1
-    );
+    let conn_list =
+        storage::list_memories_scoped(&conn, MemoryScope::Connection, Some("c-1")).unwrap();
+    assert_eq!(sorted_memory_contents(&conn_list), vec!["A"]);
     storage::insert_memory_scoped(&conn, group_owner("g-1"), "G1").unwrap();
     storage::insert_memory_scoped(&conn, group_owner("g-2"), "G2").unwrap();
-    assert_eq!(
-        storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-2"))
-            .unwrap()
-            .len(),
-        1
-    );
+    let group_list = storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-2")).unwrap();
+    assert_eq!(sorted_memory_contents(&group_list), vec!["G2"]);
 }
 
 #[test]
@@ -459,12 +475,8 @@ fn group_cascade_deletes_rows_and_drops_vec_table() {
     );
     assert!(!table_exists(&conn, &table));
     // Other group preserved.
-    assert_eq!(
-        storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-2"))
-            .unwrap()
-            .len(),
-        1
-    );
+    let preserved = storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-2")).unwrap();
+    assert_eq!(sorted_memory_contents(&preserved), vec!["Keep"]);
 }
 
 // ── Existing connection rows survive (preservation contract) ──────────────
@@ -487,9 +499,10 @@ fn connection_rows_and_vectors_preserved_under_new_table_name() {
 
     // Listing returns the unified AiMemory.
     let list: Vec<AiMemory> = storage::list_memories(&conn, "c-1").unwrap();
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].content, "Preserved");
-    assert_eq!(list[0].scope, MemoryScope::Connection);
+    assert_eq!(
+        memory_summaries(&list),
+        vec![(MemoryScope::Connection, Some("c-1"), None, "Preserved")]
+    );
 }
 
 // ── Command `_impl` tests (correctness; commands/ai_memory.rs is llvm-cov-excluded) ──
@@ -544,8 +557,7 @@ fn save_memory_impl_connection_scope_writes_connection_row() {
 
     let conn = state.db.lock().unwrap();
     let rows = storage::list_memories(&conn, &conn_id).unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].content, "Conn note");
+    assert_eq!(sorted_memory_contents(&rows), vec!["Conn note"]);
 }
 
 #[test]
@@ -573,7 +585,8 @@ fn save_memory_impl_global_scope_writes_global_row() {
     assert!(owner_id.is_none());
 
     let conn = state.db.lock().unwrap();
-    assert_eq!(storage::list_global_memories(&conn).unwrap().len(), 1);
+    let rows = storage::list_global_memories(&conn).unwrap();
+    assert_eq!(sorted_memory_contents(&rows), vec!["Global note"]);
 }
 
 #[test]
@@ -609,12 +622,8 @@ fn save_memory_impl_group_scope_writes_group_row() {
     assert_eq!(owner_id.as_deref(), Some(group_id.as_str()));
 
     let conn = state.db.lock().unwrap();
-    assert_eq!(
-        storage::list_group_memories(&conn, &group_id)
-            .unwrap()
-            .len(),
-        1
-    );
+    let rows = storage::list_group_memories(&conn, &group_id).unwrap();
+    assert_eq!(sorted_memory_contents(&rows), vec!["Group note"]);
 }
 
 #[test]
@@ -659,16 +668,19 @@ fn granular_list_commands_return_correct_level() {
         storage::insert_global_memory(&conn, "GL2").unwrap();
     }
 
-    assert_eq!(list_global_memories_impl(&state).unwrap().len(), 2);
     assert_eq!(
-        list_group_memories_impl(&state, &group_id).unwrap().len(),
-        1
+        sorted_memory_contents(&list_global_memories_impl(&state).unwrap()),
+        vec!["GL1", "GL2"]
     );
     assert_eq!(
-        list_connection_memories_impl(&state, DEFAULT_CONNECTION_ID)
-            .unwrap()
-            .len(),
-        1
+        sorted_memory_contents(&list_group_memories_impl(&state, &group_id).unwrap()),
+        vec!["G1"]
+    );
+    assert_eq!(
+        sorted_memory_contents(
+            &list_connection_memories_impl(&state, DEFAULT_CONNECTION_ID).unwrap()
+        ),
+        vec!["C1"]
     );
     // A connection with nothing returns empty.
     assert!(

@@ -14,6 +14,7 @@ pub mod log_capture;
 pub mod mock_http;
 pub mod mock_mysql_server;
 pub mod mock_session;
+pub mod multi_result_fixtures;
 pub mod polling;
 pub mod result_cache_expiry;
 pub mod schema_index_chunks;
@@ -48,6 +49,14 @@ const STORED_RESULT_ELAPSED_MS: u64 = 1;
 /// Builds a cached `SharedRows` value from plain row vectors.
 pub fn shared_rows(rows: Vec<Vec<serde_json::Value>>) -> SharedRows {
     Arc::new(rows.into_iter().map(SharedRow::from).collect())
+}
+
+pub fn expected_n_csv(row_count: usize) -> String {
+    let mut csv = String::from("n\n");
+    for value in 0..row_count {
+        csv.push_str(&format!("{value}\n"));
+    }
+    csv
 }
 
 /// Creates a fresh in-memory SQLite database with all migrations applied.

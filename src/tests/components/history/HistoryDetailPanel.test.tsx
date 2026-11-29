@@ -3,12 +3,13 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HistoryDetailPanel } from '../../../components/history/HistoryDetailPanel'
 import type { HistoryEntry } from '../../../types/schema'
+import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
 
 function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   return {
     id: 1,
-    connectionId: 'conn-1',
-    databaseName: 'testdb',
+    connectionId: TEST_CONNECTION_ID,
+    databaseName: TEST_DATABASE,
     sqlText: 'SELECT * FROM users',
     timestamp: '2025-06-15T10:30:00Z',
     durationMs: 42,
@@ -43,7 +44,7 @@ describe('HistoryDetailPanel', () => {
     )
     expect(screen.getByText('125 ms')).toBeInTheDocument()
     expect(screen.getByText('50 rows')).toBeInTheDocument()
-    expect(screen.getByText('testdb')).toBeInTheDocument()
+    expect(screen.getByText(TEST_DATABASE)).toBeInTheDocument()
   })
 
   it('shows correct status icon for success', () => {

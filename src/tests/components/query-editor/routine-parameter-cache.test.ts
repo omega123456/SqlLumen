@@ -12,6 +12,15 @@ import * as ObjectEditorCommandsModule from '../../../lib/object-editor-commands
 import * as AppLogCommandsModule from '../../../lib/app-log-commands'
 import { spiedFn } from '../../helpers/monaco-fakes'
 import { silenceConsole } from '../../helpers/console-test-utils'
+import {
+  CONN2_MY_PROC_REQUEST,
+  FUNCTION_ARGUMENT_PARAMETERS,
+  FUNCTION_PARAMETER_ROWS,
+  MISSING_PROC_REQUEST,
+  MY_FUNC_REQUEST,
+  NONEXISTENT_FUNC_REQUEST,
+  PROCEDURE_PARAMETER_ROWS,
+} from './routine-parameter-cache.fixtures'
 
 /** Helper to wrap parameters in the { parameters, found } response shape. */
 function foundResponse(parameters: RoutineParameter[]): RoutineParametersWithFoundResponse {
@@ -37,16 +46,8 @@ function mockGetRoutineParams() {
 }
 
 describe('routine-parameter-cache', () => {
-  const mockFunctionRows: RoutineParameter[] = [
-    { name: '', dataType: 'int', mode: '', ordinalPosition: 0 },
-    { name: 'p_id', dataType: 'int', mode: 'IN', ordinalPosition: 1 },
-    { name: 'p_name', dataType: 'varchar(255)', mode: 'IN', ordinalPosition: 2 },
-  ]
-
-  const mockProcedureRows: RoutineParameter[] = [
-    { name: 'p_id', dataType: 'int', mode: 'IN', ordinalPosition: 1 },
-    { name: 'p_result', dataType: 'varchar(255)', mode: 'OUT', ordinalPosition: 2 },
-  ]
+  const mockFunctionRows = FUNCTION_PARAMETER_ROWS
+  const mockProcedureRows = PROCEDURE_PARAMETER_ROWS
 
   it('should deduplicate concurrent requests for the same key', async () => {
     let resolveIpc!: (value: RoutineParametersWithFoundResponse) => void
@@ -74,7 +75,7 @@ describe('routine-parameter-cache', () => {
     const [firstResult, duplicateResult] = await Promise.all([firstLookup, duplicateLookup])
 
     expect(firstResult).toBe(duplicateResult)
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(1)
+    expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST])
   })
 
   it('should invalidate all entries for a connection but not others', async () => {
@@ -108,7 +109,11 @@ describe('routine-parameter-cache', () => {
       routineName: 'my_func',
       routineType: 'function',
     })
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(3)
+    expect(mockGetRoutineParams().mock.calls).toEqual([
+      MY_FUNC_REQUEST,
+      CONN2_MY_PROC_REQUEST,
+      MY_FUNC_REQUEST,
+    ])
     expect(refetchedFirstConnectionEntry).not.toBe(initialFirstConnectionEntry)
 
     // conn2 entry should still be cached — no additional fetch
@@ -119,7 +124,11 @@ describe('routine-parameter-cache', () => {
       routineType: 'procedure',
     })
     expect(cachedSecondConnectionEntry).toBe(initialSecondConnectionEntry)
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(3)
+    expect(mockGetRoutineParams().mock.calls).toEqual([
+      MY_FUNC_REQUEST,
+      CONN2_MY_PROC_REQUEST,
+      MY_FUNC_REQUEST,
+    ])
   })
 
   it('should succeed on retry after a transient IPC failure', async () => {
@@ -134,7 +143,7 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
     expect(failedAttemptEntry).toBeNull()
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(1)
+    expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST])
 
     // Second call succeeds — the failed fetch was NOT cached
     mockGetRoutineParams().mockResolvedValueOnce(foundResponse(mockFunctionRows))
@@ -145,9 +154,9 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
     expect(retriedEntry).not.toBeNull()
-    expect(retriedEntry!.parameters).toHaveLength(2)
+    expect(retriedEntry!.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
     expect(retriedEntry!.returnType).toBe('int')
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(2)
+    expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
 
     // Third call hits the cache (retriedEntry was properly cached on success)
     const cachedEntry = await getRoutineParameters({
@@ -157,7 +166,7 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
     expect(cachedEntry).toBe(retriedEntry)
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(2)
+    expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
   })
 
   it('should not repopulate cache if invalidation occurs during fetch', async () => {
@@ -194,7 +203,7 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
     expect(freshResult).not.toBeNull()
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(2)
+    expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
   })
 
   // -------------------------------------------------------------------------
@@ -246,7 +255,7 @@ describe('routine-parameter-cache', () => {
 
     // conn2 fetch should succeed — its generation was NOT affected
     expect(unaffectedConnectionResult).not.toBeNull()
-    expect(unaffectedConnectionResult!.parameters).toHaveLength(2)
+    expect(unaffectedConnectionResult!.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
     expect(unaffectedConnectionResult!.returnType).toBe('int')
   })
 
@@ -270,7 +279,10 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
     expect(entry2).toBeNull()
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(2)
+    expect(mockGetRoutineParams().mock.calls).toEqual([
+      NONEXISTENT_FUNC_REQUEST,
+      NONEXISTENT_FUNC_REQUEST,
+    ])
   })
 
   // -------------------------------------------------------------------------
@@ -296,7 +308,7 @@ describe('routine-parameter-cache', () => {
       routineType: 'procedure',
     })
     expect(entry2).toBeNull()
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(1)
+    expect(mockGetRoutineParams().mock.calls).toEqual([MISSING_PROC_REQUEST])
   })
 
   it('getCachedRoutineParameters returns null (not undefined) for found=false', async () => {
@@ -360,10 +372,10 @@ describe('routine-parameter-cache', () => {
     resolveB(foundResponse(mockFunctionRows))
     const resultB = await promiseB
     expect(resultB).not.toBeNull()
-    expect(resultB!.parameters).toHaveLength(2)
+    expect(resultB!.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
 
     // Both IPCs were called
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(2)
+    expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
 
     // Subsequent call should hit cache (B's result was cached)
     const cached = await getRoutineParameters({
@@ -373,7 +385,7 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
     expect(cached).toBe(resultB)
-    expect(mockGetRoutineParams()).toHaveBeenCalledTimes(2) // no additional IPC
+    expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
   })
   it('getCachedRoutineParameters returns entry when cached', async () => {
     mockGetRoutineParams().mockResolvedValue(foundResponse(mockFunctionRows))
@@ -387,7 +399,7 @@ describe('routine-parameter-cache', () => {
     const cached = getCachedRoutineParameters('conn1', 'mydb', 'my_func')
     expect(cached).not.toBeNull()
     expect(cached).not.toBeUndefined()
-    expect(cached!.parameters).toHaveLength(2)
+    expect(cached!.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
     expect(cached!.routineType).toBe('FUNCTION')
   })
   it('getCachedRoutineParameters returns undefined after a failed fetch (errors are not cached)', async () => {

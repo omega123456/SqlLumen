@@ -10,9 +10,14 @@ import {
 } from '../../../../components/connections-page/board/board-model'
 import type { ConnectionGroup, SavedConnection } from '../../../../types/connection'
 import { makeActiveConnection, makeSavedConnection } from '../../../helpers/connection-test-utils'
+import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
 const SEARCH = { kind: 'search', query: '' } as const
 const READY = { status: 'ready' } as const
+const GROUP_ASSIGNMENT_STRIDE = 2
+const RECENT_HISTORY_COUNT = 5
+const AT_RECENT_THRESHOLD_COUNT = 6
+const ABOVE_RECENT_THRESHOLD_COUNT = 7
 
 function group(id: string, name: string, sortOrder: number): ConnectionGroup {
   return { id: id, name: name, parentId: null, sortOrder: sortOrder, createdAt: '', color: null }
@@ -23,8 +28,8 @@ function profiles(count: number): SavedConnection[] {
     makeSavedConnection({
       id: `c${index}`,
       name: `Server ${index}`,
-      groupId: index % 2 === 0 ? 'prod' : null,
-      lastConnectedAt: index < 5 ? `2026-06-0${index + 1}T00:00:00Z` : null,
+      groupId: index % GROUP_ASSIGNMENT_STRIDE === 0 ? 'prod' : null,
+      lastConnectedAt: index < RECENT_HISTORY_COUNT ? `2026-06-0${index + 1}T00:00:00Z` : null,
     })
   )
 }
@@ -46,7 +51,7 @@ describe('buildBoardSections', () => {
 
   it('puts the four most recent first when more than six servers are saved', () => {
     const sections = buildBoardSections({
-      savedConnections: profiles(7),
+      savedConnections: profiles(ABOVE_RECENT_THRESHOLD_COUNT),
       connectionGroups: groups,
       query: '',
     })
@@ -62,23 +67,26 @@ describe('buildBoardSections', () => {
       'c2',
       'c1',
     ])
-    expect(visibleConnectionCount(sections)).toBe(7)
+    expect(visibleConnectionCount(sections)).toBe(ABOVE_RECENT_THRESHOLD_COUNT)
   })
 
   it('drops Recent while filtering, at six or fewer servers, and before any connect', () => {
     const filtered = buildBoardSections({
-      savedConnections: profiles(7),
+      savedConnections: profiles(ABOVE_RECENT_THRESHOLD_COUNT),
       connectionGroups: groups,
       query: 'server 1',
     })
     expect(filtered.map((section) => section.key)).toEqual(['ungrouped'])
     const few = buildBoardSections({
-      savedConnections: profiles(6),
+      savedConnections: profiles(AT_RECENT_THRESHOLD_COUNT),
       connectionGroups: [],
       query: '',
     })
     expect(few.map((section) => section.kind)).toEqual(['ungrouped'])
-    const neverConnected = profiles(7).map((profile) => ({ ...profile, lastConnectedAt: null }))
+    const neverConnected = profiles(ABOVE_RECENT_THRESHOLD_COUNT).map((profile) => ({
+      ...profile,
+      lastConnectedAt: null,
+    }))
     const withoutHistory = buildBoardSections({
       savedConnections: neverConnected,
       connectionGroups: [],
@@ -93,12 +101,12 @@ describe('labels and lookups', () => {
     expect(hostLabel(makeSavedConnection({ host: 'db', port: 3306 }))).toBe('db')
     expect(hostLabel(makeSavedConnection({ host: 'db', port: 3307 }))).toBe('db:3307')
     expect(savedServersLabel(1)).toBe('1 saved server')
-    expect(savedServersLabel(6)).toBe('6 saved servers')
+    expect(savedServersLabel(AT_RECENT_THRESHOLD_COUNT)).toBe('6 saved servers')
   })
 
   it('finds the session already open for a profile', () => {
     const active = { 'sess-9': makeActiveConnection({ id: 'sess-9' }) }
-    expect(openSessionOf(active, 'conn-1')).toBe('sess-9')
+    expect(openSessionOf(active, TEST_CONNECTION_ID)).toBe('sess-9')
     expect(isProfileOpen(active, 'other')).toBe(false)
   })
 })

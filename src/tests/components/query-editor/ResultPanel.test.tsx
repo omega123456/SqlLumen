@@ -12,12 +12,24 @@ import * as DataTextViewModule from '../../../components/shared/data-view/DataTe
 import * as FilterDialogModule from '../../../components/dialogs/FilterDialog'
 import { expectToast, ipc } from '../../ipc-mock'
 import { ID_INT_COLUMNS, makeTabState, withRows } from '../../helpers/query-test-utils'
+import { DEFAULT_ROW_CEILING } from '../../helpers/shared-ipc-fixtures'
 import { seedResultWindow } from '../../../lib/result-window-cache'
 import type { FullExportBlockedReason } from '../../../types/schema'
 
+const SAMPLE_ROW_COUNT = 2
+const EXPORTED_ROW_COUNT = 2_345_678
+const FAILED_WINDOW_START = 12_000
+const FAILED_WINDOW_END = 13_000
+const EXPIRED_FAILED_WINDOW_END = 500
+const REFRESHED_EXECUTION_TIME_MS = 5
+const INACTIVE_SINCE_TIMESTAMP_MS = 123
+const RUN_FILE_PATH = '/tmp/run.md'
+
 const result = resultWith({
   resultStatus: 'success' as const,
-  view: { slot: { columns: ID_INT_COLUMNS, totalRows: 2, viewRowCount: 2 } },
+  view: {
+    slot: { columns: ID_INT_COLUMNS, totalRows: SAMPLE_ROW_COUNT, viewRowCount: SAMPLE_ROW_COUNT },
+  },
 })
 
 describe('ResultPanel', () => {
@@ -167,8 +179,8 @@ describe('ResultPanel', () => {
       const user = userEvent.setup()
       setResult({
         truncated: true,
-        rowCeiling: 100000,
-        view: { slot: { totalRows: 100000, viewRowCount: 100000 } },
+        rowCeiling: DEFAULT_ROW_CEILING,
+        view: { slot: { totalRows: DEFAULT_ROW_CEILING, viewRowCount: DEFAULT_ROW_CEILING } },
       })
       render(<ResultPanel tabId="tab1" connectionId="c1" />)
 
@@ -194,14 +206,14 @@ describe('ResultPanel', () => {
       setResult(
         {
           truncated: true,
-          rowCeiling: 100000,
-          view: { slot: { totalRows: 100000, viewRowCount: 100000 } },
-          exportedRowCount: 2345678,
+          rowCeiling: DEFAULT_ROW_CEILING,
+          view: { slot: { totalRows: DEFAULT_ROW_CEILING, viewRowCount: DEFAULT_ROW_CEILING } },
+          exportedRowCount: EXPORTED_ROW_COUNT,
         },
         {
           runExport: {
             runId: 'run-1',
-            runFilePath: '/tmp/run.md',
+            runFilePath: RUN_FILE_PATH,
             progress: null,
             isActive: false,
           },
@@ -237,8 +249,8 @@ describe('ResultPanel', () => {
     ])('explains why a truncated %s result has no full export (wireframe 1b)', (reason, copy) => {
       setResult({
         truncated: true,
-        rowCeiling: 100000,
-        view: { slot: { totalRows: 100000, viewRowCount: 100000 } },
+        rowCeiling: DEFAULT_ROW_CEILING,
+        view: { slot: { totalRows: DEFAULT_ROW_CEILING, viewRowCount: DEFAULT_ROW_CEILING } },
         fullExportBlockedReason: reason,
       })
       render(<ResultPanel tabId="tab1" connectionId="c1" />)
@@ -253,10 +265,10 @@ describe('ResultPanel', () => {
       const user = userEvent.setup()
       setResult({
         truncated: true,
-        rowCeiling: 100000,
+        rowCeiling: DEFAULT_ROW_CEILING,
         view: {
-          slot: { totalRows: 100000, viewRowCount: 100000 },
-          window: { failedRange: [12000, 13000] },
+          slot: { totalRows: DEFAULT_ROW_CEILING, viewRowCount: DEFAULT_ROW_CEILING },
+          window: { failedRange: [FAILED_WINDOW_START, FAILED_WINDOW_END] },
         },
       })
       seedResultWindow({
@@ -266,7 +278,7 @@ describe('ResultPanel', () => {
         resultIndex: 0,
         queryId: 'q-1',
         viewVersion: useQueryStore.getState().tabs.tab1.results[0].view.slot.viewVersion,
-        viewRowCount: 100000,
+        viewRowCount: DEFAULT_ROW_CEILING,
         columns: [],
         window: { offset: 0, rows: [], baseIndices: [] },
       })
@@ -295,12 +307,19 @@ describe('ResultPanel', () => {
       expect(band).toHaveTextContent("Couldn't apply sort or filter")
       expect(band).toHaveTextContent("Sort column 'x' not found")
       await user.click(screen.getByTestId('view-error-retry'))
-      await waitFor(() => expect(ipc.payloads('set_result_view')).toHaveLength(1))
+      await waitFor(() =>
+        expect(ipc.payloads('set_result_view')).toEqual([
+          expect.objectContaining({ queryId: 'q-1' }),
+        ])
+      )
     })
 
     it('routes an expired result to the Results expired block instead of a band', () => {
       setResult({
-        view: { residency: { isExpired: true }, window: { failedRange: [0, 500] } },
+        view: {
+          residency: { isExpired: true },
+          window: { failedRange: [0, EXPIRED_FAILED_WINDOW_END] },
+        },
       })
       render(<ResultPanel tabId="tab1" connectionId="c1" />)
       expect(screen.getByText('Results expired')).toBeInTheDocument()
@@ -465,7 +484,7 @@ describe('expired state', () => {
         queryId: 'q-refreshed',
         columns: ID_INT_COLUMNS,
         totalRows: 1,
-        executionTimeMs: 5,
+        executionTimeMs: REFRESHED_EXECUTION_TIME_MS,
         affectedRows: 0,
         rows: [[1]],
         autoLimitApplied: false,
@@ -566,7 +585,7 @@ describe('expired state', () => {
                       rows: {
                         status: 'restoring',
                         isActive: false,
-                        inactiveSince: 123,
+                        inactiveSince: INACTIVE_SINCE_TIMESTAMP_MS,
                       },
                     },
                   },

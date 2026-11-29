@@ -4,6 +4,14 @@ import {
   resolveRowRange,
   type GridRowSource,
 } from '../../../../components/shared/glide/grid-row-source'
+import {
+  BEFORE_FIRST_ROW_INDEX,
+  FIRST_THREE_ROWS_RANGE,
+  FIRST_THREE_ROW_INDICES,
+  FIRST_TWO_ROWS_RANGE,
+  OUT_OF_RANGE_ROW_INDEX,
+  WINDOWED_ROW_COUNT,
+} from './grid-row-source.fixtures'
 
 type Row = { id: number }
 
@@ -24,19 +32,19 @@ describe('createArrayRowSource', () => {
     const rows = [{ id: 1 }, { id: 2 }]
     const source = createArrayRowSource(rows)
     expect(source.kind).toBe('array')
-    expect(source.rowCount).toBe(2)
+    expect(source.rowCount).toBe(rows.length)
     expect(source.getRow(1)).toBe(rows[1])
-    expect(source.getRow(5)).toBeUndefined()
+    expect(source.getRow(OUT_OF_RANGE_ROW_INDEX)).toBeUndefined()
     expect(source.isLoaded(0)).toBe(true)
-    expect(source.isLoaded(-1)).toBe(false)
-    expect(source.isLoaded(2)).toBe(false)
+    expect(source.isLoaded(BEFORE_FIRST_ROW_INDEX)).toBe(false)
+    expect(source.isLoaded(rows.length)).toBe(false)
   })
 })
 
 describe('resolveRowRange', () => {
   it('returns loaded rows without fetching', async () => {
-    const source = windowedSource(new Set([0, 1, 2]), 10)
-    await expect(resolveRowRange(source, [0, 3])).resolves.toEqual([
+    const source = windowedSource(new Set(FIRST_THREE_ROW_INDICES), WINDOWED_ROW_COUNT)
+    await expect(resolveRowRange(source, FIRST_THREE_ROWS_RANGE)).resolves.toEqual([
       { id: 0 },
       { id: 1 },
       { id: 2 },
@@ -45,7 +53,8 @@ describe('resolveRowRange', () => {
   })
 
   it('fails when rows are missing and the source cannot fetch', async () => {
-    const source: GridRowSource<Row> = { ...windowedSource(new Set(), 3), readRange: undefined }
-    await expect(resolveRowRange(source, [0, 2])).rejects.toThrow(/cannot fetch/)
+    const unfetchable = windowedSource(new Set(), FIRST_THREE_ROW_INDICES.length)
+    const source: GridRowSource<Row> = { ...unfetchable, readRange: undefined }
+    await expect(resolveRowRange(source, FIRST_TWO_ROWS_RANGE)).rejects.toThrow(/cannot fetch/)
   })
 })

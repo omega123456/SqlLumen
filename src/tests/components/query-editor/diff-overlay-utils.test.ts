@@ -42,11 +42,14 @@ function makeMockEditor(
   }
 }
 
+const DEFAULT_END_COLUMN = 20
+const MULTILINE_END_LINE = 3
+
 const DEFAULT_RANGE = {
   startLineNumber: 1,
   endLineNumber: 1,
   startColumn: 1,
-  endColumn: 20,
+  endColumn: DEFAULT_END_COLUMN,
 }
 
 describe('DIFF_OVERLAY_INITIAL', () => {
@@ -95,9 +98,12 @@ describe('applyDiff', () => {
     expect(result).toBe(false)
 
     const toasts = useToastStore.getState().toasts
-    expect(toasts.length).toBe(1)
-    expect(toasts[0].variant).toBe('error')
-    expect(toasts[0].title).toBe('Could not apply changes')
+    expect(toasts).toEqual([
+      expect.objectContaining({
+        variant: 'error',
+        title: 'Could not apply changes',
+      }),
+    ])
   })
 
   it('returns false and shows error toast when editor model is null', () => {
@@ -159,8 +165,8 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
     const originalSql = 'SELECT * FROM users'
     const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
 
-    useAiStore.getState().setAttachedContext('tab-1', { sql: originalSql, range: range })
-    expect(useAiStore.getState().tabs['tab-1']?.attachedContext?.sql).toBe(originalSql)
+    useAiStore.getState().setAttachedContext(TEST_TAB_ID, { sql: originalSql, range: range })
+    expect(useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext?.sql).toBe(originalSql)
 
     // 2. AI proposes a change, user accepts — handleDiffAccept calls applyDiff + restoreTabAfterDiff
     const finalSql = 'SELECT id, name FROM users WHERE active = 1'
@@ -173,14 +179,19 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
     }
 
     // Set up query store tab so restoreTabAfterDiff works
-    useQueryStore.getState().setTabStatus('tab-1', 'ai-reviewing')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'ai-reviewing')
 
-    const applied = applyDiff({ editor: editor, state: state, finalSql: finalSql, tabId: 'tab-1' })
+    const applied = applyDiff({
+      editor: editor,
+      state: state,
+      finalSql: finalSql,
+      tabId: TEST_TAB_ID,
+    })
     expect(applied).toBe(true)
 
-    restoreTabAfterDiff('tab-1')
+    restoreTabAfterDiff(TEST_TAB_ID)
 
-    expect(useAiStore.getState().tabs['tab-1']?.attachedContext?.sql).toBe(finalSql)
+    expect(useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext?.sql).toBe(finalSql)
   })
 })
 
@@ -190,6 +201,7 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
 
 import { computeUpdatedRange } from '../../../components/query-editor/diff-overlay-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 
 describe('computeUpdatedRange', () => {
   it('handles single-line replacement: end col = startColumn + sql.length', () => {
@@ -246,9 +258,9 @@ describe('applyDiff — attachedContext sync edge cases', () => {
       tabId: 'tab-multi',
     })
 
-    const ctx = useAiStore.getState().tabs['tab-multi']?.attachedContext
-    expect(ctx?.sql).toBe('SELECT\n  id\nFROM users')
-    expect(ctx?.range.endLineNumber).toBe(3) // startLine=1 + 3 lines - 1
-    expect(ctx?.range.endColumn).toBe('FROM users'.length + 1)
+    const attachedContext = useAiStore.getState().tabs['tab-multi']?.attachedContext
+    expect(attachedContext?.sql).toBe('SELECT\n  id\nFROM users')
+    expect(attachedContext?.range.endLineNumber).toBe(MULTILINE_END_LINE)
+    expect(attachedContext?.range.endColumn).toBe('FROM users'.length + 1)
   })
 })

@@ -2,6 +2,13 @@ use crate::common;
 
 use sqllumen_lib::db::settings;
 
+fn settings_map(entries: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
+    entries
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
+}
+
 #[test]
 fn test_full_settings_workflow() {
     let conn = common::test_db();
@@ -17,10 +24,14 @@ fn test_full_settings_workflow() {
 
     // Verify all present
     let all = settings::get_all_settings(&conn).expect("should get all settings");
-    assert_eq!(all.len(), 3);
-    assert_eq!(all.get("theme"), Some(&"dark".to_string()));
-    assert_eq!(all.get("sidebar_width"), Some(&"300".to_string()));
-    assert_eq!(all.get("font_size"), Some(&"14".to_string()));
+    assert_eq!(
+        all,
+        settings_map(&[
+            ("theme", "dark"),
+            ("sidebar_width", "300"),
+            ("font_size", "14")
+        ])
+    );
 
     // Update one
     settings::set_setting(&conn, "theme", "light").expect("should update theme");
@@ -29,9 +40,15 @@ fn test_full_settings_workflow() {
     let theme = settings::get_setting(&conn, "theme").expect("should get theme");
     assert_eq!(theme, Some("light".to_string()));
 
-    // Count is still 3 (no duplicates)
     let all = settings::get_all_settings(&conn).expect("should get all settings");
-    assert_eq!(all.len(), 3);
+    assert_eq!(
+        all,
+        settings_map(&[
+            ("theme", "light"),
+            ("sidebar_width", "300"),
+            ("font_size", "14")
+        ])
+    );
 }
 
 #[test]

@@ -7,6 +7,10 @@ import {
   formatBlobDisplayValue,
 } from '../../../../components/shared/glide/glide-cell-content'
 
+const TWO_BYTES = 2
+const TWO_BYTE_BLOB = new Uint8Array(TWO_BYTES)
+const THREE_BYTES = 3
+
 describe('glide-cell-content', () => {
   it('classifies BLOB cells', () => {
     const cell = classifyCellValue('[BLOB 12 B]', 'data')
@@ -42,8 +46,8 @@ describe('glide-cell-content', () => {
   })
 
   it('formats blob display values and builds foreign key cells', () => {
-    expect(formatBlobDisplayValue(new Uint8Array([1, 2]))).toBe('[BLOB - 2 B]')
-    expect(formatBlobDisplayValue(new ArrayBuffer(3))).toBe('[BLOB - 3 B]')
+    expect(formatBlobDisplayValue(TWO_BYTE_BLOB)).toBe('[BLOB - 2 B]')
+    expect(formatBlobDisplayValue(new ArrayBuffer(THREE_BYTES))).toBe('[BLOB - 3 B]')
     expect(formatBlobDisplayValue('plain')).toBe('[BLOB]')
     // A blob column whose value arrives as inlined base64 derives its size.
     expect(formatBlobDisplayValue('aGk=', true)).toBe('[BLOB - 2 B]')

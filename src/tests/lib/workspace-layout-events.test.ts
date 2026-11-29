@@ -12,8 +12,7 @@ describe('workspace-layout-events', () => {
 
     dispatchWorkspaceLayoutResize()
 
-    expect(handler).toHaveBeenCalledTimes(1)
-    expect(handler.mock.calls[0]?.[0]).toBeInstanceOf(CustomEvent)
+    expect(handler).toHaveBeenCalledExactlyOnceWith(expect.any(CustomEvent))
 
     window.removeEventListener(WORKSPACE_LAYOUT_EVENT, handler)
   })

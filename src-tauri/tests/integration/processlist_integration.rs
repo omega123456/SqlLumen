@@ -33,6 +33,16 @@ use crate::common::tauri_ipc::{open_profile_session, save_input};
 
 #[cfg(not(coverage))]
 const PROCESSLIST_PROFILE_ID: &str = "profile-processlist-test";
+#[cfg(not(coverage))]
+const PRIMARY_PROCESS_ID: u64 = 42;
+#[cfg(not(coverage))]
+const SECONDARY_PROCESS_ID: u64 = 99;
+#[cfg(not(coverage))]
+const SIGNED_PROCESS_ID: u64 = 7;
+#[cfg(not(coverage))]
+const PROCESS_ELAPSED_SECS: i64 = 5;
+#[cfg(not(coverage))]
+const HISTORY_PAGE_SIZE: i64 = 50;
 
 #[cfg(not(coverage))]
 fn register_mock_session(state: &AppState, session: MockSession<'_>) {
@@ -201,15 +211,34 @@ async fn test_get_processlist_returns_rows() {
     let rows = get_processlist_impl(&state, &session_id)
         .await
         .expect("should get processlist");
-    assert!(!rows.is_empty());
-    assert_eq!(rows[0].id, 42);
-    assert_eq!(rows[0].user, "root");
-    assert_eq!(rows[0].host, "localhost:3306");
-    assert_eq!(rows[0].db.as_deref(), Some("mydb"));
-    assert_eq!(rows[0].command, "Query");
-    assert_eq!(rows[0].time, 5);
-    assert_eq!(rows[0].state.as_deref(), Some("executing"));
-    assert_eq!(rows[0].info.as_deref(), Some("SELECT 1"));
+    let projected: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.id,
+                row.user.as_str(),
+                row.host.as_str(),
+                row.db.as_deref(),
+                row.command.as_str(),
+                row.time,
+                row.state.as_deref(),
+                row.info.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        projected,
+        vec![(
+            PRIMARY_PROCESS_ID,
+            "root",
+            "localhost:3306",
+            Some("mydb"),
+            "Query",
+            PROCESS_ELAPSED_SECS,
+            Some("executing"),
+            Some("SELECT 1"),
+        )]
+    );
 }
 
 #[tokio::test]
@@ -241,9 +270,11 @@ async fn test_get_processlist_returns_rows_with_registered_mock_session() {
         .await
         .expect("should get processlist");
 
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].id, 42);
-    assert_eq!(rows[0].state.as_deref(), Some("executing"));
+    let projected: Vec<_> = rows
+        .iter()
+        .map(|row| (row.id, row.state.as_deref()))
+        .collect();
+    assert_eq!(projected, vec![(PRIMARY_PROCESS_ID, Some("executing"))]);
 }
 
 #[cfg(not(coverage))]
@@ -267,15 +298,25 @@ async fn test_get_processlist_handles_signed_ids_and_null_fields() {
         .await
         .expect("should get processlist");
 
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].id, 7);
-    assert_eq!(rows[0].user, "");
-    assert_eq!(rows[0].host, "");
-    assert_eq!(rows[0].db, None);
-    assert_eq!(rows[0].command, "Sleep");
-    assert_eq!(rows[0].time, 0);
-    assert_eq!(rows[0].state, None);
-    assert_eq!(rows[0].info, None);
+    let projected: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.id,
+                row.user.as_str(),
+                row.host.as_str(),
+                row.db.as_deref(),
+                row.command.as_str(),
+                row.time,
+                row.state.as_deref(),
+                row.info.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        projected,
+        vec![(SIGNED_PROCESS_ID, "", "", None, "Sleep", 0, None, None)]
+    );
 }
 
 #[cfg(not(coverage))]
@@ -291,12 +332,16 @@ async fn test_kill_queries_allows_read_only_connection() {
         &state,
         sqllumen_lib::commands::processlist::KillQueriesRequest {
             session_id: session_id.to_string(),
-            ids: vec![42],
+            ids: vec![PRIMARY_PROCESS_ID],
         },
     )
     .await
     .expect("read-only profiles should still be able to kill queries");
-    assert!(results[0].success);
+    let projected: Vec<_> = results
+        .iter()
+        .map(|result| (result.id, result.success, result.error.as_deref()))
+        .collect();
+    assert_eq!(projected, vec![(PRIMARY_PROCESS_ID, true, None)]);
 }
 
 #[tokio::test]
@@ -336,12 +381,40 @@ async fn test_kill_queries_allows_read_only_registered_mock_session() {
         &state,
         sqllumen_lib::commands::processlist::KillQueriesRequest {
             session_id: "sess-readonly".to_string(),
-            ids: vec![42],
+            ids: vec![PRIMARY_PROCESS_ID],
         },
     )
     .await
     .expect("read-only profiles should still be able to kill queries");
-    assert!(results[0].success);
+    let projected: Vec<_> = results
+        .iter()
+        .map(|result| (result.id, result.success, result.error.as_deref()))
+        .collect();
+    assert_eq!(projected, vec![(PRIMARY_PROCESS_ID, true, None)]);
+}
+
+#[cfg(not(coverage))]
+fn history_entries_summary(
+    state: &sqllumen_lib::state::AppState,
+    profile_id: &str,
+) -> (i64, Vec<(String, bool)>) {
+    let page = list_history_impl(
+        state,
+        &sqllumen_lib::commands::history::ListHistoryRequest {
+            connection_id: profile_id.to_string(),
+            page: 1,
+            page_size: HISTORY_PAGE_SIZE,
+            search: None,
+            since: None,
+        },
+    )
+    .expect("history");
+    let entries = page
+        .entries
+        .into_iter()
+        .map(|entry| (entry.sql_text, entry.success))
+        .collect();
+    (page.total, entries)
 }
 
 #[cfg(not(coverage))]
@@ -374,39 +447,35 @@ async fn test_kill_queries_uses_rds_stored_procedure() {
         &state,
         sqllumen_lib::commands::processlist::KillQueriesRequest {
             session_id: "sess-rds".to_string(),
-            ids: vec![99],
+            ids: vec![SECONDARY_PROCESS_ID],
         },
     )
     .await
     .expect("kill queries should return result list");
 
-    assert!(!results[0].success);
-    assert!(
-        results[0]
-            .error
-            .as_deref()
-            .unwrap_or_default()
-            .contains("Used mysql.rds_kill")
-    );
+    let projected: Vec<_> = results
+        .iter()
+        .map(|result| {
+            let used_rds = result
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("Used mysql.rds_kill");
+            (result.id, result.success, used_rds)
+        })
+        .collect();
+    assert_eq!(projected, vec![(SECONDARY_PROCESS_ID, false, true)]);
 
     assert!(
         wait_for_logged_history(&state.db).await,
         "history entry logged"
     );
-    let page = list_history_impl(
-        &state,
-        &sqllumen_lib::commands::history::ListHistoryRequest {
-            connection_id: "profile-processlist-test".to_string(),
-            page: 1,
-            page_size: 50,
-            search: None,
-            since: None,
-        },
-    )
-    .expect("history");
-    assert_eq!(page.total, 1);
-    assert_eq!(page.entries[0].sql_text, "CALL mysql.rds_kill(99)");
-    assert!(!page.entries[0].success);
+    let (total, logged_entries) = history_entries_summary(&state, PROCESSLIST_PROFILE_ID);
+    assert_eq!(total, 1);
+    assert_eq!(
+        logged_entries,
+        vec![("CALL mysql.rds_kill(99)".to_string(), false)]
+    );
 }
 
 #[cfg(not(coverage))]
@@ -429,14 +498,23 @@ async fn test_kill_queries_returns_results_with_registered_mock_session() {
         &state,
         sqllumen_lib::commands::processlist::KillQueriesRequest {
             session_id: "sess-kill".to_string(),
-            ids: vec![42, 99],
+            ids: vec![PRIMARY_PROCESS_ID, SECONDARY_PROCESS_ID],
         },
     )
     .await
     .expect("should kill queries");
 
-    assert_eq!(results.len(), 2);
-    assert!(results.iter().all(|result| result.success));
+    let projected: Vec<_> = results
+        .iter()
+        .map(|result| (result.id, result.success, result.error.as_deref()))
+        .collect();
+    assert_eq!(
+        projected,
+        vec![
+            (PRIMARY_PROCESS_ID, true, None),
+            (SECONDARY_PROCESS_ID, true, None),
+        ]
+    );
 }
 
 #[cfg(not(coverage))]
@@ -459,21 +537,31 @@ async fn test_kill_queries_returns_per_id_failures() {
         &state,
         sqllumen_lib::commands::processlist::KillQueriesRequest {
             session_id: "sess-kill-error".to_string(),
-            ids: vec![42, 99],
+            ids: vec![PRIMARY_PROCESS_ID, SECONDARY_PROCESS_ID],
         },
     )
     .await
     .expect("kill queries should return result list");
 
-    assert_eq!(results.len(), 2);
-    assert!(results[0].success);
-    assert!(!results[1].success);
-    assert!(
-        results[1]
-            .error
-            .as_deref()
-            .unwrap_or_default()
-            .contains("Cannot kill query 99")
+    let projected: Vec<_> = results
+        .iter()
+        .map(|result| {
+            (
+                result.id,
+                result.success,
+                result
+                    .error
+                    .as_deref()
+                    .map(|error| error.contains("Cannot kill query 99")),
+            )
+        })
+        .collect();
+    assert_eq!(
+        projected,
+        vec![
+            (PRIMARY_PROCESS_ID, true, None),
+            (SECONDARY_PROCESS_ID, false, Some(true)),
+        ]
     );
 }
 
@@ -483,7 +571,6 @@ async fn test_kill_queries_returns_results() {
     common::ensure_fake_backend_once();
     let state = common::test_app_state();
 
-    // The mock server will return OK for any unknown query (including KILL QUERY)
     let server = MockMySqlServer::start_script(processlist_steps()).await;
     let session_id = open_session(&state, server.port, false).await;
 
@@ -491,14 +578,20 @@ async fn test_kill_queries_returns_results() {
         &state,
         sqllumen_lib::commands::processlist::KillQueriesRequest {
             session_id: session_id.to_string(),
-            ids: vec![42, 99],
+            ids: vec![PRIMARY_PROCESS_ID, SECONDARY_PROCESS_ID],
         },
     )
     .await
     .expect("should kill queries");
-    assert_eq!(results.len(), 2);
-    assert_eq!(results[0].id, 42);
-    assert!(results[0].success);
-    assert_eq!(results[1].id, 99);
-    assert!(results[1].success);
+    let projected: Vec<_> = results
+        .iter()
+        .map(|result| (result.id, result.success, result.error.as_deref()))
+        .collect();
+    assert_eq!(
+        projected,
+        vec![
+            (PRIMARY_PROCESS_ID, true, None),
+            (SECONDARY_PROCESS_ID, true, None),
+        ]
+    );
 }

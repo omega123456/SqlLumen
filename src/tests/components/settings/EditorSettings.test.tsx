@@ -6,6 +6,9 @@ import { useSettingsStore } from '../../../stores/settings-store'
 import { checkboxIn } from '../../helpers/dom-test-utils'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
 
+const DEFAULT_FONT_SIZE = 14
+const PENDING_FONT_SIZE = 18
+
 describe('EditorSettings', () => {
   beforeEach(() => {
     resetSettingsStore()
@@ -17,7 +20,7 @@ describe('EditorSettings', () => {
 
     expect(screen.getByTestId('settings-editor')).toBeInTheDocument()
     expect(screen.getByTestId('settings-font-family-dropdown')).toHaveTextContent('JetBrains Mono')
-    expect(screen.getByTestId('settings-font-size')).toHaveValue(14)
+    expect(screen.getByTestId('settings-font-size')).toHaveValue(DEFAULT_FONT_SIZE)
     expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '1.6')
     expect(checkboxIn('settings-word-wrap')).not.toBeChecked()
     expect(checkboxIn('settings-minimap')).not.toBeChecked()
@@ -29,7 +32,7 @@ describe('EditorSettings', () => {
     useSettingsStore.setState({
       pendingChanges: {
         'editor.fontFamily': 'Fira Code',
-        'editor.fontSize': '18',
+        'editor.fontSize': String(PENDING_FONT_SIZE),
         'editor.lineHeight': '2.1',
         'editor.wordWrap': 'true',
         'editor.minimap': 'true',
@@ -42,7 +45,7 @@ describe('EditorSettings', () => {
     render(<EditorSettings />)
 
     expect(screen.getByTestId('settings-font-family-dropdown')).toHaveTextContent('Fira Code')
-    expect(screen.getByTestId('settings-font-size')).toHaveValue(18)
+    expect(screen.getByTestId('settings-font-size')).toHaveValue(PENDING_FONT_SIZE)
     expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '2.1')
     expect(checkboxIn('settings-word-wrap')).toBeChecked()
     expect(checkboxIn('settings-minimap')).toBeChecked()

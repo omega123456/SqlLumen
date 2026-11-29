@@ -11,6 +11,7 @@ import { makeTableColumnMeta } from './column-meta-fixtures'
 const DEFAULT_MODEL_URI = 'inmemory://model/1'
 const DEFAULT_STATEMENT_END_INDEX = 100
 const DEFAULT_SCROLL_LINE_HEIGHT_PX = 20
+const ALIAS_START_COLUMN_OFFSET = 2
 
 export const MONACO_KEY_CODES = {
   F9: 78,
@@ -195,13 +196,14 @@ export function makeParsedEntity(options: ParsedEntityOptions): CommonEntityCont
   }
 
   if (options.aliasText) {
+    const aliasStartColumn = options.text.length + ALIAS_START_COLUMN_OFFSET
     entity._alias = {
       text: options.aliasText,
       line: 1,
       startIndex: 0,
       endIndex: options.aliasText.length,
-      startColumn: options.text.length + 2,
-      endColumn: options.text.length + 2 + options.aliasText.length,
+      startColumn: aliasStartColumn,
+      endColumn: aliasStartColumn + options.aliasText.length,
     }
   }
 

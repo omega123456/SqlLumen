@@ -4,6 +4,7 @@ import { fireEvent } from '@testing-library/react'
 import { FavoriteDialog } from '../../../components/history-favorites/FavoriteDialog'
 import { useFavoritesStore } from '../../../stores/favorites-store'
 import type { FavoriteEntry } from '../../../types/schema'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 function makeFavoriteEntry(overrides: Partial<FavoriteEntry> = {}): FavoriteEntry {
   return {
@@ -12,7 +13,7 @@ function makeFavoriteEntry(overrides: Partial<FavoriteEntry> = {}): FavoriteEntr
     sqlText: 'SELECT * FROM orders',
     description: 'Gets all orders',
     category: 'shopdb',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     createdAt: '2025-06-15T10:00:00Z',
     updatedAt: '2025-06-15T10:00:00Z',
     ...overrides,
@@ -24,7 +25,7 @@ beforeEach(() => {
     entries: [],
     isLoading: false,
     error: null,
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     dialogOpen: true,
     editingFavorite: null,
   })
@@ -33,7 +34,7 @@ beforeEach(() => {
 
 describe('FavoriteDialog', () => {
   it('renders in "New favorite" mode when editingFavorite is null', () => {
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByText('New favorite')).toBeInTheDocument()
     expect(screen.getByTestId('favorite-dialog-save')).toHaveTextContent('Save')
@@ -41,7 +42,7 @@ describe('FavoriteDialog', () => {
 
   it('renders in "Edit favorite" mode when editingFavorite has id', () => {
     useFavoritesStore.setState({ editingFavorite: makeFavoriteEntry() })
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByText('Edit favorite')).toBeInTheDocument()
     expect(screen.getByTestId('favorite-dialog-save')).toHaveTextContent('Update')
@@ -49,7 +50,7 @@ describe('FavoriteDialog', () => {
 
   it('pre-populates fields when editing', () => {
     useFavoritesStore.setState({ editingFavorite: makeFavoriteEntry() })
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('favorite-name-input')).toHaveValue('My query')
     expect(screen.getByTestId('favorite-sql-input')).toHaveValue('SELECT * FROM orders')
@@ -58,7 +59,7 @@ describe('FavoriteDialog', () => {
   })
 
   it('fields are empty for new favorite', () => {
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('favorite-name-input')).toHaveValue('')
     expect(screen.getByTestId('favorite-sql-input')).toHaveValue('')
@@ -67,14 +68,14 @@ describe('FavoriteDialog', () => {
   })
 
   it('save button is disabled when name is empty', () => {
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     // Both name and SQL are empty — button should be disabled
     expect(screen.getByTestId('favorite-dialog-save')).toBeDisabled()
   })
 
   it('save button is disabled when sqlText is empty', () => {
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
       target: { value: 'Test' },
@@ -85,7 +86,7 @@ describe('FavoriteDialog', () => {
   })
 
   it('save button is enabled when both name and sqlText are filled', () => {
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
       target: { value: 'Test' },
@@ -101,7 +102,7 @@ describe('FavoriteDialog', () => {
     const createFavoriteSpy = vi.fn().mockResolvedValue(1)
     useFavoritesStore.setState({ createFavorite: createFavoriteSpy })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
       target: { value: 'New Fav' },
@@ -120,7 +121,7 @@ describe('FavoriteDialog', () => {
 
     await waitFor(() => {
       expect(createFavoriteSpy).toHaveBeenCalledWith({
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         name: 'New Fav',
         sqlText: 'SELECT 1',
         category: 'mycat',
@@ -136,7 +137,7 @@ describe('FavoriteDialog', () => {
       updateFavorite: updateFavoriteSpy,
     })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     // Change the name
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
@@ -151,7 +152,7 @@ describe('FavoriteDialog', () => {
         sqlText: 'SELECT * FROM orders',
         category: 'shopdb',
         description: 'Gets all orders',
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
       })
     })
   })
@@ -160,7 +161,7 @@ describe('FavoriteDialog', () => {
     const closeDialogSpy = vi.fn()
     useFavoritesStore.setState({ closeDialog: closeDialogSpy })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
     fireEvent.click(screen.getByTestId('favorite-dialog-cancel'))
 
     expect(closeDialogSpy).toHaveBeenCalled()
@@ -174,7 +175,7 @@ describe('FavoriteDialog', () => {
       closeDialog: closeDialogSpy,
     })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
       target: { value: 'Test' },
@@ -200,13 +201,13 @@ describe('FavoriteDialog', () => {
         sqlText: 'SELECT * FROM history_query',
         description: null,
         category: null,
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         createdAt: '',
         updatedAt: '',
       },
     })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     // Should be in "New" mode (not "Edit") because id is 0 (falsy)
     expect(screen.getByText('New favorite')).toBeInTheDocument()
@@ -218,7 +219,7 @@ describe('FavoriteDialog', () => {
     const createFavoriteSpy = vi.fn().mockResolvedValue(1)
     useFavoritesStore.setState({ createFavorite: createFavoriteSpy })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
       target: { value: 'Test' },
@@ -232,7 +233,7 @@ describe('FavoriteDialog', () => {
 
     await waitFor(() => {
       expect(createFavoriteSpy).toHaveBeenCalledWith({
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         name: 'Test',
         sqlText: 'SELECT 1',
         category: null,
@@ -242,7 +243,7 @@ describe('FavoriteDialog', () => {
   })
 
   it('shows scope dropdown for new favorites', () => {
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('favorite-scope-dropdown')).toBeInTheDocument()
     // Default scope is "This connection only"
@@ -251,7 +252,7 @@ describe('FavoriteDialog', () => {
 
   it('shows scope dropdown when editing', () => {
     useFavoritesStore.setState({ editingFavorite: makeFavoriteEntry() })
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('favorite-scope-dropdown')).toBeInTheDocument()
     // Should show "This connection only" since the favorite has a connectionId
@@ -261,11 +262,11 @@ describe('FavoriteDialog', () => {
   it('passes changed scope (connectionId) when editing a favorite', async () => {
     const updateFavoriteSpy = vi.fn().mockResolvedValue(true)
     useFavoritesStore.setState({
-      editingFavorite: makeFavoriteEntry({ connectionId: 'conn-1' }),
+      editingFavorite: makeFavoriteEntry({ connectionId: TEST_CONNECTION_ID }),
       updateFavorite: updateFavoriteSpy,
     })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     // Change scope to global
     fireEvent.click(screen.getByTestId('favorite-scope-dropdown'))
@@ -288,7 +289,7 @@ describe('FavoriteDialog', () => {
     useFavoritesStore.setState({
       editingFavorite: makeFavoriteEntry({ connectionId: null }),
     })
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('favorite-scope-dropdown')).toHaveTextContent(
       'Global (all connections)'
@@ -299,7 +300,7 @@ describe('FavoriteDialog', () => {
     const createFavoriteSpy = vi.fn().mockResolvedValue(1)
     useFavoritesStore.setState({ createFavorite: createFavoriteSpy })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     // Fill required fields
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
@@ -330,7 +331,7 @@ describe('FavoriteDialog', () => {
     const createFavoriteSpy = vi.fn().mockResolvedValue(1)
     useFavoritesStore.setState({ createFavorite: createFavoriteSpy })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
       target: { value: 'Local Fav' },
@@ -343,7 +344,7 @@ describe('FavoriteDialog', () => {
 
     await waitFor(() => {
       expect(createFavoriteSpy).toHaveBeenCalledWith({
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         name: 'Local Fav',
         sqlText: 'SELECT 1',
         category: null,
@@ -366,7 +367,7 @@ describe('FavoriteDialog', () => {
       },
     })
 
-    render(<FavoriteDialog connectionId="conn-1" />)
+    render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     // Scope dropdown should be visible (new mode since id=0)
     expect(screen.getByTestId('favorite-scope-dropdown')).toBeInTheDocument()

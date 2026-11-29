@@ -6,7 +6,13 @@ use crate::common::DEFAULT_CONNECTION_ID;
 use sqllumen_lib::commands::favorites::{
     create_favorite_impl, delete_favorite_impl, list_favorites_impl, update_favorite_impl,
 };
-use sqllumen_lib::db::favorites::{CreateFavoriteInput, UpdateFavoriteInput};
+use sqllumen_lib::db::favorites::{CreateFavoriteInput, FavoriteEntry, UpdateFavoriteInput};
+
+fn sorted_names(list: &[FavoriteEntry]) -> Vec<&str> {
+    let mut names: Vec<&str> = list.iter().map(|favorite| favorite.name.as_str()).collect();
+    names.sort_unstable();
+    names
+}
 
 fn sample_create_input(connection_id: Option<&str>, name: &str) -> CreateFavoriteInput {
     CreateFavoriteInput {
@@ -25,8 +31,7 @@ fn test_create_and_list_favorites() {
     assert!(id > 0);
 
     let list = list_favorites_impl(&state, "p1").expect("list");
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].name, "fav1");
+    assert_eq!(sorted_names(&list), vec!["fav1"]);
     assert_eq!(list[0].sql_text, "SELECT * FROM fav1");
     assert_eq!(list[0].description.as_deref(), Some("Description for fav1"));
 }
@@ -46,10 +51,10 @@ fn test_list_favorites_connection_isolation() {
     create_favorite_impl(&state, sample_create_input(Some("p2"), "c")).expect("create p2");
 
     let p1 = list_favorites_impl(&state, "p1").expect("list p1");
-    assert_eq!(p1.len(), 2);
+    assert_eq!(sorted_names(&p1), vec!["a", "b"]);
 
     let p2 = list_favorites_impl(&state, "p2").expect("list p2");
-    assert_eq!(p2.len(), 1);
+    assert_eq!(sorted_names(&p2), vec!["c"]);
 }
 
 #[test]
@@ -62,7 +67,7 @@ fn test_global_favorites_included() {
 
     // Listing for p1 should include both global and connection-specific
     let list = list_favorites_impl(&state, "p1").expect("list p1");
-    assert_eq!(list.len(), 2);
+    assert_eq!(sorted_names(&list), vec!["conn_fav", "global_fav"]);
 }
 
 #[test]
@@ -88,8 +93,7 @@ fn test_update_favorite() {
     assert!(updated);
 
     let list = list_favorites_impl(&state, "p1").expect("list");
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].name, "updated");
+    assert_eq!(sorted_names(&list), vec!["updated"]);
     assert_eq!(list[0].sql_text, "SELECT 42");
     assert_eq!(list[0].description.as_deref(), Some("Updated description"));
     assert_eq!(list[0].category.as_deref(), Some("queries"));
@@ -144,10 +148,8 @@ fn test_favorites_ordering_newest_first() {
     create_favorite_impl(&state, sample_create_input(Some("p1"), "second")).expect("create");
 
     let list = list_favorites_impl(&state, "p1").expect("list");
-    assert_eq!(list.len(), 2);
-    // Newest first
-    assert_eq!(list[0].name, "second");
-    assert_eq!(list[1].name, "first");
+    let names: Vec<&str> = list.iter().map(|favorite| favorite.name.as_str()).collect();
+    assert_eq!(names, vec!["second", "first"]);
 }
 
 // ── session_id resolution fallback ────────────────────────────────────────
@@ -160,8 +162,7 @@ fn test_list_favorites_unknown_session_id_falls_back_to_raw_id() {
 
     // Registry is empty, so list_favorites_impl falls back to the raw id
     let list = list_favorites_impl(&state, "profile-abc").expect("list");
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].name, "fav1");
+    assert_eq!(sorted_names(&list), vec!["fav1"]);
 }
 
 #[test]
@@ -174,8 +175,7 @@ fn test_create_favorite_unknown_session_id_falls_back_to_raw_id() {
 
     // The favorite should be stored under the raw id and retrievable
     let list = list_favorites_impl(&state, "session-123").expect("list");
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].name, "my_fav");
+    assert_eq!(sorted_names(&list), vec!["my_fav"]);
     assert_eq!(list[0].connection_id.as_deref(), Some("session-123"));
 }
 
@@ -226,7 +226,7 @@ fn test_create_favorite_with_category() {
     let id = create_favorite_impl(&state, input).expect("create");
 
     let list = list_favorites_impl(&state, "p1").expect("list");
-    assert_eq!(list.len(), 1);
+    assert_eq!(sorted_names(&list), vec!["categorized"]);
     assert_eq!(list[0].category.as_deref(), Some("reports"));
     assert_eq!(list[0].id, id);
 }
@@ -440,7 +440,7 @@ fn test_update_favorite_rescope_to_global() {
 
     // Should now appear when listing for any connection (as it's global)
     let list = list_favorites_impl(&state, "p2").expect("list p2");
-    assert_eq!(list.len(), 1);
+    assert_eq!(sorted_names(&list), vec!["scoped"]);
     assert!(list[0].connection_id.is_none());
 }
 
@@ -473,6 +473,6 @@ fn test_update_favorite_rescope_to_connection() {
 
     // Should appear for p1
     let list_p1 = list_favorites_impl(&state, "p1").expect("list p1");
-    assert_eq!(list_p1.len(), 1);
+    assert_eq!(sorted_names(&list_p1), vec!["global_q"]);
     assert_eq!(list_p1[0].connection_id.as_deref(), Some("p1"));
 }

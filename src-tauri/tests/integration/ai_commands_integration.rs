@@ -7,6 +7,7 @@ use crate::common::mock_http::{
     API_BASE_PATH, CHAT_COMPLETIONS_PATH, MODELS_PATH, get_route, json_response, mount_json,
     post_route, server_endpoint, unreachable_endpoint,
 };
+use crate::common::mock_session::MOCK_HOST;
 use sqllumen_lib::ai::types::AiQueryExpandRequest;
 use sqllumen_lib::commands::ai::{
     ai_cancel_impl, ai_chat_impl, ai_query_expand_impl, categorise_model, list_ai_models_impl,
@@ -283,8 +284,12 @@ fn multiple_tokens_can_coexist() {
     }
 
     let map = state.ai_requests.lock().unwrap();
-    assert_eq!(map.len(), 4);
-    assert!(!map.contains_key(&ids[2]));
+    let mut remaining_ids: Vec<&str> = map.keys().map(String::as_str).collect();
+    remaining_ids.sort_unstable();
+    assert_eq!(
+        remaining_ids,
+        vec!["stream-0", "stream-1", "stream-3", "stream-4"]
+    );
 }
 
 // ── list_ai_models_impl ───────────────────────────────────────────────────
@@ -309,10 +314,12 @@ async fn list_models_returns_models_from_openai_format() {
 
     assert!(result.is_ok(), "should succeed: {:?}", result);
     let response = result.unwrap();
-    assert_eq!(response.models.len(), 2);
-    assert_eq!(response.models[0].id, "codellama");
-    assert_eq!(response.models[1].id, "llama3");
-    assert!(response.models[0].name.is_none());
+    let models: Vec<_> = response
+        .models
+        .iter()
+        .map(|model| (model.id.as_str(), model.name.as_deref()))
+        .collect();
+    assert_eq!(models, vec![("codellama", None), ("llama3", None)]);
 }
 
 #[tokio::test]
@@ -333,7 +340,13 @@ async fn list_models_strips_chat_completions_suffix() {
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_ok(), "should succeed: {:?}", result);
-    assert_eq!(result.unwrap().models.len(), 1);
+    let model_ids: Vec<_> = result
+        .unwrap()
+        .models
+        .into_iter()
+        .map(|model| model.id)
+        .collect();
+    assert_eq!(model_ids, vec!["test-model"]);
 }
 
 #[tokio::test]
@@ -410,7 +423,7 @@ async fn list_models_empty_data_returns_empty_models() {
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_ok());
-    assert_eq!(result.unwrap().models.len(), 0);
+    assert!(result.unwrap().models.is_empty());
 }
 
 // ── Model categorisation ──────────────────────────────────────────────────
@@ -608,14 +621,23 @@ async fn list_models_populates_category_from_heuristic() {
     let result = list_ai_models_impl(endpoint).await;
 
     assert!(result.is_ok());
-    let models = result.unwrap().models;
-    assert_eq!(models.len(), 3);
-    assert_eq!(models[0].id, "llama3");
-    assert_eq!(models[0].category, "chat");
-    assert_eq!(models[1].id, "nomic-embed-text");
-    assert_eq!(models[1].category, "embedding");
-    assert_eq!(models[2].id, "text-embedding-ada-002");
-    assert_eq!(models[2].category, "embedding");
+    let models: Vec<_> = result
+        .unwrap()
+        .models
+        .into_iter()
+        .map(|model| (model.id, model.category))
+        .collect();
+    assert_eq!(
+        models,
+        vec![
+            ("llama3".to_string(), "chat".to_string()),
+            ("nomic-embed-text".to_string(), "embedding".to_string()),
+            (
+                "text-embedding-ada-002".to_string(),
+                "embedding".to_string()
+            ),
+        ]
+    );
 }
 
 // ── ai_query_expand_impl ──────────────────────────────────────────────────
@@ -815,7 +837,7 @@ async fn query_expand_retries_with_fresh_client_after_transport_error() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = TcpListener::bind(format!("{MOCK_HOST}:0")).await.unwrap();
     let addr = listener.local_addr().unwrap();
 
     let server = tokio::spawn(async move {

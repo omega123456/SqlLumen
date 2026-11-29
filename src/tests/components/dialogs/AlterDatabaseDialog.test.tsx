@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AlterDatabaseDialog } from '../../../components/dialogs/AlterDatabaseDialog'
 import { ipc } from '../../ipc-mock'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 const MOCK_CHARSETS = [
   {
@@ -51,7 +52,7 @@ beforeEach(() => {
 describe('AlterDatabaseDialog', () => {
   const defaultProps = {
     isOpen: true,
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     databaseName: 'test_db',
     onSuccess: vi.fn(),
     onCancel: vi.fn(),
@@ -61,10 +62,9 @@ describe('AlterDatabaseDialog', () => {
     render(<AlterDatabaseDialog {...defaultProps} />)
 
     await waitFor(() => {
-      const calls = ipc.payloads<Record<string, unknown>>('get_database_details')
-      expect(calls).toHaveLength(1)
-      const args = calls[0]
-      expect(args).toMatchObject({ connectionId: 'conn-1', database: 'test_db' })
+      expect(ipc.payloads<Record<string, unknown>>('get_database_details')).toEqual([
+        expect.objectContaining({ connectionId: TEST_CONNECTION_ID, database: 'test_db' }),
+      ])
     })
     await waitForAlterDatabaseDialogIdle()
   })
@@ -105,15 +105,14 @@ describe('AlterDatabaseDialog', () => {
     await user.click(screen.getByTestId('alter-db-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.payloads<Record<string, unknown>>('alter_database')
-      expect(calls).toHaveLength(1)
-      const args = calls[0]
-      expect(args).toMatchObject({
-        connectionId: 'conn-1',
-        name: 'test_db',
-        charset: 'utf8mb4',
-        collation: 'utf8mb4_general_ci',
-      })
+      expect(ipc.payloads<Record<string, unknown>>('alter_database')).toEqual([
+        expect.objectContaining({
+          connectionId: TEST_CONNECTION_ID,
+          name: 'test_db',
+          charset: 'utf8mb4',
+          collation: 'utf8mb4_general_ci',
+        }),
+      ])
     })
   })
 
@@ -129,7 +128,7 @@ describe('AlterDatabaseDialog', () => {
     await user.click(screen.getByTestId('alter-db-submit-button'))
 
     await waitFor(() => {
-      expect(onSuccess).toHaveBeenCalledTimes(1)
+      expect(onSuccess).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
@@ -189,7 +188,7 @@ describe('AlterDatabaseDialog', () => {
 
     await waitForAlterDatabaseDialogIdle()
     await user.click(screen.getByTestId('alter-db-cancel-button'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
     rerender(<AlterDatabaseDialog {...defaultProps} onCancel={onCancel} isOpen={false} />)
   })
 

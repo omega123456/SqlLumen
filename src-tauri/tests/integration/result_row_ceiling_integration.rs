@@ -14,8 +14,9 @@ use opensrv_mysql::ErrorKind;
 use serde_json::json;
 use sqllumen_lib::commands::settings::{load_results_max_rows, set_setting_impl};
 use sqllumen_lib::mysql::query_executor::{
-    FullExportBlockedReason, RunDatabase, StoredResult, cancel_query_impl, execute_call_query_impl,
-    execute_multi_query_impl, execute_query_impl, reexecute_single_result_impl,
+    FullExportBlockedReason, RunDatabase, SharedRow, StoredResult, cancel_query_impl,
+    execute_call_query_impl, execute_multi_query_impl, execute_query_impl,
+    reexecute_single_result_impl,
 };
 use sqllumen_lib::mysql::result_view::ResultViewSpec;
 use sqllumen_lib::state::AppState;
@@ -31,7 +32,18 @@ use crate::common::mock_mysql_server::{
 };
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
-/// A stream of `rows` rows, paused 5 ms per row and stopped by `KILL QUERY`.
+const SMALL_CEILING: usize = 5;
+const LARGE_CEILING: usize = 100_000;
+const FIRST_WINDOW_SIZE: usize = 1_000;
+const EXPLICIT_LIMIT_ROWS: usize = 5_000;
+const MULTI_QUERY_ROW_LIMIT: usize = 500;
+
+fn expected_n_rows(count: usize) -> Vec<SharedRow> {
+    (0..count)
+        .map(|index| SharedRow::from(vec![json!(index)]))
+        .collect()
+}
+
 fn killable_stream(query: &'static str, rows: usize) -> MockStreamStep {
     MockStreamStep {
         throttle: Some((1, Duration::from_millis(5))),
@@ -119,10 +131,10 @@ async fn select_over_the_ceiling_is_truncated_killed_and_the_session_stays_usabl
     .expect("truncated success");
 
     assert!(result.truncated);
-    assert_eq!(result.total_rows, 5);
-    assert_eq!(result.view_row_count, 5);
-    assert_eq!(result.row_ceiling, 5);
-    assert_eq!(result.first_window.rows.len(), 5);
+    assert_eq!(result.total_rows, SMALL_CEILING);
+    assert_eq!(result.view_row_count, SMALL_CEILING);
+    assert_eq!(result.row_ceiling, SMALL_CEILING);
+    assert_eq!(result.first_window.rows, expected_n_rows(SMALL_CEILING));
     assert_eq!(
         result.applied_row_limit, None,
         "explicit LIMIT: no auto-LIMIT"
@@ -216,6 +228,41 @@ async fn exactly_at_the_ceiling_is_not_truncated_and_reads_no_database() {
     );
 }
 
+fn ceiling_result_summary(
+    result: &sqllumen_lib::mysql::query_executor::MultiQueryResult,
+) -> Vec<(bool, bool, Option<FullExportBlockedReason>, i64)> {
+    result
+        .results
+        .iter()
+        .map(|item| {
+            (
+                item.error.is_none(),
+                item.truncated,
+                item.full_export_blocked_reason,
+                item.total_rows,
+            )
+        })
+        .collect()
+}
+
+fn call_drain_summary(
+    result: &sqllumen_lib::mysql::query_executor::MultiQueryResult,
+) -> Vec<(bool, bool, i64, Option<FullExportBlockedReason>, bool)> {
+    result
+        .results
+        .iter()
+        .map(|item| {
+            (
+                item.error.is_none(),
+                item.truncated,
+                item.total_rows,
+                item.full_export_blocked_reason,
+                item.re_executable,
+            )
+        })
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_late_ceiling_kill_is_absorbed_before_the_database_probe() {
     let mut late_kill = script(
@@ -223,11 +270,10 @@ async fn a_late_ceiling_kill_is_absorbed_before_the_database_probe() {
             database_step(Some(b"shop")),
             single_row_step("SELECT 1 AS ok LIMIT 1"),
         ],
-        // The whole stream is already sent when the KILL arrives.
         vec![n_stream("SELECT n FROM big LIMIT 1000000", 6)],
     );
     late_kill.kill_hits_next_statement = true;
-    let (server, state, conn) = open(late_kill, 5).await;
+    let (server, state, conn) = open(late_kill, SMALL_CEILING).await;
 
     let result = execute_multi_query_impl(
         &state,
@@ -238,27 +284,26 @@ async fn a_late_ceiling_kill_is_absorbed_before_the_database_probe() {
                 "SELECT n FROM big LIMIT 1000000".to_string(),
                 "SELECT 1 AS ok LIMIT 1".to_string(),
             ],
-            row_limit: Some(500),
+            row_limit: Some(MULTI_QUERY_ROW_LIMIT),
             run_export: None,
         },
     )
     .await
     .expect("batch succeeds");
 
-    assert_eq!(result.results.len(), 2);
-    let truncated = &result.results[0];
-    assert!(truncated.error.is_none());
-    assert!(truncated.truncated);
+    assert_eq!(
+        ceiling_result_summary(&result),
+        vec![
+            (true, true, None, SMALL_CEILING as i64),
+            (true, false, None, 1),
+        ]
+    );
     assert_eq!(server.kill_count(), 1);
     assert_eq!(count(&server, "DO 0"), 1, "the late KILL is absorbed");
-    // The probe ran after the absorber, so the re-run context is recorded.
-    assert_eq!(truncated.full_export_blocked_reason, None);
     assert_eq!(
         stored(&state, &conn, 0).run_database,
         RunDatabase::Named("shop".to_string())
     );
-    assert!(result.results[1].error.is_none(), "the next statement ran");
-    assert_eq!(result.results[1].total_rows, 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -268,7 +313,7 @@ async fn a_late_ceiling_kill_after_a_locking_select_does_not_fail_the_next_state
         vec![n_stream("SELECT n FROM big LIMIT 1000000 FOR UPDATE", 6)],
     );
     late_kill.kill_hits_next_statement = true;
-    let (server, state, conn) = open(late_kill, 5).await;
+    let (server, state, conn) = open(late_kill, SMALL_CEILING).await;
 
     let result = execute_multi_query_impl(
         &state,
@@ -279,18 +324,24 @@ async fn a_late_ceiling_kill_after_a_locking_select_does_not_fail_the_next_state
                 "SELECT n FROM big LIMIT 1000000 FOR UPDATE".to_string(),
                 "SELECT 1 AS ok LIMIT 1".to_string(),
             ],
-            row_limit: Some(500),
+            row_limit: Some(MULTI_QUERY_ROW_LIMIT),
             run_export: None,
         },
     )
     .await
     .expect("batch succeeds");
 
-    assert_eq!(result.results.len(), 2);
-    assert!(result.results[0].truncated);
     assert_eq!(
-        result.results[0].full_export_blocked_reason,
-        Some(FullExportBlockedReason::Locking)
+        ceiling_result_summary(&result),
+        vec![
+            (
+                true,
+                true,
+                Some(FullExportBlockedReason::Locking),
+                SMALL_CEILING as i64,
+            ),
+            (true, false, None, 1),
+        ]
     );
     assert_eq!(server.kill_count(), 1);
     assert_eq!(count(&server, "DO 0"), 1);
@@ -299,8 +350,6 @@ async fn a_late_ceiling_kill_after_a_locking_select_does_not_fail_the_next_state
         0,
         "locking results never probe"
     );
-    assert!(result.results[1].error.is_none(), "the next statement ran");
-    assert_eq!(result.results[1].total_rows, 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -316,7 +365,7 @@ async fn an_oversized_last_call_set_is_drained_and_earlier_and_later_items_survi
                 ..n_stream("CALL fill_report()", 40)
             }],
         ),
-        5,
+        SMALL_CEILING,
     )
     .await;
 
@@ -330,36 +379,43 @@ async fn an_oversized_last_call_set_is_drained_and_earlier_and_later_items_survi
                 "CALL fill_report()".to_string(),
                 "SELECT 2 AS b LIMIT 1".to_string(),
             ],
-            row_limit: Some(500),
+            row_limit: Some(MULTI_QUERY_ROW_LIMIT),
             run_export: None,
         },
     )
     .await
     .expect("batch");
 
-    assert_eq!(result.results.len(), 3);
-    assert!(result.results.iter().all(|item| item.error.is_none()));
-    let call = &result.results[1];
-    assert!(call.truncated);
-    assert_eq!(call.total_rows, 5);
     assert_eq!(
-        call.full_export_blocked_reason,
-        Some(FullExportBlockedReason::Call)
+        call_drain_summary(&result),
+        vec![
+            (true, false, 1, None, true),
+            (
+                true,
+                true,
+                SMALL_CEILING as i64,
+                Some(FullExportBlockedReason::Call),
+                false,
+            ),
+            (true, false, 1, None, true),
+        ]
     );
-    assert!(!call.re_executable);
     assert_eq!(
         server.kill_count(),
         0,
         "CALL sets are drained, never killed"
     );
     assert_eq!(count(&server, "SELECT DATABASE()"), 0);
-    assert_eq!(result.results[2].total_rows, 1);
 
     let only_call = execute_call_query_impl(&state, &call_query(&conn, "CALL fill_report()"))
         .await
         .expect("call");
-    assert_eq!(only_call.results.len(), 1);
-    assert!(only_call.results[0].truncated);
+    let call_summary: Vec<_> = only_call
+        .results
+        .iter()
+        .map(|item| (item.truncated, item.total_rows))
+        .collect();
+    assert_eq!(call_summary, vec![(true, SMALL_CEILING as i64)]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -453,12 +509,12 @@ async fn an_explicit_limit_5000_returns_every_row_with_the_default_settings() {
                 "SELECT n FROM big LIMIT 5000",
                 n_column(),
                 MockStreamRows {
-                    count: 5_000,
+                    count: EXPLICIT_LIMIT_ROWS,
                     make_row: n_row,
                 },
             )],
         ),
-        100_000,
+        LARGE_CEILING,
     )
     .await;
 
@@ -466,9 +522,9 @@ async fn an_explicit_limit_5000_returns_every_row_with_the_default_settings() {
         .await
         .expect("run");
     assert!(!result.truncated);
-    assert_eq!(result.total_rows, 5_000);
-    assert_eq!(result.view_row_count, 5_000);
-    assert_eq!(result.first_window.rows.len(), 1_000);
+    assert_eq!(result.total_rows, EXPLICIT_LIMIT_ROWS);
+    assert_eq!(result.view_row_count, EXPLICIT_LIMIT_ROWS);
+    assert_eq!(result.first_window.rows, expected_n_rows(FIRST_WINDOW_SIZE));
 }
 
 async fn run_big_select(
@@ -604,7 +660,10 @@ async fn execute_and_reexecute_with_a_view_spec_return_a_presorted_prefiltered_w
     assert_eq!(result.first_window.base_indices, vec![3, 2, 1, 0]);
     assert_eq!(result.view_row_count, 4);
     assert_eq!(result.total_rows, 10);
-    assert_eq!(stored(&state, &conn, 0).view_spec.filters.len(), 1);
+    assert_eq!(
+        serde_json::to_value(&stored(&state, &conn, 0).view_spec.filters).expect("filters json"),
+        json!([{ "column": "n", "operator": "<", "value": "4" }])
+    );
 
     let item = reexecute_single_result_impl(
         &state,

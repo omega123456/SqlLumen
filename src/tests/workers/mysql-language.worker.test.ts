@@ -28,7 +28,7 @@ describe('mysql-language.worker', () => {
 
     const [statement] = await worker.classifyIdentifiers('SELECT t.active FROM settings t')
 
-    expect(mockStart).toHaveBeenCalledTimes(1)
+    expect(mockStart).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
     expect(statement.qualifiedColumns[0].column.name).toBe('active')
   })
 })

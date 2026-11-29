@@ -22,6 +22,8 @@ import * as MonacoEditorReactModule from '@monaco-editor/react'
 
 const emptyAiTabState = makeAiTabState
 const mockTab = queryTab(TEST_TAB_ID, 'Query 1')
+const AI_ENABLED_SETTING_KEY = 'ai.enabled'
+const WORKSPACE_VIEWPORT_HEIGHT_PX = 400
 
 function installEditorSpies(editorInstance: Record<string, unknown>, readOnly = false): void {
   vi.spyOn(MonacoEditorReactModule, 'default').mockImplementation(
@@ -38,7 +40,7 @@ beforeEach(() => {
   resetWorkspaceStore()
   useAiStore.setState({ tabs: {} })
   useSettingsStore.setState({
-    settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
+    settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
   })
 })
 
@@ -57,7 +59,7 @@ describe('QueryEditorTab', () => {
 
   it('does not render AI panel inside the query tab tree', () => {
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
     })
     useAiStore.setState({
       tabs: { [TEST_TAB_ID]: emptyAiTabState({ isPanelOpen: true }) },
@@ -68,7 +70,7 @@ describe('QueryEditorTab', () => {
 
   it('does not show AI toggle on the editor toolbar when ai.enabled is true', () => {
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
     })
     render(<QueryEditorTab tab={mockTab} />)
     expect(screen.queryByTestId('toolbar-ai-toggle')).not.toBeInTheDocument()
@@ -83,7 +85,7 @@ describe('diff overlay and AI panel', () => {
   function renderQueryTabWithAiWorkspace() {
     return render(
       <AiDiffBridgeProvider>
-        <div style={{ height: 400, minHeight: 0 }}>
+        <div style={{ height: WORKSPACE_VIEWPORT_HEIGHT_PX, minHeight: 0 }}>
           <WorkspaceBody
             tabs={[mockTab]}
             activeTabId={mockTab.id}
@@ -102,7 +104,7 @@ describe('diff overlay and AI panel', () => {
     useAiStore.setState({ tabs: {} })
     useToastStore.setState({ toasts: [] })
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
     })
   })
 
@@ -135,7 +137,7 @@ describe('editor focus on mount', () => {
     resetWorkspaceStore()
     useAiStore.setState({ tabs: {} })
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
     })
     installEditorSpies(mockEditorInstance, true)
   })
@@ -165,7 +167,7 @@ describe('AI sidebar open state (Monaco layout)', () => {
     resetWorkspaceStore()
     useAiStore.setState({ tabs: {} })
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
     })
     installEditorSpies(mockEditorInstance)
   })
@@ -173,13 +175,13 @@ describe('AI sidebar open state (Monaco layout)', () => {
   describe('QueryEditorTab — AI sidebar open state (Monaco layout)', () => {
     beforeEach(() => {
       useSettingsStore.setState({
-        settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
+        settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
       })
     })
 
     it('calls editor.layout() when isPanelOpen toggles in the AI store', async () => {
       useAiStore.setState({
-        tabs: { 'tab-1': emptyAiTabState({ isPanelOpen: false }) },
+        tabs: { [TEST_TAB_ID]: emptyAiTabState({ isPanelOpen: false }) },
       })
       render(<QueryEditorTab tab={mockTab} />)
 
@@ -191,7 +193,7 @@ describe('AI sidebar open state (Monaco layout)', () => {
 
       act(() => {
         useAiStore.setState({
-          tabs: { 'tab-1': emptyAiTabState({ isPanelOpen: true }) },
+          tabs: { [TEST_TAB_ID]: emptyAiTabState({ isPanelOpen: true }) },
         })
       })
 

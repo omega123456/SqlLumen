@@ -4,35 +4,42 @@ import {
   withCurrentTimeOfDay,
   withTimeOfDayOf,
 } from '../../../../components/shared/date-time-picker/date-time-picker-model'
+import { PARSE_TIME_INPUT_CASES, TIME_OF_DAY_FIXTURES } from './date-time-picker-model.expected'
 
 describe('parseTimeInput', () => {
   it('parses padded and unpadded H:m:s input', () => {
-    expect(parseTimeInput('09:05:07')).toEqual({ hours: 9, minutes: 5, seconds: 7 })
-    expect(parseTimeInput('1:2:3')).toEqual({ hours: 1, minutes: 2, seconds: 3 })
-    expect(parseTimeInput('23:59:59')).toEqual({ hours: 23, minutes: 59, seconds: 59 })
+    for (const testCase of PARSE_TIME_INPUT_CASES) {
+      expect(parseTimeInput(testCase.input)).toEqual(testCase.expected)
+    }
   })
 })
 
 describe('time-of-day helpers', () => {
-  const target = new Date(2026, 5, 6, 1, 2, 3)
+  const target = TIME_OF_DAY_FIXTURES.targetDate()
 
   it('copies the time of day from another date without mutating the target', () => {
-    const result = withTimeOfDayOf(target, new Date(2020, 0, 1, 14, 15, 16))
+    const result = withTimeOfDayOf(target, TIME_OF_DAY_FIXTURES.sourceDate())
 
-    expect(result).toEqual(new Date(2026, 5, 6, 14, 15, 16))
-    expect(target).toEqual(new Date(2026, 5, 6, 1, 2, 3))
+    expect(result).toEqual(TIME_OF_DAY_FIXTURES.expectedCopiedDate())
+    expect(target).toEqual(TIME_OF_DAY_FIXTURES.targetDate())
   })
 
   it('prefers the current local date, then the typed time, then leaves the target', () => {
     const fromLocalDate = withCurrentTimeOfDay(target, {
-      localDate: new Date(2020, 0, 1, 4, 5, 6),
-      timeInput: '07:08:09',
+      localDate: TIME_OF_DAY_FIXTURES.localDateSource(),
+      timeInput: TIME_OF_DAY_FIXTURES.typedTimeInput,
     })
-    const fromInput = withCurrentTimeOfDay(target, { localDate: null, timeInput: '07:08:09' })
-    const unchanged = withCurrentTimeOfDay(target, { localDate: null, timeInput: 'nope' })
+    const fromInput = withCurrentTimeOfDay(target, {
+      localDate: null,
+      timeInput: TIME_OF_DAY_FIXTURES.typedTimeInput,
+    })
+    const unchanged = withCurrentTimeOfDay(target, {
+      localDate: null,
+      timeInput: TIME_OF_DAY_FIXTURES.invalidTimeInput,
+    })
 
-    expect(fromLocalDate).toEqual(new Date(2026, 5, 6, 4, 5, 6))
-    expect(fromInput).toEqual(new Date(2026, 5, 6, 7, 8, 9))
+    expect(fromLocalDate).toEqual(TIME_OF_DAY_FIXTURES.expectedFromLocalDate())
+    expect(fromInput).toEqual(TIME_OF_DAY_FIXTURES.expectedFromTypedInput())
     expect(unchanged).toBe(target)
   })
 })

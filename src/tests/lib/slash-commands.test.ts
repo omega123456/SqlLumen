@@ -13,14 +13,15 @@ import {
 } from '../../lib/slash-commands'
 import { useSettingsStore } from '../../stores/settings-store'
 
+const SESSION_ID = 'session-1'
+const REMEMBER_SCOPE_SETTING = 'ai.rememberScope'
+
 function setRememberScope(value: string): void {
-  useSettingsStore.setState({ settings: { 'ai.rememberScope': value } } as never)
+  useSettingsStore.setState({ settings: { [REMEMBER_SCOPE_SETTING]: value } } as never)
 }
 
 describe('slash-commands', () => {
   beforeEach(() => {
-    // Default: save_memory succeeds (already in fixtures)
-    // Reset to a known concrete default scope for each test.
     setRememberScope('connection')
   })
 
@@ -29,15 +30,13 @@ describe('slash-commands', () => {
     expect(names).toContain('remember')
   })
 
-  it('listCommands returns array with at least one entry', () => {
-    const cmds = listCommands()
-    expect(cmds.length).toBeGreaterThanOrEqual(1)
+  it('listCommands returns all registered commands', () => {
+    expect(listCommands()).toEqual(SLASH_COMMANDS)
+    expect(listCommands().map((command) => command.name)).toContain('remember')
   })
 
   it('filterCommands("rem") returns /remember', () => {
-    const results = filterCommands('rem')
-    expect(results).toHaveLength(1)
-    expect(results[0].name).toBe('remember')
+    expect(filterCommands('rem').map((command) => command.name)).toEqual(['remember'])
   })
 
   it('filterCommands("xyz") returns empty array', () => {
@@ -56,35 +55,32 @@ describe('slash-commands', () => {
   })
 
   it('case-insensitive filtering works', () => {
-    const results = filterCommands('REM')
-    expect(results).toHaveLength(1)
-    expect(results[0].name).toBe('remember')
+    expect(filterCommands('REM').map((command) => command.name)).toEqual(['remember'])
   })
 
   it('executes /remember with trimmed args and shows success toast', async () => {
     const remember = findCommand('remember')
 
-    await remember!.execute('  save this note  ', 'session-1')
+    await remember!.execute('  save this note  ', SESSION_ID)
 
-    const calls = ipc.payloads('save_memory')
-    expect(calls).toHaveLength(1)
-    const args = calls[0] as Record<string, unknown>
-    expect(args).toMatchObject({
-      sessionId: 'session-1',
-      content: 'save this note',
-    })
+    expect(ipc.payloads('save_memory')).toEqual([
+      expect.objectContaining({
+        sessionId: SESSION_ID,
+        content: 'save this note',
+      }),
+    ])
     await expectToast('success', 'Memory saved')
   })
 
   it('rejects /remember with empty args and shows an error toast', async () => {
     const remember = findCommand('remember')
 
-    await expect(remember!.execute('   ', 'session-1')).rejects.toThrow(
+    await expect(remember!.execute('   ', SESSION_ID)).rejects.toThrow(
       'Cannot save empty memory. Usage: /remember <text>'
     )
 
     await expectToast('error', 'Please provide text to remember')
-    expect(ipc.payloads('save_memory')).toHaveLength(0)
+    expect(ipc.payloads('save_memory')).toEqual([])
   })
 
   it('logs and rethrows when /remember fails to save', async () => {
@@ -93,7 +89,7 @@ describe('slash-commands', () => {
       throw new Error('backend unavailable')
     })
 
-    await expect(remember!.execute('remember me', 'session-1')).rejects.toThrow(
+    await expect(remember!.execute('remember me', SESSION_ID)).rejects.toThrow(
       'backend unavailable'
     )
 
@@ -122,38 +118,37 @@ describe('slash-commands', () => {
 
     it('executeRemember saves at the default scope and returns a saved result', async () => {
       setRememberScope('global')
-      const result = await executeRemember('a global note', 'session-1')
+      const result = await executeRemember('a global note', SESSION_ID)
       expect(result.type).toBe('saved')
-      const calls = ipc.payloads('save_memory')
-      expect(calls).toHaveLength(1)
-      expect(calls[0]).toMatchObject({
-        sessionId: 'session-1',
-        content: 'a global note',
-        scope: 'global',
-      })
+      expect(ipc.payloads('save_memory')).toEqual([
+        expect.objectContaining({
+          sessionId: SESSION_ID,
+          content: 'a global note',
+          scope: 'global',
+        }),
+      ])
       await expectToast('success', 'Memory saved')
     })
 
     it('executeRemember honors an explicit caller-provided scope over the setting', async () => {
       setRememberScope('connection')
-      await executeRemember('group note', 'session-1', 'group')
-      const calls = ipc.payloads('save_memory')
-      expect(calls[0]).toMatchObject({ scope: 'group' })
+      await executeRemember('group note', SESSION_ID, 'group')
+      expect(ipc.payloads('save_memory')).toEqual([expect.objectContaining({ scope: 'group' })])
     })
 
     it('executeRemember returns ask without saving when scope is "ask"', async () => {
       setRememberScope('ask')
-      const result = await executeRemember('  unsure note  ', 'session-1')
+      const result = await executeRemember('  unsure note  ', SESSION_ID)
       expect(result).toEqual({ type: 'ask', content: 'unsure note' })
-      expect(ipc.payloads('save_memory')).toHaveLength(0)
+      expect(ipc.payloads('save_memory')).toEqual([])
     })
 
     it('executeRemember rejects empty input regardless of scope', async () => {
       setRememberScope('ask')
-      await expect(executeRemember('   ', 'session-1')).rejects.toThrow(
+      await expect(executeRemember('   ', SESSION_ID)).rejects.toThrow(
         'Cannot save empty memory. Usage: /remember <text>'
       )
-      expect(ipc.payloads('save_memory')).toHaveLength(0)
+      expect(ipc.payloads('save_memory')).toEqual([])
     })
   })
 })

@@ -19,6 +19,9 @@ import {
   openTableDataTab,
   schemaInfoTabInput,
 } from '../../helpers/workspace-tab-fixtures'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+
+const REORDERED_LAST_SLOT_INDEX = 2
 
 function makeActiveConnectionFor(sessionId: string): ActiveConnection {
   return makeActiveConnection({
@@ -69,8 +72,8 @@ describe('WorkspaceArea', () => {
   it('shows connected placeholder when connection is active and no tabs', () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<WorkspaceArea />)
@@ -82,8 +85,8 @@ describe('WorkspaceArea', () => {
   it('renders TableDataTab when workspace has a table-data tab', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     openTableDataTab({ databaseName: 'mydb' })
@@ -99,12 +102,13 @@ describe('WorkspaceArea', () => {
   it('keeps multiple active-connection tabs mounted in workspace panels', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     openTableDataTab({ databaseName: 'mydb' })
-    useWorkspaceStore.getState().openQueryTab('conn-1')
+    const tableTabId = useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]!
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     render(<WorkspaceArea />)
 
@@ -112,60 +116,66 @@ describe('WorkspaceArea', () => {
     await waitFor(() => {
       expect(screen.getByTestId('query-editor-tab')).toBeInTheDocument()
     })
-    expect(screen.getAllByTestId('workspace-panel')).toHaveLength(2)
+    expect(
+      screen.getAllByTestId('workspace-panel').map((panel) => panel.getAttribute('data-tab-id'))
+    ).toEqual([tableTabId, queryTabId])
   })
 
   it('marks only the active workspace panel as active', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     openTableDataTab({ databaseName: 'mydb' })
-    const tableTabId = useWorkspaceStore.getState().activeTabByConnection['conn-1']!
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
-    useWorkspaceStore.getState().setActiveTab('conn-1', queryTabId)
+    const tableTabId = useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]!
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, queryTabId)
 
     render(<WorkspaceArea />)
 
-    await waitFor(() => expect(screen.getAllByTestId('workspace-panel')).toHaveLength(2))
-    const panels = screen.getAllByTestId('workspace-panel')
-    expect(panels.filter((panel) => panel.getAttribute('data-active') === 'true')).toHaveLength(1)
-    expect(
-      screen.getByTestId('workspace-area').querySelector(`[data-tab-id="${queryTabId}"]`)
-    ).toHaveAttribute('data-active', 'true')
-    expect(
-      screen.getByTestId('workspace-area').querySelector(`[data-tab-id="${tableTabId}"]`)
-    ).toHaveAttribute('data-active', 'false')
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId('workspace-panel').map((panel) => ({
+          tabId: panel.getAttribute('data-tab-id'),
+          active: panel.getAttribute('data-active'),
+        }))
+      ).toEqual([
+        { tabId: tableTabId, active: 'false' },
+        { tabId: queryTabId, active: 'true' },
+      ])
+    )
   })
 
   it('keeps mounted workspace panel DOM order stable when query tabs reorder', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
-    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
-    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     render(<WorkspaceArea />)
 
-    await waitFor(() => expect(screen.getAllByTestId('workspace-panel')).toHaveLength(2))
-    const initialOrder = screen
-      .getAllByTestId('workspace-panel')
-      .map((panel) => panel.getAttribute('data-tab-id'))
-    expect(initialOrder).toEqual([firstQueryTabId, secondQueryTabId])
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId('workspace-panel').map((panel) => panel.getAttribute('data-tab-id'))
+      ).toEqual([firstQueryTabId, secondQueryTabId])
+    )
 
     act(() => {
-      useWorkspaceStore.getState().reorderWorkspaceTab('conn-1', firstQueryTabId, 2)
+      useWorkspaceStore
+        .getState()
+        .reorderWorkspaceTab(TEST_CONNECTION_ID, firstQueryTabId, REORDERED_LAST_SLOT_INDEX)
     })
 
     expect(
       useWorkspaceStore
         .getState()
-        .tabsByConnection['conn-1'].filter((tab) => tab.type === 'query-editor')
+        .tabsByConnection[TEST_CONNECTION_ID].filter((tab) => tab.type === 'query-editor')
         .map((tab) => tab.id)
     ).toEqual([secondQueryTabId, firstQueryTabId])
 
@@ -189,19 +199,19 @@ describe('WorkspaceArea', () => {
     try {
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
 
-      const firstTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
-      const secondTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
-      useWorkspaceStore.getState().setActiveTab('conn-1', firstTabId)
+      const firstTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
+      const secondTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
+      useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, firstTabId)
 
       render(<WorkspaceArea />)
       await waitFor(() => expect(events).toEqual([`activated:${firstTabId}`]))
 
       act(() => {
-        useWorkspaceStore.getState().setActiveTab('conn-1', secondTabId)
+        useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, secondTabId)
       })
       await waitFor(() =>
         expect(events).toEqual([
@@ -219,8 +229,8 @@ describe('WorkspaceArea', () => {
   it('renders SchemaInfoTab for schema-info tab type', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     useWorkspaceStore.getState().openTab(
@@ -241,11 +251,11 @@ describe('WorkspaceArea', () => {
   it('renders QueryEditorTab for query-editor tab type', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
-    useWorkspaceStore.getState().openQueryTab('conn-1')
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     render(<WorkspaceArea />)
 
@@ -262,11 +272,11 @@ describe('WorkspaceArea', () => {
 
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
-    useWorkspaceStore.getState().openQueryTab('conn-1')
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     render(<WorkspaceArea />)
 
@@ -276,8 +286,8 @@ describe('WorkspaceArea', () => {
   it('renders TableDesignerTab for table-designer tab type', async () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     useWorkspaceStore.getState().openTab(designerTabInput({ databaseName: 'mydb' }))
@@ -290,8 +300,8 @@ describe('WorkspaceArea', () => {
   it('always shows workspace-tabs and "+" button when connected', () => {
     const conn = makeActiveConnection()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<WorkspaceArea />)
@@ -438,8 +448,8 @@ describe('WorkspaceArea', () => {
 
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
 
       openTableDataTab({ databaseName: 'mydb' })
@@ -459,8 +469,8 @@ describe('WorkspaceArea', () => {
 
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
 
       openTableDataTab({ databaseName: 'mydb' })
@@ -470,7 +480,9 @@ describe('WorkspaceArea', () => {
       await waitForWorkspaceTableDataSettled()
       const topRail = screen.getByTestId('workspace-tabs')
       expect(topRail).not.toHaveTextContent('users')
-      expect(screen.getAllByTestId('workspace-panel')).toHaveLength(1)
+      expect(
+        screen.getAllByTestId('workspace-panel').map((panel) => panel.getAttribute('data-active'))
+      ).toEqual(['true'])
     })
 
     it('with setting on: query tabs still render normally in top rail', async () => {
@@ -478,12 +490,12 @@ describe('WorkspaceArea', () => {
 
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
 
       openTableDataTab({ databaseName: 'mydb' })
-      useWorkspaceStore.getState().openQueryTab('conn-1')
+      useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
       render(<WorkspaceArea />)
 
@@ -512,8 +524,8 @@ describe('WorkspaceArea', () => {
 
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
 
       openTableDataTab({ databaseName: 'mydb' })
@@ -550,18 +562,21 @@ describe('WorkspaceArea', () => {
 
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
 
-      // Add a scoped table-data tab and a query tab.
       openTableDataTab({ databaseName: 'mydb' })
-      useWorkspaceStore.getState().openQueryTab('conn-1')
+      const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
       render(<WorkspaceArea />)
 
-      // AI panel host should be present for the active query tab
-      expect(screen.getAllByTestId('workspace-ai-panel-host').length).toBeGreaterThan(0)
+      expect(
+        screen.getAllByTestId('workspace-ai-panel-host').map((host) => ({
+          tabId: host.getAttribute('data-tab-id'),
+          hidden: host.getAttribute('aria-hidden'),
+        }))
+      ).toContainEqual({ tabId: queryTabId, hidden: null })
     })
 
     it('keeps scoped table-data content inside the query workspace panel when setting is on', async () => {
@@ -569,11 +584,11 @@ describe('WorkspaceArea', () => {
 
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
 
-      const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+      const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
       openTableDataTab({ databaseName: 'mydb' })
 
       render(<WorkspaceArea />)
@@ -584,8 +599,12 @@ describe('WorkspaceArea', () => {
 
       expect(screen.queryByTestId('bottom-table-tabs')).not.toBeInTheDocument()
       await waitForWorkspaceTableDataSettled()
-      expect(screen.getAllByTestId('workspace-panel')).toHaveLength(1)
-      expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(queryTabId)
+      expect(
+        screen.getAllByTestId('workspace-panel').map((panel) => panel.getAttribute('data-tab-id'))
+      ).toEqual([queryTabId])
+      expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(
+        queryTabId
+      )
     })
 
     it('renders the cascade close confirm dialog when pendingCascadeClose is set', async () => {
@@ -593,8 +612,8 @@ describe('WorkspaceArea', () => {
 
       const conn = makeActiveConnection()
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': conn },
-        activeTabId: 'conn-1',
+        activeConnections: { [TEST_CONNECTION_ID]: conn },
+        activeTabId: TEST_CONNECTION_ID,
       })
 
       useWorkspaceStore.setState({

@@ -8,6 +8,7 @@ import { useToastStore } from '../../../stores/toast-store'
 import type { SavedConnection, ConnectionGroup } from '../../../types/connection'
 import type { AiMemory } from '../../../lib/ai-memory-commands'
 import { makeSavedConnection } from '../../helpers/connection-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 // Flush any trailing async state updates (e.g. the post-mutation `loadMemories`
 // refetch) inside an act scope so no React act(...) warning leaks across tests.
@@ -52,7 +53,7 @@ const groupMemory: AiMemory = {
 const connMemory: AiMemory = {
   id: 1,
   scope: 'connection',
-  connectionId: 'conn-1',
+  connectionId: TEST_CONNECTION_ID,
   groupId: null,
   content: 'Users table has soft deletes',
   createdAt: 1745107200,
@@ -64,7 +65,9 @@ function setupStore(opts?: {
   groups?: ConnectionGroup[]
   activeSessions?: Record<string, { profileId: string; groupId: string | null }>
 }) {
-  const connections = opts?.connections ?? [buildConnection({ id: 'conn-1', name: 'Sample MySQL' })]
+  const connections = opts?.connections ?? [
+    buildConnection({ id: TEST_CONNECTION_ID, name: 'Sample MySQL' }),
+  ]
   const groups = opts?.groups ?? []
   const activeConnections = Object.fromEntries(
     Object.entries(opts?.activeSessions ?? {}).map(([sessionId, info]) => [
@@ -117,7 +120,7 @@ describe('AiMemoriesSettings', () => {
       groups: [
         { id: 'grp-1', name: 'Work DBs', parentId: null, sortOrder: 0, createdAt: '', color: null },
       ],
-      connections: [buildConnection({ id: 'conn-1', name: 'prod-db', groupId: 'grp-1' })],
+      connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'prod-db', groupId: 'grp-1' })],
     })
     ipc.override('list_group_memories', () => [groupMemory])
     render(<AiMemoriesSettings />)
@@ -130,7 +133,7 @@ describe('AiMemoriesSettings', () => {
   })
 
   it('renders ungrouped connections under "No group" with their memories', async () => {
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     ipc.override('list_connection_memories', () => [connMemory])
     render(<AiMemoriesSettings />)
     await waitFor(() => {
@@ -141,7 +144,7 @@ describe('AiMemoriesSettings', () => {
   })
 
   it('shows empty state per section when it has no memories', async () => {
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     // The connection section is empty -> shows "No memories" + Add affordance
     await waitFor(() => {
@@ -173,9 +176,8 @@ describe('AiMemoriesSettings', () => {
     await user.click(confirmBtn)
 
     await waitFor(() => {
-      expect(deleted).toHaveLength(1)
+      expect(deleted).toEqual([expect.objectContaining({ scope: 'global', memoryId: 1 })])
     })
-    expect(deleted[0]).toMatchObject({ scope: 'global', memoryId: 1 })
     await settle()
   })
 
@@ -195,7 +197,7 @@ describe('AiMemoriesSettings', () => {
       }
     })
     setupStore({
-      activeSessions: { 'sess-1': { profileId: 'conn-1', groupId: null } },
+      activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } },
     })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
@@ -208,9 +210,10 @@ describe('AiMemoriesSettings', () => {
     await user.click(screen.getByTestId('ai-memory-add-save-global'))
 
     await waitFor(() => {
-      expect(saved).toHaveLength(1)
+      expect(saved).toEqual([
+        expect.objectContaining({ scope: 'global', content: 'new note', sessionId: 'sess-1' }),
+      ])
     })
-    expect(saved[0]).toMatchObject({ scope: 'global', content: 'new note', sessionId: 'sess-1' })
     await settle()
   })
 
@@ -247,7 +250,7 @@ describe('AiMemoriesSettings', () => {
   it('cancels the inline add form and clears the draft', async () => {
     const user = userEvent.setup()
     setupStore({
-      activeSessions: { 'sess-1': { profileId: 'conn-1', groupId: null } },
+      activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } },
     })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
@@ -269,14 +272,14 @@ describe('AiMemoriesSettings', () => {
       return {
         id: 99,
         scope: 'connection',
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         groupId: null,
         content: 'moved',
         createdAt: 1,
         source: 'manual',
       }
     })
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
@@ -305,19 +308,20 @@ describe('AiMemoriesSettings', () => {
     })
 
     await waitFor(() => {
-      expect(moved).toHaveLength(1)
-    })
-    expect(moved[0]).toMatchObject({
-      memoryId: 1,
-      fromScope: 'global',
-      toScope: 'connection',
-      toConnectionId: 'conn-1',
+      expect(moved).toEqual([
+        expect.objectContaining({
+          memoryId: 1,
+          fromScope: 'global',
+          toScope: 'connection',
+          toConnectionId: TEST_CONNECTION_ID,
+        }),
+      ])
     })
     await settle()
   })
 
   it('shows the drop indicator and accepts the drop on dragover over a valid target', async () => {
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
@@ -355,7 +359,7 @@ describe('AiMemoriesSettings', () => {
       groups: [
         { id: 'grp-1', name: 'Work DBs', parentId: null, sortOrder: 0, createdAt: '', color: null },
       ],
-      connections: [buildConnection({ id: 'conn-1', name: 'prod-db', groupId: 'grp-1' })],
+      connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'prod-db', groupId: 'grp-1' })],
     })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
@@ -395,7 +399,7 @@ describe('AiMemoriesSettings', () => {
   it('writes the full source scope payload when a memory drag starts', async () => {
     ipc.override('list_global_memories', () => [])
     ipc.override('list_connection_memories', () => [connMemory])
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
@@ -418,7 +422,7 @@ describe('AiMemoriesSettings', () => {
       JSON.stringify({
         memoryId: 1,
         fromScope: 'connection',
-        fromConnectionId: 'conn-1',
+        fromConnectionId: TEST_CONNECTION_ID,
         fromGroupId: null,
       })
     )
@@ -440,7 +444,7 @@ describe('AiMemoriesSettings', () => {
     })
     ipc.override('list_global_memories', () => [])
     ipc.override('list_connection_memories', () => [connMemory])
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -454,7 +458,7 @@ describe('AiMemoriesSettings', () => {
           ? JSON.stringify({
               memoryId: 1,
               fromScope: 'connection',
-              fromConnectionId: 'conn-1',
+              fromConnectionId: TEST_CONNECTION_ID,
               fromGroupId: null,
             })
           : ''
@@ -467,13 +471,16 @@ describe('AiMemoriesSettings', () => {
       )
     })
 
-    await waitFor(() => expect(moved).toHaveLength(1))
-    expect(moved[0]).toMatchObject({
-      memoryId: 1,
-      fromScope: 'connection',
-      toScope: 'global',
-      fromConnectionId: 'conn-1',
-    })
+    await waitFor(() =>
+      expect(moved).toEqual([
+        expect.objectContaining({
+          memoryId: 1,
+          fromScope: 'connection',
+          toScope: 'global',
+          fromConnectionId: TEST_CONNECTION_ID,
+        }),
+      ])
+    )
     await settle()
   })
 
@@ -493,7 +500,7 @@ describe('AiMemoriesSettings', () => {
     })
     ipc.override('list_global_memories', () => [])
     ipc.override('list_connection_memories', () => [connMemory])
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -508,7 +515,7 @@ describe('AiMemoriesSettings', () => {
           ? JSON.stringify({
               memoryId: 1,
               fromScope: 'connection',
-              fromConnectionId: 'conn-1',
+              fromConnectionId: TEST_CONNECTION_ID,
               fromGroupId: null,
             })
           : ''
@@ -532,18 +539,21 @@ describe('AiMemoriesSettings', () => {
       )
     })
 
-    await waitFor(() => expect(moved).toHaveLength(1))
-    expect(moved[0]).toMatchObject({
-      memoryId: 1,
-      fromScope: 'connection',
-      toScope: 'global',
-      fromConnectionId: 'conn-1',
-    })
+    await waitFor(() =>
+      expect(moved).toEqual([
+        expect.objectContaining({
+          memoryId: 1,
+          fromScope: 'connection',
+          toScope: 'global',
+          fromConnectionId: TEST_CONNECTION_ID,
+        }),
+      ])
+    )
     await settle()
   })
 
   it('rejects dragover and hides the indicator over the source owner (no-op move)', async () => {
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
@@ -576,7 +586,7 @@ describe('AiMemoriesSettings', () => {
       return {
         id: 5,
         scope: 'connection',
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         groupId: null,
         content: 'note',
         createdAt: 1,
@@ -587,8 +597,8 @@ describe('AiMemoriesSettings', () => {
       groups: [
         { id: 'grp-1', name: 'Work', parentId: null, sortOrder: 0, createdAt: '', color: null },
       ],
-      connections: [buildConnection({ id: 'conn-1', name: 'prod', groupId: 'grp-1' })],
-      activeSessions: { 'sess-1': { profileId: 'conn-1', groupId: 'grp-1' } },
+      connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'prod', groupId: 'grp-1' })],
+      activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: 'grp-1' } },
     })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
@@ -600,16 +610,21 @@ describe('AiMemoriesSettings', () => {
     const connTa = await screen.findByTestId('ai-memory-add-textarea-connection-conn-1')
     await user.type(connTa, 'conn note')
     await user.click(screen.getByTestId('ai-memory-add-save-connection-conn-1'))
-    await waitFor(() => expect(saved).toHaveLength(1))
-    expect(saved[0]).toMatchObject({ scope: 'connection', sessionId: 'sess-1' })
+    await waitFor(() =>
+      expect(saved).toEqual([expect.objectContaining({ scope: 'connection', sessionId: 'sess-1' })])
+    )
 
     // Group scope
     await user.click(screen.getByTestId('ai-memory-add-trigger-group-grp-1'))
     const grpTa = await screen.findByTestId('ai-memory-add-textarea-group-grp-1')
     await user.type(grpTa, 'group note')
     await user.click(screen.getByTestId('ai-memory-add-save-group-grp-1'))
-    await waitFor(() => expect(saved).toHaveLength(2))
-    expect(saved[1]).toMatchObject({ scope: 'group', sessionId: 'sess-1' })
+    await waitFor(() =>
+      expect(saved).toEqual([
+        expect.objectContaining({ scope: 'connection', sessionId: 'sess-1' }),
+        expect.objectContaining({ scope: 'group', sessionId: 'sess-1' }),
+      ])
+    )
     await settle()
   })
 
@@ -721,8 +736,11 @@ describe('AiMemoriesSettings', () => {
         Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer })
       )
     })
-    await waitFor(() => expect(moved).toHaveLength(1))
-    expect(moved[0]).toMatchObject({ memoryId: 1, fromScope: 'group', toScope: 'global' })
+    await waitFor(() =>
+      expect(moved).toEqual([
+        expect.objectContaining({ memoryId: 1, fromScope: 'group', toScope: 'global' }),
+      ])
+    )
     await settle()
   })
 
@@ -731,7 +749,7 @@ describe('AiMemoriesSettings', () => {
     ipc.override('save_memory', () => {
       throw new Error('save failed')
     })
-    setupStore({ activeSessions: { 'sess-1': { profileId: 'conn-1', groupId: null } } })
+    setupStore({ activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } } })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -750,7 +768,7 @@ describe('AiMemoriesSettings', () => {
     ipc.override('list_connection_memories', () => {
       throw new Error('list failed')
     })
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -773,7 +791,7 @@ describe('AiMemoriesSettings', () => {
         source: 'manual',
       }
     })
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-connection-conn-1')).toBeInTheDocument()
@@ -786,12 +804,12 @@ describe('AiMemoriesSettings', () => {
         Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer })
       )
     })
-    expect(moved).toHaveLength(0)
+    expect(moved).toEqual([])
   })
 
   it('closes the inline add form when Escape is pressed in the textarea', async () => {
     const user = userEvent.setup()
-    setupStore({ activeSessions: { 'sess-1': { profileId: 'conn-1', groupId: null } } })
+    setupStore({ activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } } })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -805,7 +823,7 @@ describe('AiMemoriesSettings', () => {
   })
 
   it('clears the drop highlight on drag leave', async () => {
-    setupStore({ connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })] })
+    setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
@@ -838,7 +856,7 @@ describe('AiMemoriesSettings', () => {
       return {
         id: 7,
         scope: 'connection',
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         groupId: null,
         content: 'x',
         createdAt: 1,
@@ -846,8 +864,8 @@ describe('AiMemoriesSettings', () => {
       }
     })
     setupStore({
-      connections: [buildConnection({ id: 'conn-1', name: 'local-dev' })],
-      activeSessions: { 'sess-1': { profileId: 'conn-1', groupId: null } },
+      connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })],
+      activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } },
     })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
@@ -857,8 +875,9 @@ describe('AiMemoriesSettings', () => {
     const ta = await screen.findByTestId('ai-memory-add-textarea-connection-conn-1')
     await user.type(ta, 'ungrouped note')
     await user.click(screen.getByTestId('ai-memory-add-save-connection-conn-1'))
-    await waitFor(() => expect(saved).toHaveLength(1))
-    expect(saved[0]).toMatchObject({ scope: 'connection', sessionId: 'sess-1' })
+    await waitFor(() =>
+      expect(saved).toEqual([expect.objectContaining({ scope: 'connection', sessionId: 'sess-1' })])
+    )
     await settle()
 
     // Open + cancel the delete dialog (global memory present).
@@ -887,11 +906,11 @@ describe('AiMemoriesSettings', () => {
     ipc.override('list_global_memories', () => [])
     ipc.override('list_connection_memories', (args) => {
       const id = args?.connectionId
-      return id === 'conn-1' ? [connMemory] : []
+      return id === TEST_CONNECTION_ID ? [connMemory] : []
     })
     setupStore({
       connections: [
-        buildConnection({ id: 'conn-1', name: 'src-db' }),
+        buildConnection({ id: TEST_CONNECTION_ID, name: 'src-db' }),
         buildConnection({ id: 'conn-2', name: 'dst-db' }),
       ],
     })
@@ -915,14 +934,17 @@ describe('AiMemoriesSettings', () => {
         Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer })
       )
     })
-    await waitFor(() => expect(moved).toHaveLength(1))
-    expect(moved[0]).toMatchObject({
-      memoryId: 1,
-      fromScope: 'connection',
-      toScope: 'connection',
-      toConnectionId: 'conn-2',
-      fromConnectionId: 'conn-1',
-    })
+    await waitFor(() =>
+      expect(moved).toEqual([
+        expect.objectContaining({
+          memoryId: 1,
+          fromScope: 'connection',
+          toScope: 'connection',
+          toConnectionId: 'conn-2',
+          fromConnectionId: TEST_CONNECTION_ID,
+        }),
+      ])
+    )
     await settle()
   })
 

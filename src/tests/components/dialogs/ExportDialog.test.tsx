@@ -14,6 +14,15 @@ import {
 } from '../../helpers/dropdown-test-utils'
 import { makeTabState } from '../../helpers/query-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { EXPORT_PROGRESS_FIXTURES, type ExportProgressFixture } from './ExportDialog.fixtures'
+
+const EXPORT_CSV_PATH = '/tmp/export.csv'
+const EXPORT_SQL_PATH = '/tmp/export.sql'
+const EXPORT_ALL_CSV_PATH = '/tmp/all.csv'
+const EXPORT_VIEW_CSV_PATH = '/tmp/view.csv'
+const IPC_WAIT_TIMEOUT_MS = 5000
+const EXPORT_TEST_TIMEOUT_MS = 15000
+const PROGRESS_POLL_TIMEOUT_MS = 1500
 
 interface ExportResultsCallPayload {
   connectionId?: string
@@ -68,8 +77,8 @@ function setExportDestinationPath(path: string) {
 
 describe('ExportDialog', () => {
   const defaultProps = {
-    connectionId: 'conn-1',
-    tabId: 'tab-1',
+    connectionId: TEST_CONNECTION_ID,
+    tabId: TEST_TAB_ID,
     onClose: vi.fn(),
   }
 
@@ -113,91 +122,94 @@ describe('ExportDialog', () => {
   it('export button is enabled when file path is provided', () => {
     render(<ExportDialog {...defaultProps} />)
 
-    setExportDestinationPath('/tmp/export.csv')
+    setExportDestinationPath(EXPORT_CSV_PATH)
 
-    const exportBtn = screen.getByTestId('export-submit-button')
-    expect(exportBtn).not.toBeDisabled()
+    const exportButton = screen.getByTestId('export-submit-button')
+    expect(exportButton).not.toBeDisabled()
   })
 
-  it('export button calls exportResults IPC with correct options', async () => {
-    const user = userEvent.setup()
-    const onClose = vi.fn()
-    render(<ExportDialog {...defaultProps} onClose={onClose} />)
+  it(
+    'export button calls exportResults IPC with correct options',
+    async () => {
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      render(<ExportDialog {...defaultProps} onClose={onClose} />)
 
-    setExportDestinationPath('/tmp/export.csv')
+      setExportDestinationPath(EXPORT_CSV_PATH)
 
-    // Click Export
-    const exportBtn = screen.getByTestId('export-submit-button')
-    await user.click(exportBtn)
+      const exportButton = screen.getByTestId('export-submit-button')
+      await user.click(exportButton)
 
-    await waitFor(
-      () => {
-        const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(exportCalls).toHaveLength(1)
-        const exportRequest = exportCalls[0]
-        expect(exportRequest).toMatchObject({
-          connectionId: 'conn-1',
-          tabId: 'tab-1',
-          options: {
-            format: 'csv',
-            filePath: '/tmp/export.csv',
-            includeHeaders: true,
-          },
-        })
-      },
-      { timeout: 5000 }
-    )
+      await waitFor(
+        () => {
+          expect(ipc.payloads<ExportResultsCallPayload>('export_results')).toEqual([
+            expect.objectContaining({
+              connectionId: TEST_CONNECTION_ID,
+              tabId: TEST_TAB_ID,
+              options: expect.objectContaining({
+                format: 'csv',
+                filePath: EXPORT_CSV_PATH,
+                includeHeaders: true,
+              }),
+            }),
+          ])
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
 
-    // Should close on success
-    await waitFor(
-      () => {
-        expect(onClose).toHaveBeenCalled()
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          expect(onClose).toHaveBeenCalled()
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
   it('submits when the dialog form is submitted from the destination field flow', async () => {
     render(<ExportDialog {...defaultProps} />)
 
-    setExportDestinationPath('/tmp/export.csv')
+    setExportDestinationPath(EXPORT_CSV_PATH)
     fireEvent.submit(screen.getByTestId('export-dialog-panel'))
 
     await waitFor(() => {
-      const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
-      expect(exportCalls).toHaveLength(1)
-      const exportRequest = exportCalls[0]
-      const options = exportRequest.options ?? {}
-      expect(options.filePath).toBe('/tmp/export.csv')
+      expect(ipc.payloads<ExportResultsCallPayload>('export_results')).toEqual([
+        expect.objectContaining({
+          options: expect.objectContaining({ filePath: EXPORT_CSV_PATH }),
+        }),
+      ])
     })
   })
 
-  it('passes tableName when format is sql-insert', async () => {
-    const user = userEvent.setup()
-    render(<ExportDialog {...defaultProps} />)
+  it(
+    'passes tableName when format is sql-insert',
+    async () => {
+      const user = userEvent.setup()
+      render(<ExportDialog {...defaultProps} />)
 
-    // Change format to SQL INSERT
-    await pickExportFormat(user, 'sql-insert')
+      await pickExportFormat(user, 'sql-insert')
 
-    setExportDestinationPath('/tmp/export.sql')
+      setExportDestinationPath(EXPORT_SQL_PATH)
 
-    // Click Export
-    await user.click(screen.getByTestId('export-submit-button'))
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    await waitFor(
-      () => {
-        const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(exportCalls).toHaveLength(1)
-        const exportRequest = exportCalls[0]
-        const options = exportRequest.options ?? {}
-        expect(options).toMatchObject({
-          format: 'sql-insert',
-          tableName: 'exported_results',
-        })
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          expect(ipc.payloads<ExportResultsCallPayload>('export_results')).toEqual([
+            expect.objectContaining({
+              options: expect.objectContaining({
+                format: 'sql-insert',
+                tableName: 'exported_results',
+              }),
+            }),
+          ])
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
   it('cancel button calls onClose', async () => {
     const user = userEvent.setup()
@@ -205,26 +217,30 @@ describe('ExportDialog', () => {
     render(<ExportDialog {...defaultProps} onClose={onClose} />)
 
     await user.click(screen.getByTestId('export-cancel-button'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
-  it('shows error display when export fails', async () => {
-    ipc.override('export_results', () => {
-      throw new Error('Export failed: disk full')
-    })
-    const user = userEvent.setup()
-    render(<ExportDialog {...defaultProps} />)
+  it(
+    'shows error display when export fails',
+    async () => {
+      ipc.override('export_results', () => {
+        throw new Error('Export failed: disk full')
+      })
+      const user = userEvent.setup()
+      render(<ExportDialog {...defaultProps} />)
 
-    setExportDestinationPath('/tmp/export.csv')
-    await user.click(screen.getByTestId('export-submit-button'))
+      setExportDestinationPath(EXPORT_CSV_PATH)
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    await waitFor(
-      () => {
-        expect(screen.getByTestId('export-error')).toHaveTextContent('Export failed: disk full')
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('export-error')).toHaveTextContent('Export failed: disk full')
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
   it('marks the targeted result expired when export returns results_expired', async () => {
     ipc.override('export_results', () => {
@@ -254,38 +270,40 @@ describe('ExportDialog', () => {
     const user = userEvent.setup()
     render(<ExportDialog {...defaultProps} resultIndex={1} />)
 
-    setExportDestinationPath('/tmp/export.csv')
+    setExportDestinationPath(EXPORT_CSV_PATH)
     await user.click(screen.getByTestId('export-submit-button'))
 
     await waitFor(() => {
-      expect(useQueryStore.getState().tabs['tab-1']?.results[0]?.view.residency.isExpired).toBe(
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.results[0]?.view.residency.isExpired).toBe(
         false
       )
-      expect(useQueryStore.getState().tabs['tab-1']?.results[1]?.view.residency.isExpired).toBe(
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.results[1]?.view.residency.isExpired).toBe(
         true
       )
     })
   })
 
-  it('export button is disabled during export (loading state)', async () => {
-    // Make export_results hang indefinitely
-    ipc.override('export_results', () => new Promise(() => {}))
-    const user = userEvent.setup()
-    render(<ExportDialog {...defaultProps} />)
+  it(
+    'export button is disabled during export (loading state)',
+    async () => {
+      ipc.override('export_results', () => new Promise(() => {}))
+      const user = userEvent.setup()
+      render(<ExportDialog {...defaultProps} />)
 
-    setExportDestinationPath('/tmp/export.csv')
-    await user.click(screen.getByTestId('export-submit-button'))
+      setExportDestinationPath(EXPORT_CSV_PATH)
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    // Button should show loading and be disabled (wait for async state update)
-    await waitFor(
-      () => {
-        const exportBtn = screen.getByTestId('export-submit-button')
-        expect(exportBtn).toBeDisabled()
-        expect(exportBtn).toHaveTextContent('Exporting...')
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          const exportButton = screen.getByTestId('export-submit-button')
+          expect(exportButton).toBeDisabled()
+          expect(exportButton).toHaveTextContent('Exporting...')
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
   it('does not display estimated size footer content', () => {
     render(<ExportDialog {...defaultProps} />)
@@ -307,39 +325,38 @@ describe('ExportDialog', () => {
     const user = userEvent.setup()
     render(<ExportDialog {...defaultProps} />)
 
-    // Table name should not be visible initially (CSV format)
     expect(screen.queryByTestId('export-table-name-input')).not.toBeInTheDocument()
 
-    // Change to SQL INSERT
     await pickExportFormat(user, 'sql-insert')
 
-    // Table name input should appear
     expect(screen.getByTestId('export-table-name-input')).toBeInTheDocument()
     expect(screen.getByTestId('export-table-name-input')).toHaveValue('exported_results')
   })
 
-  it('unchecking headers sends includeHeaders: false', async () => {
-    const user = userEvent.setup()
-    render(<ExportDialog {...defaultProps} />)
+  it(
+    'unchecking headers sends includeHeaders: false',
+    async () => {
+      const user = userEvent.setup()
+      render(<ExportDialog {...defaultProps} />)
 
-    // Uncheck headers
-    await user.click(screen.getByTestId('export-include-headers-checkbox'))
+      await user.click(screen.getByTestId('export-include-headers-checkbox'))
 
-    // Type path and export
-    setExportDestinationPath('/tmp/export.csv')
-    await user.click(screen.getByTestId('export-submit-button'))
+      setExportDestinationPath(EXPORT_CSV_PATH)
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    await waitFor(
-      () => {
-        const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(exportCalls).toHaveLength(1)
-        const exportRequest = exportCalls[0]
-        const options = exportRequest.options ?? {}
-        expect(options).toMatchObject({ includeHeaders: false })
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          expect(ipc.payloads<ExportResultsCallPayload>('export_results')).toEqual([
+            expect.objectContaining({
+              options: expect.objectContaining({ includeHeaders: false }),
+            }),
+          ])
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
   it('browse button calls Tauri save dialog', async () => {
     const user = userEvent.setup()
@@ -347,43 +364,44 @@ describe('ExportDialog', () => {
 
     await user.click(screen.getByTestId('export-browse-button'))
 
-    // The mock save dialog returns '/mock/path/export.csv'
     await waitFor(() => {
       const input = screen.getByTestId<HTMLInputElement>('export-file-path-input')
       expect(input.value).toBe('/mock/path/export.csv')
     })
   })
 
-  it('onExport callback is called instead of built-in export', async () => {
-    const user = userEvent.setup()
-    const onExport = vi.fn().mockResolvedValue(undefined)
-    const onClose = vi.fn()
-    render(<ExportDialog {...defaultProps} onClose={onClose} onExport={onExport} />)
+  it(
+    'onExport callback is called instead of built-in export',
+    async () => {
+      const user = userEvent.setup()
+      const onExport = vi.fn().mockResolvedValue(undefined)
+      const onClose = vi.fn()
+      render(<ExportDialog {...defaultProps} onClose={onClose} onExport={onExport} />)
 
-    setExportDestinationPath('/tmp/export.csv')
-    await user.click(screen.getByTestId('export-submit-button'))
+      setExportDestinationPath(EXPORT_CSV_PATH)
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    await waitFor(
-      () => {
-        expect(onExport).toHaveBeenCalledWith({
-          format: 'csv',
-          filePath: '/tmp/export.csv',
-          includeHeaders: true,
-          tableName: 'exported_results',
-        })
-      },
-      { timeout: 5000 }
-    )
-    // Built-in exportResults should NOT have been called
-    expect(ipc.payloads('export_results')).toHaveLength(0)
-    // Should close on success
-    await waitFor(
-      () => {
-        expect(onClose).toHaveBeenCalled()
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          expect(onExport).toHaveBeenCalledWith({
+            format: 'csv',
+            filePath: EXPORT_CSV_PATH,
+            includeHeaders: true,
+            tableName: 'exported_results',
+          })
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+      expect(ipc.payloads('export_results')).toEqual([])
+      await waitFor(
+        () => {
+          expect(onClose).toHaveBeenCalled()
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
   it('defaultTableName prop sets initial table name', async () => {
     const user = userEvent.setup()
@@ -404,34 +422,37 @@ describe('ExportDialog', () => {
     expect(screen.getByTestId('export-dialog')).toBeInTheDocument()
   })
 
-  it('shows error message for non-Error thrown value', async () => {
-    ipc.override('export_results', () => {
-      throw 'string error'
-    })
-    const user = userEvent.setup()
-    render(<ExportDialog {...defaultProps} />)
+  it(
+    'shows error message for non-Error thrown value',
+    async () => {
+      ipc.override('export_results', () => {
+        throw 'string error'
+      })
+      const user = userEvent.setup()
+      render(<ExportDialog {...defaultProps} />)
 
-    setExportDestinationPath('/tmp/export.csv')
-    await user.click(screen.getByTestId('export-submit-button'))
+      setExportDestinationPath(EXPORT_CSV_PATH)
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    await waitFor(
-      () => {
-        expect(screen.getByTestId('export-error')).toHaveTextContent('string error')
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('export-error')).toHaveTextContent('string error')
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
   it('export does nothing when file path is empty', async () => {
     const user = userEvent.setup()
     render(<ExportDialog {...defaultProps} />)
 
-    // Don't type a file path — just click export (it should be disabled)
-    const exportBtn = screen.getByTestId('export-submit-button')
-    expect(exportBtn).toBeDisabled()
-    await user.click(exportBtn)
+    const exportButton = screen.getByTestId('export-submit-button')
+    expect(exportButton).toBeDisabled()
+    await user.click(exportButton)
 
-    expect(ipc.payloads('export_results')).toHaveLength(0)
+    expect(ipc.payloads('export_results')).toEqual([])
   })
 
   it('close X button calls onClose', async () => {
@@ -439,52 +460,61 @@ describe('ExportDialog', () => {
     const onClose = vi.fn()
     render(<ExportDialog {...defaultProps} onClose={onClose} />)
 
-    const closeBtn = screen.getByRole('button', { name: /close/i })
-    await user.click(closeBtn)
-    expect(onClose).toHaveBeenCalledTimes(1)
+    const closeButton = screen.getByRole('button', { name: /close/i })
+    await user.click(closeButton)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
-  it('onExport callback error is displayed', async () => {
-    const user = userEvent.setup()
-    const onExport = vi.fn().mockRejectedValue(new Error('Custom export failed'))
-    render(<ExportDialog {...defaultProps} onExport={onExport} />)
+  it(
+    'onExport callback error is displayed',
+    async () => {
+      const user = userEvent.setup()
+      const onExport = vi.fn().mockRejectedValue(new Error('Custom export failed'))
+      render(<ExportDialog {...defaultProps} onExport={onExport} />)
 
-    setExportDestinationPath('/tmp/export.csv')
-    await user.click(screen.getByTestId('export-submit-button'))
+      setExportDestinationPath(EXPORT_CSV_PATH)
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    await waitFor(
-      () => {
-        expect(screen.getByTestId('export-error')).toHaveTextContent('Custom export failed')
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('export-error')).toHaveTextContent('Custom export failed')
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
-  it('table name can be modified for SQL INSERT format', async () => {
-    const user = userEvent.setup()
-    render(<ExportDialog {...defaultProps} />)
+  it(
+    'table name can be modified for SQL INSERT format',
+    async () => {
+      const user = userEvent.setup()
+      render(<ExportDialog {...defaultProps} />)
 
-    await pickExportFormat(user, 'sql-insert')
-    const tableNameInput = screen.getByTestId('export-table-name-input')
-    await user.clear(tableNameInput)
-    await user.type(tableNameInput, 'my_table')
+      await pickExportFormat(user, 'sql-insert')
+      const tableNameInput = screen.getByTestId('export-table-name-input')
+      await user.clear(tableNameInput)
+      await user.type(tableNameInput, 'my_table')
 
-    setExportDestinationPath('/tmp/export.sql')
-    await user.click(screen.getByTestId('export-submit-button'))
+      setExportDestinationPath(EXPORT_SQL_PATH)
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    await waitFor(
-      () => {
-        const calls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(calls).toHaveLength(1)
-        const options = calls[0].options ?? {}
-        expect(options).toMatchObject({
-          format: 'sql-insert',
-          tableName: 'my_table',
-        })
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          expect(ipc.payloads<ExportResultsCallPayload>('export_results')).toEqual([
+            expect.objectContaining({
+              options: expect.objectContaining({
+                format: 'sql-insert',
+                tableName: 'my_table',
+              }),
+            }),
+          ])
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 
   it('shows format description for each format option', async () => {
     const user = userEvent.setup()
@@ -546,51 +576,37 @@ describe('ExportDialog', () => {
     })
   })
 
-  it('never passes rowIndices: the backend exports the current view', async () => {
-    const user = userEvent.setup()
-    render(<ExportDialog {...defaultProps} />)
+  it(
+    'never passes rowIndices: the backend exports the current view',
+    async () => {
+      const user = userEvent.setup()
+      render(<ExportDialog {...defaultProps} />)
 
-    setExportDestinationPath('/tmp/export.csv')
-    await user.click(screen.getByTestId('export-submit-button'))
+      setExportDestinationPath(EXPORT_CSV_PATH)
+      await user.click(screen.getByTestId('export-submit-button'))
 
-    await waitFor(
-      () => {
-        const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
-        expect(exportCalls).toHaveLength(1)
-        const exportRequest = exportCalls[0]
-        expect(exportRequest.options).toMatchObject({ format: 'csv' })
-        expect('rowIndices' in exportRequest).toBe(false)
-      },
-      { timeout: 5000 }
-    )
-  }, 15000)
+      await waitFor(
+        () => {
+          const exportCalls = ipc.payloads<ExportResultsCallPayload>('export_results')
+          expect(exportCalls).toEqual([
+            expect.objectContaining({
+              options: expect.objectContaining({ format: 'csv' }),
+            }),
+          ])
+          expect('rowIndices' in exportCalls[0]).toBe(false)
+        },
+        { timeout: IPC_WAIT_TIMEOUT_MS }
+      )
+    },
+    EXPORT_TEST_TIMEOUT_MS
+  )
 })
 
-// ---------------------------------------------------------------------------
-// Phase 2: "All rows" streaming full export for truncated results (wireframe 6)
-// ---------------------------------------------------------------------------
-
 describe('ExportDialog — full export of truncated results', () => {
-  const TAB = 'tab-1'
-  const CONN = 'conn-1'
+  const TAB = TEST_TAB_ID
+  const CONN = TEST_CONNECTION_ID
 
-  type Progress = {
-    status: 'running' | 'completed' | 'cancelled' | 'failed'
-    rowsWritten: number
-    bytesWritten: number
-    elapsedMs: number
-    stoppedAtSheetLimit: boolean
-    error: string | null
-  }
-  let progress: Progress
-  const running = (rowsWritten: number, bytesWritten = 0, elapsedMs = 0): Progress => ({
-    status: 'running',
-    rowsWritten: rowsWritten,
-    bytesWritten: bytesWritten,
-    elapsedMs: elapsedMs,
-    stoppedAtSheetLimit: false,
-    error: null,
-  })
+  let progress: ExportProgressFixture
 
   function seedResult(overrides: ResultPatch = {}) {
     useQueryStore.setState({
@@ -642,13 +658,13 @@ describe('ExportDialog — full export of truncated results', () => {
   }
 
   async function startAllRowsExport(user: ReturnType<typeof userEvent.setup>) {
-    setExportDestinationPath('/tmp/all.csv')
+    setExportDestinationPath(EXPORT_ALL_CSV_PATH)
     await user.click(screen.getByTestId('export-submit-button'))
     await screen.findByTestId('export-progress')
   }
 
   beforeEach(() => {
-    progress = running(0)
+    progress = EXPORT_PROGRESS_FIXTURES.idle
     ipc.override('start_result_export', () => 'job-1')
     ipc.override('get_result_export_progress', () => progress)
     ipc.override('cancel_result_export', () => null)
@@ -785,26 +801,34 @@ describe('ExportDialog — full export of truncated results', () => {
     const user = userEvent.setup()
     seedResult()
     render(<Harness />)
-    setExportDestinationPath('/tmp/view.csv')
+    setExportDestinationPath(EXPORT_VIEW_CSV_PATH)
     await user.click(screen.getByTestId('export-submit-button'))
-    await waitFor(() => expect(ipc.payloads('export_results')).toHaveLength(1))
-    expect(ipc.payloads('start_result_export')).toHaveLength(0)
+    await waitFor(() =>
+      expect(ipc.payloads<ExportResultsCallPayload>('export_results')).toEqual([
+        expect.objectContaining({
+          options: expect.objectContaining({ filePath: EXPORT_VIEW_CSV_PATH }),
+        }),
+      ])
+    )
+    expect(ipc.payloads('start_result_export')).toEqual([])
   })
 
   it('streams all rows with progress, cannot be dismissed, and cancels', async () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
     render(<Harness />)
-    progress = running(1_240_000, 318 * 1024 * 1024, 42_000)
+    progress = EXPORT_PROGRESS_FIXTURES.streamingCsv
 
     await startAllRowsExport(user)
-    expect(ipc.payloads('start_result_export')[0]).toMatchObject({
-      tabId: TAB,
-      queryId: 'q-truncated',
-      format: 'csv',
-      filePath: '/tmp/all.csv',
-    })
-    expect(ipc.payloads('export_results')).toHaveLength(0)
+    expect(ipc.payloads('start_result_export')).toEqual([
+      expect.objectContaining({
+        tabId: TAB,
+        queryId: 'q-truncated',
+        format: 'csv',
+        filePath: EXPORT_ALL_CSV_PATH,
+      }),
+    ])
+    expect(ipc.payloads('export_results')).toEqual([])
     expect(screen.getByText('Exporting all rows…')).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByTestId('export-progress-stats')).toHaveTextContent(
@@ -812,7 +836,6 @@ describe('ExportDialog — full export of truncated results', () => {
       )
     )
 
-    // Non-dismissible: no close button, Escape does nothing.
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     expect(screen.getByTestId('export-progress')).toBeInTheDocument()
@@ -824,8 +847,12 @@ describe('ExportDialog — full export of truncated results', () => {
     expect(screen.getByTestId('export-cancel-full-button')).toBeDisabled()
     expect(ipc.calls('cancel_result_export')).toEqual([{ jobId: 'job-1' }])
 
-    progress = { ...running(1_240_100), status: 'cancelled' }
-    const bar = await screen.findByTestId('export-cancelled', {}, { timeout: 1_500 })
+    progress = EXPORT_PROGRESS_FIXTURES.cancelledCsv
+    const bar = await screen.findByTestId(
+      'export-cancelled',
+      {},
+      { timeout: PROGRESS_POLL_TIMEOUT_MS }
+    )
     expect(bar).toHaveTextContent('Export cancelled')
     expect(bar).toHaveTextContent('No file was written.')
   })
@@ -836,17 +863,18 @@ describe('ExportDialog — full export of truncated results', () => {
     render(<Harness />)
     await pick(user, 'export-format-select', /Excel \(\.xlsx\)/)
     await startAllRowsExport(user)
-    await waitFor(() => expect(ipc.calls('get_result_export_progress').length).toBeGreaterThan(0))
+    await waitFor(() =>
+      expect(ipc.calls('get_result_export_progress')).toContainEqual({ jobId: 'job-1' })
+    )
     expect(screen.getByTestId('export-progress-stats')).toHaveTextContent('Building workbook…')
 
-    // XLSX reports 0 bytes until the workbook is saved, so the MB segment is hidden.
-    progress = running(1_500, 0, 65_000)
+    progress = EXPORT_PROGRESS_FIXTURES.streamingXlsx
     await waitFor(
       () =>
         expect(screen.getByTestId('export-progress-stats')).toHaveTextContent(
           /^Rows written 1,500 · 1:05$/
         ),
-      { timeout: 1_500 }
+      { timeout: PROGRESS_POLL_TIMEOUT_MS }
     )
     expect(screen.getByTestId('export-progress-stats')).not.toHaveTextContent('MB')
   })
@@ -855,7 +883,7 @@ describe('ExportDialog — full export of truncated results', () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
     render(<Harness />)
-    progress = running(10, 2048, 1_000)
+    progress = EXPORT_PROGRESS_FIXTURES.smallRunning
     await startAllRowsExport(user)
     await waitFor(() =>
       expect(screen.getByTestId('export-progress-stats')).toHaveTextContent(
@@ -863,9 +891,9 @@ describe('ExportDialog — full export of truncated results', () => {
       )
     )
 
-    progress = { ...running(250_000), status: 'completed' }
+    progress = EXPORT_PROGRESS_FIXTURES.completedLarge
     await waitFor(() => expect(screen.queryByTestId('export-dialog')).not.toBeInTheDocument(), {
-      timeout: 1_500,
+      timeout: PROGRESS_POLL_TIMEOUT_MS,
     })
     await expectToast('success', 'Export completed')
     await expectToast('success', '250,000 rows saved to /tmp/all.csv')
@@ -875,8 +903,8 @@ describe('ExportDialog — full export of truncated results', () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
     render(<Harness />)
-    progress = { ...running(3), status: 'failed', error: 'Query failed: Deadlock found' }
-    setExportDestinationPath('/tmp/all.csv')
+    progress = EXPORT_PROGRESS_FIXTURES.failedDeadlock
+    setExportDestinationPath(EXPORT_ALL_CSV_PATH)
     await user.click(screen.getByTestId('export-submit-button'))
 
     const bar = await screen.findByTestId('export-failed')
@@ -886,31 +914,36 @@ describe('ExportDialog — full export of truncated results', () => {
     await waitFor(() => expect(bar).toHaveFocus())
     await expectToast('error', 'Export failed')
 
-    progress = running(1)
+    progress = EXPORT_PROGRESS_FIXTURES.restarted
     await user.click(screen.getByTestId('export-try-again'))
     await screen.findByTestId('export-progress')
-    expect(ipc.payloads('start_result_export')).toHaveLength(2)
-    expect(ipc.payloads('start_result_export')[1]).toMatchObject({ filePath: '/tmp/all.csv' })
+    expect(ipc.payloads('start_result_export')).toEqual([
+      expect.objectContaining({ filePath: EXPORT_ALL_CSV_PATH }),
+      expect.objectContaining({ filePath: EXPORT_ALL_CSV_PATH }),
+    ])
   })
 
   it('closing on a tab switch keeps the export running, and reopening shows its progress', async () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
     render(<Harness />)
-    progress = running(5, 10, 0)
+    progress = EXPORT_PROGRESS_FIXTURES.tabSwitchRunning
     await startAllRowsExport(user)
 
-    // ResultPanel closes the dialog when its tab goes inactive.
     act(() => {
       useQueryStore.getState().closeExportDialog(activeQuerySurfaceRef(TAB))
     })
     expect(screen.queryByTestId('export-dialog')).not.toBeInTheDocument()
-    expect(ipc.calls('cancel_result_export')).toHaveLength(0)
-    const polls = ipc.calls('get_result_export_progress').length
-    await waitFor(
-      () => expect(ipc.calls('get_result_export_progress').length).toBeGreaterThan(polls),
-      { timeout: 1_500 }
-    )
+    expect(ipc.calls('cancel_result_export')).toEqual([])
+
+    let polledWhileClosed = false
+    ipc.override('get_result_export_progress', () => {
+      polledWhileClosed = true
+      return progress
+    })
+    await waitFor(() => expect(polledWhileClosed).toBe(true), {
+      timeout: PROGRESS_POLL_TIMEOUT_MS,
+    })
 
     act(() => {
       useQueryStore.getState().openExportDialog(activeQuerySurfaceRef(TAB), 'allRows')

@@ -8,6 +8,8 @@ use sqllumen_lib::schema_index::embeddings::embed_texts;
 use wiremock::matchers::body_partial_json;
 use wiremock::{MockServer, Request, Respond, ResponseTemplate};
 
+const PARALLEL_INPUT_COUNT: usize = 70;
+
 fn test_client() -> reqwest::Client {
     sqllumen_lib::http_client()
 }
@@ -78,11 +80,7 @@ async fn embed_texts_preserves_output_ordering_across_batches() {
 
     assert!(result.is_ok());
     let vecs = result.unwrap();
-    assert_eq!(vecs.len(), 3);
-    // Verify ordering: each vector should match its index
-    assert_eq!(vecs[0], vec![0.0]);
-    assert_eq!(vecs[1], vec![1.0]);
-    assert_eq!(vecs[2], vec![2.0]);
+    assert_eq!(vecs, vec![vec![0.0], vec![1.0], vec![2.0]]);
 }
 
 // ── Multi-batch parallel ordering with 70 texts (3 batches) ──────────────
@@ -101,7 +99,9 @@ async fn embed_texts_multi_batch_parallel_preserves_ordering() {
     let base_url = server_endpoint(&server, API_BASE_PATH);
 
     // 70 texts → 3 batches (32 + 32 + 6) with MAX_BATCH_SIZE=32
-    let texts: Vec<String> = (0..70).map(|index| format!("text_{index}")).collect();
+    let texts: Vec<String> = (0..PARALLEL_INPUT_COUNT)
+        .map(|index| format!("text_{index}"))
+        .collect();
     let result = embed_texts(
         &client,
         sqllumen_lib::schema_index::embeddings::EmbeddingModel {
@@ -117,15 +117,13 @@ async fn embed_texts_multi_batch_parallel_preserves_ordering() {
 
     assert!(result.is_ok(), "should succeed: {:?}", result);
     let vecs = result.unwrap();
-    assert_eq!(vecs.len(), 70);
-    // Verify every vector is in the correct position
-    for (index, vector) in vecs.iter().enumerate() {
-        assert_eq!(
-            *vector,
-            vec![index as f32],
-            "vector at position {index} should be [{index}]"
-        );
-    }
+    let expected: Vec<Vec<f32>> = (0..PARALLEL_INPUT_COUNT)
+        .map(|index| vec![index as f32])
+        .collect();
+    assert_eq!(
+        vecs, expected,
+        "every vector should be in its input position"
+    );
 }
 
 // ── Halving retry on 413 produces correct output ─────────────────────────
@@ -174,7 +172,11 @@ async fn embed_texts_halving_retry_on_413_produces_correct_output() {
         result
     );
     let vecs = result.unwrap();
-    assert_eq!(vecs.len(), 2, "should return vectors for all inputs");
+    assert_eq!(
+        vecs,
+        vec![vec![42.0], vec![42.0]],
+        "should return vectors for all inputs"
+    );
 }
 
 // ── Dimensions parameter is plumbed through ─────────────────────────────

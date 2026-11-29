@@ -35,7 +35,7 @@ describe('ConnectionHeader', () => {
 
     render(
       <ConnectionHeader
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         favouritesOpen={false}
         onToggleFavourites={() => {}}
       />
@@ -45,12 +45,12 @@ describe('ConnectionHeader', () => {
 
   it('renders connection name from store', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection() },
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection() },
     })
 
     render(
       <ConnectionHeader
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         favouritesOpen={false}
         onToggleFavourites={() => {}}
       />
@@ -60,12 +60,14 @@ describe('ConnectionHeader', () => {
 
   it('renders server version', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection({ serverVersion: '8.0.35' }) },
+      activeConnections: {
+        [TEST_CONNECTION_ID]: makeActiveConnection({ serverVersion: '8.0.35' }),
+      },
     })
 
     render(
       <ConnectionHeader
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         favouritesOpen={false}
         onToggleFavourites={() => {}}
       />
@@ -75,12 +77,12 @@ describe('ConnectionHeader', () => {
 
   it('renders fallback when server version is empty', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection({ serverVersion: '' }) },
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection({ serverVersion: '' }) },
     })
 
     render(
       <ConnectionHeader
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         favouritesOpen={false}
         onToggleFavourites={() => {}}
       />
@@ -104,29 +106,29 @@ describe('ConnectionHeader', () => {
     const refreshAll = vi.fn().mockResolvedValue(undefined)
     useSchemaStore.setState({ refreshAll })
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection() },
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection() },
     })
 
     render(
       <ConnectionHeader
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         favouritesOpen={false}
         onToggleFavourites={() => {}}
       />
     )
     const refreshBtn = screen.getByRole('button', { name: /refresh/i })
     await user.click(refreshBtn)
-    expect(refreshAll).toHaveBeenCalledWith('conn-1')
+    expect(refreshAll).toHaveBeenCalledWith(TEST_CONNECTION_ID)
   })
 
   it('shows status indicator dot', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection({ status: 'connected' }) },
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection({ status: 'connected' }) },
     })
 
     render(
       <ConnectionHeader
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         favouritesOpen={false}
         onToggleFavourites={() => {}}
       />
@@ -138,12 +140,12 @@ describe('ConnectionHeader', () => {
 
   it('status indicator shows reconnecting state', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection({ status: 'reconnecting' }) },
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection({ status: 'reconnecting' }) },
     })
 
     render(
       <ConnectionHeader
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         favouritesOpen={false}
         onToggleFavourites={() => {}}
       />
@@ -154,12 +156,12 @@ describe('ConnectionHeader', () => {
 
   it('status indicator shows disconnected state', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection({ status: 'disconnected' }) },
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection({ status: 'disconnected' }) },
     })
 
     render(
       <ConnectionHeader
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         favouritesOpen={false}
         onToggleFavourites={() => {}}
       />
@@ -172,7 +174,7 @@ describe('ConnectionHeader', () => {
     function renderHeader() {
       render(
         <ConnectionHeader
-          connectionId="conn-1"
+          connectionId={TEST_CONNECTION_ID}
           favouritesOpen={false}
           onToggleFavourites={() => {}}
         />
@@ -182,7 +184,7 @@ describe('ConnectionHeader', () => {
     it('shows the session database', async () => {
       useConnectionStore.setState({
         activeConnections: {
-          'conn-1': makeActiveConnection({
+          [TEST_CONNECTION_ID]: makeActiveConnection({
             sessionDatabase: 'ecommerce_db',
             profile: makeSavedConnection({ defaultDatabase: 'analytics_db' }),
           }),
@@ -199,7 +201,7 @@ describe('ConnectionHeader', () => {
     it('falls back to the profile default database', async () => {
       useConnectionStore.setState({
         activeConnections: {
-          'conn-1': makeActiveConnection({
+          [TEST_CONNECTION_ID]: makeActiveConnection({
             profile: makeSavedConnection({ defaultDatabase: 'analytics_db' }),
           }),
         },
@@ -214,7 +216,9 @@ describe('ConnectionHeader', () => {
 
     it('says no database is selected when there is none', async () => {
       useConnectionStore.setState({
-        activeConnections: { 'conn-1': makeActiveConnection({ sessionDatabase: null }) },
+        activeConnections: {
+          [TEST_CONNECTION_ID]: makeActiveConnection({ sessionDatabase: null }),
+        },
       })
 
       renderHeader()

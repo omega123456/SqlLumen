@@ -249,9 +249,9 @@ describe('EditModeDropdown', () => {
         <EditModeDropdown surfaceRef={querySurfaceRef(tabId, 0)} connectionId={connectionId} />
       )
       await user.click(screen.getByTestId('edit-mode-dropdown'))
-      const opts = screen.getAllByRole('option')
-      expect(opts).toHaveLength(2)
-      expect(opts[1]).toHaveAccessibleName('users')
+      const options = screen.getAllByRole('option')
+      expect(options.map((option) => option.textContent)).toEqual(['Read only', 'users'])
+      expect(options[1]).toHaveAccessibleName('users')
     })
 
     it('shows database prefix when tables come from multiple databases', async () => {
@@ -274,10 +274,14 @@ describe('EditModeDropdown', () => {
         <EditModeDropdown surfaceRef={querySurfaceRef(tabId, 0)} connectionId={connectionId} />
       )
       await user.click(screen.getByTestId('edit-mode-dropdown'))
-      const opts = screen.getAllByRole('option')
-      expect(opts).toHaveLength(3)
-      expect(opts[1]).toHaveAccessibleName('test_db.users')
-      expect(opts[2]).toHaveAccessibleName('other_db.orders')
+      const options = screen.getAllByRole('option')
+      expect(options.map((option) => option.textContent)).toEqual([
+        'Read only',
+        'test_db.users',
+        'other_db.orders',
+      ])
+      expect(options[1]).toHaveAccessibleName('test_db.users')
+      expect(options[2]).toHaveAccessibleName('other_db.orders')
     })
 
     it('does not show database prefix when all tables from same database', async () => {
@@ -301,9 +305,10 @@ describe('EditModeDropdown', () => {
         <EditModeDropdown surfaceRef={querySurfaceRef(tabId, 0)} connectionId={connectionId} />
       )
       await user.click(screen.getByTestId('edit-mode-dropdown'))
-      const opts = screen.getAllByRole('option')
-      expect(opts[1]).toHaveAccessibleName('users')
-      expect(opts[2]).toHaveAccessibleName('orders')
+      const options = screen.getAllByRole('option')
+      expect(options.map((option) => option.textContent)).toEqual(['Read only', 'users', 'orders'])
+      expect(options[1]).toHaveAccessibleName('users')
+      expect(options[2]).toHaveAccessibleName('orders')
     })
 
     it('is disabled when isAnalyzingQuery is true', () => {

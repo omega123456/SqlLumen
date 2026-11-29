@@ -105,9 +105,15 @@ async fn saving_embeds_the_memory_at_each_scope() {
         list_connection_memories_impl(&fixture.state, &fixture.connection_id).expect("list");
     let group_memories = list_group_memories_impl(&fixture.state, &fixture.group_id).expect("list");
     let global_memories = list_global_memories_impl(&fixture.state).expect("list");
-    assert_eq!(connection_memories.len(), 1);
-    assert_eq!(group_memories.len(), 1);
-    assert_eq!(global_memories.len(), 1);
+    let contents = |memories: Vec<sqllumen_lib::ai_memory::types::AiMemory>| {
+        memories
+            .into_iter()
+            .map(|memory| memory.content)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(contents(connection_memories), vec!["orders are archived"]);
+    assert_eq!(contents(group_memories), vec!["orders are archived"]);
+    assert_eq!(contents(global_memories), vec!["orders are archived"]);
 }
 
 #[tokio::test]
@@ -183,8 +189,8 @@ async fn searching_returns_saved_memories_for_the_session() {
     .await
     .expect("search succeeds");
 
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].content, "invoices live in billing");
+    let found_contents: Vec<_> = found.into_iter().map(|memory| memory.content).collect();
+    assert_eq!(found_contents, vec!["invoices live in billing"]);
 }
 
 #[tokio::test]

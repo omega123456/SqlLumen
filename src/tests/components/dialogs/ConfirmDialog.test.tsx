@@ -40,7 +40,7 @@ describe('ConfirmDialog', () => {
     render(<ConfirmDialog {...defaultProps} onCancel={onCancel} />)
 
     await user.click(screen.getByTestId('confirm-cancel-button'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('confirm button calls onConfirm', async () => {
@@ -49,7 +49,7 @@ describe('ConfirmDialog', () => {
     render(<ConfirmDialog {...defaultProps} onConfirm={onConfirm} />)
 
     await user.click(screen.getByTestId('confirm-confirm-button'))
-    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('focuses the confirm button when opened, or Cancel when asked to', async () => {
@@ -90,10 +90,9 @@ describe('ConfirmDialog', () => {
     const onCancel = vi.fn()
     render(<ConfirmDialog {...defaultProps} onCancel={onCancel} />)
 
-    // Click the backdrop (the outer div with data-testid)
     const backdrop = screen.getByTestId('confirm-dialog')
     await user.click(backdrop)
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('shows error message when error prop is provided', () => {
@@ -141,11 +140,11 @@ describe('ConfirmDialog', () => {
       />
     )
     expect(screen.queryByTestId('confirm-cancel-button')).not.toBeInTheDocument()
-    const ok = screen.getByTestId('confirm-confirm-button')
-    expect(ok).toHaveTextContent('OK')
-    expect(ok.parentElement?.children).toHaveLength(1)
-    await user.click(ok)
-    expect(onConfirm).toHaveBeenCalledTimes(1)
+    const okButton = screen.getByTestId('confirm-confirm-button')
+    expect(okButton).toHaveTextContent('OK')
+    expect(Array.from(okButton.parentElement?.children ?? [])).toEqual([okButton])
+    await user.click(okButton)
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('hideCancel still lets Escape close the dialog', async () => {

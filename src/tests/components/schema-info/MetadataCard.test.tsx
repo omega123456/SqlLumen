@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react'
 import { MetadataCard } from '../../../components/schema-info/MetadataCard'
 import type { TableMetadata } from '../../../types/schema'
 
+const SAMPLE_AUTO_INCREMENT = 1001
+
 function makeMetadata(overrides: Partial<TableMetadata> = {}): TableMetadata {
   return {
     engine: 'InnoDB',
@@ -37,17 +39,15 @@ describe('MetadataCard', () => {
   })
 
   it('shows auto increment', () => {
-    render(<MetadataCard metadata={makeMetadata({ autoIncrement: 1001 })} />)
+    render(<MetadataCard metadata={makeMetadata({ autoIncrement: SAMPLE_AUTO_INCREMENT })} />)
 
-    expect(screen.getByText(Number(1001).toLocaleString())).toBeInTheDocument()
+    expect(screen.getByText(Number(SAMPLE_AUTO_INCREMENT).toLocaleString())).toBeInTheDocument()
   })
 
   it('shows dash when auto increment is null', () => {
     render(<MetadataCard metadata={makeMetadata({ autoIncrement: null })} />)
 
-    // The auto increment value should be a dash
-    const items = screen.getAllByText('—')
-    expect(items.length).toBeGreaterThan(0)
+    expect(screen.getAllByText('—').map((cell) => cell.textContent)).toEqual(['—'])
   })
 
   it('shows created date', () => {
@@ -62,7 +62,6 @@ describe('MetadataCard', () => {
   it('shows dash when createTime is null', () => {
     render(<MetadataCard metadata={makeMetadata({ createTime: null })} />)
 
-    const items = screen.getAllByText('—')
-    expect(items.length).toBeGreaterThan(0)
+    expect(screen.getAllByText('—').map((cell) => cell.textContent)).toEqual(['—'])
   })
 })

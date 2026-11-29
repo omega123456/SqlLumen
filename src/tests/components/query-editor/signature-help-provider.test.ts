@@ -13,6 +13,9 @@ import {
   _parseFunctionContext,
   isEscapedChar,
 } from '../../../components/query-editor/signature-help-provider'
+import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
+
+const POSITION_AFTER_THREE_CHARACTERS = 3
 
 type SignatureHelpProviderArgs = [
   model: unknown,
@@ -170,11 +173,11 @@ describe('_parseFunctionContext', () => {
 
 describe('isEscapedChar', () => {
   it('returns false when no backslashes precede pos', () => {
-    expect(isEscapedChar("abc'", 3)).toBe(false)
+    expect(isEscapedChar("abc'", POSITION_AFTER_THREE_CHARACTERS)).toBe(false)
   })
 
   it('returns true for three backslashes (odd)', () => {
-    expect(isEscapedChar("\\\\\\\\'", 3)).toBe(true)
+    expect(isEscapedChar("\\\\\\\\'", POSITION_AFTER_THREE_CHARACTERS)).toBe(true)
   })
 })
 
@@ -223,7 +226,7 @@ describe('provideSignatureHelp — built-in functions', () => {
 
 describe('provideSignatureHelp — cancellation', () => {
   it('returns undefined when token is cancelled', async () => {
-    mockGetModelConnectionId().mockReturnValue('conn-1')
+    mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
     const sql = 'SELECT unknown_func('
     const model = mockModel(sql)
     const result = await capturedProvider.provideSignatureHelp(
@@ -298,10 +301,10 @@ describe('provideSignatureHelp — dispose method', () => {
 
 describe('provideSignatureHelp — database-qualified stored routine', () => {
   it('returns undefined when database-qualified routine is not found', async () => {
-    mockGetModelConnectionId().mockReturnValue('conn-1')
+    mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
     ConnectionStoreModule.useConnectionStore.setState({
       activeConnections: {
-        'conn-1': { sessionDatabase: 'mydb', profile: {} },
+        [TEST_CONNECTION_ID]: { sessionDatabase: 'mydb', profile: {} },
       },
     } as never)
     mockGetRoutineParameters().mockResolvedValue(null)
@@ -319,10 +322,10 @@ describe('provideSignatureHelp — database-qualified stored routine', () => {
   })
 
   it('returns undefined when cancelled during database-qualified lookup', async () => {
-    mockGetModelConnectionId().mockReturnValue('conn-1')
+    mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
     ConnectionStoreModule.useConnectionStore.setState({
       activeConnections: {
-        'conn-1': { sessionDatabase: 'mydb', profile: {} },
+        [TEST_CONNECTION_ID]: { sessionDatabase: 'mydb', profile: {} },
       },
     } as never)
     // Simulate slow fetch — token becomes cancelled before result
@@ -352,10 +355,10 @@ describe('provideSignatureHelp — database-qualified stored routine', () => {
 
 describe('provideSignatureHelp — unqualified stored routine via cache', () => {
   it('returns signature when routine found in session database via cache', async () => {
-    mockGetModelConnectionId().mockReturnValue('conn-1')
+    mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
     ConnectionStoreModule.useConnectionStore.setState({
       activeConnections: {
-        'conn-1': { sessionDatabase: 'testdb', profile: { defaultDatabase: '' } },
+        [TEST_CONNECTION_ID]: { sessionDatabase: TEST_DATABASE, profile: { defaultDatabase: '' } },
       },
     } as never)
     mockGetCache().mockReturnValue({
@@ -388,22 +391,23 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
 
     expect(result).not.toBeNull()
     expect(result!.value.signatures[0].label).toContain('my_proc')
-    expect(result!.value.signatures[0].parameters).toHaveLength(2)
-    expect(result!.value.signatures[0].parameters[0].label).toBe('IN p1 VARCHAR(255)')
-    expect(result!.value.signatures[0].parameters[1].label).toBe('OUT p2 INT')
+    expect(result!.value.signatures[0].parameters.map((parameter) => parameter.label)).toEqual([
+      'IN p1 VARCHAR(255)',
+      'OUT p2 INT',
+    ])
     expect(mockGetRoutineParameters()).toHaveBeenCalledWith({
-      connectionId: 'conn-1',
-      database: 'testdb',
+      connectionId: TEST_CONNECTION_ID,
+      database: TEST_DATABASE,
       routineName: 'my_proc',
       routineType: 'PROCEDURE',
     })
   })
 
   it('awaits pending cache load before lookup', async () => {
-    mockGetModelConnectionId().mockReturnValue('conn-1')
+    mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
     ConnectionStoreModule.useConnectionStore.setState({
       activeConnections: {
-        'conn-1': { sessionDatabase: 'testdb', profile: {} },
+        [TEST_CONNECTION_ID]: { sessionDatabase: TEST_DATABASE, profile: {} },
       },
     } as never)
     mockGetPendingLoad().mockReturnValue(Promise.resolve())
@@ -419,14 +423,14 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
     )
 
     expect(result).toBeUndefined()
-    expect(mockGetPendingLoad()).toHaveBeenCalledWith('conn-1')
+    expect(mockGetPendingLoad()).toHaveBeenCalledWith(TEST_CONNECTION_ID)
   })
 
   it('includes return type in documentation for functions', async () => {
-    mockGetModelConnectionId().mockReturnValue('conn-1')
+    mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
     ConnectionStoreModule.useConnectionStore.setState({
       activeConnections: {
-        'conn-1': { sessionDatabase: 'testdb', profile: {} },
+        [TEST_CONNECTION_ID]: { sessionDatabase: TEST_DATABASE, profile: {} },
       },
     } as never)
     mockGetCache().mockReturnValue({
@@ -464,10 +468,10 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
 
 describe('provideSignatureHelp — qualified CALL should look up procedure', () => {
   it('CALL mydb.my_proc( returns procedure signature from cache', async () => {
-    mockGetModelConnectionId().mockReturnValue('conn-1')
+    mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
     ConnectionStoreModule.useConnectionStore.setState({
       activeConnections: {
-        'conn-1': { sessionDatabase: 'testdb', profile: {} },
+        [TEST_CONNECTION_ID]: { sessionDatabase: TEST_DATABASE, profile: {} },
       },
     } as never)
     mockGetRoutineParameters().mockResolvedValue({
@@ -494,10 +498,12 @@ describe('provideSignatureHelp — qualified CALL should look up procedure', () 
 
     expect(result).not.toBeNull()
     expect(result!.value.signatures[0].label).toContain('my_proc')
-    expect(result!.value.signatures[0].parameters).toHaveLength(2)
-    // Must have called with procedure type (not function)
+    expect(result!.value.signatures[0].parameters.map((parameter) => parameter.label)).toEqual([
+      'IN p1 INT',
+      'OUT p2 TEXT',
+    ])
     expect(mockGetRoutineParameters()).toHaveBeenCalledWith({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       routineName: 'my_proc',
       routineType: 'PROCEDURE',

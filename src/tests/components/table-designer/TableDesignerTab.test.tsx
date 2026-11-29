@@ -13,6 +13,8 @@ import type {
   TableDesignerColumnDef,
   TableDesignerTab as TableDesignerTabType,
 } from '../../../types/schema'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { APPLY_REGENERATE_DDL_REQUEST } from './TableDesignerTab.expected'
 
 function makeColumn(name: string): TableDesignerColumnDef {
   return {
@@ -29,11 +31,11 @@ function makeColumn(name: string): TableDesignerColumnDef {
 }
 
 function makeTab(overrides: Partial<TableDesignerTabType> = {}): TableDesignerTabType {
-  return designerTab('tab-1', { databaseName: 'app_db', ...overrides })
+  return designerTab(TEST_TAB_ID, { databaseName: 'app_db', ...overrides })
 }
 
 beforeEach(() => {
-  useTableDesignerStore.getState().cleanupTab('tab-1')
+  useTableDesignerStore.getState().cleanupTab(TEST_TAB_ID)
   useTableDesignerStore.setState({ tabs: {} })
   resetWorkspaceStore()
   useSchemaStore.setState({ connectionStates: {} })
@@ -73,8 +75,8 @@ describe('TableDesignerTab', () => {
   it('renders loading state while schema loads', () => {
     useTableDesignerStore.setState({
       tabs: {
-        'tab-1': {
-          connectionId: 'conn-1',
+        [TEST_TAB_ID]: {
+          connectionId: TEST_CONNECTION_ID,
           databaseName: 'app_db',
           objectName: 'users',
           mode: 'alter',
@@ -112,19 +114,19 @@ describe('TableDesignerTab', () => {
   })
 
   it('renders alter mode header with table name as read-only label', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           currentSchema: {
-            ...state.tabs['tab-1'].currentSchema,
+            ...state.tabs[TEST_TAB_ID].currentSchema,
             tableName: 'users',
           },
         },
@@ -137,9 +139,9 @@ describe('TableDesignerTab', () => {
   })
 
   it('renders create mode header with table name text input', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'create',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: '__new_table__',
     })
@@ -150,20 +152,20 @@ describe('TableDesignerTab', () => {
   })
 
   it('renders a plain page header with the database and column count caption', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           isLoading: false,
           currentSchema: {
-            ...state.tabs['tab-1'].currentSchema,
+            ...state.tabs[TEST_TAB_ID].currentSchema,
             tableName: 'users',
             columns: [makeColumn('id'), makeColumn('email')],
           },
@@ -178,9 +180,9 @@ describe('TableDesignerTab', () => {
 
   it('typing in create mode table name input calls store.updateTableName', async () => {
     const user = userEvent.setup()
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'create',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: '__new_table__',
     })
@@ -189,15 +191,15 @@ describe('TableDesignerTab', () => {
     const input = screen.getByTestId('table-designer-name-input')
     await user.type(input, 'audit_log')
 
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.tableName).toBe(
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.tableName).toBe(
       'audit_log'
     )
   })
 
   it('Apply Changes button disabled when isDirty is false', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
@@ -206,17 +208,17 @@ describe('TableDesignerTab', () => {
   })
 
   it('Apply Changes button disabled when validationErrors is non-empty', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           isDirty: true,
           validationErrors: { tableName: 'Required' },
         },
@@ -228,17 +230,17 @@ describe('TableDesignerTab', () => {
   })
 
   it('Apply Changes button disabled when isDdlLoading is true', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           isDirty: true,
           isDdlLoading: true,
         },
@@ -250,17 +252,17 @@ describe('TableDesignerTab', () => {
   })
 
   it('Apply Changes button disabled when in create mode and tableName is empty', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'create',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: '__new_table__',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           isDirty: true,
         },
       },
@@ -272,43 +274,43 @@ describe('TableDesignerTab', () => {
 
   it('Discard button calls store.discardChanges', async () => {
     const user = userEvent.setup()
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'create',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: '__new_table__',
     })
-    useTableDesignerStore.getState().updateTableName('tab-1', 'audit_log')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'audit_log')
     render(<TableDesignerTab tab={makeTab({ mode: 'create', objectName: '__new_table__' })} />)
 
     await user.click(screen.getByTestId('table-designer-discard'))
 
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.tableName).toBe('')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.tableName).toBe('')
   })
 
   it('remount does not re-initialise store when state already exists', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'create',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: '__new_table__',
     })
-    useTableDesignerStore.getState().updateTableName('tab-1', 'draft_users')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'draft_users')
 
     const { rerender } = render(
       <TableDesignerTab tab={makeTab({ mode: 'create', objectName: '__new_table__' })} />
     )
     rerender(<TableDesignerTab tab={makeTab({ mode: 'create', objectName: '__new_table__' })} />)
 
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.tableName).toBe(
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.tableName).toBe(
       'draft_users'
     )
   })
 
   it('sub-tab bar renders 5 tabs', async () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
@@ -325,17 +327,17 @@ describe('TableDesignerTab', () => {
   })
 
   it('renders error state when loadError is set', () => {
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           isLoading: false,
           loadError: 'Load failed',
         },
@@ -348,20 +350,20 @@ describe('TableDesignerTab', () => {
 
   it('shows unsaved changes through the enabled Discard and Apply buttons in both themes', () => {
     useThemeStore.setState({ theme: 'light', resolvedTheme: 'light' })
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           isDirty: true,
           currentSchema: {
-            ...state.tabs['tab-1'].currentSchema,
+            ...state.tabs[TEST_TAB_ID].currentSchema,
             tableName: 'users',
           },
         },
@@ -376,9 +378,9 @@ describe('TableDesignerTab', () => {
 
   it('clicking the indexes sub-tab shows IndexEditor content', async () => {
     const user = userEvent.setup()
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
@@ -387,14 +389,14 @@ describe('TableDesignerTab', () => {
     await user.click(screen.getByRole('button', { name: 'Indexes' }))
 
     expect(screen.getByTestId('index-editor')).toBeInTheDocument()
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.selectedSubTab).toBe('indexes')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.selectedSubTab).toBe('indexes')
   })
 
   it('clicking the foreign keys sub-tab shows ForeignKeyEditor content', async () => {
     const user = userEvent.setup()
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
@@ -403,14 +405,14 @@ describe('TableDesignerTab', () => {
     await user.click(screen.getByRole('button', { name: 'Foreign keys' }))
 
     expect(screen.getByTestId('foreign-key-editor')).toBeInTheDocument()
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.selectedSubTab).toBe('fks')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.selectedSubTab).toBe('fks')
   })
 
   it('clicking the table properties sub-tab shows TablePropertiesEditor content', async () => {
     const user = userEvent.setup()
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
@@ -419,14 +421,14 @@ describe('TableDesignerTab', () => {
     await user.click(screen.getByRole('button', { name: 'Table properties' }))
 
     expect(screen.getByTestId('table-properties-editor')).toBeInTheDocument()
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.selectedSubTab).toBe('properties')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.selectedSubTab).toBe('properties')
   })
 
   it('clicking the DDL Preview sub-tab shows DdlPreviewTab content', async () => {
     const user = userEvent.setup()
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
@@ -435,22 +437,22 @@ describe('TableDesignerTab', () => {
     await user.click(screen.getByRole('button', { name: 'DDL preview' }))
 
     expect(screen.getByTestId('table-designer-ddl-preview')).toBeInTheDocument()
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.selectedSubTab).toBe('ddl')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.selectedSubTab).toBe('ddl')
   })
 
   it('clicking Apply Changes opens dialog after regenerate completes', async () => {
     const user = userEvent.setup()
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           isDirty: true,
           ddl: 'ALTER TABLE `users` ...',
         },
@@ -463,7 +465,7 @@ describe('TableDesignerTab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('apply-schema-dialog')).toBeInTheDocument()
     })
-    expect(ipc.calls('generate_table_ddl').length).toBeGreaterThan(0)
+    expect(ipc.calls('generate_table_ddl')).toEqual([APPLY_REGENERATE_DDL_REQUEST])
   })
 
   it('successful create apply updates workspace tab context and refreshes schema tree', async () => {
@@ -484,11 +486,11 @@ describe('TableDesignerTab', () => {
     )
 
     const workspaceTab = useWorkspaceStore.getState().tabsByConnection[
-      'conn-1'
+      TEST_CONNECTION_ID
     ][0] as TableDesignerTabType
     useTableDesignerStore.getState().initTab(workspaceTab.id, {
       mode: 'create',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: '__new_table__',
     })
@@ -514,29 +516,29 @@ describe('TableDesignerTab', () => {
 
     await waitFor(() => {
       const updatedTab = useWorkspaceStore.getState().tabsByConnection[
-        'conn-1'
+        TEST_CONNECTION_ID
       ][0] as TableDesignerTabType
       expect(updatedTab.mode).toBe('alter')
       expect(updatedTab.objectName).toBe('audit_log')
       expect(updatedTab.label).toBe('audit_log')
     })
-    expect(refreshCategory).toHaveBeenCalledWith('conn-1', 'app_db', 'table')
+    expect(refreshCategory).toHaveBeenCalledWith(TEST_CONNECTION_ID, 'app_db', 'table')
   })
 
   it('unsaved schema changes dialog supports discard and cancel flows', async () => {
     const user = userEvent.setup()
     const action = vi.fn()
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'app_db',
       objectName: 'users',
     })
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           isDirty: true,
           pendingNavigationAction: action,
         },
@@ -548,15 +550,15 @@ describe('TableDesignerTab', () => {
     expect(screen.getByText('Unsaved schema changes')).toBeInTheDocument()
     await user.click(screen.getByTestId('btn-cancel-changes'))
     await waitFor(() => {
-      expect(useTableDesignerStore.getState().tabs['tab-1']?.pendingNavigationAction).toBeNull()
+      expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.pendingNavigationAction).toBeNull()
     })
 
     await act(async () => {
       useTableDesignerStore.setState((state) => ({
         tabs: {
           ...state.tabs,
-          'tab-1': {
-            ...state.tabs['tab-1'],
+          [TEST_TAB_ID]: {
+            ...state.tabs[TEST_TAB_ID],
             isDirty: true,
             pendingNavigationAction: action,
           },
@@ -566,7 +568,7 @@ describe('TableDesignerTab', () => {
     })
 
     await user.click(screen.getByTestId('btn-discard-changes'))
-    expect(action).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledExactlyOnceWith()
   })
 })
 

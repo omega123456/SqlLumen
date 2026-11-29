@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { compactSchemaDdl, quoteIdentifier } from '../../lib/schema-ddl-compactor'
 import type { TableInfo, ColumnMeta, ForeignKeyInfo, IndexInfo } from '../../types/schema'
 
+const CHARS_PER_TOKEN_ESTIMATE = 4
+
 describe('quoteIdentifier', () => {
   it('wraps a plain name in backticks', () => {
     expect(quoteIdentifier('users')).toBe('`users`')
@@ -51,7 +53,7 @@ describe('compactSchemaDdl', () => {
       indexes: {},
     })
     expect(result.ddl).toBe('CREATE TABLE `db`.`test` (`id` INT);')
-    expect(result.estimatedTokens).toBe(Math.ceil(result.ddl.length / 4))
+    expect(result.estimatedTokens).toBe(Math.ceil(result.ddl.length / CHARS_PER_TOKEN_ESTIMATE))
   })
 
   // --- New tests for quoting & escaping ---

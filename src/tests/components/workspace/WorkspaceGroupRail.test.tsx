@@ -56,7 +56,11 @@ describe('WorkspaceGroupRail', () => {
     const rail = screen.getByTestId('workspace-group-rail')
     expect(rail).toHaveAttribute('role', 'tablist')
     expect(rail).toHaveAccessibleName('Tab groups')
-    expect(within(rail).getAllByRole('tab')).toHaveLength(2)
+    expect(
+      within(rail)
+        .getAllByRole('tab')
+        .map((tab) => tab.getAttribute('data-testid'))
+    ).toEqual(['workspace-group-rail-item-queries', 'workspace-group-rail-item-tables'])
 
     expect(item('queries')).toHaveAccessibleName('Queries, 2 tabs')
     expect(item('queries')).toHaveTextContent('2')
@@ -349,7 +353,15 @@ describe('WorkspaceGroupRail', () => {
       )
 
       const rail = screen.getByTestId('workspace-group-rail')
-      expect(within(rail).getAllByRole('tab')).toHaveLength(3)
+      expect(
+        within(rail)
+          .getAllByRole('tab')
+          .map((tab) => tab.getAttribute('data-testid'))
+      ).toEqual([
+        'workspace-group-rail-item-queries',
+        'workspace-pinned-tab-history',
+        'workspace-pinned-tab-processlist',
+      ])
       expect(pinned('history')).toHaveAccessibleName('History')
       expect(pinned('history')).toHaveTextContent('')
       expect(pinned('processlist')).toHaveAccessibleName('Process list')

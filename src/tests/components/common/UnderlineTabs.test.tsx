@@ -4,6 +4,11 @@ import { dispatchAuxClick } from '../../helpers/dispatch-aux-click'
 import userEvent from '@testing-library/user-event'
 import { UnderlineTabBar, UnderlineTab } from '../../../components/common/UnderlineTabs'
 import { defineScrollMetric, domRect } from '../../helpers/dom-test-utils'
+import { SCROLL_TAB_LAYOUT_FIXTURES } from './UnderlineTabs.fixtures'
+
+function lastScrollTarget(scrollSpy: { mock: { contexts: unknown[] } }): unknown {
+  return scrollSpy.mock.contexts[scrollSpy.mock.contexts.length - 1]
+}
 
 describe('UnderlineTabs', () => {
   it('renders simple tab and toggles data-active', () => {
@@ -140,10 +145,10 @@ describe('UnderlineTabs', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'A' }))
-    expect(onSimple).toHaveBeenCalledTimes(1)
+    expect(onSimple).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
 
     await user.click(screen.getByRole('button', { name: 'B' }))
-    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('invokes onSelect via Enter and Space key on split tab label', async () => {
@@ -158,14 +163,14 @@ describe('UnderlineTabs', () => {
       </UnderlineTabBar>
     )
 
-    const labelBtn = screen.getByRole('button', { name: 'Label' })
-    labelBtn.focus()
+    const labelButton = screen.getByRole('button', { name: 'Label' })
+    labelButton.focus()
 
     await user.keyboard('{Enter}')
-    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith()
 
     await user.keyboard('{ }')
-    expect(onSelect).toHaveBeenCalledTimes(2)
+    expect(onSelect.mock.calls).toEqual([[], []])
   })
 
   it('does not invoke onSelect for non-Enter/Space keys on split tab', async () => {
@@ -180,8 +185,8 @@ describe('UnderlineTabs', () => {
       </UnderlineTabBar>
     )
 
-    const labelBtn = screen.getByRole('button', { name: 'Label' })
-    labelBtn.focus()
+    const labelButton = screen.getByRole('button', { name: 'Label' })
+    labelButton.focus()
 
     await user.keyboard('{Tab}')
     expect(onSelect).not.toHaveBeenCalled()
@@ -208,10 +213,14 @@ describe('UnderlineTabs', () => {
     )
 
     dispatchAuxClick(screen.getByTestId('simple'))
-    expect(onAuxSimple).toHaveBeenCalledTimes(1)
+    expect(onAuxSimple).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'auxclick' })
+    )
 
     dispatchAuxClick(screen.getByTestId('split-cell'))
-    expect(onAuxSplit).toHaveBeenCalledTimes(1)
+    expect(onAuxSplit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'auxclick' })
+    )
   })
 
   it('starts split-tab drag from label surface using outer draggable container', () => {
@@ -232,12 +241,14 @@ describe('UnderlineTabs', () => {
     )
 
     fireEvent.dragStart(screen.getByRole('button', { name: 'Drag Label' }))
-    expect(onDragStart).toHaveBeenCalledTimes(1)
+    expect(onDragStart).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'dragstart' })
+    )
   })
 
   describe('scrollable bar', () => {
-    const TAB_WIDTH = 150
-    const VIEWPORT_WIDTH = 300
+    const TAB_WIDTH = SCROLL_TAB_LAYOUT_FIXTURES.defaultTabWidth
+    const VIEWPORT_WIDTH = SCROLL_TAB_LAYOUT_FIXTURES.viewportWidth
     const callbacks = new Map<Element, ResizeObserverCallback>()
     const OriginalResizeObserver = globalThis.ResizeObserver
     let scroll = 0
@@ -271,7 +282,7 @@ describe('UnderlineTabs', () => {
     const rect = (left: number, width: number) =>
       domRect({ left: left, width: width, top: 0, height: 32 })
 
-    function renderBar(count: number, wrapTabs = false, widths?: number[]) {
+    function renderBar(count: number, wrapTabs = false, widths?: readonly number[]) {
       const tabWidths = widths ?? Array.from({ length: count }, () => TAB_WIDTH)
       const starts = tabWidths.map((_, tabIndex) =>
         tabWidths.slice(0, tabIndex).reduce((total, width) => total + width, 0)
@@ -314,23 +325,24 @@ describe('UnderlineTabs', () => {
     }
 
     it('marks the bar as overflowing only while its tabs are wider than the strip', () => {
+      const { overflowToggle } = SCROLL_TAB_LAYOUT_FIXTURES
       const { area, content } = renderBar(1)
       const bar = screen.getByTestId('bar')
 
-      resize(area, 300)
-      resize(content, 200)
+      resize(area, overflowToggle.areaWidth)
+      resize(content, overflowToggle.fittingContentWidth)
       expect(bar).not.toHaveAttribute('data-overflowing')
       expect(screen.queryByTestId('tab-strip-scroll-end')).not.toBeInTheDocument()
 
-      resize(content, 400)
+      resize(content, overflowToggle.overflowingContentWidth)
       expect(bar).toHaveAttribute('data-overflowing', 'true')
 
-      // Fits the strip again: the end chip's slot must not keep the bar overflowing.
-      resize(content, 280)
+      resize(content, overflowToggle.shrunkFittingContentWidth)
       expect(bar).not.toHaveAttribute('data-overflowing')
     })
 
     it('keeps the selected tab in view when the tabs start to overflow', () => {
+      const { selectedTabOverflow } = SCROLL_TAB_LAYOUT_FIXTURES
       render(
         <UnderlineTabBar data-testid="bar" variant="selector" scrollable>
           <button type="button">Result 1</button>
@@ -344,15 +356,16 @@ describe('UnderlineTabs', () => {
       const area = content.parentElement!.parentElement!
       const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
 
-      resize(area, 300)
-      resize(content, 400)
-      expect(scrollIntoView.mock.contexts.slice(-1)[0]).toBe(selected)
+      resize(area, selectedTabOverflow.areaWidth)
+      resize(content, selectedTabOverflow.contentWidth)
+      expect(lastScrollTarget(scrollIntoView)).toBe(selected)
     })
 
     it('counts hidden tabs on each side and names the chips', () => {
-      const { area, content, viewport } = renderBar(6)
-      resize(area, 345)
-      resize(content, 900)
+      const { sixTabs } = SCROLL_TAB_LAYOUT_FIXTURES
+      const { area, content, viewport } = renderBar(sixTabs.count)
+      resize(area, sixTabs.areaWidth)
+      resize(content, sixTabs.contentWidth)
 
       expect(screen.queryByTestId('tab-strip-scroll-start')).not.toBeInTheDocument()
       const end = screen.getByTestId('tab-strip-scroll-end')
@@ -360,22 +373,23 @@ describe('UnderlineTabs', () => {
       expect(end).toHaveTextContent('4')
       expect(end).toBeEnabled()
 
-      scrollTo(viewport, 320)
+      scrollTo(viewport, sixTabs.middleScrollLeft)
       expect(screen.getByTestId('tab-strip-scroll-start')).toHaveAccessibleName(
         'Scroll tabs left, 3 hidden'
       )
       expect(end).toHaveAccessibleName('Scroll tabs right, 2 hidden')
 
-      scrollTo(viewport, 600)
+      scrollTo(viewport, sixTabs.endScrollLeft)
       expect(end).toHaveAccessibleName('Scroll tabs right, no more tabs')
       expect(end).toBeDisabled()
       expect(end).toHaveTextContent('')
     })
 
     it('looks through display: contents wrappers when counting tabs', () => {
-      const { area, content } = renderBar(4, true)
-      resize(area, 345)
-      resize(content, 600)
+      const { wrappedFourTabs } = SCROLL_TAB_LAYOUT_FIXTURES
+      const { area, content } = renderBar(wrappedFourTabs.count, true)
+      resize(area, wrappedFourTabs.areaWidth)
+      resize(content, wrappedFourTabs.contentWidth)
       expect(screen.getByTestId('tab-strip-scroll-end')).toHaveAccessibleName(
         'Scroll tabs right, 2 hidden'
       )
@@ -383,98 +397,104 @@ describe('UnderlineTabs', () => {
 
     it('scrolls the next hidden tab into view from each chip', async () => {
       const user = userEvent.setup()
-      const { area, content, viewport } = renderBar(6)
-      resize(area, 345)
-      resize(content, 900)
-      scrollTo(viewport, 320)
+      const { sixTabs } = SCROLL_TAB_LAYOUT_FIXTURES
+      const { area, content, viewport } = renderBar(sixTabs.count)
+      resize(area, sixTabs.areaWidth)
+      resize(content, sixTabs.contentWidth)
+      scrollTo(viewport, sixTabs.middleScrollLeft)
       const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
 
       await user.click(screen.getByTestId('tab-strip-scroll-end'))
-      expect(scrollIntoView.mock.contexts.slice(-1)[0]).toBe(
-        screen.getByRole('button', { name: 'Tab 5' })
-      )
+      expect(lastScrollTarget(scrollIntoView)).toBe(screen.getByRole('button', { name: 'Tab 5' }))
       expect(scrollIntoView).toHaveBeenLastCalledWith({
         block: 'nearest',
         inline: 'nearest',
         behavior: 'smooth',
       })
 
-      // Tab 3 starts at 300 - 320 = -20; tab 4 at 130 is clear of the 52px chip.
       await user.click(screen.getByTestId('tab-strip-scroll-start'))
-      expect(scrollIntoView.mock.contexts.slice(-1)[0]).toBe(
-        screen.getByRole('button', { name: 'Tab 3' })
-      )
+      expect(lastScrollTarget(scrollIntoView)).toBe(screen.getByRole('button', { name: 'Tab 3' }))
     })
 
     it('skips a tab wider than the strip so the chips keep scrolling', async () => {
       const user = userEvent.setup()
-      const { area, content, viewport } = renderBar(6, false, [150, 150, 150, 500, 150, 150])
-      resize(area, 345)
-      resize(content, 1250)
-      // Tab 4 (450–950) sits at the start chip's edge and overhangs the strip's end.
-      scrollTo(viewport, 398)
+      const { wideMiddleTab } = SCROLL_TAB_LAYOUT_FIXTURES
+      const { area, content, viewport } = renderBar(
+        wideMiddleTab.count,
+        false,
+        wideMiddleTab.widths
+      )
+      resize(area, wideMiddleTab.areaWidth)
+      resize(content, wideMiddleTab.contentWidth)
+      scrollTo(viewport, wideMiddleTab.scrollLeft)
       const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
 
       await user.click(screen.getByTestId('tab-strip-scroll-end'))
-      expect(scrollIntoView.mock.contexts.slice(-1)[0]).toBe(
-        screen.getByRole('button', { name: 'Tab 5' })
-      )
+      expect(lastScrollTarget(scrollIntoView)).toBe(screen.getByRole('button', { name: 'Tab 5' }))
 
       await user.click(screen.getByTestId('tab-strip-scroll-start'))
-      expect(scrollIntoView.mock.contexts.slice(-1)[0]).toBe(
-        screen.getByRole('button', { name: 'Tab 3' })
-      )
+      expect(lastScrollTarget(scrollIntoView)).toBe(screen.getByRole('button', { name: 'Tab 3' }))
     })
 
     it('scrolls by the hidden part of an overhanging tab when no other tab follows', async () => {
       const user = userEvent.setup()
-      const { area, content, viewport } = renderBar(2, false, [150, 600])
-      resize(area, 345)
-      resize(content, 750)
+      const { overhangingLastTab } = SCROLL_TAB_LAYOUT_FIXTURES
+      const { area, content, viewport } = renderBar(
+        overhangingLastTab.count,
+        false,
+        overhangingLastTab.widths
+      )
+      resize(area, overhangingLastTab.areaWidth)
+      resize(content, overhangingLastTab.contentWidth)
       const scrollBy = vi.fn()
       viewport.scrollBy = scrollBy
-      // Tab 2 (150–750) runs from behind the start chip past the strip's end.
-      scrollTo(viewport, 130)
+      scrollTo(viewport, overhangingLastTab.scrollLeft)
       const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
 
       await user.click(screen.getByTestId('tab-strip-scroll-end'))
       expect(scrollIntoView).not.toHaveBeenCalled()
-      expect(scrollBy).toHaveBeenLastCalledWith({ left: 320, behavior: 'smooth' })
+      expect(scrollBy).toHaveBeenLastCalledWith({
+        left: overhangingLastTab.expectedScrollByLeft,
+        behavior: 'smooth',
+      })
 
-      // Tab 1 ends inside the strip, so the start chip reveals it.
       await user.click(screen.getByTestId('tab-strip-scroll-start'))
-      expect(scrollIntoView.mock.contexts.slice(-1)[0]).toBe(
-        screen.getByRole('button', { name: 'Tab 1' })
-      )
+      expect(lastScrollTarget(scrollIntoView)).toBe(screen.getByRole('button', { name: 'Tab 1' }))
     })
 
     it('scrolls back by the hidden start of an overhanging first tab', async () => {
       const user = userEvent.setup()
-      const { area, content, viewport } = renderBar(2, false, [600, 150])
-      resize(area, 345)
-      resize(content, 750)
+      const { overhangingFirstTab } = SCROLL_TAB_LAYOUT_FIXTURES
+      const { area, content, viewport } = renderBar(
+        overhangingFirstTab.count,
+        false,
+        overhangingFirstTab.widths
+      )
+      resize(area, overhangingFirstTab.areaWidth)
+      resize(content, overhangingFirstTab.contentWidth)
       const scrollBy = vi.fn()
       viewport.scrollBy = scrollBy
-      // Tab 1 (0–600) runs from behind the start chip past the strip's end.
-      scrollTo(viewport, 100)
+      scrollTo(viewport, overhangingFirstTab.scrollLeft)
       const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
 
       await user.click(screen.getByTestId('tab-strip-scroll-start'))
       expect(scrollIntoView).not.toHaveBeenCalled()
-      expect(scrollBy).toHaveBeenLastCalledWith({ left: -152, behavior: 'smooth' })
+      expect(scrollBy).toHaveBeenLastCalledWith({
+        left: overhangingFirstTab.expectedScrollByLeft,
+        behavior: 'smooth',
+      })
 
       await user.click(screen.getByTestId('tab-strip-scroll-end'))
-      expect(scrollIntoView.mock.contexts.slice(-1)[0]).toBe(
-        screen.getByRole('button', { name: 'Tab 2' })
-      )
+      expect(lastScrollTarget(scrollIntoView)).toBe(screen.getByRole('button', { name: 'Tab 2' }))
     })
 
     it('scrolls without animation when reduced motion is preferred', async () => {
       const user = userEvent.setup()
+      const { sixTabs } = SCROLL_TAB_LAYOUT_FIXTURES
       vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList)
-      const { area, content } = renderBar(6)
-      resize(area, 345)
-      resize(content, 900)
+      const { area, content } = renderBar(sixTabs.count)
+      resize(area, sixTabs.areaWidth)
+      resize(content, sixTabs.contentWidth)
       const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
 
       await user.click(screen.getByTestId('tab-strip-scroll-end'))
@@ -482,19 +502,32 @@ describe('UnderlineTabs', () => {
     })
 
     it('turns a vertical wheel into horizontal scrolling only while the tabs overflow', () => {
-      const { viewport } = renderBar(2)
-      Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 300 })
-      Object.defineProperty(viewport, 'scrollWidth', { configurable: true, value: 300 })
+      const { wheelScroll } = SCROLL_TAB_LAYOUT_FIXTURES
+      const { viewport } = renderBar(wheelScroll.count)
+      Object.defineProperty(viewport, 'clientWidth', {
+        configurable: true,
+        value: wheelScroll.fittingScrollWidth,
+      })
+      Object.defineProperty(viewport, 'scrollWidth', {
+        configurable: true,
+        value: wheelScroll.fittingScrollWidth,
+      })
 
-      fireEvent.wheel(viewport, { deltaY: 40 })
+      fireEvent.wheel(viewport, { deltaY: wheelScroll.verticalDeltaY })
       expect(viewport.scrollLeft).toBe(0)
 
-      Object.defineProperty(viewport, 'scrollWidth', { configurable: true, value: 900 })
-      fireEvent.wheel(viewport, { deltaX: 50, deltaY: 10 })
+      Object.defineProperty(viewport, 'scrollWidth', {
+        configurable: true,
+        value: wheelScroll.overflowingScrollWidth,
+      })
+      fireEvent.wheel(viewport, {
+        deltaX: wheelScroll.horizontalDeltaX,
+        deltaY: wheelScroll.diagonalDeltaY,
+      })
       expect(viewport.scrollLeft).toBe(0)
 
-      const notPrevented = fireEvent.wheel(viewport, { deltaY: 40 })
-      expect(viewport.scrollLeft).toBe(40)
+      const notPrevented = fireEvent.wheel(viewport, { deltaY: wheelScroll.verticalDeltaY })
+      expect(viewport.scrollLeft).toBe(wheelScroll.verticalDeltaY)
       expect(notPrevented).toBe(false)
     })
   })

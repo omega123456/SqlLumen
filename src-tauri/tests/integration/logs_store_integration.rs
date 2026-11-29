@@ -9,14 +9,40 @@ use sqllumen_lib::logging::log_store::{
 use sqllumen_lib::timestamps::{days_before, log_timestamp};
 use tempfile::tempdir;
 
-struct TestLevel<'a> {
-    name: &'a str,
+#[derive(Clone, Copy)]
+struct TestLevel {
+    name: &'static str,
     num: i64,
 }
 
+const INFO_LEVEL: TestLevel = TestLevel {
+    name: "INFO",
+    num: 30,
+};
+const WARN_LEVEL: TestLevel = TestLevel {
+    name: "WARN",
+    num: 40,
+};
+const ERROR_LEVEL: TestLevel = TestLevel {
+    name: "ERROR",
+    num: 50,
+};
+const LEGACY_INFO_LEVEL: TestLevel = TestLevel {
+    name: "info",
+    num: 4,
+};
+const RECENT_ROW_COUNT: i64 = 960;
+const UNIVERSE_CAP: i64 = 1000;
+const SEEDED_LOG_COUNT: i64 = 1040;
+const ERROR_EVERY_NTH: i64 = 3;
+const FIRST_RECENT_ERROR_INDEX: i64 = 957;
+const EXPECTED_FILTERED_TOTAL: i64 = 334;
+const LAST_FILTERED_PAGE: i64 = 17;
+const AUTO_VACUUM_INCREMENTAL: i64 = 2;
+
 fn log_entry(
     timestamp: Timestamp,
-    level: TestLevel<'_>,
+    level: TestLevel,
     message: &str,
 ) -> sqllumen_lib::logging::log_store::NewLogEntry {
     sqllumen_lib::logging::log_store::NewLogEntry {
@@ -35,29 +61,23 @@ fn test_conn() -> Connection {
 }
 
 fn paged_log_timestamp(now: Timestamp, index: i64) -> Timestamp {
-    let is_recent = index < 960;
+    let is_recent = index < RECENT_ROW_COUNT;
     if is_recent {
         return now - SignedDuration::from_hours(1) + SignedDuration::from_secs(index);
     }
-    now - SignedDuration::from_hours(48) - SignedDuration::from_secs(index - 960)
+    now - SignedDuration::from_hours(48) - SignedDuration::from_secs(index - RECENT_ROW_COUNT)
 }
 
-fn paged_log_level(index: i64) -> TestLevel<'static> {
-    let is_error = index % 3 == 0;
+fn paged_log_level(index: i64) -> TestLevel {
+    let is_error = index % ERROR_EVERY_NTH == 0;
     if is_error {
-        return TestLevel {
-            name: "ERROR",
-            num: 50,
-        };
+        return ERROR_LEVEL;
     }
-    TestLevel {
-        name: "INFO",
-        num: 30,
-    }
+    INFO_LEVEL
 }
 
 fn paged_log_rows(now: Timestamp) -> Vec<sqllumen_lib::logging::log_store::NewLogEntry> {
-    (0..1040)
+    (0..SEEDED_LOG_COUNT)
         .map(|index| {
             log_entry(
                 paged_log_timestamp(now, index),
@@ -72,8 +92,11 @@ fn first_message(page: &sqllumen_lib::logging::log_store::LogPage) -> Option<&st
     page.entries.first().map(|entry| entry.message.as_str())
 }
 
-fn last_message(page: &sqllumen_lib::logging::log_store::LogPage) -> Option<&str> {
-    page.entries.last().map(|entry| entry.message.as_str())
+fn levels_and_messages(entries: &[LogEntry]) -> Vec<(&str, String)> {
+    entries
+        .iter()
+        .map(|entry| (entry.level.as_str(), entry.message.clone()))
+        .collect()
 }
 
 #[test]
@@ -88,42 +111,39 @@ fn list_logs_pages_newest_first_with_threshold_and_universe_cap() {
         &conn,
         &sqllumen_lib::logging::log_store::LogPageQuery {
             page: 1,
-            level_num: Some(40),
+            level_num: Some(WARN_LEVEL.num),
             now,
         },
     )
     .expect("list first page");
     assert_eq!(first_page.page, 1);
     assert_eq!(first_page.page_size, LOG_PAGE_SIZE);
-    assert_eq!(first_page.total, 334);
-    assert_eq!(first_page.entries.len() as i64, LOG_PAGE_SIZE);
-    assert_eq!(first_message(&first_page), Some("message-957"));
-    assert_eq!(last_message(&first_page), Some("message-900"));
-    assert!(
-        first_page
-            .entries
-            .iter()
-            .all(|entry| entry.level == "ERROR")
+    assert_eq!(first_page.total, EXPECTED_FILTERED_TOTAL);
+    let expected_first_page: Vec<_> = (0..LOG_PAGE_SIZE)
+        .map(|offset| {
+            let index = FIRST_RECENT_ERROR_INDEX - offset * ERROR_EVERY_NTH;
+            (ERROR_LEVEL.name, format!("message-{index}"))
+        })
+        .collect();
+    assert_eq!(
+        levels_and_messages(&first_page.entries),
+        expected_first_page
     );
 
     let last_page = list_logs(
         &conn,
         &sqllumen_lib::logging::log_store::LogPageQuery {
-            page: 17,
-            level_num: Some(40),
+            page: LAST_FILTERED_PAGE,
+            level_num: Some(WARN_LEVEL.num),
             now,
         },
     )
     .expect("list last page");
-    assert_eq!(last_page.entries.len(), 14);
-    let last_page_messages: Vec<_> = last_page
-        .entries
-        .iter()
-        .map(|entry| entry.message.as_str())
+    let expected_last_page: Vec<_> = (RECENT_ROW_COUNT..UNIVERSE_CAP)
+        .step_by(ERROR_EVERY_NTH as usize)
+        .map(|index| (ERROR_LEVEL.name, format!("message-{index}")))
         .collect();
-    assert!(last_page_messages.contains(&"message-960"));
-    assert!(last_page_messages.contains(&"message-999"));
-    assert!(last_page.entries.iter().all(|entry| entry.level == "ERROR"));
+    assert_eq!(levels_and_messages(&last_page.entries), expected_last_page);
 
     let unfiltered_page = list_logs(
         &conn,
@@ -134,7 +154,7 @@ fn list_logs_pages_newest_first_with_threshold_and_universe_cap() {
         },
     )
     .expect("list unfiltered page");
-    assert_eq!(unfiltered_page.total, 1000);
+    assert_eq!(unfiltered_page.total, UNIVERSE_CAP);
     assert_eq!(first_message(&unfiltered_page), Some("message-959"));
 }
 
@@ -143,30 +163,9 @@ fn export_logs_returns_oldest_first_in_requested_range() {
     let mut conn = test_conn();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
     let rows = vec![
-        log_entry(
-            days_before(now, 2),
-            TestLevel {
-                name: "INFO",
-                num: 30,
-            },
-            "older",
-        ),
-        log_entry(
-            days_before(now, 1),
-            TestLevel {
-                name: "WARN",
-                num: 40,
-            },
-            "middle",
-        ),
-        log_entry(
-            now,
-            TestLevel {
-                name: "ERROR",
-                num: 50,
-            },
-            "newer",
-        ),
+        log_entry(days_before(now, 2), INFO_LEVEL, "older"),
+        log_entry(days_before(now, 1), WARN_LEVEL, "middle"),
+        log_entry(now, ERROR_LEVEL, "newer"),
     ];
     insert_log_entries(&mut conn, &rows).expect("insert log entries");
 
@@ -189,30 +188,9 @@ fn prune_logs_removes_rows_older_than_seven_days() {
     let mut conn = test_conn();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
     let rows = vec![
-        log_entry(
-            days_before(now, 8),
-            TestLevel {
-                name: "INFO",
-                num: 30,
-            },
-            "stale",
-        ),
-        log_entry(
-            days_before(now, 7),
-            TestLevel {
-                name: "INFO",
-                num: 30,
-            },
-            "edge",
-        ),
-        log_entry(
-            days_before(now, 1),
-            TestLevel {
-                name: "INFO",
-                num: 30,
-            },
-            "fresh",
-        ),
+        log_entry(days_before(now, 8), INFO_LEVEL, "stale"),
+        log_entry(days_before(now, 7), INFO_LEVEL, "edge"),
+        log_entry(days_before(now, 1), INFO_LEVEL, "fresh"),
     ];
     insert_log_entries(&mut conn, &rows).expect("insert log entries");
 
@@ -260,7 +238,7 @@ fn initialize_log_database_yields_incremental_mode_with_schema() {
         .query_row("PRAGMA auto_vacuum;", [], |row| row.get(0))
         .expect("query auto_vacuum");
     assert_eq!(
-        mode, 2,
+        mode, AUTO_VACUUM_INCREMENTAL,
         "expected logs database in incremental auto-vacuum mode"
     );
 
@@ -308,14 +286,7 @@ fn initialize_log_database_preserves_pre_existing_rows() {
         let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
         insert_log_entries(
             &mut conn,
-            &[log_entry(
-                now,
-                TestLevel {
-                    name: "info",
-                    num: 4,
-                },
-                "pre-existing",
-            )],
+            &[log_entry(now, LEGACY_INFO_LEVEL, "pre-existing")],
         )
         .expect("insert pre-existing row");
     }
@@ -325,7 +296,10 @@ fn initialize_log_database_preserves_pre_existing_rows() {
     let mode: i64 = conn
         .query_row("PRAGMA auto_vacuum;", [], |row| row.get(0))
         .expect("query auto_vacuum");
-    assert_eq!(mode, 2, "expected incremental mode after conversion");
+    assert_eq!(
+        mode, AUTO_VACUUM_INCREMENTAL,
+        "expected incremental mode after conversion"
+    );
 
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM log_entries", [], |row| row.get(0))
@@ -342,23 +316,19 @@ fn initialize_log_database_preserves_pre_existing_rows() {
 fn prune_logs_compares_existing_millisecond_rows_with_the_new_cutoff() {
     let mut conn = test_conn();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
-    let info = || TestLevel {
-        name: "INFO",
-        num: 30,
-    };
     let legacy_row =
         |timestamp: &str, message: &str| sqllumen_lib::logging::log_store::NewLogEntry {
             timestamp: timestamp.to_string(),
-            level: "INFO".to_string(),
-            level_num: 30,
+            level: INFO_LEVEL.name.to_string(),
+            level_num: INFO_LEVEL.num,
             target: "test.target".to_string(),
             message: message.to_string(),
         };
     let rows = vec![
         legacy_row("2026-05-30T11:59:59.999Z", "legacy just expired"),
         legacy_row("2026-05-30T12:00:00.000Z", "legacy at cutoff"),
-        log_entry(days_before(now, 8), info(), "new expired"),
-        log_entry(days_before(now, 6), info(), "new fresh"),
+        log_entry(days_before(now, 8), INFO_LEVEL, "new expired"),
+        log_entry(days_before(now, 6), INFO_LEVEL, "new fresh"),
     ];
     insert_log_entries(&mut conn, &rows).expect("insert log entries");
 

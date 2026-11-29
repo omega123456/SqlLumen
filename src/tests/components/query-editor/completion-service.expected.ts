@@ -1,0 +1,7 @@
+export const DATABASE_LABELS = ['app_db', 'analytics_db']
+export const FROM_KEYWORD_LABELS = ['FROM', 'WHERE', 'SELECT']
+export const USERS_COLUMN_LABELS = ['id', 'email', 'name']
+export const WHERE_KEYWORD_LABELS = ['AND', 'OR', 'LIKE']
+export const APP_DB_TABLE_LABELS = ['users', 'products']
+export const TABLE_REFERENCE_KEYWORD_LABELS = ['FROM', 'WHERE']
+export const ALL_CACHED_COLUMN_LABELS = ['id', 'email', 'name', 'title', 'event_id', 'event_type']

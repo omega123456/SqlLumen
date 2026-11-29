@@ -1,0 +1,57 @@
+export const SCROLL_TAB_LAYOUT_FIXTURES = {
+  defaultTabWidth: 150,
+  viewportWidth: 300,
+  overflowToggle: {
+    areaWidth: 300,
+    fittingContentWidth: 200,
+    overflowingContentWidth: 400,
+    shrunkFittingContentWidth: 280,
+  },
+  selectedTabOverflow: {
+    areaWidth: 300,
+    contentWidth: 400,
+  },
+  sixTabs: {
+    count: 6,
+    areaWidth: 345,
+    contentWidth: 900,
+    middleScrollLeft: 320,
+    endScrollLeft: 600,
+  },
+  wrappedFourTabs: {
+    count: 4,
+    areaWidth: 345,
+    contentWidth: 600,
+  },
+  wideMiddleTab: {
+    count: 6,
+    widths: [150, 150, 150, 500, 150, 150],
+    areaWidth: 345,
+    contentWidth: 1250,
+    scrollLeft: 398,
+  },
+  overhangingLastTab: {
+    count: 2,
+    widths: [150, 600],
+    areaWidth: 345,
+    contentWidth: 750,
+    scrollLeft: 130,
+    expectedScrollByLeft: 320,
+  },
+  overhangingFirstTab: {
+    count: 2,
+    widths: [600, 150],
+    areaWidth: 345,
+    contentWidth: 750,
+    scrollLeft: 100,
+    expectedScrollByLeft: -152,
+  },
+  wheelScroll: {
+    count: 2,
+    fittingScrollWidth: 300,
+    overflowingScrollWidth: 900,
+    verticalDeltaY: 40,
+    horizontalDeltaX: 50,
+    diagonalDeltaY: 10,
+  },
+} as const

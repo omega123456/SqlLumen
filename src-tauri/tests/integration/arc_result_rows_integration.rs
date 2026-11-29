@@ -53,11 +53,10 @@ fn arc_json_serialization_matches_plain_vec() {
     );
 
     // And the JSON must be the expected array-of-arrays shape.
-    assert!(plain_value.is_array(), "rows JSON should be an array");
+    let expected_json = Value::Array(rows.into_iter().map(Value::Array).collect());
     assert_eq!(
-        plain_value.as_array().unwrap().len(),
-        rows.len(),
-        "row count preserved in JSON"
+        plain_value, expected_json,
+        "rows JSON should preserve the array-of-arrays shape"
     );
 }
 

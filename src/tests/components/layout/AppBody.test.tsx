@@ -9,6 +9,7 @@ import {
   markSessionRestoreSettled,
   resetConnectionStore,
 } from '../../helpers/connection-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 beforeEach(() => {
   useSessionRestoreStore.setState({ isRestoring: false, hasRestoreSettled: false })
@@ -29,9 +30,9 @@ describe('AppBody', () => {
   it('keeps the workspace mounted but hidden while the page covers open sessions', async () => {
     markSessionRestoreSettled()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection() },
-      activeConnectionOrder: ['conn-1'],
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection() },
+      activeConnectionOrder: [TEST_CONNECTION_ID],
+      activeTabId: TEST_CONNECTION_ID,
     })
     render(<AppBody />)
     expect(screen.getByTestId('main-panels')).not.toHaveAttribute('aria-hidden')

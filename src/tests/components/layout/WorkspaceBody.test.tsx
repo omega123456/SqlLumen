@@ -9,6 +9,7 @@ import type { WorkspaceTab } from '../../../types/schema'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 import { queryTab, tableTab } from '../../helpers/workspace-tab-fixtures'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 const queryTabOne = queryTab('query-1', 'Query 1')
 
@@ -28,7 +29,7 @@ function renderWorkspaceBody(activeTabId: string | null) {
     <WorkspaceBody
       tabs={[queryTabOne, queryTabTwo, usersTableTab]}
       activeTabId={activeTabId}
-      connectionId="conn-1"
+      connectionId={TEST_CONNECTION_ID}
       renderTabStack={() => <div data-testid="tab-stack-slot">tab stack</div>}
     />
   )
@@ -39,7 +40,7 @@ function renderWorkspaceBodyWithTabs(tabs: WorkspaceTab[], activeTabId: string |
     <WorkspaceBody
       tabs={tabs}
       activeTabId={activeTabId}
-      connectionId="conn-1"
+      connectionId={TEST_CONNECTION_ID}
       renderTabStack={() => <div data-testid="tab-stack-slot">tab stack</div>}
     />
   )
@@ -49,6 +50,16 @@ function expectAllAiHostsHidden() {
   for (const host of screen.getAllByTestId('workspace-ai-panel-host')) {
     expect(host).toHaveAttribute('aria-hidden', 'true')
   }
+}
+
+function mountedAiPanelTabIds(): (string | null)[] {
+  return screen
+    .getAllByTestId('ai-panel')
+    .map(
+      (panel) =>
+        panel.closest('[data-testid="workspace-ai-panel-host"]')?.getAttribute('data-tab-id') ??
+        null
+    )
 }
 
 beforeEach(() => {
@@ -72,10 +83,8 @@ describe('WorkspaceBody', () => {
 
   it('renders one AiPanel instance for each query tab', async () => {
     renderWorkspaceBody('query-1')
-    // Real AiPanel renders with data-testid="ai-panel"
     await waitFor(() => {
-      const panels = screen.getAllByTestId('ai-panel')
-      expect(panels).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
   })
 
@@ -98,7 +107,7 @@ describe('WorkspaceBody', () => {
 
     expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getAllByTestId('ai-panel')).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
   })
 
@@ -106,7 +115,7 @@ describe('WorkspaceBody', () => {
     renderWorkspaceBody('table-1')
     expect(screen.queryByTestId('ai-workspace-rail')).not.toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getAllByTestId('ai-panel')).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
     expectAllAiHostsHidden()
   })
@@ -114,7 +123,7 @@ describe('WorkspaceBody', () => {
   it('only leaves the active query tab AiPanel visible', async () => {
     renderWorkspaceBody('query-1')
     await waitFor(() => {
-      expect(screen.getAllByTestId('ai-panel')).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
     const hosts = screen.getAllByTestId('workspace-ai-panel-host')
     expect(hosts[0]).not.toHaveAttribute('aria-hidden')
@@ -124,20 +133,20 @@ describe('WorkspaceBody', () => {
   it('keeps query AiPanel instances mounted after switching to a non-query tab', async () => {
     const { rerender } = renderWorkspaceBody('query-1')
     await waitFor(() => {
-      expect(screen.getAllByTestId('ai-panel')).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
 
     rerender(
       <WorkspaceBody
         tabs={[queryTabOne, queryTabTwo, usersTableTab]}
         activeTabId="table-1"
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         renderTabStack={() => <div data-testid="tab-stack-slot">tab stack</div>}
       />
     )
 
     await waitFor(() => {
-      expect(screen.getAllByTestId('ai-panel')).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
     expectAllAiHostsHidden()
   })
@@ -170,7 +179,7 @@ describe('WorkspaceBody', () => {
       expect(screen.getByTestId('workspace-body')).toBeInTheDocument()
       // Dispatch the event manually to verify the listener works
       window.dispatchEvent(new CustomEvent(WORKSPACE_LAYOUT_EVENT))
-      expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener).toHaveBeenCalledExactlyOnceWith(expect.any(CustomEvent))
     } finally {
       window.removeEventListener(WORKSPACE_LAYOUT_EVENT, listener)
     }
@@ -182,7 +191,7 @@ describe('WorkspaceBody', () => {
         tabs: {
           'query-1': {
             ...useQueryStore.getState().getTabState('query-1'),
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             activeBottomPanelItem: { type: 'table-data', tabId: 'table-scoped-1' },
           },
         },
@@ -196,7 +205,7 @@ describe('WorkspaceBody', () => {
     expect(hosts[0]).not.toHaveAttribute('aria-hidden')
     expect(hosts[1]).toHaveAttribute('aria-hidden', 'true')
     await waitFor(() => {
-      expect(screen.getAllByTestId('ai-panel')).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
   })
 
@@ -206,7 +215,7 @@ describe('WorkspaceBody', () => {
         tabs: {
           'query-1': {
             ...useQueryStore.getState().getTabState('query-1'),
-            connectionId: 'conn-1',
+            connectionId: TEST_CONNECTION_ID,
             activeBottomPanelItem: { type: 'table-data', tabId: 'table-scoped-1' },
           },
         },
@@ -217,7 +226,7 @@ describe('WorkspaceBody', () => {
     const { rerender } = renderWorkspaceBodyWithTabs(tabs, 'query-1')
 
     await waitFor(() => {
-      expect(screen.getAllByTestId('ai-panel')).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
     expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
 
@@ -237,13 +246,13 @@ describe('WorkspaceBody', () => {
       <WorkspaceBody
         tabs={tabs}
         activeTabId="query-1"
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
         renderTabStack={() => <div data-testid="tab-stack-slot">tab stack</div>}
       />
     )
 
     await waitFor(() => {
-      expect(screen.getAllByTestId('ai-panel')).toHaveLength(2)
+      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
     })
     const hosts = screen.getAllByTestId('workspace-ai-panel-host')
     expect(hosts[0]).not.toHaveAttribute('aria-hidden')

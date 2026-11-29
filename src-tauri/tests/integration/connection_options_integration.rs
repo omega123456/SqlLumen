@@ -1,6 +1,7 @@
 //! The shared mysql_async connection-options builder: TLS policy, client identity, socket
 //! preference, default database and the connect-timeout wrapper.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use mysql_async::{DriverError, Opts};
@@ -13,26 +14,28 @@ use sqllumen_lib::mysql::connection_options::{
 use sqllumen_lib::mysql::pool::{ConnectionParams, SslSettings};
 use std::sync::Mutex;
 
+use crate::common::mock_session::{MOCK_CONNECT_TIMEOUT_SECS, MOCK_HOST, MOCK_USERNAME};
 use crate::common::ssl_settings;
 use crate::common::tls_fixtures::fixture_path;
 
 const ONE_SECOND: Duration = Duration::from_secs(1);
 const DATABASE_ACCESS_DENIED_CODE: u16 = 1044;
+const DEFAULT_MYSQL_PORT: u16 = 3306;
 
 fn params(port: u16, ssl: SslSettings) -> ConnectionParams {
     ConnectionParams {
-        host: "127.0.0.1".to_string(),
+        host: MOCK_HOST.to_string(),
         port,
-        username: "root".to_string(),
+        username: MOCK_USERNAME.to_string(),
         password: String::new(),
         default_database: None,
         ssl,
-        connect_timeout_secs: 1,
+        connect_timeout_secs: MOCK_CONNECT_TIMEOUT_SECS,
     }
 }
 
 fn plain_params() -> ConnectionParams {
-    params(3306, SslSettings::default())
+    params(DEFAULT_MYSQL_PORT, SslSettings::default())
 }
 
 fn client_identity_settings(cert_file: Option<&str>, key_file: Option<&str>) -> SslSettings {
@@ -51,9 +54,9 @@ fn server_without_tls_error() -> mysql_async::Error {
 fn options_carry_host_port_user_and_never_prefer_a_socket() {
     let opts = mysql_opts(&plain_params()).expect("plain options should build");
 
-    assert_eq!(opts.ip_or_hostname(), "127.0.0.1");
-    assert_eq!(opts.tcp_port(), 3306);
-    assert_eq!(opts.user(), Some("root"));
+    assert_eq!(opts.ip_or_hostname(), MOCK_HOST);
+    assert_eq!(opts.tcp_port(), DEFAULT_MYSQL_PORT);
+    assert_eq!(opts.user(), Some(MOCK_USERNAME));
     assert!(!opts.prefer_socket());
 }
 
@@ -109,15 +112,16 @@ fn preferred_and_required_accept_any_certificate_even_with_a_ca() {
 #[test]
 fn verify_ca_checks_the_chain_but_skips_the_hostname() {
     let opts = mysql_opts(&params(
-        3306,
+        DEFAULT_MYSQL_PORT,
         ssl_settings(SslMode::VerifyCa, Some("ca.pem")),
     ))
     .expect("should build");
     let ssl = opts.ssl_opts().expect("TLS options should be present");
 
-    let root_certs = format!("{:?}", ssl.root_certs());
-    assert_eq!(ssl.root_certs().len(), 1);
-    assert!(root_certs.contains(&fixture_path("ca.pem")), "{root_certs}");
+    assert_eq!(
+        ssl.root_certs(),
+        &[PathBuf::from(fixture_path("ca.pem")).into()]
+    );
     assert!(ssl.skip_domain_validation());
     assert!(!ssl.accept_invalid_certs());
     assert!(!ssl.disable_built_in_roots());
@@ -126,7 +130,11 @@ fn verify_ca_checks_the_chain_but_skips_the_hostname() {
 
 #[test]
 fn verify_modes_without_a_ca_check_against_the_public_roots() {
-    let opts = mysql_opts(&params(3306, ssl_settings(SslMode::VerifyCa, None))).expect("build");
+    let opts = mysql_opts(&params(
+        DEFAULT_MYSQL_PORT,
+        ssl_settings(SslMode::VerifyCa, None),
+    ))
+    .expect("build");
     let ssl = opts.ssl_opts().expect("TLS options should be present");
 
     assert!(ssl.root_certs().is_empty());
@@ -137,13 +145,16 @@ fn verify_modes_without_a_ca_check_against_the_public_roots() {
 #[test]
 fn verify_identity_also_checks_the_hostname() {
     let opts = mysql_opts(&params(
-        3306,
+        DEFAULT_MYSQL_PORT,
         ssl_settings(SslMode::VerifyIdentity, Some("ca.pem")),
     ))
     .expect("should build");
     let ssl = opts.ssl_opts().expect("TLS options should be present");
 
-    assert_eq!(ssl.root_certs().len(), 1);
+    assert_eq!(
+        ssl.root_certs(),
+        &[PathBuf::from(fixture_path("ca.pem")).into()]
+    );
     assert!(!ssl.skip_domain_validation());
     assert!(!ssl.accept_invalid_certs());
 }

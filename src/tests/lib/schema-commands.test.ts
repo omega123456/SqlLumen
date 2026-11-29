@@ -18,6 +18,7 @@ import {
   renameTable,
 } from '../../lib/schema-commands'
 import type { SchemaObjectRequest } from '../../lib/ipc/requests'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 function expectCommandCall(commandName: string, args: Record<string, unknown>) {
   expect(ipc.calls(commandName)).toEqual([args])
@@ -42,13 +43,13 @@ describe('schema commands', () => {
     ipc.override('list_charsets', () => charsets)
     ipc.override('list_collations', () => collations)
 
-    expect(await listDatabases('conn-1')).toEqual(['db1', 'db2'])
-    expect(await listCharsets('conn-1')).toEqual(charsets)
-    expect(await listCollations('conn-1')).toEqual(collations)
+    expect(await listDatabases(TEST_CONNECTION_ID)).toEqual(['db1', 'db2'])
+    expect(await listCharsets(TEST_CONNECTION_ID)).toEqual(charsets)
+    expect(await listCollations(TEST_CONNECTION_ID)).toEqual(collations)
 
-    expectCommandCall('list_databases', { connectionId: 'conn-1' })
-    expectCommandCall('list_charsets', { connectionId: 'conn-1' })
-    expectCommandCall('list_collations', { connectionId: 'conn-1' })
+    expectCommandCall('list_databases', { connectionId: TEST_CONNECTION_ID })
+    expectCommandCall('list_charsets', { connectionId: TEST_CONNECTION_ID })
+    expectCommandCall('list_collations', { connectionId: TEST_CONNECTION_ID })
   })
 
   it('maps positional arguments to named payload fields and returns the responses', async () => {
@@ -84,36 +85,50 @@ describe('schema commands', () => {
     ipc.override('get_database_details', () => databaseDetails)
     ipc.override('get_table_foreign_keys', () => foreignKeys)
 
-    expect(await listSchemaObjects('conn-1', 'mydb', 'table')).toEqual(['users', 'orders'])
-    expect(await listColumns('conn-1', 'mydb', 'users')).toEqual(columns)
-    expect(await getDatabaseDetails('conn-1', 'mydb')).toEqual(databaseDetails)
-    expect(await getTableForeignKeys('conn-1', 'mydb', 'orders')).toEqual(foreignKeys)
-    await dropDatabase('conn-1', 'mydb')
-    await renameDatabase('conn-1', 'olddb', 'newdb')
-    await dropTable('conn-1', 'mydb', 'users')
-    await truncateTable('conn-1', 'mydb', 'users')
+    expect(await listSchemaObjects(TEST_CONNECTION_ID, 'mydb', 'table')).toEqual([
+      'users',
+      'orders',
+    ])
+    expect(await listColumns(TEST_CONNECTION_ID, 'mydb', 'users')).toEqual(columns)
+    expect(await getDatabaseDetails(TEST_CONNECTION_ID, 'mydb')).toEqual(databaseDetails)
+    expect(await getTableForeignKeys(TEST_CONNECTION_ID, 'mydb', 'orders')).toEqual(foreignKeys)
+    await dropDatabase(TEST_CONNECTION_ID, 'mydb')
+    await renameDatabase(TEST_CONNECTION_ID, 'olddb', 'newdb')
+    await dropTable(TEST_CONNECTION_ID, 'mydb', 'users')
+    await truncateTable(TEST_CONNECTION_ID, 'mydb', 'users')
 
     expectPayloadCall('list_schema_objects', {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       objectType: 'table',
     })
-    expectPayloadCall('list_columns', { connectionId: 'conn-1', database: 'mydb', table: 'users' })
-    expectPayloadCall('get_database_details', { connectionId: 'conn-1', database: 'mydb' })
+    expectPayloadCall('list_columns', {
+      connectionId: TEST_CONNECTION_ID,
+      database: 'mydb',
+      table: 'users',
+    })
+    expectPayloadCall('get_database_details', {
+      connectionId: TEST_CONNECTION_ID,
+      database: 'mydb',
+    })
     expectPayloadCall('get_table_foreign_keys', {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'orders',
     })
-    expectPayloadCall('drop_database', { connectionId: 'conn-1', name: 'mydb' })
+    expectPayloadCall('drop_database', { connectionId: TEST_CONNECTION_ID, name: 'mydb' })
     expectPayloadCall('rename_database', {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       oldName: 'olddb',
       newName: 'newdb',
     })
-    expectPayloadCall('drop_table', { connectionId: 'conn-1', database: 'mydb', table: 'users' })
+    expectPayloadCall('drop_table', {
+      connectionId: TEST_CONNECTION_ID,
+      database: 'mydb',
+      table: 'users',
+    })
     expectPayloadCall('truncate_table', {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
     })
@@ -122,20 +137,25 @@ describe('schema commands', () => {
   it('forwards request objects unchanged, including null charset and collation', async () => {
     const schemaInfo = { columns: [], indexes: [], foreignKeys: [], ddl: '', metadata: null }
     const schemaRequest: SchemaObjectRequest = {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       objectName: 'users',
       objectType: 'table',
     }
     const createRequest = {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       name: 'newdb',
       charset: 'utf8mb4',
       collation: 'utf8mb4_general_ci',
     }
-    const alterRequest = { connectionId: 'conn-1', name: 'mydb', charset: null, collation: null }
+    const alterRequest = {
+      connectionId: TEST_CONNECTION_ID,
+      name: 'mydb',
+      charset: null,
+      collation: null,
+    }
     const renameRequest = {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       oldName: 'old_table',
       newName: 'new_table',

@@ -9,6 +9,15 @@ import {
   drawSkeletonCell,
 } from '../../../../components/shared/glide/glide-drawers'
 import type { Theme } from '@glideapps/glide-data-grid'
+import {
+  CELL_TEXT_POSITION,
+  DARK_INDICATOR_END,
+  DARK_INDICATOR_START,
+  FOREIGN_KEY_ELLIPSIS_POSITION,
+  READ_ONLY_OVERLAY_RECT_ARGS,
+  SELECTED_ROW_ACCENT_RECT_ARGS,
+  SKELETON_BAR_RECT_ARGS,
+} from './glide-drawers.expected'
 
 function createCanvasContext(): CanvasRenderingContext2D {
   return {
@@ -41,7 +50,7 @@ describe('glide-drawers', () => {
   it('draws selected row accent', () => {
     const context = createCanvasContext()
     drawSelectedRowAccent(context, { x: 1, y: 2, width: 30, height: 40 }, '#f00')
-    expect(context.fillRect).toHaveBeenCalledWith(1, 2, 2, 40)
+    expect(context.fillRect).toHaveBeenCalledWith(...SELECTED_ROW_ACCENT_RECT_ARGS)
   })
   it('draws modified indicators', () => {
     const context = createCanvasContext()
@@ -61,25 +70,25 @@ describe('glide-drawers', () => {
       color: '#f00',
       isDark: true,
     })
-    expect(context.moveTo).toHaveBeenCalledWith(0, 6)
+    expect(context.moveTo).toHaveBeenCalledWith(...DARK_INDICATOR_START)
     expect(context.lineTo).toHaveBeenCalledWith(0, 0)
-    expect(context.lineTo).toHaveBeenCalledWith(6, 0)
+    expect(context.lineTo).toHaveBeenCalledWith(...DARK_INDICATOR_END)
     expect(context.stroke).toHaveBeenCalled()
   })
   it('draws read-only overlay', () => {
     const context = createCanvasContext()
     drawReadOnlyOverlay(context, { x: 1, y: 2, width: 30, height: 40 }, '#eee')
-    expect(context.fillRect).toHaveBeenCalledWith(1, 2, 30, 40)
+    expect(context.fillRect).toHaveBeenCalledWith(...READ_ONLY_OVERLAY_RECT_ARGS)
   })
   it('draws FK ellipsis', () => {
     const context = createCanvasContext()
     drawForeignKeyEllipsis(context, { x: 0, y: 0, width: 30, height: 20 }, '#f00')
-    expect(context.fillText).toHaveBeenCalledWith('…', 22, 14)
+    expect(context.fillText).toHaveBeenCalledWith('…', ...FOREIGN_KEY_ELLIPSIS_POSITION)
   })
   it('draws NULL text', () => {
     const context = createCanvasContext()
     drawNullText(context, { x: 0, y: 0, width: 30, height: 20 }, theme)
-    expect(context.fillText).toHaveBeenCalledWith('NULL', 10, 14)
+    expect(context.fillText).toHaveBeenCalledWith('NULL', ...CELL_TEXT_POSITION)
   })
   it('draws blob text', () => {
     const context = createCanvasContext()
@@ -89,7 +98,7 @@ describe('glide-drawers', () => {
       text: '[blob]',
       theme: theme,
     })
-    expect(context.fillText).toHaveBeenCalledWith('[blob]', 10, 14)
+    expect(context.fillText).toHaveBeenCalledWith('[blob]', ...CELL_TEXT_POSITION)
   })
 })
 
@@ -103,7 +112,7 @@ describe('drawSkeletonCell', () => {
       horizontalPadding: 4,
       lineHeight: 20,
     })
-    expect(context.fillRect).toHaveBeenCalledWith(4, 2, 42, 6)
+    expect(context.fillRect).toHaveBeenCalledWith(...SKELETON_BAR_RECT_ARGS)
 
     context.fillRect.mockClear()
     drawSkeletonCell({

@@ -22,7 +22,7 @@ describe('useFormSubmit', () => {
 
     result.current(submitEvent)
 
-    expect(submitEvent.preventDefault).toHaveBeenCalled()
-    expect(submit).toHaveBeenCalledTimes(1)
+    expect(submitEvent.preventDefault).toHaveBeenCalledExactlyOnceWith()
+    expect(submit).toHaveBeenCalledExactlyOnceWith()
   })
 })

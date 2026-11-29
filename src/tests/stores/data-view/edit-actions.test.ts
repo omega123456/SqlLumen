@@ -4,6 +4,7 @@ import { useQueryStore, activeQuerySurfaceRef } from '../../../stores/query-stor
 import { makeEditTable, makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 import { flat } from '../../helpers/query-test-utils'
 import {
+  ALICE_BOB_ROWS,
   aliceBobExecuteQueryResult,
   beginEditingFirstRow,
   executeAndAnalyze,
@@ -16,6 +17,14 @@ import {
   registerQueryEditStoreSetup,
 } from '../../helpers/query-store-fixtures'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
+
+const USERS_TABLE_KEY = 'testdb.users'
+const EMAIL_COLUMN_INDEX = 2
+const ORDER_ID_COLUMN_INDEX = 3
+const JOINED_ORDER_ID = 101
+const UPDATED_USER_ID = 5
+const DRAFT_ROW_INDEX = 2
+const INSERTED_ROW_ID = 3
 
 registerQueryEditStoreSetup()
 
@@ -108,7 +117,7 @@ describe('discardCurrentRow', () => {
             { name: 'order_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          rows: [[1, 'Alice', 'alice@test.com', 101, '99.95']],
+          rows: [[1, 'Alice', 'alice@test.com', JOINED_ORDER_ID, '99.95']],
         }),
       analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
@@ -121,9 +130,9 @@ describe('discardCurrentRow', () => {
         'SELECT users.id AS user_id, users.name, users.email, orders.id AS order_id, orders.total FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
-    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, 5)
+    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, UPDATED_USER_ID)
 
     expect(flat(TEST_TAB_ID).view.edit.state?.modifiedColumns.size).toBe(1)
     expect(flat(TEST_TAB_ID).rows[0][0]).toBe(1)
@@ -132,7 +141,7 @@ describe('discardCurrentRow', () => {
 
     const tab = flat(TEST_TAB_ID)
     expect(tab.rows[0][0]).toBe(1)
-    expect(tab.rows[0][3]).toBe(101)
+    expect(tab.rows[0][ORDER_ID_COLUMN_INDEX]).toBe(JOINED_ORDER_ID)
   })
 
   it('restores original blob display values on discard after a lazy blob edit', async () => {
@@ -160,7 +169,7 @@ describe('discardCurrentRow', () => {
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
 
     useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, mockBlobEnvelope)
@@ -176,21 +185,18 @@ describe('discardCurrentRow', () => {
 
   it('removes a cloned draft without changing the source row', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
     useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Clone Only')
 
-    expect(flat(TEST_TAB_ID).rows).toHaveLength(2)
+    expect(flat(TEST_TAB_ID).rows).toEqual(ALICE_BOB_ROWS)
     expect(flat(TEST_TAB_ID).view.edit.draftRow?.[1]).toBe('Clone Only')
 
     useQueryStore.getState().discardCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     const tab = flat(TEST_TAB_ID)
-    expect(tab.rows).toEqual([
-      [1, 'Alice', 'alice@test.com'],
-      [2, 'Bob', 'bob@test.com'],
-    ])
+    expect(tab.rows).toEqual(ALICE_BOB_ROWS)
     expect(tab.view.edit.state).toBeNull()
     expect(tab.view.edit.rowIndex).toBeNull()
     expect(tab.view.selection.rowIndex).toBeNull()
@@ -225,34 +231,34 @@ describe('discardCurrentRow', () => {
 describe('insertDraftRow', () => {
   it('opens an empty insert draft right after the last view row', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     useQueryStore.getState().insertDraftRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     const tab = flat(TEST_TAB_ID)
-    expect(tab.rows).toHaveLength(2)
+    expect(tab.rows).toEqual(ALICE_BOB_ROWS)
     expect(tab.view.edit.draftRow).toEqual([null, null, null])
-    expect(tab.view.selection.rowIndex).toBe(2)
-    expect(tab.view.edit.rowIndex).toBe(2)
+    expect(tab.view.selection.rowIndex).toBe(DRAFT_ROW_INDEX)
+    expect(tab.view.edit.rowIndex).toBe(DRAFT_ROW_INDEX)
     expect(tab.view.edit.baseIndex).toBeNull()
     expect(tab.view.edit.state?.isNewRow).toBe(true)
     expect(tab.view.edit.state?.modifiedColumns.size).toBe(0)
   })
 
   it('inserts the values typed into the draft when saved', async () => {
-    ipc.override('insert_table_row', () => [['id', 3]])
+    ipc.override('insert_table_row', () => [['id', INSERTED_ROW_ID]])
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().insertDraftRow(activeQuerySurfaceRef(TEST_TAB_ID))
     useQueryStore.getState().updateCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Carol')
     useQueryStore
       .getState()
-      .updateCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 2, 'carol@test.com')
+      .updateCellValue(activeQuerySurfaceRef(TEST_TAB_ID), EMAIL_COLUMN_INDEX, 'carol@test.com')
 
     await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
     expect(ipc.payloadOf('insert_table_row')).toMatchObject({
-      database: 'testdb',
+      database: TEST_DATABASE,
       table: 'users',
       values: { name: 'Carol', email: 'carol@test.com' },
     })

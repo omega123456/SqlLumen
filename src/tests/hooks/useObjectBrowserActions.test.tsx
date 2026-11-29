@@ -20,6 +20,7 @@ import {
   getCache as getSchemaMetadataCache,
   hydrateFromSnapshot,
 } from '../../components/query-editor/schema-metadata-cache'
+import { TEST_DATABASE } from '../helpers/test-constants'
 
 const CONN_ID = 'conn-test'
 const OLD_DB_NAME = 'old_db'
@@ -89,92 +90,97 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onAlterObject('testdb', 'my_view', 'view')
+        result.onAlterObject(TEST_DATABASE, 'my_view', 'view')
       })
 
       const state = useWorkspaceStore.getState()
       const tabs = state.tabsByConnection[CONN_ID]
-      expect(tabs).toHaveLength(1)
-      expect(tabs[0]).toMatchObject({
-        type: 'object-editor',
-        connectionId: CONN_ID,
-        databaseName: 'testdb',
-        objectName: 'my_view',
-        objectType: 'view',
-        mode: 'alter',
-      })
+      expect(tabs).toEqual([
+        expect.objectContaining({
+          type: 'object-editor',
+          connectionId: CONN_ID,
+          databaseName: TEST_DATABASE,
+          objectName: 'my_view',
+          objectType: 'view',
+          mode: 'alter',
+        }),
+      ])
     })
 
     it('opens object-editor tab in alter mode for procedure', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onAlterObject('testdb', 'sp_test', 'procedure')
+        result.onAlterObject(TEST_DATABASE, 'sp_test', 'procedure')
       })
 
       const tabs = useWorkspaceStore.getState().tabsByConnection[CONN_ID]
-      expect(tabs).toHaveLength(1)
-      expect(tabs[0]).toMatchObject({
-        type: 'object-editor',
-        objectType: 'procedure',
-        objectName: 'sp_test',
-        mode: 'alter',
-        label: 'Procedure: sp_test',
-      })
+      expect(tabs).toEqual([
+        expect.objectContaining({
+          type: 'object-editor',
+          objectType: 'procedure',
+          objectName: 'sp_test',
+          mode: 'alter',
+          label: 'Procedure: sp_test',
+        }),
+      ])
     })
 
     it('opens object-editor tab in alter mode for function', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onAlterObject('testdb', 'calc_total', 'function')
+        result.onAlterObject(TEST_DATABASE, 'calc_total', 'function')
       })
 
       const tabs = useWorkspaceStore.getState().tabsByConnection[CONN_ID]
-      expect(tabs).toHaveLength(1)
-      expect(tabs[0]).toMatchObject({
-        type: 'object-editor',
-        objectType: 'function',
-        objectName: 'calc_total',
-        mode: 'alter',
-        label: 'Function: calc_total',
-      })
+      expect(tabs).toEqual([
+        expect.objectContaining({
+          type: 'object-editor',
+          objectType: 'function',
+          objectName: 'calc_total',
+          mode: 'alter',
+          label: 'Function: calc_total',
+        }),
+      ])
     })
 
     it('opens object-editor tab in alter mode for trigger', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onAlterObject('testdb', 'before_insert', 'trigger')
+        result.onAlterObject(TEST_DATABASE, 'before_insert', 'trigger')
       })
 
       const tabs = useWorkspaceStore.getState().tabsByConnection[CONN_ID]
-      expect(tabs).toHaveLength(1)
-      expect(tabs[0]).toMatchObject({
-        type: 'object-editor',
-        objectType: 'trigger',
-        objectName: 'before_insert',
-        mode: 'alter',
-        label: 'Trigger: before_insert',
-      })
+      expect(tabs).toEqual([
+        expect.objectContaining({
+          type: 'object-editor',
+          objectType: 'trigger',
+          objectName: 'before_insert',
+          mode: 'alter',
+          label: 'Trigger: before_insert',
+        }),
+      ])
     })
 
     it('opens object-editor tab in alter mode for event', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onAlterObject('testdb', 'cleanup_job', 'event')
+        result.onAlterObject(TEST_DATABASE, 'cleanup_job', 'event')
       })
 
       const tabs = useWorkspaceStore.getState().tabsByConnection[CONN_ID]
-      expect(tabs).toHaveLength(1)
-      expect(tabs[0]).toMatchObject({
-        type: 'object-editor',
-        objectType: 'event',
-        objectName: 'cleanup_job',
-        mode: 'alter',
-        label: 'Event: cleanup_job',
-      })
+      expect(tabs).toEqual([
+        expect.objectContaining({
+          type: 'object-editor',
+          objectType: 'event',
+          objectName: 'cleanup_job',
+          mode: 'alter',
+          label: 'Event: cleanup_job',
+        }),
+      ])
     })
   })
 
@@ -192,20 +198,21 @@ describe('useObjectBrowserActions — object editor actions', () => {
         const { result } = renderActions()
 
         act(() => {
-          result.onCreateObject('testdb', objectType)
+          result.onCreateObject(TEST_DATABASE, objectType)
         })
 
         const tabs = useWorkspaceStore.getState().tabsByConnection[CONN_ID]
-        expect(tabs).toHaveLength(1)
-        expect(tabs[0]).toMatchObject({
-          type: 'object-editor',
-          connectionId: CONN_ID,
-          databaseName: 'testdb',
-          objectName: placeholder,
-          objectType: objectType,
-          mode: 'create',
-          label: label,
-        })
+        expect(tabs).toEqual([
+          expect.objectContaining({
+            type: 'object-editor',
+            connectionId: CONN_ID,
+            databaseName: TEST_DATABASE,
+            objectName: placeholder,
+            objectType: objectType,
+            mode: 'create',
+            label: label,
+          }),
+        ])
       })
     }
   })
@@ -215,10 +222,9 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onDropObject('testdb', 'my_view', 'view')
+        result.onDropObject(TEST_DATABASE, 'my_view', 'view')
       })
 
-      // The confirmation dialog should now be visible
       expect(screen.getByText(/Are you sure you want to drop/)).toBeInTheDocument()
       expect(screen.getByText("'my_view'")).toBeInTheDocument()
       expect(screen.getByText("'testdb'")).toBeInTheDocument()
@@ -228,14 +234,11 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onDropObject('testdb', 'sp_test', 'procedure')
+        result.onDropObject(TEST_DATABASE, 'sp_test', 'procedure')
       })
 
-      // The dialog should be visible — title appears in both h2 and button,
-      // so use getAllByText
-      const matches = screen.getAllByText('Drop Procedure')
-      expect(matches.length).toBeGreaterThanOrEqual(1)
-      // Also verify the confirm dialog is rendered
+      expect(screen.getByRole('heading', { name: 'Drop Procedure' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Drop Procedure' })).toBeInTheDocument()
       expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
     })
 
@@ -247,7 +250,7 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onDropObject('testdb', 'my_view', 'view')
+        result.onDropObject(TEST_DATABASE, 'my_view', 'view')
       })
 
       // Confirm the drop
@@ -257,20 +260,20 @@ describe('useObjectBrowserActions — object editor actions', () => {
       await waitFor(() => {
         expect(ipc.payloads('drop_object')).toContainEqual({
           connectionId: CONN_ID,
-          database: 'testdb',
+          database: TEST_DATABASE,
           objectName: 'my_view',
           objectType: 'view',
         })
       })
 
       expect(closeTabsByObject).toHaveBeenCalledWith(CONN_ID, {
-        databaseName: 'testdb',
+        databaseName: TEST_DATABASE,
         objectName: 'my_view',
         objectType: 'view',
       })
 
       const refreshCategory = useSchemaStore.getState().refreshCategory
-      expect(refreshCategory).toHaveBeenCalledWith(CONN_ID, 'testdb', 'view')
+      expect(refreshCategory).toHaveBeenCalledWith(CONN_ID, TEST_DATABASE, 'view')
 
       await expectToast('success', 'View dropped')
     })
@@ -284,7 +287,7 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onDropObject('testdb', 'sp_test', 'procedure')
+        result.onDropObject(TEST_DATABASE, 'sp_test', 'procedure')
       })
 
       const confirmButton = screen.getByRole('button', { name: /Drop Procedure/i })
@@ -302,14 +305,14 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       act(() => {
-        result.onDropObject('testdb', 'my_trigger', 'trigger')
+        result.onDropObject(TEST_DATABASE, 'my_trigger', 'trigger')
       })
 
       const confirmButton = screen.getByRole('button', { name: /Drop Trigger/i })
       await user.click(confirmButton)
 
       await waitFor(() => {
-        expect(refreshDatabase).toHaveBeenCalledWith(CONN_ID, 'testdb')
+        expect(refreshDatabase).toHaveBeenCalledWith(CONN_ID, TEST_DATABASE)
       })
     })
 
@@ -327,11 +330,12 @@ describe('useObjectBrowserActions — object editor actions', () => {
         const { result } = renderActions()
 
         act(() => {
-          result.onDropObject('testdb', `test_${objectType}`, objectType)
+          result.onDropObject(TEST_DATABASE, `test_${objectType}`, objectType)
         })
 
-        const matches = screen.getAllByText(`Drop ${typeLabels[objectType]}`)
-        expect(matches.length).toBeGreaterThanOrEqual(1)
+        const label = `Drop ${typeLabels[objectType]}`
+        expect(screen.getByRole('heading', { name: label })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
 
         // Cancel the dialog for cleanup
         act(() => {
@@ -351,26 +355,25 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       await act(async () => {
-        result.onExecuteRoutine('testdb', 'my_proc', 'procedure')
+        result.onExecuteRoutine(TEST_DATABASE, 'my_proc', 'procedure')
       })
 
       expect(ipc.payloads('get_routine_parameters')).toContainEqual({
         connectionId: CONN_ID,
-        database: 'testdb',
+        database: TEST_DATABASE,
         routineName: 'my_proc',
         routineType: 'procedure',
       })
 
-      // A query tab should be opened
       const state = useWorkspaceStore.getState()
       const tabs = state.tabsByConnection[CONN_ID]
-      expect(tabs).toHaveLength(1)
-      expect(tabs[0]).toMatchObject({
-        type: 'query-editor',
-        label: 'Execute: my_proc',
-      })
+      expect(tabs).toEqual([
+        expect.objectContaining({
+          type: 'query-editor',
+          label: 'Execute: my_proc',
+        }),
+      ])
 
-      // The query store should have the template content
       const tabId = tabs[0].id
       const queryState = useQueryStore.getState().tabs[tabId]
       expect(queryState).toBeDefined()
@@ -387,20 +390,19 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       await act(async () => {
-        result.onExecuteRoutine('testdb', 'my_func', 'function')
+        result.onExecuteRoutine(TEST_DATABASE, 'my_func', 'function')
       })
 
       expect(ipc.payloads('get_routine_parameters')).toContainEqual({
         connectionId: CONN_ID,
-        database: 'testdb',
+        database: TEST_DATABASE,
         routineName: 'my_func',
         routineType: 'function',
       })
 
       const state = useWorkspaceStore.getState()
       const tabs = state.tabsByConnection[CONN_ID]
-      expect(tabs).toHaveLength(1)
-      expect(tabs[0].label).toBe('Execute: my_func')
+      expect(tabs).toEqual([expect.objectContaining({ label: 'Execute: my_func' })])
 
       const tabId = tabs[0].id
       const queryState = useQueryStore.getState().tabs[tabId]
@@ -416,14 +418,12 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       await act(async () => {
-        result.onExecuteRoutine('testdb', 'broken_proc', 'procedure')
+        result.onExecuteRoutine(TEST_DATABASE, 'broken_proc', 'procedure')
       })
 
-      // Should still open a tab
       const state = useWorkspaceStore.getState()
       const tabs = state.tabsByConnection[CONN_ID]
-      expect(tabs).toHaveLength(1)
-      expect(tabs[0].label).toBe('Execute: broken_proc')
+      expect(tabs).toEqual([expect.objectContaining({ label: 'Execute: broken_proc' })])
 
       // Should use fallback template
       const tabId = tabs[0].id
@@ -444,7 +444,7 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       await act(async () => {
-        result.onExecuteRoutine('testdb', 'broken_func', 'function')
+        result.onExecuteRoutine(TEST_DATABASE, 'broken_func', 'function')
       })
 
       const state = useWorkspaceStore.getState()
@@ -462,7 +462,7 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const { result } = renderActions()
 
       await act(async () => {
-        result.onExecuteRoutine('testdb', 'simple_proc', 'procedure')
+        result.onExecuteRoutine(TEST_DATABASE, 'simple_proc', 'procedure')
       })
 
       const state = useWorkspaceStore.getState()

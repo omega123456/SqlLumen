@@ -16,6 +16,7 @@ import {
 } from '../../helpers/connection-test-utils'
 import { domRect } from '../../helpers/dom-test-utils'
 import type { ActiveConnection } from '../../../types/connection'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 const SESSION_TABS: Record<string, ActiveConnection> = {
   'sess-1': makeActiveConnection({
@@ -81,8 +82,8 @@ describe('ConnectionTabBar', () => {
     const conn = makeActiveConnection({ profile })
 
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': conn },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: conn },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<ConnectionTabBar />)
@@ -110,7 +111,7 @@ describe('ConnectionTabBar', () => {
   })
 
   it('disambiguates duplicate profiles with (2), (3) in tab labels', () => {
-    const profile = makeSavedConnection({ id: 'conn-1', name: 'Prod' })
+    const profile = makeSavedConnection({ id: TEST_CONNECTION_ID, name: 'Prod' })
     const connA = makeActiveConnection({ id: 'sess-a', profile: profile })
     const connB = makeActiveConnection({ id: 'sess-b', profile: profile })
     const connC = makeActiveConnection({ id: 'sess-c', profile: profile })

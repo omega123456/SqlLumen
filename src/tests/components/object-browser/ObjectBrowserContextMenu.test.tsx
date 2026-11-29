@@ -9,6 +9,7 @@ import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import type { TreeNode as TreeNodeType } from '../../../types/schema'
+import { TEST_DATABASE } from '../../helpers/test-constants'
 
 const CONN_ID = 'conn-test'
 let writeClipboardTextSpy: ReturnType<typeof vi.spyOn>
@@ -31,20 +32,20 @@ function setNodes(
 }
 
 function makeNodes() {
-  const dbId = makeNodeId('database', 'testdb', 'testdb')
-  const catId = makeNodeId('category', 'testdb', 'table')
-  const tableId = makeNodeId('table', 'testdb', 'users')
-  const viewId = makeNodeId('view', 'testdb', 'user_stats')
-  const procId = makeNodeId('procedure', 'testdb', 'sp_example')
-  const funcId = makeNodeId('function', 'testdb', 'calc_total')
-  const triggerId = makeNodeId('trigger', 'testdb', 'before_insert')
-  const eventId = makeNodeId('event', 'testdb', 'cleanup_job')
-  const colId = makeNodeId('column', 'testdb', 'users.id')
+  const dbId = makeNodeId('database', TEST_DATABASE, TEST_DATABASE)
+  const catId = makeNodeId('category', TEST_DATABASE, 'table')
+  const tableId = makeNodeId('table', TEST_DATABASE, 'users')
+  const viewId = makeNodeId('view', TEST_DATABASE, 'user_stats')
+  const procId = makeNodeId('procedure', TEST_DATABASE, 'sp_example')
+  const funcId = makeNodeId('function', TEST_DATABASE, 'calc_total')
+  const triggerId = makeNodeId('trigger', TEST_DATABASE, 'before_insert')
+  const eventId = makeNodeId('event', TEST_DATABASE, 'cleanup_job')
+  const colId = makeNodeId('column', TEST_DATABASE, 'users.id')
 
   const nodes: Record<string, TreeNodeType> = {
     [dbId]: {
       id: dbId,
-      label: 'testdb',
+      label: TEST_DATABASE,
       type: 'database',
       parentId: null,
       hasChildren: true,
@@ -57,7 +58,7 @@ function makeNodes() {
       parentId: dbId,
       hasChildren: true,
       isLoaded: true,
-      metadata: { categoryType: 'table', databaseName: 'testdb' },
+      metadata: { categoryType: 'table', databaseName: TEST_DATABASE },
     },
     [tableId]: {
       id: tableId,
@@ -66,7 +67,7 @@ function makeNodes() {
       parentId: catId,
       hasChildren: true,
       isLoaded: false,
-      metadata: { databaseName: 'testdb' },
+      metadata: { databaseName: TEST_DATABASE },
     },
     [viewId]: {
       id: viewId,
@@ -75,7 +76,7 @@ function makeNodes() {
       parentId: null,
       hasChildren: false,
       isLoaded: true,
-      metadata: { databaseName: 'testdb' },
+      metadata: { databaseName: TEST_DATABASE },
     },
     [procId]: {
       id: procId,
@@ -84,7 +85,7 @@ function makeNodes() {
       parentId: null,
       hasChildren: false,
       isLoaded: true,
-      metadata: { databaseName: 'testdb' },
+      metadata: { databaseName: TEST_DATABASE },
     },
     [funcId]: {
       id: funcId,
@@ -93,7 +94,7 @@ function makeNodes() {
       parentId: null,
       hasChildren: false,
       isLoaded: true,
-      metadata: { databaseName: 'testdb' },
+      metadata: { databaseName: TEST_DATABASE },
     },
     [triggerId]: {
       id: triggerId,
@@ -102,7 +103,7 @@ function makeNodes() {
       parentId: null,
       hasChildren: false,
       isLoaded: true,
-      metadata: { databaseName: 'testdb' },
+      metadata: { databaseName: TEST_DATABASE },
     },
     [eventId]: {
       id: eventId,
@@ -111,7 +112,7 @@ function makeNodes() {
       parentId: null,
       hasChildren: false,
       isLoaded: true,
-      metadata: { databaseName: 'testdb' },
+      metadata: { databaseName: TEST_DATABASE },
     },
     [colId]: {
       id: colId,
@@ -120,7 +121,7 @@ function makeNodes() {
       parentId: tableId,
       hasChildren: false,
       isLoaded: true,
-      metadata: { columnType: 'bigint', databaseName: 'testdb' },
+      metadata: { columnType: 'bigint', databaseName: TEST_DATABASE },
     },
   }
 
@@ -248,7 +249,7 @@ describe('ObjectBrowserContextMenu', () => {
 
     await user.click(screen.getByTestId('ctx-copy-to-host'))
 
-    expect(onCopyToHost).toHaveBeenCalledWith('testdb', { category: 'tables', name: 'users' })
+    expect(onCopyToHost).toHaveBeenCalledWith(TEST_DATABASE, { category: 'tables', name: 'users' })
   })
 
   it('shows correct items for database node', () => {
@@ -411,15 +412,16 @@ describe('ObjectBrowserContextMenu', () => {
 
     const state = useWorkspaceStore.getState()
     const tabs = state.tabsByConnection[CONN_ID]
-    expect(tabs).toHaveLength(1)
-    expect(tabs[0]).toMatchObject({
-      type: 'schema-info',
-      label: 'users',
-      connectionId: CONN_ID,
-      databaseName: 'testdb',
-      objectName: 'users',
-      objectType: 'table',
-    })
+    expect(tabs).toEqual([
+      expect.objectContaining({
+        type: 'schema-info',
+        label: 'users',
+        connectionId: CONN_ID,
+        databaseName: TEST_DATABASE,
+        objectName: 'users',
+        objectType: 'table',
+      }),
+    ])
   })
 
   it('"Copy table name" click writes to clipboard', async () => {
@@ -464,7 +466,7 @@ describe('ObjectBrowserContextMenu', () => {
     await user.click(screen.getByText('Refresh'))
 
     const refreshDatabase = useSchemaStore.getState().refreshDatabase
-    expect(refreshDatabase).toHaveBeenCalledWith(CONN_ID, 'testdb')
+    expect(refreshDatabase).toHaveBeenCalledWith(CONN_ID, TEST_DATABASE)
   })
 
   it('closes on Escape key press', async () => {
@@ -537,17 +539,17 @@ describe('ObjectBrowserContextMenu', () => {
 
   it('shows create object item for non-table category nodes', () => {
     const { nodes } = makeNodes()
-    const viewCatId = makeNodeId('category', 'testdb', 'view')
+    const viewCatId = makeNodeId('category', TEST_DATABASE, 'view')
     setNodes({
       ...nodes,
       [viewCatId]: {
         id: viewCatId,
         label: 'Views',
         type: 'category',
-        parentId: makeNodeId('database', 'testdb', 'testdb'),
+        parentId: makeNodeId('database', TEST_DATABASE, TEST_DATABASE),
         hasChildren: true,
         isLoaded: true,
-        metadata: { categoryType: 'view', databaseName: 'testdb' },
+        metadata: { categoryType: 'view', databaseName: TEST_DATABASE },
       },
     })
     const onCreateObject = vi.fn()
@@ -629,8 +631,8 @@ describe('ObjectBrowserContextMenu', () => {
       await user.click(screen.getByText(`Alter ${objectNode.kind}...`))
       await user.click(screen.getByText(`Drop ${objectNode.kind}...`))
 
-      expect(onAlterObject).toHaveBeenCalledWith('testdb', objectNode.name, objectNode.kind)
-      expect(onDropObject).toHaveBeenCalledWith('testdb', objectNode.name, objectNode.kind)
+      expect(onAlterObject).toHaveBeenCalledWith(TEST_DATABASE, objectNode.name, objectNode.kind)
+      expect(onDropObject).toHaveBeenCalledWith(TEST_DATABASE, objectNode.name, objectNode.kind)
       unmount()
     }
   })
@@ -790,22 +792,22 @@ describe('ObjectBrowserContextMenu', () => {
     )
 
     await user.click(screen.getByText('Create view...'))
-    expect(onCreateObject).toHaveBeenCalledWith('testdb', 'view')
+    expect(onCreateObject).toHaveBeenCalledWith(TEST_DATABASE, 'view')
   })
 
   it('procedure category node shows "Create procedure..." item', () => {
     const { nodes } = makeNodes()
-    const procCatId = makeNodeId('category', 'testdb', 'procedure')
+    const procCatId = makeNodeId('category', TEST_DATABASE, 'procedure')
     setNodes({
       ...nodes,
       [procCatId]: {
         id: procCatId,
         label: 'Procedures',
         type: 'category',
-        parentId: makeNodeId('database', 'testdb', 'testdb'),
+        parentId: makeNodeId('database', TEST_DATABASE, TEST_DATABASE),
         hasChildren: true,
         isLoaded: true,
-        metadata: { categoryType: 'procedure', databaseName: 'testdb' },
+        metadata: { categoryType: 'procedure', databaseName: TEST_DATABASE },
       },
     })
     const onCreateObject = vi.fn()
@@ -829,17 +831,17 @@ describe('ObjectBrowserContextMenu', () => {
 
   it('read-only category shows no create items', () => {
     const { nodes } = makeNodes()
-    const procCatId = makeNodeId('category', 'testdb', 'procedure')
+    const procCatId = makeNodeId('category', TEST_DATABASE, 'procedure')
     setNodes({
       ...nodes,
       [procCatId]: {
         id: procCatId,
         label: 'Procedures',
         type: 'category',
-        parentId: makeNodeId('database', 'testdb', 'testdb'),
+        parentId: makeNodeId('database', TEST_DATABASE, TEST_DATABASE),
         hasChildren: true,
         isLoaded: true,
-        metadata: { categoryType: 'procedure', databaseName: 'testdb' },
+        metadata: { categoryType: 'procedure', databaseName: TEST_DATABASE },
       },
     })
 
@@ -928,15 +930,16 @@ describe('ObjectBrowserContextMenu', () => {
 
     const state = useWorkspaceStore.getState()
     const tabs = state.tabsByConnection[CONN_ID]
-    expect(tabs).toHaveLength(1)
-    expect(tabs[0]).toMatchObject({
-      type: 'table-data',
-      label: 'user_stats',
-      connectionId: CONN_ID,
-      databaseName: 'testdb',
-      objectName: 'user_stats',
-      objectType: 'view',
-    })
+    expect(tabs).toEqual([
+      expect.objectContaining({
+        type: 'table-data',
+        label: 'user_stats',
+        connectionId: CONN_ID,
+        databaseName: TEST_DATABASE,
+        objectName: 'user_stats',
+        objectType: 'view',
+      }),
+    ])
   })
 
   it('scopes "View data" opens to the active query tab when the setting is enabled', async () => {
@@ -970,12 +973,13 @@ describe('ObjectBrowserContextMenu', () => {
     const tabs = state.tabsByConnection[CONN_ID]
     const tableTabs = tabs.filter((tab) => tab.type === 'table-data')
 
-    expect(tableTabs).toHaveLength(1)
-    expect(tableTabs[0]).toMatchObject({
-      objectName: 'user_stats',
-      objectType: 'view',
-      parentQueryTabId: activeQueryTabId,
-    })
+    expect(tableTabs).toEqual([
+      expect.objectContaining({
+        objectName: 'user_stats',
+        objectType: 'view',
+        parentQueryTabId: activeQueryTabId,
+      }),
+    ])
     expect(state.activeTabByConnection[CONN_ID]).toBe(activeQueryTabId)
   })
 
@@ -1048,7 +1052,7 @@ describe('ObjectBrowserContextMenu', () => {
     )
 
     await user.click(screen.getByText('Execute'))
-    expect(onExecuteRoutine).toHaveBeenCalledWith('testdb', 'sp_example', 'procedure')
+    expect(onExecuteRoutine).toHaveBeenCalledWith(TEST_DATABASE, 'sp_example', 'procedure')
   })
 
   it('"Execute" calls onExecuteRoutine with correct args for function', async () => {
@@ -1072,6 +1076,6 @@ describe('ObjectBrowserContextMenu', () => {
     )
 
     await user.click(screen.getByText('Execute'))
-    expect(onExecuteRoutine).toHaveBeenCalledWith('testdb', 'calc_total', 'function')
+    expect(onExecuteRoutine).toHaveBeenCalledWith(TEST_DATABASE, 'calc_total', 'function')
   })
 })

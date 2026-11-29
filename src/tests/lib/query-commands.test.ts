@@ -27,6 +27,10 @@ import {
 } from '../../lib/query-commands'
 
 const QUERY_TAB = { connectionId: TEST_CONNECTION_ID, tabId: TEST_TAB_ID }
+const SECOND_ROW_ID = 2
+const REMOVED_BASE_INDICES = [1, SECOND_ROW_ID]
+const UPDATED_RESULT_INDEX = 3
+const SAMPLE_SQL_PATH = '/path/to/file.sql'
 
 const COMMAND_MOCKS = {
   execute_query: vi.fn(() =>
@@ -119,7 +123,7 @@ describe('query-commands', () => {
   it('executeQuery invokes execute_query command', async () => {
     const result = await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 1000 })
     expect(result.queryId).toBe('q1')
-    expect(result.columns).toHaveLength(1)
+    expect(result.columns).toEqual(ID_INT_COLUMNS)
     expect(result.firstWindow.rows).toEqual([[1]])
     expect(result.firstWindow.baseIndices).toEqual([0])
     expect('rows' in result).toBe(false)
@@ -144,17 +148,19 @@ describe('query-commands', () => {
 
   it('fetchSchemaMetadata invokes fetch_schema_metadata command', async () => {
     const result = await fetchSchemaMetadata(TEST_CONNECTION_ID)
-    expect(result.databases).toContain('mydb')
-    expect(result.tables['mydb']).toHaveLength(1)
+    expect(result.databases).toEqual(['mydb'])
+    expect(result.tables['mydb']).toEqual([
+      { name: 'users', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 10, dataSize: 1024 },
+    ])
   })
 
   it('readFile invokes read_file command', async () => {
-    const content = await readFile('/path/to/file.sql')
+    const content = await readFile(SAMPLE_SQL_PATH)
     expect(content).toBe('SELECT 1;')
   })
 
   it('writeFile invokes write_file command', async () => {
-    await writeFile('/path/to/file.sql', 'SELECT 1;')
+    await writeFile(SAMPLE_SQL_PATH, 'SELECT 1;')
     expect(COMMAND_MOCKS.write_file).toHaveBeenCalled()
   })
 
@@ -165,7 +171,7 @@ describe('query-commands', () => {
       viewVersion: 4,
       viewRowCount: 2,
       totalRows: 3,
-      firstWindow: { offset: 0, rows: [[2], [1]], baseIndices: [1, 0] },
+      firstWindow: { offset: 0, rows: [[SECOND_ROW_ID], [1]], baseIndices: [1, 0] },
     }
     ipc.override('set_result_view', () => response)
     const spec = viewSpec({ column: 'id', direction: 'desc' })
@@ -190,11 +196,11 @@ describe('query-commands', () => {
   })
 
   it('removeResultRows sends the base view version and base indices', async () => {
-    await removeResultRows({ ...slot, baseViewVersion: 5, baseIndices: [1, 2] })
+    await removeResultRows({ ...slot, baseViewVersion: 5, baseIndices: REMOVED_BASE_INDICES })
     expect(ipc.payloadOf('remove_result_rows')).toEqual({
       ...slot,
       baseViewVersion: 5,
-      baseIndices: [1, 2],
+      baseIndices: REMOVED_BASE_INDICES,
     })
   })
 
@@ -205,10 +211,13 @@ describe('query-commands', () => {
 
   it('analyzeQueryForEdit invokes analyze_query_for_edit command', async () => {
     const result = await analyzeQueryForEdit(TEST_CONNECTION_ID, 'SELECT * FROM users')
-    expect(result).toHaveLength(1)
-    expect(result[0].database).toBe('mydb')
-    expect(result[0].table).toBe('users')
-    expect(result[0].primaryKey).toBeDefined()
+    expect(result).toEqual([
+      expect.objectContaining({
+        database: 'mydb',
+        table: 'users',
+        primaryKey: makePrimaryKey(['id']),
+      }),
+    ])
     expect(COMMAND_MOCKS.analyze_query_for_edit).toHaveBeenCalled()
   })
 
@@ -229,10 +238,13 @@ describe('query-commands', () => {
       statements: ['SELECT 1', 'SELECT 2'],
       rowLimit: 1000,
     })
-    expect(result.results).toHaveLength(1)
-    expect(result.results[0].queryId).toBe('mq1')
-    expect(result.results[0].sourceSql).toBe('SELECT 1')
-    expect(result.results[0].reExecutable).toBe(true)
+    expect(result.results).toEqual([
+      expect.objectContaining({
+        queryId: 'mq1',
+        sourceSql: 'SELECT 1',
+        reExecutable: true,
+      }),
+    ])
     expect(COMMAND_MOCKS.execute_multi_query).toHaveBeenCalled()
     expect(ipc.payloadOf('execute_multi_query')).toMatchObject({
       ...QUERY_TAB,
@@ -253,10 +265,13 @@ describe('query-commands', () => {
 
   it('executeCallQuery invokes execute_call_query command', async () => {
     const result = await executeCallQuery({ ...QUERY_TAB, sql: 'CALL sp_test()', rowLimit: 1000 })
-    expect(result.results).toHaveLength(1)
-    expect(result.results[0].queryId).toBe('cq1')
-    expect(result.results[0].sourceSql).toBe('CALL sp_test()')
-    expect(result.results[0].reExecutable).toBe(false)
+    expect(result.results).toEqual([
+      expect.objectContaining({
+        queryId: 'cq1',
+        sourceSql: 'CALL sp_test()',
+        reExecutable: false,
+      }),
+    ])
     expect(COMMAND_MOCKS.execute_call_query).toHaveBeenCalled()
     expect(ipc.payloadOf('execute_call_query')).toMatchObject({
       ...QUERY_TAB,
@@ -314,8 +329,10 @@ describe('query-commands', () => {
       rowIndex: 0,
       updates: { 1: 'val' },
       queryId: 'q-1',
-      resultIndex: 3,
+      resultIndex: UPDATED_RESULT_INDEX,
     })
-    expect(ipc.payloadOf<Record<string, unknown>>('update_result_cell')?.resultIndex).toBe(3)
+    expect(ipc.payloadOf<Record<string, unknown>>('update_result_cell')?.resultIndex).toBe(
+      UPDATED_RESULT_INDEX
+    )
   })
 })

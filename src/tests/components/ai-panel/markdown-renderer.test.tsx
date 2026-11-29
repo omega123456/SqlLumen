@@ -1,12 +1,11 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '../../../components/ai-panel/markdown-renderer'
+import { HEADING_LEVELS } from './markdown-renderer.fixtures'
 
 vi.unmock('react-markdown')
 vi.unmock('remark-gfm')
 vi.unmock('rehype-highlight')
-
-const HEADING_LEVELS = [1, 2, 3, 4, 5, 6]
 
 describe('MarkdownRenderer elements', () => {
   it.each(HEADING_LEVELS)('renders a level %i heading', (level) => {
@@ -29,8 +28,12 @@ describe('MarkdownRenderer elements', () => {
     render(<MarkdownRenderer content={'- one\n  - nested\n- two'} />)
 
     const lists = screen.getAllByRole('list')
-    expect(lists).toHaveLength(2)
-    expect(within(lists[0]).getAllByRole('listitem').length).toBeGreaterThanOrEqual(2)
+    expect(lists.map((list) => list.tagName)).toEqual(['UL', 'UL'])
+    expect(
+      within(lists[0])
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.trim())
+    ).toEqual(['one\n\nnested', 'nested', 'two'])
   })
 
   it('keeps the start number of ordered lists', () => {
@@ -43,7 +46,10 @@ describe('MarkdownRenderer elements', () => {
     render(<MarkdownRenderer content={'| Name | Count |\n|------|------:|\n| a | 1 |'} />)
 
     expect(screen.getByRole('table')).toBeInTheDocument()
-    expect(screen.getAllByRole('columnheader')).toHaveLength(2)
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Name',
+      'Count',
+    ])
     expect(screen.getByRole('cell', { name: '1' })).toHaveStyle({ textAlign: 'right' })
   })
 

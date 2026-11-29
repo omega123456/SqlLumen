@@ -12,10 +12,17 @@ import {
   isSameTextIgnoringCase,
 } from '../../lib/value-checks'
 
+const HALF_VALUE = 0.5
+const QUARTER_VALUE = 0.25
+const LIST_LENGTH = 3
+const LAST_VALID_INDEX = 2
+const POSITIVE_INDEX = 4
+const POSITIVE_INTEGER = 3
+
 describe('isPositiveFiniteNumber', () => {
   it('accepts positive finite numbers', () => {
     expect(isPositiveFiniteNumber(1)).toBe(true)
-    expect(isPositiveFiniteNumber(0.5)).toBe(true)
+    expect(isPositiveFiniteNumber(HALF_VALUE)).toBe(true)
   })
 })
 
@@ -35,8 +42,8 @@ describe('isNullish', () => {
 
 describe('isIndexInBounds', () => {
   it('accepts indexes from zero up to the length', () => {
-    expect(isIndexInBounds(0, 3)).toBe(true)
-    expect(isIndexInBounds(2, 3)).toBe(true)
+    expect(isIndexInBounds(0, LIST_LENGTH)).toBe(true)
+    expect(isIndexInBounds(LAST_VALID_INDEX, LIST_LENGTH)).toBe(true)
   })
 })
 
@@ -57,14 +64,14 @@ describe('isNonEmptyString', () => {
 describe('isPresentIndex', () => {
   it('accepts zero and positive indexes', () => {
     expect(isPresentIndex(0)).toBe(true)
-    expect(isPresentIndex(4)).toBe(true)
+    expect(isPresentIndex(POSITIVE_INDEX)).toBe(true)
   })
 })
 
 describe('isPositiveNumber', () => {
   it('accepts numbers above zero', () => {
-    expect(isPositiveNumber(3)).toBe(true)
-    expect(isPositiveNumber(0.25)).toBe(true)
+    expect(isPositiveNumber(POSITIVE_INTEGER)).toBe(true)
+    expect(isPositiveNumber(QUARTER_VALUE)).toBe(true)
   })
 })
 

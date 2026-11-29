@@ -11,6 +11,12 @@ import {
 import { clickGlideRowMarker, getGlideGridGeometry } from './glide-grid-helpers'
 import { activePanel } from './query-editor-helpers'
 
+const HALF_DIVISOR = 2
+
+function verticalCenter(box: { y: number; height: number }): number {
+  return box.y + box.height / HALF_DIVISOR
+}
+
 test.describe('Process List tab', () => {
   test.beforeEach(async ({ page }) => {
     await waitForApp(page)
@@ -36,7 +42,7 @@ test.describe('Process List tab', () => {
       .poll(async () => {
         const markerBox = (await marker.boundingBox())!
         const itemBox = (await processListTab.boundingBox())!
-        return Math.round(markerBox.y + markerBox.height / 2 - (itemBox.y + itemBox.height / 2))
+        return Math.round(verticalCenter(markerBox) - verticalCenter(itemBox))
       })
       .toBe(0)
     await expect(activePinnedTab(page, 'history')).toHaveAttribute('aria-selected', 'false')

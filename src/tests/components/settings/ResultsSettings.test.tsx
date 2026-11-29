@@ -6,6 +6,10 @@ import { useSettingsStore } from '../../../stores/settings-store'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 import { checkboxIn } from '../../helpers/dom-test-utils'
 
+const DEFAULT_PAGE_SIZE = 500
+const PENDING_PAGE_SIZE = 250
+const DEFAULT_MAX_ROWS = 100000
+
 describe('ResultsSettings', () => {
   beforeEach(() => {
     resetSettingsStore(settingsWith())
@@ -16,14 +20,14 @@ describe('ResultsSettings', () => {
 
     expect(screen.getByTestId('settings-results')).toBeInTheDocument()
     expect(screen.getByText('Row limit')).toBeInTheDocument()
-    expect(screen.getByTestId('settings-page-size')).toHaveValue(500)
+    expect(screen.getByTestId('settings-page-size')).toHaveValue(DEFAULT_PAGE_SIZE)
     expect(screen.getByTestId('settings-null-display')).toHaveValue('NULL')
   })
 
   it('uses pending values when present', () => {
     useSettingsStore.setState({
       pendingChanges: {
-        'results.pageSize': '250',
+        'results.pageSize': String(PENDING_PAGE_SIZE),
         'results.nullDisplay': '<null>',
         'results.cacheTTL': '7200',
       },
@@ -32,7 +36,7 @@ describe('ResultsSettings', () => {
 
     render(<ResultsSettings />)
 
-    expect(screen.getByTestId('settings-page-size')).toHaveValue(250)
+    expect(screen.getByTestId('settings-page-size')).toHaveValue(PENDING_PAGE_SIZE)
     expect(screen.getByTestId('settings-null-display')).toHaveValue('<null>')
     expect(screen.getByTestId('settings-cache-ttl')).toHaveTextContent('2 hours')
   })
@@ -57,7 +61,7 @@ describe('ResultsSettings', () => {
     render(<ResultsSettings />)
     const maxRows = screen.getByTestId('settings-max-rows')
     expect(screen.getByLabelText('Maximum rows kept per result')).toBe(maxRows)
-    expect(maxRows).toHaveValue(100000)
+    expect(maxRows).toHaveValue(DEFAULT_MAX_ROWS)
     expect(maxRows).toHaveAttribute('aria-describedby', 'settings-max-rows-help')
     expect(maxRows).toHaveAttribute('aria-invalid', 'false')
     expect(

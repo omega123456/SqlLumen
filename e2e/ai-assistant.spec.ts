@@ -9,6 +9,13 @@ import {
 } from './helpers'
 import { openQueryEditorTab } from './query-editor-helpers'
 
+const EXPECTED_SUGGESTION_CHIPS = [
+  'Explain query',
+  'Optimize for speed',
+  'Generate a JOIN',
+  'Find potential issues',
+]
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -65,13 +72,8 @@ test.describe('AI Assistant', () => {
     await expect(page.getByText('Ask AI about your SQL')).toBeVisible()
     await expect(page.getByText('Get help writing, explaining,')).toBeVisible()
 
-    // All 4 suggestion chips should be present
     const chips = aiPanel(page).getByTestId('ai-suggestion-chip')
-    await expect(chips).toHaveCount(4)
-    await expect(chips.nth(0)).toHaveText('Explain query')
-    await expect(chips.nth(1)).toHaveText('Optimize for speed')
-    await expect(chips.nth(2)).toHaveText('Generate a JOIN')
-    await expect(chips.nth(3)).toHaveText('Find potential issues')
+    await expect(chips).toHaveText(EXPECTED_SUGGESTION_CHIPS)
   })
 
   test('Sending a message — AI responds with mock streaming', async ({ page }) => {
@@ -282,10 +284,7 @@ test.describe('AI Assistant', () => {
     // Verify no errors occurred during multi-turn
     await expect(aiPanel(page).getByTestId('ai-error-banner')).toBeHidden()
 
-    // Verify both user messages are visible
     const userMessages = aiPanel(page).getByTestId('ai-message-user')
-    await expect(userMessages).toHaveCount(2)
-    await expect(userMessages.nth(0)).toContainText('Show me all orders')
-    await expect(userMessages.nth(1)).toContainText('Add the customer name')
+    await expect(userMessages).toContainText(['Show me all orders', 'Add the customer name'])
   })
 })

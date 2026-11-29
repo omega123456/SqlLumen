@@ -650,10 +650,7 @@ fn spilled_file_serializes_bare_value_without_generation_metadata() {
     let decoded: Vec<StoredResult> =
         rmp_serde::from_slice(&bytes).expect("spill payload should decode as the bare value");
 
-    assert_eq!(decoded.len(), original.len());
-    assert_eq!(decoded[0].query_id, original[0].query_id);
-    assert_eq!(decoded[0].rows, original[0].rows);
-    assert_eq!(decoded[0].columns.len(), original[0].columns.len());
+    assert_eq!(summarize_spilled(&decoded), summarize_spilled(&original));
 
     // Confirm the wrapper metadata never reached disk: a `generation` field would
     // have produced a map, so decoding the same bytes into a struct carrying that
@@ -693,4 +690,26 @@ fn in_memory_hit_returns_found() {
         cache.get("conn1", "tab1"),
         ResultCacheGet::Found(_)
     ));
+}
+
+#[derive(Debug, PartialEq)]
+struct SpilledResultSummary<'a> {
+    query_id: &'a str,
+    rows: &'a [sqllumen_lib::mysql::query_executor::SharedRow],
+    column_names: Vec<&'a str>,
+}
+
+fn summarize_spilled(items: &[StoredResult]) -> Vec<SpilledResultSummary<'_>> {
+    items
+        .iter()
+        .map(|item| SpilledResultSummary {
+            query_id: item.query_id.as_str(),
+            rows: item.rows.as_slice(),
+            column_names: item
+                .columns
+                .iter()
+                .map(|column| column.name.as_str())
+                .collect(),
+        })
+        .collect()
 }

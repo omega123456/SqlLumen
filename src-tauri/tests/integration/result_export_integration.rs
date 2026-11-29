@@ -40,6 +40,8 @@ use crate::common::mock_mysql_server::{
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
 const QID: &str = "stored-query";
+const SMALL_CEILING: usize = 5;
+const STREAMED_ROW_COUNT: usize = 40;
 
 /// A kill-aware stream paused `pause` after every row.
 fn killable_stream(query: &'static str, rows: usize, pause: Duration) -> MockStreamStep {
@@ -169,6 +171,14 @@ fn texts(server: &MockMySqlServer) -> Vec<String> {
     server.text_queries()
 }
 
+fn matching_queries<'items>(queries: &'items [String], sql: &str) -> Vec<&'items str> {
+    queries
+        .iter()
+        .filter(|query| query.as_str() == sql)
+        .map(String::as_str)
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
     let started = Instant::now();
@@ -176,25 +186,20 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
     let (server, state, conn) = open(
         script(
             vec![database_step(Some(b"shop"))],
-            vec![killable_stream(sql, 40, Duration::from_millis(2))],
+            vec![killable_stream(
+                sql,
+                STREAMED_ROW_COUNT,
+                Duration::from_millis(2),
+            )],
         ),
-        5,
+        SMALL_CEILING,
     )
     .await;
-    let run = execute_query_impl(
-        &state,
-        &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
-            connection_id: conn.to_string(),
-            tab_id: EDITOR_TAB.to_string(),
-            sql: sql.to_string(),
-            row_limit: Some(500),
-            view_spec: None,
-        },
-    )
-    .await
-    .expect("truncated run");
+    let run = execute_query_impl(&state, &editor_query(&conn, sql))
+        .await
+        .expect("truncated run");
     assert!(run.truncated);
-    assert_eq!(run.total_rows, 5);
+    assert_eq!(run.total_rows, SMALL_CEILING);
 
     let dir = tempfile::tempdir().expect("dir");
     let target = target_in(&dir);
@@ -208,7 +213,10 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
         "{:?}",
         done.error
     );
-    assert_eq!(done.rows_written, 40, "every row, past the ceiling of 5");
+    assert_eq!(
+        done.rows_written, STREAMED_ROW_COUNT as u64,
+        "every row, past the ceiling"
+    );
     assert!(done.error.is_none());
     let counts: Vec<u64> = seen.iter().map(|progress| progress.rows_written).collect();
     assert!(
@@ -216,17 +224,14 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
         "{counts:?}"
     );
     let contents = std::fs::read_to_string(&target).expect("target");
-    assert_eq!(contents.lines().count(), 41);
-    assert!(contents.starts_with("n\n0\n1\n"));
-    assert!(contents.ends_with("39\n"));
+    assert_eq!(contents, common::expected_n_csv(STREAMED_ROW_COUNT));
     assert_eq!(done.bytes_written, contents.len() as u64);
     assert!(!temp_path_for(&target).exists());
 
-    // The re-run is the stored SQL verbatim; the database matched, so no USE.
     let queries = texts(&server);
     assert_eq!(
-        queries.iter().filter(|query| *query == sql).count(),
-        2,
+        matching_queries(&queries, sql),
+        vec![sql, sql],
         "{queries:?}"
     );
     assert!(

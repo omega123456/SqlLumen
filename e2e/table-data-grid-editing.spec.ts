@@ -19,6 +19,18 @@ import {
 import { glideDropdownEditor } from './glide-grid-helpers'
 import { activePanel, monacoEditor, openQueryEditorWithResults } from './query-editor-helpers'
 
+const EDIT_MODE_OPTION_COUNT = 2
+const MAX_TYPING_OPEN_ATTEMPTS = 2
+const TYPING_EDITOR_APPEAR_TIMEOUT_MS = 1_000
+const VISIBLE_BOX_TIMEOUT_MS = 500
+const MIN_COLUMN_HEADER_WIDTH_PX = 120
+const MIN_DATETIME_INPUT_WIDTH_PX = 120
+const MIN_DATETIME_INPUT_CELL_RATIO = 0.55
+const MIN_ENUM_EDITOR_HEIGHT_PX = 21
+const ENUM_EDITOR_HEIGHT_OVERFLOW_TOLERANCE_PX = 6
+const SETTLE_ANIMATION_FRAME_COUNT = 10
+const TWO_FILTER_CONDITIONS = 2
+
 type GridTestId = 'table-data-grid' | 'result-grid'
 
 interface TableCellAddress {
@@ -140,7 +152,9 @@ async function openEditableQueryResults(page: Page, sql = 'SELECT * FROM users;'
   const editModeDropdown = activePanel(page).getByTestId('edit-mode-dropdown')
   await expect(editModeDropdown).toBeVisible({ timeout: APP_READY_MS })
   await editModeDropdown.click()
-  await expect(page.getByRole('option')).toHaveCount(2, { timeout: APP_READY_MS })
+  await expect(page.getByRole('option')).toHaveCount(EDIT_MODE_OPTION_COUNT, {
+    timeout: APP_READY_MS,
+  })
   await page.getByRole('option').nth(1).click()
   await expect(editModeDropdown).not.toHaveText('Read only', { timeout: APP_READY_MS })
   await expect(activePanel(page).getByTestId('result-grid')).toBeVisible({
@@ -211,13 +225,13 @@ async function openResultCellEditorByTyping(page: Page, target: ResultCellTyping
   const canvas = grid.locator('canvas').first()
   const editor = page.locator('input[data-variant="gridCell"]').first()
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < MAX_TYPING_OPEN_ATTEMPTS; attempt += 1) {
     await clickResultCellByColumnName(page, rowIndex, columnName)
     await canvas.focus()
     await page.keyboard.type(seed)
 
     try {
-      await expect(editor).toBeVisible({ timeout: 1_000 })
+      await expect(editor).toBeVisible({ timeout: TYPING_EDITOR_APPEAR_TIMEOUT_MS })
       await expect(editor).toBeFocused()
       return editor
     } catch {
@@ -253,7 +267,7 @@ function glideDropdownCombobox(page: Page) {
 }
 
 async function visibleBox(locator: ReturnType<Page['locator']>) {
-  const handle = await locator.elementHandle({ timeout: 500 }).catch(() => null)
+  const handle = await locator.elementHandle({ timeout: VISIBLE_BOX_TIMEOUT_MS }).catch(() => null)
   if (!handle) return null
   return handle.evaluate((element) => {
     const rect = element.getBoundingClientRect()
@@ -440,7 +454,7 @@ test('table data FK header width survives form-to-grid switching without runtime
   const beforeBox = await beforeHeader.boundingBox()
 
   expect(beforeBox).not.toBeNull()
-  expect(beforeBox.width).toBeGreaterThan(120)
+  expect(beforeBox.width).toBeGreaterThan(MIN_COLUMN_HEADER_WIDTH_PX)
 
   await page.getByTestId('view-mode-form').click()
   await expect(page.getByTestId('table-data-form-view')).toBeVisible({ timeout: APP_READY_MS })
@@ -483,8 +497,8 @@ test('table data datetime editor gives the input enough width for the full field
 
   expect(cellBox).not.toBeNull()
   expect(inputBox).not.toBeNull()
-  expect(inputBox!.width).toBeGreaterThan(120)
-  expect(inputBox!.width / cellBox.width).toBeGreaterThan(0.55)
+  expect(inputBox!.width).toBeGreaterThan(MIN_DATETIME_INPUT_WIDTH_PX)
+  expect(inputBox!.width / cellBox.width).toBeGreaterThan(MIN_DATETIME_INPUT_CELL_RATIO)
 })
 
 test('table data datetime editor applies a clicked calendar date', async ({ page }) => {
@@ -635,8 +649,10 @@ test('table data enum editor fills the cell height and gives options comfortable
 
   expect(cellBox).not.toBeNull()
   if (editorBox) {
-    expect(editorBox.height).toBeGreaterThan(21)
-    expect(editorBox.height).toBeLessThanOrEqual(cellBox.height + 6)
+    expect(editorBox.height).toBeGreaterThan(MIN_ENUM_EDITOR_HEIGHT_PX)
+    expect(editorBox.height).toBeLessThanOrEqual(
+      cellBox.height + ENUM_EDITOR_HEIGHT_OVERFLOW_TOLERANCE_PX
+    )
   }
 
   await expect(glideDropdownCombobox(page)).toBeVisible({ timeout: APP_READY_MS })
@@ -743,7 +759,9 @@ test('query result enum editor fills the overlay and opens usable dropdown optio
   const editModeDropdown = activePanel(page).getByTestId('edit-mode-dropdown')
   await expect(editModeDropdown).toBeVisible({ timeout: APP_READY_MS })
   await editModeDropdown.click()
-  await expect(page.getByRole('option')).toHaveCount(2, { timeout: APP_READY_MS })
+  await expect(page.getByRole('option')).toHaveCount(EDIT_MODE_OPTION_COUNT, {
+    timeout: APP_READY_MS,
+  })
   await page.getByRole('option').nth(1).click()
 
   const grid = page.getByTestId('result-grid')
@@ -784,7 +802,7 @@ test('query result grid keeps read-only header icon width when edit mode turns o
   const statusBox = await statusHeader.boundingBox()
 
   expect(statusBox).not.toBeNull()
-  expect(statusBox.width).toBeGreaterThan(120)
+  expect(statusBox.width).toBeGreaterThan(MIN_COLUMN_HEADER_WIDTH_PX)
 })
 
 test('query result grid supports keyboard navigation, copy, edit cancel, and tab commit', async ({
@@ -881,9 +899,9 @@ test('table data FK ellipsis on the selected cell does not open the inline edito
   await expect(page.getByTestId('fk-lookup-dialog')).toBeVisible({ timeout: APP_READY_MS })
   // The buggy overlay editor rendered a couple of frames after the dialog; let several frames
   // pass, then check once. Its trigger only exists while the overlay editor is open.
-  await page.evaluate(async () => {
-    for (let frame = 0; frame < 10; frame++) await new Promise(requestAnimationFrame)
-  })
+  await page.evaluate(async (frameCount) => {
+    for (let frame = 0; frame < frameCount; frame++) await new Promise(requestAnimationFrame)
+  }, SETTLE_ANIMATION_FRAME_COUNT)
   expect(await page.getByTestId('fk-lookup-trigger').count()).toBe(0)
 })
 
@@ -994,7 +1012,7 @@ test('filter dialog — open, add conditions, apply, verify badge, and clear', a
   await page.getByTestId('filter-add-button').click()
 
   // Should now have 2 condition rows
-  await expect(page.getByTestId('filter-row')).toHaveCount(2)
+  await expect(page.getByTestId('filter-row')).toHaveCount(TWO_FILTER_CONDITIONS)
 
   // Apply again
   await page.getByTestId('filter-apply-button').click()

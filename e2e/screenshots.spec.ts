@@ -45,6 +45,22 @@ import { CONNECTIONS_BOARD_SCREENSHOT } from '../src/tests/playwright-fixtures/c
 
 const themes = ['light', 'dark'] as const
 const FIXED_SCREENSHOT_DATE_ISO = '2026-06-08T12:00:00.000Z'
+const MAX_THEME_TOGGLE_ATTEMPTS = 6
+const FAST_POLL_INTERVAL_MS = 16
+const MEDIUM_POLL_INTERVAL_MS = 32
+const SLOW_POLL_INTERVAL_MS = 50
+const BOTTOM_PANEL_POLL_INTERVALS_MS = [
+  FAST_POLL_INTERVAL_MS,
+  MEDIUM_POLL_INTERVAL_MS,
+  SLOW_POLL_INTERVAL_MS,
+]
+const FIXED_PROCESSLIST_REFRESH_YEAR = 2025
+const FIXED_PROCESSLIST_REFRESH_MONTH_INDEX = 0
+const FIXED_PROCESSLIST_REFRESH_DAY = 1
+const FIXED_PROCESSLIST_REFRESH_HOUR = 12
+const FIXED_PROCESSLIST_REFRESH_MINUTE = 34
+const FIXED_PROCESSLIST_REFRESH_SECOND = 56
+const COMBINED_BOTTOM_PANEL_MIN_GRID_HEIGHT_PX = 80
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((fixedDateIso: string) => {
@@ -61,7 +77,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 async function ensureTheme(page: Page, theme: 'light' | 'dark') {
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < MAX_THEME_TOGGLE_ATTEMPTS; attempt++) {
     if ((await currentTheme(page)) === theme) {
       return
     }
@@ -185,7 +201,7 @@ async function openSchemaInfoWithWorkspaceTabStrip(page: Page) {
   await connectToSample(page)
   await openWorkspaceTab(page, {
     type: 'table-data',
-    label: 'ecommerce_db.orders',
+    label: `${SAMPLE_DATABASE}.orders`,
     connectionId: SAMPLE_SESSION_ID,
     databaseName: SAMPLE_DATABASE,
     objectName: 'orders',
@@ -336,15 +352,16 @@ async function openCopyToHostDialog(
 
   const objectBrowser = page.getByTestId('object-browser')
   const objectTree = objectBrowser.getByRole('tree')
-  await expect(objectTree.getByText('ecommerce_db')).toBeVisible()
-  await objectTree.getByText('ecommerce_db').click()
+  await expect(objectTree.getByText(SAMPLE_DATABASE)).toBeVisible()
+  await objectTree.getByText(SAMPLE_DATABASE).click()
 
   if (source === 'table') {
     await objectBrowser.getByText('Tables').click()
     await expect(objectBrowser.getByText('users')).toBeVisible()
     await objectBrowser.getByText('users').click({ button: 'right' })
-  } else {
-    await objectTree.getByText('ecommerce_db').click({ button: 'right' })
+  }
+  if (source === 'database') {
+    await objectTree.getByText(SAMPLE_DATABASE).click({ button: 'right' })
   }
 
   await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
@@ -457,7 +474,7 @@ async function openScopedTableDataBottomPanel(page: Page) {
         const isLoaded = Boolean(tableTabState && !tableTabState.page.isLoading)
         return Boolean(isLoaded && tableTabState.meta.columns.length > 0)
       },
-      { timeout: APP_READY_MS, intervals: [16, 32, 50] }
+      { timeout: APP_READY_MS, intervals: BOTTOM_PANEL_POLL_INTERVALS_MS }
     )
     .toBe(true)
 
@@ -623,7 +640,25 @@ async function openProcessListTab(page: Page) {
   await activePinnedTab(page, 'processlist').click()
   await waitForGlideGrid(page, 'processlist-grid-view')
 
-  const fixedTimestamp = await page.evaluate(() => new Date(2025, 0, 1, 12, 34, 56).getTime())
+  const fixedTimestamp = await page.evaluate(
+    (parts) =>
+      new Date(
+        parts.year,
+        parts.monthIndex,
+        parts.day,
+        parts.hour,
+        parts.minute,
+        parts.second
+      ).getTime(),
+    {
+      year: FIXED_PROCESSLIST_REFRESH_YEAR,
+      monthIndex: FIXED_PROCESSLIST_REFRESH_MONTH_INDEX,
+      day: FIXED_PROCESSLIST_REFRESH_DAY,
+      hour: FIXED_PROCESSLIST_REFRESH_HOUR,
+      minute: FIXED_PROCESSLIST_REFRESH_MINUTE,
+      second: FIXED_PROCESSLIST_REFRESH_SECOND,
+    }
+  )
   await mergeWindowStoreState(page, {
     storeName: '__processListStore__',
     mergeRecords: {
@@ -899,7 +934,7 @@ for (const theme of themes) {
       await page
         .getByTestId('object-browser')
         .getByRole('tree')
-        .getByText('ecommerce_db')
+        .getByText(SAMPLE_DATABASE)
         .first()
         .click()
       await expect(page.getByTestId('object-browser').getByText('Tables')).toBeVisible()
@@ -923,7 +958,7 @@ for (const theme of themes) {
       const dbNode = page
         .getByTestId('object-browser')
         .getByRole('tree')
-        .getByText('ecommerce_db')
+        .getByText(SAMPLE_DATABASE)
         .first()
       await dbNode.click({ button: 'right' })
       await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
@@ -944,7 +979,7 @@ for (const theme of themes) {
       const dbNode = page
         .getByTestId('object-browser')
         .getByRole('tree')
-        .getByText('ecommerce_db')
+        .getByText(SAMPLE_DATABASE)
         .first()
       await dbNode.click({ button: 'right' })
       await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
@@ -1074,15 +1109,14 @@ for (const theme of themes) {
       await connectToSample(page)
       // Wait for the object browser to be fully loaded
       await expect(
-        page.getByTestId('object-browser').getByRole('tree').getByText('ecommerce_db')
+        page.getByTestId('object-browser').getByRole('tree').getByText(SAMPLE_DATABASE)
       ).toBeVisible({
         timeout: APP_READY_MS,
       })
-      // Right-click on the ecommerce_db database node to open context menu
       await page
         .getByTestId('object-browser')
         .getByRole('tree')
-        .getByText('ecommerce_db')
+        .getByText(SAMPLE_DATABASE)
         .click({ button: 'right' })
       await expect(page.getByTestId('object-browser-context-menu')).toBeVisible({
         timeout: APP_READY_MS,
@@ -1419,7 +1453,11 @@ for (const theme of themes) {
       // The workspace stack rail + member tab row, the BottomPanelTabs strip, and the ResultToolbar
       // together consume most of the vertical space, leaving ~88px for the grid at the 720px
       // viewport — below the default 120px minimum. Assert it is still meaningfully expanded.
-      await expectGridRegionToBeExpanded(page, 'result-grid', 80)
+      await expectGridRegionToBeExpanded(
+        page,
+        'result-grid',
+        COMBINED_BOTTOM_PANEL_MIN_GRID_HEIGHT_PX
+      )
 
       await resetChromeScrollPositions(page)
       await expect(page.getByTestId('query-editor-tab')).toHaveScreenshot(

@@ -17,6 +17,22 @@ import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { makeFakeMonacoModel } from '../../helpers/monaco-fakes'
 import { overrideQueryResultCommands } from '../../helpers/query-store-fixtures'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+
+const AI_ENABLED_SETTING_KEY = 'ai.enabled'
+const SELECT_ONE_SQL = 'SELECT 1'
+const WHITESPACE_SQL = '   '
+const SECOND_LINE_OFFSET = 2
+const SECOND_LINE_NUMBER = 2
+const THIRD_LINE_OFFSET = 4
+const THIRD_LINE_NUMBER = 3
+const THIRD_LINE_START_OFFSET = 6
+const MULTILINE_STATEMENT_END_OFFSET = 20
+const MULTILINE_END_LINE = 2
+const MULTILINE_END_COLUMN = 11
+const FIRST_STATEMENT_LINE = 1
+const SECOND_STATEMENT_LINE = 3
+const THIRD_STATEMENT_LINE = 5
 
 function makeMockModel(content: string): editor.ITextModel {
   return makeFakeMonacoModel(content) as unknown as editor.ITextModel
@@ -48,177 +64,166 @@ describe('offsetToLineNumber', () => {
   it('counts newlines', () => {
     const text = 'a\nb\nc'
     expect(offsetToLineNumber(text, 0)).toBe(1)
-    expect(offsetToLineNumber(text, 2)).toBe(2) // after first \n
-    expect(offsetToLineNumber(text, 4)).toBe(3) // after second \n
+    expect(offsetToLineNumber(text, SECOND_LINE_OFFSET)).toBe(SECOND_LINE_NUMBER)
+    expect(offsetToLineNumber(text, THIRD_LINE_OFFSET)).toBe(THIRD_LINE_NUMBER)
   })
 })
-
-// ---------------------------------------------------------------------------
-// offsetToColumn
-// ---------------------------------------------------------------------------
 
 describe('offsetToColumn', () => {
   it('handles multiple lines', () => {
     const text = 'ab\ncd\nef'
-    expect(offsetToColumn(text, 6)).toBe(1) // 'e' after second \n
+    expect(offsetToColumn(text, THIRD_LINE_START_OFFSET)).toBe(1)
   })
 })
 
-// ---------------------------------------------------------------------------
-// handleRunStatement
-// ---------------------------------------------------------------------------
-
 describe('handleRunStatement', () => {
   it('does nothing when tab status is ai-reviewing', () => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
-    useQueryStore.getState().setTabStatus('tab-1', 'ai-reviewing')
+    useQueryStore.getState().setContent(TEST_TAB_ID, SELECT_ONE_SQL)
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'ai-reviewing')
     handleRunStatement({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
-      statement: { sql: 'SELECT 1', start: 0, end: 8 },
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
+      statement: { sql: SELECT_ONE_SQL, start: 0, end: SELECT_ONE_SQL.length },
     })
-    expect(useQueryStore.getState().tabs['tab-1']?.tabStatus).toBe('ai-reviewing')
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.tabStatus).toBe('ai-reviewing')
   })
 
   it('does nothing when sql is whitespace-only', () => {
     handleRunStatement({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
-      statement: { sql: '   ', start: 0, end: 3 },
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
+      statement: { sql: WHITESPACE_SQL, start: 0, end: WHITESPACE_SQL.length },
     })
-    // No tab state should have been created
-    expect(useQueryStore.getState().tabs['tab-1']).toBeUndefined()
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]).toBeUndefined()
   })
 
   it('executes query for valid sql', async () => {
     handleRunStatement({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
-      statement: { sql: 'SELECT 1', start: 0, end: 8 },
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
+      statement: { sql: SELECT_ONE_SQL, start: 0, end: SELECT_ONE_SQL.length },
     })
-    // Wait for async execution
     await vi.waitFor(() => {
-      const tabState = useQueryStore.getState().tabs['tab-1']
+      const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(tabState?.tabStatus).toBe('success')
     })
   })
 })
 
-// ---------------------------------------------------------------------------
-// handleAskAi
-// ---------------------------------------------------------------------------
-
 describe('handleAskAi', () => {
   it('opens the AI panel if not already open', () => {
     useAiStore.setState({
       tabs: {
-        'tab-1': makeAiTabState(),
+        [TEST_TAB_ID]: makeAiTabState(),
       },
     })
 
     handleAskAi({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
-      statement: { sql: 'SELECT 1', start: 0, end: 8 },
-      fullText: 'SELECT 1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
+      statement: { sql: SELECT_ONE_SQL, start: 0, end: SELECT_ONE_SQL.length },
+      fullText: SELECT_ONE_SQL,
     })
 
-    expect(useAiStore.getState().tabs['tab-1']?.isPanelOpen).toBe(true)
+    expect(useAiStore.getState().tabs[TEST_TAB_ID]?.isPanelOpen).toBe(true)
   })
 
   it('computes range correctly for multi-line statement with delimiter', () => {
     const text = 'SELECT *\nFROM users;'
-    // stmt.sql is trimmed without semicolon; start=0, end=20 (past the ';')
-    const stmt = { sql: 'SELECT *\nFROM users', start: 0, end: 20 }
+    const statement = { sql: 'SELECT *\nFROM users', start: 0, end: MULTILINE_STATEMENT_END_OFFSET }
 
-    handleAskAi({ connectionId: 'conn-1', tabId: 'tab-1', statement: stmt, fullText: text })
+    handleAskAi({
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
+      statement: statement,
+      fullText: text,
+    })
 
-    const ctx = useAiStore.getState().tabs['tab-1']?.attachedContext
-    expect(ctx).not.toBeNull()
-    // "SELECT *\nFROM users" = 19 chars. Line 2 = "FROM users" (10 chars)
-    expect(ctx?.range).toEqual({
+    const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
+    expect(attachedContext).not.toBeNull()
+    expect(attachedContext?.range).toEqual({
       startLineNumber: 1,
       startColumn: 1,
-      endLineNumber: 2,
-      endColumn: 11, // column after 's' in "users"
+      endLineNumber: MULTILINE_END_LINE,
+      endColumn: MULTILINE_END_COLUMN,
     })
   })
 })
-
-// ---------------------------------------------------------------------------
-// provideCodeLenses
-// ---------------------------------------------------------------------------
 
 describe('provideCodeLenses', () => {
   it('does not re-open panel if already open', () => {
     useAiStore.setState({
       tabs: {
-        'tab-1': makeAiTabState({ isPanelOpen: true }),
+        [TEST_TAB_ID]: makeAiTabState({ isPanelOpen: true }),
       },
     })
 
-    const spy = vi.spyOn(useAiStore.getState(), 'openPanel')
+    const openPanelSpy = vi.spyOn(useAiStore.getState(), 'openPanel')
     handleAskAi({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
-      statement: { sql: 'SELECT 1', start: 0, end: 8 },
-      fullText: 'SELECT 1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
+      statement: { sql: SELECT_ONE_SQL, start: 0, end: SELECT_ONE_SQL.length },
+      fullText: SELECT_ONE_SQL,
     })
-    expect(spy).not.toHaveBeenCalled()
-    spy.mockRestore()
+    expect(openPanelSpy).not.toHaveBeenCalled()
+    openPanelSpy.mockRestore()
   })
 
   it('returns empty lenses when tabType is not query-editor', () => {
     vi.mocked(CompletionServiceModule.getModelContext).mockReturnValue({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       tabType: 'object-editor',
     })
 
     const result = provideCodeLenses(
-      makeMockModel('SELECT 1'),
+      makeMockModel(SELECT_ONE_SQL),
       null as unknown as CancellationToken
     )
-    expect(result.lenses).toHaveLength(0)
+    expect(result.lenses).toEqual([])
   })
 
   it('returns empty lenses when text is empty', () => {
     vi.mocked(CompletionServiceModule.getModelContext).mockReturnValue({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       tabType: 'query-editor',
     })
 
-    const result = provideCodeLenses(makeMockModel('   '), null as unknown as CancellationToken)
-    expect(result.lenses).toHaveLength(0)
+    const result = provideCodeLenses(
+      makeMockModel(WHITESPACE_SQL),
+      null as unknown as CancellationToken
+    )
+    expect(result.lenses).toEqual([])
   })
 
   it('returns Run lens for a single statement when AI is disabled', () => {
     vi.mocked(CompletionServiceModule.getModelContext).mockReturnValue({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       tabType: 'query-editor',
     })
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
     })
 
     const result = provideCodeLenses(
-      makeMockModel('SELECT 1'),
+      makeMockModel(SELECT_ONE_SQL),
       null as unknown as CancellationToken
     )
-    expect(result.lenses.length).toBeGreaterThanOrEqual(1)
-    expect(result.lenses[0].command?.title).toContain('Run')
+    expect(result.lenses.map((lens) => lens.command?.title)).toEqual([
+      expect.stringContaining('Run'),
+    ])
   })
 
   it('puts one Run lens on the first code line of each statement after a trailing comment', () => {
     vi.mocked(CompletionServiceModule.getModelContext).mockReturnValue({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       tabType: 'query-editor',
     })
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'false' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
     })
     const text = 'SELECT 1; # first\n\nSELECT 2; -- second\n\nSELECT 3; /* end */'
     vi.mocked(monaco.Range).mockClear()
@@ -226,56 +231,55 @@ describe('provideCodeLenses', () => {
     const result = provideCodeLenses(makeMockModel(text), null as unknown as CancellationToken)
 
     const lensLines = vi.mocked(monaco.Range).mock.calls.map(([startLineNumber]) => startLineNumber)
-    expect(result.lenses).toHaveLength(3)
-    expect(lensLines).toEqual([1, 3, 5])
+    expect(result.lenses.map((lens) => lens.command?.title)).toEqual([
+      expect.stringContaining('Run'),
+      expect.stringContaining('Run'),
+      expect.stringContaining('Run'),
+    ])
+    expect(lensLines).toEqual([FIRST_STATEMENT_LINE, SECOND_STATEMENT_LINE, THIRD_STATEMENT_LINE])
   })
 
   it('returns Run and Ask AI lenses when AI is enabled', () => {
     vi.mocked(CompletionServiceModule.getModelContext).mockReturnValue({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       tabType: 'query-editor',
     })
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
+      settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
     })
 
     const result = provideCodeLenses(
-      makeMockModel('SELECT 1'),
+      makeMockModel(SELECT_ONE_SQL),
       null as unknown as CancellationToken
     )
-    expect(result.lenses.length).toBe(2)
-    expect(result.lenses[0].command?.title).toContain('Run')
-    expect(result.lenses[1].command?.title).toContain('Ask AI')
+    expect(result.lenses.map((lens) => lens.command?.title)).toEqual([
+      expect.stringContaining('Run'),
+      expect.stringContaining('Ask AI'),
+    ])
   })
 
   it('lenses have a dispose function', () => {
     vi.mocked(CompletionServiceModule.getModelContext).mockReturnValue({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       tabType: 'query-editor',
     })
 
     const result = provideCodeLenses(
-      makeMockModel('SELECT 1'),
+      makeMockModel(SELECT_ONE_SQL),
       null as unknown as CancellationToken
     )
     expect(typeof result.dispose).toBe('function')
-    // Should not throw
     result.dispose?.()
   })
 })
 
-// ---------------------------------------------------------------------------
-// Global command registration (registerCommand)
-// ---------------------------------------------------------------------------
-
 describe('global command registration', () => {
   it('registers Run and Ask AI commands via monaco.editor.registerCommand', async () => {
-    const monaco = await import('monaco-editor')
-    const registerCommand = vi.mocked(monaco.editor.registerCommand)
+    const monacoModule = await import('monaco-editor')
+    const registerCommand = vi.mocked(monacoModule.editor.registerCommand)
 
-    // The module side-effect should have called registerCommand for both commands
     expect(registerCommand).toHaveBeenCalledWith('sqllumen.codelens.run', expect.any(Function))
     expect(registerCommand).toHaveBeenCalledWith('sqllumen.codelens.askAi', expect.any(Function))
   })
@@ -283,23 +287,30 @@ describe('global command registration', () => {
 
 describe('ai.enabled subscription', () => {
   it('fires the CodeLens change event only when ai.enabled flips', () => {
-    const initial = useSettingsStore.getState().getSetting('ai.enabled') === 'true'
-    vi.mocked(onDidChangeEmitter.fire).mockClear()
+    const initial = useSettingsStore.getState().getSetting(AI_ENABLED_SETTING_KEY) === 'true'
+    const fireSpy = vi.mocked(onDidChangeEmitter.fire)
+    const expectedProvider = expect.objectContaining({ provideCodeLenses: provideCodeLenses })
+    fireSpy.mockClear()
 
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': String(!initial) },
+      settings: {
+        ...useSettingsStore.getState().settings,
+        [AI_ENABLED_SETTING_KEY]: String(!initial),
+      },
     })
-    expect(onDidChangeEmitter.fire).toHaveBeenCalledTimes(1)
+    expect(fireSpy.mock.calls).toEqual([[expectedProvider]])
 
-    // Unrelated settings changes do not refresh lenses
     useSettingsStore.setState({
       settings: { ...useSettingsStore.getState().settings, 'editor.fontSize': '15' },
     })
-    expect(onDidChangeEmitter.fire).toHaveBeenCalledTimes(1)
+    expect(fireSpy.mock.calls).toEqual([[expectedProvider]])
 
     useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': String(initial) },
+      settings: {
+        ...useSettingsStore.getState().settings,
+        [AI_ENABLED_SETTING_KEY]: String(initial),
+      },
     })
-    expect(onDidChangeEmitter.fire).toHaveBeenCalledTimes(2)
+    expect(fireSpy.mock.calls).toEqual([[expectedProvider], [expectedProvider]])
   })
 })

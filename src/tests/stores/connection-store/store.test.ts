@@ -24,6 +24,7 @@ import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
 import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 import { tauriTestWindow } from '../../helpers/tauri-window-test-utils'
 import { tableEditTargetOf } from '../../../stores/table-data-store/table-data-edit-target'
+import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
 
 function makeActiveConnection(
   sessionId: string,
@@ -36,11 +37,11 @@ function makeActiveConnection(
       id: profileId,
       name: name,
       host: 'localhost',
-      defaultDatabase: 'testdb',
+      defaultDatabase: TEST_DATABASE,
       color: null,
       keepaliveIntervalSecs: 60,
     }),
-    sessionDatabase: 'testdb',
+    sessionDatabase: TEST_DATABASE,
     serverVersion: '8.0.0',
   })
 }
@@ -336,7 +337,7 @@ describe('useConnectionStore — Process List integration', () => {
             port: 3306,
             username: 'root',
             hasPassword: true,
-            defaultDatabase: 'testdb',
+            defaultDatabase: TEST_DATABASE,
             sslMode: 'disabled',
             lastConnectedAt: null,
             sslCaPath: null,
@@ -351,7 +352,7 @@ describe('useConnectionStore — Process List integration', () => {
             createdAt: '2024-01-01T00:00:00Z',
             updatedAt: '2024-01-01T00:00:00Z',
           },
-          sessionDatabase: 'testdb',
+          sessionDatabase: TEST_DATABASE,
           status: 'connected',
           serverVersion: '8.0.0',
         },
@@ -403,7 +404,7 @@ describe('useConnectionStore — openConnection creates default workspace tabs',
           port: 3306,
           username: 'root',
           hasPassword: true,
-          defaultDatabase: 'testdb',
+          defaultDatabase: TEST_DATABASE,
           sslMode: 'disabled',
           lastConnectedAt: null,
           sslCaPath: null,
@@ -457,7 +458,7 @@ describe('useConnectionStore — explicit active connection order lifecycle', ()
             port: 3306,
             username: 'root',
             hasPassword: true,
-            defaultDatabase: 'testdb',
+            defaultDatabase: TEST_DATABASE,
             sslMode: 'disabled',
             lastConnectedAt: null,
             sslCaPath: null,
@@ -472,7 +473,7 @@ describe('useConnectionStore — explicit active connection order lifecycle', ()
             createdAt: '2024-01-01T00:00:00Z',
             updatedAt: '2024-01-01T00:00:00Z',
           },
-          sessionDatabase: 'testdb',
+          sessionDatabase: TEST_DATABASE,
           status: 'connected',
           serverVersion: '8.0.0',
         },
@@ -485,7 +486,7 @@ describe('useConnectionStore — explicit active connection order lifecycle', ()
             port: 3306,
             username: 'root',
             hasPassword: true,
-            defaultDatabase: 'testdb',
+            defaultDatabase: TEST_DATABASE,
             sslMode: 'disabled',
             lastConnectedAt: null,
             sslCaPath: null,
@@ -500,7 +501,7 @@ describe('useConnectionStore — explicit active connection order lifecycle', ()
             createdAt: '2024-01-01T00:00:00Z',
             updatedAt: '2024-01-01T00:00:00Z',
           },
-          sessionDatabase: 'testdb',
+          sessionDatabase: TEST_DATABASE,
           status: 'connected',
           serverVersion: '8.0.0',
         },
@@ -527,7 +528,7 @@ describe('useConnectionStore — explicit active connection order lifecycle', ()
             port: 3306,
             username: 'root',
             hasPassword: true,
-            defaultDatabase: 'testdb',
+            defaultDatabase: TEST_DATABASE,
             sslMode: 'disabled',
             lastConnectedAt: null,
             sslCaPath: null,
@@ -542,7 +543,7 @@ describe('useConnectionStore — explicit active connection order lifecycle', ()
             createdAt: '2024-01-01T00:00:00Z',
             updatedAt: '2024-01-01T00:00:00Z',
           },
-          sessionDatabase: 'testdb',
+          sessionDatabase: TEST_DATABASE,
           status: 'connected',
           serverVersion: '8.0.0',
         },
@@ -555,7 +556,7 @@ describe('useConnectionStore — explicit active connection order lifecycle', ()
             port: 3306,
             username: 'root',
             hasPassword: true,
-            defaultDatabase: 'testdb',
+            defaultDatabase: TEST_DATABASE,
             sslMode: 'disabled',
             lastConnectedAt: null,
             sslCaPath: null,
@@ -570,7 +571,7 @@ describe('useConnectionStore — explicit active connection order lifecycle', ()
             createdAt: '2024-01-01T00:00:00Z',
             updatedAt: '2024-01-01T00:00:00Z',
           },
-          sessionDatabase: 'testdb',
+          sessionDatabase: TEST_DATABASE,
           status: 'connected',
           serverVersion: '8.0.0',
         },
@@ -632,8 +633,10 @@ describe('useConnectionStore — closeAllConnections', () => {
     const allClosed = await useConnectionStore.getState().closeAllConnections({ force: true })
 
     expect(allClosed).toBe(false)
-    expect(closeConnectionSpy).toHaveBeenNthCalledWith(1, 'session-1', { force: true })
-    expect(closeConnectionSpy).toHaveBeenNthCalledWith(2, 'session-2', { force: true })
+    expect(closeConnectionSpy.mock.calls).toEqual([
+      ['session-1', { force: true }],
+      ['session-2', { force: true }],
+    ])
   })
 })
 
@@ -722,7 +725,7 @@ describe('useConnectionStore — connectionsWithUnsavedEdits', () => {
       type: 'table-data',
       label: 'users',
       connectionId: 'session-1',
-      databaseName: 'testdb',
+      databaseName: TEST_DATABASE,
       objectName: 'users',
       objectType: 'table',
     })
@@ -765,7 +768,7 @@ describe('useConnectionStore — connectionsWithUnsavedEdits', () => {
             type: 'object-editor',
             label: 'my_view',
             connectionId: 'session-1',
-            databaseName: 'testdb',
+            databaseName: TEST_DATABASE,
             objectName: 'my_view',
             objectType: 'view',
             mode: 'alter',
@@ -777,7 +780,7 @@ describe('useConnectionStore — connectionsWithUnsavedEdits', () => {
       tabs: {
         'oe-tab-1': {
           connectionId: 'session-1',
-          database: 'testdb',
+          database: TEST_DATABASE,
           objectName: 'my_view',
           objectType: 'view',
           mode: 'alter',
@@ -808,7 +811,7 @@ describe('connection store sessions', () => {
   // --- Test fixtures ---
 
   const mockSavedConnection: SavedConnection = makeSavedConnection({
-    id: 'conn-1',
+    id: TEST_CONNECTION_ID,
     name: 'Test DB',
     host: 'localhost',
     defaultDatabase: 'mydb',
@@ -904,7 +907,7 @@ describe('connection store sessions', () => {
         lastConnectedAt: null,
       }))
 
-      await useConnectionStore.getState().openConnection('conn-1')
+      await useConnectionStore.getState().openConnection(TEST_CONNECTION_ID)
 
       const state = useConnectionStore.getState()
       expect(state.activeConnections['sess-1']).toEqual({
@@ -927,13 +930,13 @@ describe('connection store sessions', () => {
         return { sessionId: `sess-${sessionCounter}`, serverVersion: '8.0.35' }
       })
 
-      await useConnectionStore.getState().openConnection('conn-1')
-      await useConnectionStore.getState().openConnection('conn-1')
+      await useConnectionStore.getState().openConnection(TEST_CONNECTION_ID)
+      await useConnectionStore.getState().openConnection(TEST_CONNECTION_ID)
 
       const state = useConnectionStore.getState()
       expect(Object.keys(state.activeConnections).sort()).toEqual(['sess-1', 'sess-2'])
-      expect(state.activeConnections['sess-1'].profile.id).toBe('conn-1')
-      expect(state.activeConnections['sess-2'].profile.id).toBe('conn-1')
+      expect(state.activeConnections['sess-1'].profile.id).toBe(TEST_CONNECTION_ID)
+      expect(state.activeConnections['sess-2'].profile.id).toBe(TEST_CONNECTION_ID)
       expect(state.activeTabId).toBe('sess-2')
       expect(state.activeConnectionOrder).toEqual(['sess-1', 'sess-2'])
     })
@@ -956,9 +959,9 @@ describe('connection store sessions', () => {
         throw new Error('Connection refused')
       })
 
-      await expect(useConnectionStore.getState().openConnection('conn-1')).rejects.toThrow(
-        'Connection refused'
-      )
+      await expect(
+        useConnectionStore.getState().openConnection(TEST_CONNECTION_ID)
+      ).rejects.toThrow('Connection refused')
 
       const state = useConnectionStore.getState()
       expect(state.error).toBe('Connection refused')
@@ -1106,7 +1109,7 @@ describe('connection store sessions', () => {
       useConnectionStore.setState({ savedConnections: [mockSavedConnection] })
       ipc.override('open_connection', () => ({ sessionId: 'sess-1', serverVersion: '8.0.35' }))
 
-      await useConnectionStore.getState().openConnection('conn-1')
+      await useConnectionStore.getState().openConnection(TEST_CONNECTION_ID)
 
       expect(useWorkspaceStore.getState().visibleConnectionSessionId).toBe('sess-1')
     })
@@ -1119,8 +1122,8 @@ describe('connection store sessions', () => {
         return { sessionId: `sess-${sessionCounter}`, serverVersion: '8.0.35' }
       })
 
-      await useConnectionStore.getState().openConnection('conn-1')
-      await useConnectionStore.getState().openConnection('conn-1')
+      await useConnectionStore.getState().openConnection(TEST_CONNECTION_ID)
+      await useConnectionStore.getState().openConnection(TEST_CONNECTION_ID)
 
       expect(useWorkspaceStore.getState().visibleConnectionSessionId).toBe('sess-2')
     })
@@ -1480,7 +1483,7 @@ describe('connection store sessions', () => {
         mockSavedConnection.defaultDatabase
       )
       expect(state.activeConnections['sess-2'].sessionDatabase).toBeUndefined()
-      expect(selectDatabaseSpy).toHaveBeenCalledTimes(1)
+      expect(selectDatabaseSpy.mock.calls).toEqual([[]])
     })
 
     it('reverts the session database when select_database IPC fails', async () => {
@@ -1551,7 +1554,7 @@ describe('connection store sessions', () => {
                 tableName: 'testdb.users',
                 tables: {
                   'testdb.users': {
-                    database: 'testdb',
+                    database: TEST_DATABASE,
                     table: 'users',
                     columns: [],
                     primaryKey: null, // No PK → save will fail
@@ -1613,7 +1616,7 @@ describe('connection store sessions', () => {
               type: 'table-data' as const,
               label: 'users',
               connectionId: 'sess-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               objectName: 'users',
               objectType: 'table' as const,
             },
@@ -1624,7 +1627,12 @@ describe('connection store sessions', () => {
       ipc.override('update_table_row', () => {
         throw new Error('Lost connection to MySQL server')
       })
-      const table = { connectionId: 'sess-1', database: 'testdb', table: 'users', isView: false }
+      const table = {
+        connectionId: 'sess-1',
+        database: TEST_DATABASE,
+        table: 'users',
+        isView: false,
+      }
       const meta = {
         columns: [
           makeTableColumnMeta({ name: 'id', dataType: 'INT', isPrimaryKey: true }),
@@ -1703,7 +1711,7 @@ describe('connection store sessions', () => {
                 tableName: 'testdb.users',
                 tables: {
                   'testdb.users': {
-                    database: 'testdb',
+                    database: TEST_DATABASE,
                     table: 'users',
                     columns: [],
                     primaryKey: {

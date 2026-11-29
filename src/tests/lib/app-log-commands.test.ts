@@ -83,6 +83,6 @@ describe('logBootstrapFailure', () => {
     logBootstrapFailure(bootstrapError)
 
     expect(consoleSpy).toHaveBeenCalledWith('[bootstrap]', bootstrapError)
-    expect(ipc.payloads('log_frontend')).toHaveLength(0)
+    expect(ipc.payloads('log_frontend')).toEqual([])
   })
 })

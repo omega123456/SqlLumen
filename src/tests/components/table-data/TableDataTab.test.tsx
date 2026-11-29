@@ -10,40 +10,17 @@ import {
   tablePageResponse,
   type TablePageFixture,
 } from '../../helpers/table-data-test-utils'
-import { makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 import { resetConnectionStore } from '../../helpers/connection-test-utils'
 import { TableDataTab } from '../../../components/table-data/TableDataTab'
 import type { TableDataTab as TableDataTabType } from '../../../types/schema'
 import { tableTab } from '../../helpers/workspace-tab-fixtures'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
+import { FAILED_WINDOW_RANGE, KEYED_PAGE, KEYLESS_PAGE } from './TableDataTab.fixtures'
 
-const TAB_ID = 'tab-1'
+const TAB_ID = TEST_TAB_ID
 
 function makeTab(overrides: Partial<TableDataTabType> = {}): TableDataTabType {
   return tableTab(TAB_ID, { databaseName: 'mydb', ...overrides })
-}
-
-const KEYED_PAGE: TablePageFixture = {
-  columns: [
-    makeTableColumnMeta({
-      name: 'id',
-      dataType: 'bigint',
-      isPrimaryKey: true,
-      isNullable: false,
-      isAutoIncrement: true,
-    }),
-    makeTableColumnMeta({ name: 'name', dataType: 'varchar', isNullable: true }),
-  ],
-  rows: [
-    [1, 'Alice'],
-    [2, 'Bob'],
-  ],
-  primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
-}
-
-const KEYLESS_PAGE: TablePageFixture = {
-  columns: [makeTableColumnMeta({ name: 'id', dataType: 'bigint', isNullable: false })],
-  rows: [[1]],
-  primaryKey: null,
 }
 
 function servePage(page: TablePageFixture) {
@@ -72,15 +49,15 @@ async function waitForTableDataLoaded() {
 describe('TableDataTab', () => {
   it('opens the table in the store, shows the loading state, then the grid in bottom-panel mode', async () => {
     setupTestConnection()
-    const tab = makeTab({ databaseName: 'testdb', objectName: 'orders' })
+    const tab = makeTab({ databaseName: TEST_DATABASE, objectName: 'orders' })
     render(<TableDataTab tab={tab} renderMode="bottom-panel" />)
 
     expect(screen.getByTestId('table-data-tab')).toHaveAttribute('data-render-mode', 'bottom-panel')
     expect(screen.getByTestId('table-data-toolbar')).toBeInTheDocument()
     expect(screen.getByText('Loading table data...')).toBeInTheDocument()
     expect(useTableDataStore.getState().tabs[TAB_ID]?.table).toEqual({
-      connectionId: 'conn-1',
-      database: 'testdb',
+      connectionId: TEST_CONNECTION_ID,
+      database: TEST_DATABASE,
       table: 'orders',
       isView: false,
     })
@@ -127,7 +104,9 @@ describe('TableDataTab', () => {
 
     act(() => setupTestConnection(true))
     await waitFor(() => expect(editTableName()).toBeNull())
-    expect(ipc.payloads('fetch_table_page')).toHaveLength(1)
+    expect(ipc.payloads('fetch_table_page')).toEqual([
+      expect.objectContaining({ database: 'mydb', table: 'users', page: 1 }),
+    ])
   })
 
   it('shows the load error with a retry that reloads the table', async () => {
@@ -146,7 +125,10 @@ describe('TableDataTab', () => {
     await user.click(screen.getByTestId('btn-retry'))
 
     await waitForTableDataLoaded()
-    expect(ipc.calls('fetch_table_page')).toHaveLength(2)
+    expect(ipc.payloads('fetch_table_page')).toEqual([
+      expect.objectContaining({ database: 'mydb', table: 'users', page: 1 }),
+      expect.objectContaining({ database: 'mydb', table: 'users', page: 1 }),
+    ])
     expect(screen.queryByTestId('table-data-error')).not.toBeInTheDocument()
   })
 
@@ -157,7 +139,7 @@ describe('TableDataTab', () => {
     await waitForTableDataLoaded()
     expect(screen.queryByTestId('table-data-band-slot')).not.toBeInTheDocument()
 
-    act(() => updateView(tableSurfaceRef(TAB_ID), { window: { failedRange: [0, 2] } }))
+    act(() => updateView(tableSurfaceRef(TAB_ID), { window: { failedRange: FAILED_WINDOW_RANGE } }))
     expect(screen.getByTestId('result-window-error-band')).toHaveTextContent(
       "Couldn't load rows 1–2"
     )
@@ -169,7 +151,12 @@ describe('TableDataTab', () => {
     act(() => updateView(tableSurfaceRef(TAB_ID), { spec: { error: 'Unknown column' } }))
     expect(screen.getByTestId('result-view-error-band')).toHaveTextContent('Unknown column')
     await user.click(screen.getByTestId('view-error-retry'))
-    await waitFor(() => expect(ipc.calls('fetch_table_page')).toHaveLength(2))
+    await waitFor(() =>
+      expect(ipc.payloads('fetch_table_page')).toEqual([
+        expect.objectContaining({ database: 'mydb', table: 'users', page: 1 }),
+        expect.objectContaining({ database: 'mydb', table: 'users', page: 1 }),
+      ])
+    )
   })
 
   it('exports the whole filtered table with the current page scope and closes the dialog', async () => {
@@ -193,7 +180,7 @@ describe('TableDataTab', () => {
     await waitFor(() => {
       expect(ipc.payloads('export_table_data')).toContainEqual(
         expect.objectContaining({
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           database: 'mydb',
           table: 'users',
           format: 'csv',

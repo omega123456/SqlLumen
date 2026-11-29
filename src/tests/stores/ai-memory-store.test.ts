@@ -10,6 +10,29 @@ import {
 } from '../../stores/ai-memory-store'
 import { useSettingsStore } from '../../stores/settings-store'
 import { putReembedStatus } from '../../stores/ai-memory-store/ai-memory-reducers'
+import {
+  CONNECTION_COMPLETE_EMBEDDING_EVENT,
+  CONNECTION_DONE_EVENT,
+  CONNECTION_ERROR_EVENT,
+  CONNECTION_PROGRESS_EVENT,
+  CONNECTION_RESTARTED_EVENT,
+  EXPECTED_CONNECTION_PROGRESS_STATUS,
+  EXPECTED_CONNECTION_RESTARTED_STATUS,
+  EXPECTED_GLOBAL_PROGRESS_STATUS,
+  EXPECTED_GROUP_TWO_STATUS,
+  GLOBAL_PROGRESS_EVENT,
+  GLOBAL_RUNNING_STATUS,
+  GROUP_ONE_RUNNING_STATUS,
+  GROUP_TWO_PROGRESS_EVENT,
+  IDLE_REEMBED_STATUS,
+  REDUCER_RUNNING_STATUS,
+} from './ai-memory-store.fixtures'
+
+const REEMBED_COMMAND = 'reembed_all_memories'
+const REEMBED_PROGRESS_EVENT = 'ai-memory-reembed-progress'
+const EMBEDDING_MODEL_SETTING_KEY = 'ai.embeddingModel'
+const DONE_RESET_DELAY_MS = 2_000
+const PAST_DONE_RESET_DELAY_MS = 3_000
 
 describe('ai-memory-store', () => {
   beforeEach(() => {
@@ -22,28 +45,16 @@ describe('ai-memory-store', () => {
   })
 
   it('setReembedStatus sets running status keyed by owner', () => {
-    useAiMemoryStore.getState().setReembedStatus('global', {
-      status: 'running',
-      done: 3,
-      total: 10,
-    })
+    useAiMemoryStore.getState().setReembedStatus('global', GLOBAL_RUNNING_STATUS)
     const status = useAiMemoryStore.getState().reembedStatus['global']
-    expect(status).toEqual({ status: 'running', done: 3, total: 10 })
+    expect(status).toEqual(GLOBAL_RUNNING_STATUS)
   })
 
   it('setReembedStatus resets to idle', () => {
-    useAiMemoryStore.getState().setReembedStatus('group_g1', {
-      status: 'running',
-      done: 5,
-      total: 10,
-    })
-    useAiMemoryStore.getState().setReembedStatus('group_g1', {
-      status: 'idle',
-      done: 0,
-      total: 0,
-    })
+    useAiMemoryStore.getState().setReembedStatus('group_g1', GROUP_ONE_RUNNING_STATUS)
+    useAiMemoryStore.getState().setReembedStatus('group_g1', IDLE_REEMBED_STATUS)
     const status = useAiMemoryStore.getState().reembedStatus['group_g1']
-    expect(status.status).toBe('idle')
+    expect(status).toEqual(IDLE_REEMBED_STATUS)
   })
 })
 
@@ -52,7 +63,7 @@ describe('initAiMemoryStore', () => {
     vi.useFakeTimers()
     _resetAiMemoryStoreForTest()
     useAiMemoryStore.setState({ reembedStatus: {} })
-    ipc.override('reembed_all_memories', () => undefined)
+    ipc.override(REEMBED_COMMAND, () => undefined)
   })
 
   afterEach(() => {
@@ -68,102 +79,58 @@ describe('initAiMemoryStore', () => {
     initAiMemoryStore()
     initAiMemoryStore()
 
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'global',
-      phase: 'embedding',
-      done: 1,
-      total: 5,
-    })
+    await ipc.emit(REEMBED_PROGRESS_EVENT, GLOBAL_PROGRESS_EVENT)
 
     unsubscribe()
 
     expect(updates).toBe(1)
-    expect(useAiMemoryStore.getState().reembedStatus['global']).toEqual({
-      status: 'running',
-      done: 1,
-      total: 5,
-    })
+    expect(useAiMemoryStore.getState().reembedStatus['global']).toEqual(
+      EXPECTED_GLOBAL_PROGRESS_STATUS
+    )
   })
 
   it('registers event listener via listen — verifies via event delivery', async () => {
     initAiMemoryStore()
 
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'group_g2',
-      phase: 'embedding',
-      done: 3,
-      total: 7,
-    })
+    await ipc.emit(REEMBED_PROGRESS_EVENT, GROUP_TWO_PROGRESS_EVENT)
     const status = useAiMemoryStore.getState().reembedStatus['group_g2']
-    expect(status).toEqual({ status: 'running', done: 3, total: 7 })
+    expect(status).toEqual(EXPECTED_GROUP_TWO_STATUS)
   })
 
   it('handles embedding phase event', async () => {
     initAiMemoryStore()
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'conn-1',
-      phase: 'embedding',
-      done: 2,
-      total: 5,
-    })
-    const status = useAiMemoryStore.getState().reembedStatus['conn-1']
-    expect(status).toEqual({ status: 'running', done: 2, total: 5 })
+    await ipc.emit(REEMBED_PROGRESS_EVENT, CONNECTION_PROGRESS_EVENT)
+    const status = useAiMemoryStore.getState().reembedStatus[TEST_CONNECTION_ID]
+    expect(status).toEqual(EXPECTED_CONNECTION_PROGRESS_STATUS)
   })
 
   it('handles error phase event', async () => {
     initAiMemoryStore()
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'conn-1',
-      phase: 'error',
-      done: 0,
-      total: 0,
-      error: 'test error',
-    })
-    const status = useAiMemoryStore.getState().reembedStatus['conn-1']
-    expect(status).toEqual({ status: 'idle', done: 0, total: 0 })
+    await ipc.emit(REEMBED_PROGRESS_EVENT, CONNECTION_ERROR_EVENT)
+    const status = useAiMemoryStore.getState().reembedStatus[TEST_CONNECTION_ID]
+    expect(status).toEqual(IDLE_REEMBED_STATUS)
   })
 
   it('handles done phase event with delayed reset', async () => {
     initAiMemoryStore()
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'conn-1',
-      phase: 'embedding',
-      done: 5,
-      total: 5,
-    })
-    expect(useAiMemoryStore.getState().reembedStatus['conn-1']?.status).toBe('running')
+    await ipc.emit(REEMBED_PROGRESS_EVENT, CONNECTION_COMPLETE_EMBEDDING_EVENT)
+    expect(useAiMemoryStore.getState().reembedStatus[TEST_CONNECTION_ID]?.status).toBe('running')
 
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'conn-1',
-      phase: 'done',
-      done: 5,
-      total: 5,
-    })
-    // Still running — timer hasn't fired
-    expect(useAiMemoryStore.getState().reembedStatus['conn-1']?.status).toBe('running')
+    await ipc.emit(REEMBED_PROGRESS_EVENT, CONNECTION_DONE_EVENT)
+    expect(useAiMemoryStore.getState().reembedStatus[TEST_CONNECTION_ID]?.status).toBe('running')
 
-    vi.advanceTimersByTime(2000)
-    const status = useAiMemoryStore.getState().reembedStatus['conn-1']
-    expect(status).toEqual({ status: 'idle', done: 0, total: 0 })
+    vi.advanceTimersByTime(DONE_RESET_DELAY_MS)
+    const status = useAiMemoryStore.getState().reembedStatus[TEST_CONNECTION_ID]
+    expect(status).toEqual(IDLE_REEMBED_STATUS)
   })
 
   it('cancelResetTimer clears previous done timer on new event', async () => {
     initAiMemoryStore()
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'conn-1',
-      phase: 'done',
-      done: 5,
-      total: 5,
-    })
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: 'conn-1',
-      phase: 'embedding',
-      done: 1,
-      total: 10,
-    })
-    vi.advanceTimersByTime(3000)
-    const status = useAiMemoryStore.getState().reembedStatus['conn-1']
-    expect(status).toEqual({ status: 'running', done: 1, total: 10 })
+    await ipc.emit(REEMBED_PROGRESS_EVENT, CONNECTION_DONE_EVENT)
+    await ipc.emit(REEMBED_PROGRESS_EVENT, CONNECTION_RESTARTED_EVENT)
+    vi.advanceTimersByTime(PAST_DONE_RESET_DELAY_MS)
+    const status = useAiMemoryStore.getState().reembedStatus[TEST_CONNECTION_ID]
+    expect(status).toEqual(EXPECTED_CONNECTION_RESTARTED_STATUS)
   })
 
   it('skips listen when hasTauriApis is false — event does not update state', async () => {
@@ -171,12 +138,7 @@ describe('initAiMemoryStore', () => {
       initAiMemoryStore()
     })
 
-    await ipc.emit('ai-memory-reembed-progress', {
-      ownerKey: TEST_CONNECTION_ID,
-      phase: 'embedding',
-      done: 2,
-      total: 5,
-    })
+    await ipc.emit(REEMBED_PROGRESS_EVENT, CONNECTION_PROGRESS_EVENT)
     expect(useAiMemoryStore.getState().reembedStatus[TEST_CONNECTION_ID]).toBeUndefined()
   })
 
@@ -184,17 +146,17 @@ describe('initAiMemoryStore', () => {
     vi.useRealTimers()
 
     useSettingsStore.setState({
-      settings: settingsWith({ 'ai.embeddingModel': 'model-a' }),
+      settings: settingsWith({ [EMBEDDING_MODEL_SETTING_KEY]: 'model-a' }),
     })
 
     initAiMemoryStore()
 
     useSettingsStore.setState({
-      settings: settingsWith({ 'ai.embeddingModel': 'model-b' }),
+      settings: settingsWith({ [EMBEDDING_MODEL_SETTING_KEY]: 'model-b' }),
     })
 
     await vi.waitFor(() => {
-      expect(ipc.calls('reembed_all_memories')).toHaveLength(1)
+      expect(ipc.calls(REEMBED_COMMAND)).toEqual([{}])
     })
   })
 
@@ -202,32 +164,32 @@ describe('initAiMemoryStore', () => {
     vi.useRealTimers()
 
     useSettingsStore.setState({
-      settings: settingsWith({ 'ai.embeddingModel': 'model-a' }),
+      settings: settingsWith({ [EMBEDDING_MODEL_SETTING_KEY]: 'model-a' }),
     })
 
     initAiMemoryStore()
     ipc.reset()
-    ipc.override('reembed_all_memories', () => undefined)
+    ipc.override(REEMBED_COMMAND, () => undefined)
 
     useSettingsStore.setState({ settings: {} })
 
-    expect(ipc.calls('reembed_all_memories')).toHaveLength(0)
+    expect(ipc.calls(REEMBED_COMMAND)).toEqual([])
   })
 
   it('model change handles reembed error gracefully', async () => {
     vi.useRealTimers()
-    ipc.override('reembed_all_memories', () => {
+    ipc.override(REEMBED_COMMAND, () => {
       throw new Error('network error')
     })
 
     useSettingsStore.setState({
-      settings: settingsWith({ 'ai.embeddingModel': 'model-a' }),
+      settings: settingsWith({ [EMBEDDING_MODEL_SETTING_KEY]: 'model-a' }),
     })
 
     initAiMemoryStore()
 
     useSettingsStore.setState({
-      settings: settingsWith({ 'ai.embeddingModel': 'model-d' }),
+      settings: settingsWith({ [EMBEDDING_MODEL_SETTING_KEY]: 'model-d' }),
     })
 
     await vi.waitFor(() => {
@@ -243,13 +205,14 @@ describe('initAiMemoryStore', () => {
 describe('ai memory reducers', () => {
   describe('ai memory reducers', () => {
     it('stores the re-embed status of one owner and keeps the others', () => {
-      const idle = { status: 'idle' as const, done: 0, total: 0 }
-      const running = { status: 'running' as const, done: 1, total: 4 }
       const updated = putReembedStatus(
-        { reembedStatus: { global: idle } },
-        { ownerKey: 'conn-1', status: running }
+        { reembedStatus: { global: IDLE_REEMBED_STATUS } },
+        { ownerKey: TEST_CONNECTION_ID, status: REDUCER_RUNNING_STATUS }
       )
-      expect(updated.reembedStatus).toEqual({ global: idle, 'conn-1': running })
+      expect(updated.reembedStatus).toEqual({
+        global: IDLE_REEMBED_STATUS,
+        [TEST_CONNECTION_ID]: REDUCER_RUNNING_STATUS,
+      })
     })
   })
 })

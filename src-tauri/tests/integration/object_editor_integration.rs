@@ -858,9 +858,13 @@ mod mock_success_paths {
             .iter()
             .filter(|query| query.sql.contains("one_conn_proc"))
             .collect();
+        let save_kinds: Vec<&str> = save_statements
+            .iter()
+            .map(|query| query.sql.split_whitespace().next().unwrap_or_default())
+            .collect();
         assert_eq!(
-            save_statements.len(),
-            2,
+            save_kinds,
+            vec!["DROP", "CREATE"],
             "DROP and CREATE: {save_statements:?}"
         );
         let all_run_as_text_on_the_use_connection = save_statements

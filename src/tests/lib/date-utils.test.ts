@@ -57,13 +57,17 @@ describe('isZeroDate', () => {
 // parseMysqlDate
 // ---------------------------------------------------------------------------
 
+const EXPECTED_PARSED_YEAR = 2023
+const NOVEMBER_MONTH_INDEX = 10
+const EXPECTED_PARSED_DAY = 24
+
 describe('parseMysqlDate', () => {
   it('parses valid DATE string', () => {
     const result = parseMysqlDate('2023-11-24', 'DATE')
     expect(result).toBeInstanceOf(Date)
-    expect(result?.getFullYear()).toBe(2023)
-    expect(result?.getMonth()).toBe(10) // 0-indexed
-    expect(result?.getDate()).toBe(24)
+    expect(result?.getFullYear()).toBe(EXPECTED_PARSED_YEAR)
+    expect(result?.getMonth()).toBe(NOVEMBER_MONTH_INDEX)
+    expect(result?.getDate()).toBe(EXPECTED_PARSED_DAY)
   })
 
   it('returns null for zero datetime "0000-00-00 00:00:00"', () => {

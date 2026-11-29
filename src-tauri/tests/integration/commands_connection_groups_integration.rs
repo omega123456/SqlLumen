@@ -25,7 +25,8 @@ fn test_list_connection_groups_impl_returns_all() {
     create_connection_group_impl(&state, "Staging").expect("should create");
 
     let list = list_connection_groups_impl(&state).expect("should list");
-    assert_eq!(list.len(), 2);
+    let names: Vec<&str> = list.iter().map(|group| group.name.as_str()).collect();
+    assert_eq!(names, vec!["Production", "Staging"]);
 }
 
 #[test]
@@ -44,8 +45,8 @@ fn test_update_connection_group_impl_writes_name_and_colour() {
     .expect("should update");
 
     let list = list_connection_groups_impl(&state).expect("should list");
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].name, "New Name");
+    let names: Vec<&str> = list.iter().map(|group| group.name.as_str()).collect();
+    assert_eq!(names, vec!["New Name"]);
     assert_eq!(list[0].color.as_deref(), Some("#d13438"));
 }
 

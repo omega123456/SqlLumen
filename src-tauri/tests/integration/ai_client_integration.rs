@@ -15,6 +15,9 @@ use sqllumen_lib::ai::types::{
     StreamErrorEvent, parse_sse_line,
 };
 
+const OLLAMA_CHAT_ENDPOINT: &str = "http://localhost:11434/v1/chat/completions";
+const LOCALHOST_ENDPOINT: &str = "http://localhost";
+
 // ── IPC type serialization (camelCase) ────────────────────────────────────
 
 #[test]
@@ -46,7 +49,7 @@ fn ai_chat_request_serializes_to_camel_case() {
             role: "user".to_string(),
             content: "test".to_string(),
         }],
-        endpoint: "http://localhost:11434/v1/chat/completions".to_string(),
+        endpoint: OLLAMA_CHAT_ENDPOINT.to_string(),
         model: "llama3".to_string(),
         temperature: 0.7,
         max_tokens: 1024,
@@ -75,7 +78,7 @@ fn ai_chat_request_serializes_to_camel_case() {
 fn ai_chat_request_deserializes_from_camel_case() {
     let json = serde_json::json!({
         "messages": [{"role": "user", "content": "hello"}],
-        "endpoint": "http://localhost:11434/v1/chat/completions",
+        "endpoint": OLLAMA_CHAT_ENDPOINT,
         "model": "llama3",
         "temperature": 0.7,
         "maxTokens": 2048,
@@ -88,14 +91,19 @@ fn ai_chat_request_deserializes_from_camel_case() {
     assert_eq!(req.stream_id, "stream-1");
     assert_eq!(req.previous_response_id.as_deref(), Some("resp_1"));
     assert!(!req.prefer_responses_api);
-    assert_eq!(req.messages.len(), 1);
+    let messages: Vec<_> = req
+        .messages
+        .iter()
+        .map(|message| (message.role.as_str(), message.content.as_str()))
+        .collect();
+    assert_eq!(messages, vec![("user", "hello")]);
 }
 
 #[test]
 fn ai_chat_request_defaults_prefer_responses_api_to_false() {
     let json = serde_json::json!({
         "messages": [{"role": "user", "content": "hello"}],
-        "endpoint": "http://localhost:11434/v1/chat/completions",
+        "endpoint": OLLAMA_CHAT_ENDPOINT,
         "model": "llama3",
         "temperature": 0.7,
         "maxTokens": 2048,
@@ -156,8 +164,12 @@ fn api_stream_chunk_deserializes_from_snake_case() {
         }]
     });
     let chunk: ApiStreamChunk = serde_json::from_value(json).unwrap();
-    assert_eq!(chunk.choices.len(), 1);
-    assert_eq!(chunk.choices[0].delta.content.as_deref(), Some("Hello"));
+    let contents: Vec<_> = chunk
+        .choices
+        .iter()
+        .map(|choice| choice.delta.content.as_deref())
+        .collect();
+    assert_eq!(contents, vec![Some("Hello")]);
 }
 
 #[test]
@@ -168,7 +180,12 @@ fn api_stream_chunk_with_empty_delta() {
         }]
     });
     let chunk: ApiStreamChunk = serde_json::from_value(json).unwrap();
-    assert_eq!(chunk.choices[0].delta.content, None);
+    let contents: Vec<_> = chunk
+        .choices
+        .iter()
+        .map(|choice| choice.delta.content.as_deref())
+        .collect();
+    assert_eq!(contents, vec![None]);
 }
 
 #[test]
@@ -180,9 +197,12 @@ fn api_stream_chunk_with_multiple_choices() {
         ]
     });
     let chunk: ApiStreamChunk = serde_json::from_value(json).unwrap();
-    assert_eq!(chunk.choices.len(), 2);
-    assert_eq!(chunk.choices[0].delta.content.as_deref(), Some("A"));
-    assert_eq!(chunk.choices[1].delta.content.as_deref(), Some("B"));
+    let contents: Vec<_> = chunk
+        .choices
+        .iter()
+        .map(|choice| choice.delta.content.as_deref())
+        .collect();
+    assert_eq!(contents, vec![Some("A"), Some("B")]);
 }
 
 // ── Event payload serialization ───────────────────────────────────────────
@@ -256,8 +276,12 @@ fn parse_sse_line_chunk_with_content() {
     let line = r#"data: {"choices":[{"delta":{"content":"Hello"}}]}"#;
     match parse_sse_line(line) {
         Ok(SseParsed::Chunk(chunk)) => {
-            assert_eq!(chunk.choices.len(), 1);
-            assert_eq!(chunk.choices[0].delta.content.as_deref(), Some("Hello"));
+            let contents: Vec<_> = chunk
+                .choices
+                .iter()
+                .map(|choice| choice.delta.content.as_deref())
+                .collect();
+            assert_eq!(contents, vec![Some("Hello")]);
         }
         other => panic!("Expected Chunk, got {:?}", other),
     }
@@ -2129,7 +2153,7 @@ fn api_stream_delta_without_reasoning_fields_deserializes() {
 fn ai_chat_request_enable_reasoning_serializes() {
     let req = AiChatRequest {
         messages: vec![],
-        endpoint: "http://localhost".to_string(),
+        endpoint: LOCALHOST_ENDPOINT.to_string(),
         model: "m".to_string(),
         temperature: 0.7,
         max_tokens: 100,
@@ -2146,7 +2170,7 @@ fn ai_chat_request_enable_reasoning_serializes() {
 fn ai_chat_request_enable_reasoning_defaults_to_true() {
     let json = serde_json::json!({
         "messages": [],
-        "endpoint": "http://localhost",
+        "endpoint": LOCALHOST_ENDPOINT,
         "model": "m",
         "temperature": 0.7,
         "maxTokens": 100,
@@ -2271,7 +2295,7 @@ fn api_responses_request_omits_reasoning_field_when_disabled() {
 fn should_use_responses_api_respects_request_flag() {
     let mut req = AiChatRequest {
         messages: vec![],
-        endpoint: "http://localhost".to_string(),
+        endpoint: LOCALHOST_ENDPOINT.to_string(),
         model: "m".to_string(),
         temperature: 0.7,
         max_tokens: 100,
@@ -2597,7 +2621,7 @@ fn responses_input_items_use_incremental_history_for_follow_ups() {
                 content: "follow up".to_string(),
             },
         ],
-        endpoint: "http://localhost".to_string(),
+        endpoint: LOCALHOST_ENDPOINT.to_string(),
         model: "m".to_string(),
         temperature: 0.7,
         max_tokens: 100,
@@ -2608,9 +2632,11 @@ fn responses_input_items_use_incremental_history_for_follow_ups() {
     };
 
     let items = responses_input_items(&request);
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].role, "user");
-    assert_eq!(items[0].content, "follow up");
+    let actual_items: Vec<_> = items
+        .iter()
+        .map(|item| (item.role.as_str(), item.content.as_str()))
+        .collect();
+    assert_eq!(actual_items, vec![("user", "follow up")]);
 }
 
 // ── /no_think directive helpers ───────────────────────────────────────────

@@ -4,30 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { SnapshotDialog } from '../../../components/dialogs/SnapshotDialog'
 import { useSnapshotStore } from '../../../stores/snapshot-store'
 import { useConnectionStore } from '../../../stores/connection-store'
-import type { SnapshotSummary } from '../../../lib/session-snapshot-commands'
-
-const SNAPSHOTS: SnapshotSummary[] = [
-  {
-    id: 2,
-    createdAt: new Date(2026, 5, 5, 14, 32, 0).toISOString(),
-    triggerType: 'manual',
-    connectionCount: 3,
-    tabCount: 7,
-    connections: [
-      { name: 'ProdDB', tabCount: 4 },
-      { name: 'Staging', tabCount: 2 },
-      { name: 'Analytics', tabCount: 1 },
-    ],
-  },
-  {
-    id: 1,
-    createdAt: new Date(2026, 5, 4, 18, 11, 0).toISOString(),
-    triggerType: 'onClose',
-    connectionCount: 1,
-    tabCount: 2,
-    connections: [{ name: 'ProdDB', tabCount: 2 }],
-  },
-]
+import {
+  MANUAL_SNAPSHOT_ID,
+  ON_CLOSE_SNAPSHOT_ID,
+  SNAPSHOT_FIXTURES,
+} from './SnapshotDialog.fixtures'
 
 function setStore(overrides: Partial<ReturnType<typeof useSnapshotStore.getState>>) {
   act(() => {
@@ -46,7 +27,7 @@ beforeEach(() => {
 
   act(() => {
     useSnapshotStore.setState({
-      snapshots: SNAPSHOTS,
+      snapshots: SNAPSHOT_FIXTURES,
       isDialogOpen: true,
       isLoading: false,
       selectedSnapshotId: null,
@@ -83,7 +64,7 @@ describe('SnapshotDialog', () => {
 
     await user.click(screen.getByTestId('snapshot-row-2'))
 
-    expect(useSnapshotStore.getState().selectedSnapshotId).toBe(2)
+    expect(useSnapshotStore.getState().selectedSnapshotId).toBe(MANUAL_SNAPSHOT_ID)
   })
 
   it('runs the create confirmation flow', async () => {
@@ -95,12 +76,12 @@ describe('SnapshotDialog', () => {
 
     await user.click(screen.getByTestId('confirm-confirm-button'))
 
-    await waitFor(() => expect(createManualSnapshot).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(createManualSnapshot).toHaveBeenCalledExactlyOnceWith())
   })
 
   it('runs the restore confirmation flow with the standard warning', async () => {
     const user = userEvent.setup()
-    setStore({ selectedSnapshotId: 2 })
+    setStore({ selectedSnapshotId: MANUAL_SNAPSHOT_ID })
     render(<SnapshotDialog />)
 
     await user.click(screen.getByTestId('snapshot-restore-button'))
@@ -111,7 +92,7 @@ describe('SnapshotDialog', () => {
     ).toBeInTheDocument()
 
     await user.click(screen.getByTestId('confirm-confirm-button'))
-    await waitFor(() => expect(restoreSnapshot).toHaveBeenCalledWith(2))
+    await waitFor(() => expect(restoreSnapshot).toHaveBeenCalledWith(MANUAL_SNAPSHOT_ID))
   })
 
   it('shows the unsaved-changes line when connections have unsaved edits', async () => {
@@ -120,7 +101,7 @@ describe('SnapshotDialog', () => {
       'b',
     ])
     const user = userEvent.setup()
-    setStore({ selectedSnapshotId: 2 })
+    setStore({ selectedSnapshotId: MANUAL_SNAPSHOT_ID })
     render(<SnapshotDialog />)
 
     await user.click(screen.getByTestId('snapshot-restore-button'))
@@ -132,7 +113,7 @@ describe('SnapshotDialog', () => {
 
   it('omits the unsaved-changes line when there are no unsaved edits', async () => {
     const user = userEvent.setup()
-    setStore({ selectedSnapshotId: 2 })
+    setStore({ selectedSnapshotId: MANUAL_SNAPSHOT_ID })
     render(<SnapshotDialog />)
 
     await user.click(screen.getByTestId('snapshot-restore-button'))
@@ -149,7 +130,7 @@ describe('SnapshotDialog', () => {
     expect(await screen.findByTestId('confirm-dialog')).toBeInTheDocument()
 
     await user.click(screen.getByTestId('confirm-confirm-button'))
-    await waitFor(() => expect(deleteSnapshot).toHaveBeenCalledWith(2))
+    await waitFor(() => expect(deleteSnapshot).toHaveBeenCalledWith(MANUAL_SNAPSHOT_ID))
   })
 
   it('renders the empty state when there are no snapshots', () => {
@@ -167,15 +148,21 @@ describe('SnapshotDialog', () => {
 
     listbox.focus()
     fireEvent.keyDown(listbox, { key: 'ArrowDown' })
-    await waitFor(() => expect(useSnapshotStore.getState().selectedSnapshotId).toBe(2))
+    await waitFor(() =>
+      expect(useSnapshotStore.getState().selectedSnapshotId).toBe(MANUAL_SNAPSHOT_ID)
+    )
 
     listbox.focus()
     fireEvent.keyDown(listbox, { key: 'ArrowDown' })
-    await waitFor(() => expect(useSnapshotStore.getState().selectedSnapshotId).toBe(1))
+    await waitFor(() =>
+      expect(useSnapshotStore.getState().selectedSnapshotId).toBe(ON_CLOSE_SNAPSHOT_ID)
+    )
 
     listbox.focus()
     fireEvent.keyDown(listbox, { key: 'ArrowUp' })
-    await waitFor(() => expect(useSnapshotStore.getState().selectedSnapshotId).toBe(2))
+    await waitFor(() =>
+      expect(useSnapshotStore.getState().selectedSnapshotId).toBe(MANUAL_SNAPSHOT_ID)
+    )
   })
 
   it('gives each per-row delete button a row-specific aria-label', () => {

@@ -4,8 +4,29 @@ use rusqlite::Connection;
 use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::storage;
 use sqllumen_lib::schema_index::types::{
-    ChunkEmbeddingUpdate, ChunkInsert, ChunkType, IndexMeta, IndexStatus,
+    ChunkEmbeddingUpdate, ChunkInsert, ChunkMetadata, ChunkType, IndexMeta, IndexStatus,
 };
+
+fn sorted_chunk_keys(chunks: &[ChunkMetadata]) -> Vec<&str> {
+    let mut keys: Vec<&str> = chunks
+        .iter()
+        .map(|chunk| chunk.chunk_key.as_str())
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+fn signature_map(entries: &[[&str; 3]]) -> std::collections::HashMap<(String, String), String> {
+    entries
+        .iter()
+        .map(|[db_name, table_name, signature]| {
+            (
+                (db_name.to_string(), table_name.to_string()),
+                signature.to_string(),
+            )
+        })
+        .collect()
+}
 
 fn sample_chunk(connection_id: &str, chunk_key: &str, dimension: usize) -> ChunkInsert {
     ChunkInsert {
@@ -120,10 +141,18 @@ fn test_list_chunks() {
     storage::insert_chunk(&conn, &chunk3).expect("insert chunk3");
 
     let chunks = storage::list_chunks(&conn, DEFAULT_CONNECTION_ID).expect("list chunks");
-    assert_eq!(chunks.len(), 2, "should list 2 chunks for conn-1");
+    assert_eq!(
+        sorted_chunk_keys(&chunks),
+        vec!["testdb.orders.table", "testdb.users.table"],
+        "should list 2 chunks for conn-1"
+    );
 
     let chunks_conn2 = storage::list_chunks(&conn, "conn-2").expect("list chunks conn-2");
-    assert_eq!(chunks_conn2.len(), 1, "should list 1 chunk for conn-2");
+    assert_eq!(
+        sorted_chunk_keys(&chunks_conn2),
+        vec!["testdb.users.table"],
+        "should list 1 chunk for conn-2"
+    );
 }
 
 // ── chunk_key uniqueness constraint ──────────────────────────────────────
@@ -145,16 +174,7 @@ fn test_chunk_key_uniqueness_prevents_duplicates() {
 
 // ── delete_chunks_by_table ───────────────────────────────────────────────
 
-#[test]
-fn test_delete_chunks_by_table_removes_source_and_reference() {
-    let dim = 4;
-    let conn = setup_vec_db(dim);
-
-    // Source chunk for users table
-    let chunk_table = sample_chunk(DEFAULT_CONNECTION_ID, "testdb.users.table", dim);
-    storage::insert_chunk(&conn, &chunk_table).expect("insert table chunk");
-
-    // FK chunk that references users table
+fn insert_users_fk_and_products_chunks(conn: &rusqlite::Connection, dim: usize) {
     let fk_chunk = ChunkInsert {
         connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "testdb.orders.fk_user_id".to_string(),
@@ -170,9 +190,8 @@ fn test_delete_chunks_by_table_removes_source_and_reference() {
         text_for_embedding: None,
         row_count_approx: None,
     };
-    storage::insert_chunk(&conn, &fk_chunk).expect("insert fk chunk");
+    storage::insert_chunk(conn, &fk_chunk).expect("insert fk chunk");
 
-    // Another chunk for a different table (should NOT be deleted)
     let other_chunk = ChunkInsert {
         connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "testdb.products.table".to_string(),
@@ -188,9 +207,18 @@ fn test_delete_chunks_by_table_removes_source_and_reference() {
         text_for_embedding: None,
         row_count_approx: None,
     };
-    storage::insert_chunk(&conn, &other_chunk).expect("insert other chunk");
+    storage::insert_chunk(conn, &other_chunk).expect("insert other chunk");
+}
 
-    // Delete chunks for the "users" table — should remove both the source and FK reference
+#[test]
+fn test_delete_chunks_by_table_removes_source_and_reference() {
+    let dim = 4;
+    let conn = setup_vec_db(dim);
+
+    let chunk_table = sample_chunk(DEFAULT_CONNECTION_ID, "testdb.users.table", dim);
+    storage::insert_chunk(&conn, &chunk_table).expect("insert table chunk");
+    insert_users_fk_and_products_chunks(&conn, dim);
+
     storage::delete_chunks_by_table(
         &conn,
         &sqllumen_lib::schema_index::storage::IndexedTableRef {
@@ -202,10 +230,16 @@ fn test_delete_chunks_by_table_removes_source_and_reference() {
     .expect("delete by table");
 
     let remaining = storage::list_chunks(&conn, DEFAULT_CONNECTION_ID).expect("list remaining");
-    assert_eq!(remaining.len(), 1, "only the products chunk should remain");
-    assert_eq!(remaining[0].table_name, "products");
+    let remaining_tables: Vec<&str> = remaining
+        .iter()
+        .map(|chunk| chunk.table_name.as_str())
+        .collect();
+    assert_eq!(
+        remaining_tables,
+        vec!["products"],
+        "only the products chunk should remain"
+    );
 
-    // Verify vector rows were also deleted (only 1 remaining)
     let vec_table = storage::vec_table_name(DEFAULT_CONNECTION_ID);
     let vec_count: i64 = conn
         .query_row(&format!("SELECT COUNT(*) FROM {vec_table}"), [], |row| {
@@ -230,12 +264,16 @@ fn test_get_chunk_hashes() {
     chunk2.ddl_hash = "def456".to_string();
     storage::insert_chunk(&conn, &chunk2).expect("insert chunk2");
 
-    let hashes = storage::get_chunk_hashes(&conn, DEFAULT_CONNECTION_ID).expect("get chunk hashes");
-    assert_eq!(hashes.len(), 2);
-
-    let hash_map: std::collections::HashMap<String, String> = hashes.into_iter().collect();
-    assert_eq!(hash_map.get("testdb.users.table").unwrap(), "abc123");
-    assert_eq!(hash_map.get("testdb.orders.table").unwrap(), "def456");
+    let mut hashes =
+        storage::get_chunk_hashes(&conn, DEFAULT_CONNECTION_ID).expect("get chunk hashes");
+    hashes.sort();
+    assert_eq!(
+        hashes,
+        vec![
+            ("testdb.orders.table".to_string(), "def456".to_string()),
+            ("testdb.users.table".to_string(), "abc123".to_string()),
+        ]
+    );
 }
 
 // ── update_chunk_embedding ───────────────────────────────────────────────
@@ -440,7 +478,11 @@ fn test_delete_all_chunks() {
     assert!(conn1_chunks.is_empty(), "conn-1 should have no chunks");
 
     let conn2_chunks = storage::list_chunks(&conn, "conn-2").expect("list conn-2");
-    assert_eq!(conn2_chunks.len(), 1, "conn-2 should still have 1 chunk");
+    assert_eq!(
+        sorted_chunk_keys(&conn2_chunks),
+        vec!["testdb.products.table"],
+        "conn-2 should still have 1 chunk"
+    );
 
     // Verify vectors for conn-1 were also deleted
     let vec_table_1 = storage::vec_table_name(DEFAULT_CONNECTION_ID);
@@ -612,8 +654,6 @@ fn test_index_status_from_str_unknown() {
     assert!(IndexStatus::from_storage_str("unknown").is_none());
 }
 
-use sqllumen_lib::schema_index::types::ChunkMetadata;
-
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::DEFAULT_DATABASE;
@@ -655,8 +695,11 @@ fn test_delete_chunk_by_key_removes_only_target_chunk() {
 
     // Table chunk should still exist
     let remaining = storage::list_chunks(&conn, DEFAULT_CONNECTION_ID).expect("list remaining");
-    assert_eq!(remaining.len(), 1, "only the table chunk should remain");
-    assert_eq!(remaining[0].chunk_key, "table:testdb.users");
+    assert_eq!(
+        sorted_chunk_keys(&remaining),
+        vec!["table:testdb.users"],
+        "only the table chunk should remain"
+    );
 
     // Only 1 vector row should remain
     let vec_table = storage::vec_table_name(DEFAULT_CONNECTION_ID);
@@ -682,7 +725,7 @@ fn test_delete_chunk_by_key_noop_for_missing_key() {
 
     // Original chunk should still exist
     let remaining = storage::list_chunks(&conn, DEFAULT_CONNECTION_ID).expect("list remaining");
-    assert_eq!(remaining.len(), 1);
+    assert_eq!(sorted_chunk_keys(&remaining), vec!["table:testdb.users"]);
 }
 
 // ── vec_schema_version in IndexMeta ──────────────────────────────────────
@@ -788,22 +831,16 @@ fn test_signatures_roundtrip_and_partition_by_connection() {
     storage::upsert_signatures(&conn, "conn-B", &entries_b).expect("upsert B");
 
     let got_a = storage::get_signatures_for_connection(&conn, "conn-A").expect("read A");
-    assert_eq!(got_a.len(), 2);
     assert_eq!(
-        got_a.get(&("db1".to_string(), "users".to_string())),
-        Some(&"sig-a-users".to_string())
-    );
-    assert_eq!(
-        got_a.get(&("db1".to_string(), "orders".to_string())),
-        Some(&"sig-a-orders".to_string())
+        got_a,
+        signature_map(&[
+            ["db1", "users", "sig-a-users"],
+            ["db1", "orders", "sig-a-orders"],
+        ])
     );
 
     let got_b = storage::get_signatures_for_connection(&conn, "conn-B").expect("read B");
-    assert_eq!(got_b.len(), 1);
-    assert_eq!(
-        got_b.get(&("db1".to_string(), "users".to_string())),
-        Some(&"sig-b-users".to_string())
-    );
+    assert_eq!(got_b, signature_map(&[["db1", "users", "sig-b-users"]]));
 }
 
 #[test]
@@ -825,10 +862,9 @@ fn test_signatures_upsert_updates_existing_row() {
     .expect("update");
 
     let got = storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read");
-    assert_eq!(got.len(), 1);
     assert_eq!(
-        got.get(&("db".to_string(), "t".to_string())),
-        Some(&"v2".to_string()),
+        got,
+        signature_map(&[["db", "t", "v2"]]),
         "upsert must replace the existing signature"
     );
 }
@@ -859,8 +895,7 @@ fn test_delete_signature_targets_single_row() {
 
     let remaining =
         storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read");
-    assert_eq!(remaining.len(), 1);
-    assert!(remaining.contains_key(&("db".to_string(), "b".to_string())));
+    assert_eq!(remaining, signature_map(&[["db", "b", "sig-b"]]));
 }
 
 #[test]
@@ -886,7 +921,7 @@ fn test_delete_signature_is_noop_when_missing() {
 
     let remaining =
         storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read");
-    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining, signature_map(&[["db", "a", "sig-a"]]));
 }
 
 #[test]
@@ -910,10 +945,8 @@ fn test_delete_all_chunks_also_wipes_signatures() {
 
     // Sanity: both are present.
     assert_eq!(
-        storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID)
-            .expect("read")
-            .len(),
-        1
+        storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read"),
+        signature_map(&[[DEFAULT_DATABASE, "users", "initial-sig"]])
     );
 
     storage::delete_all_chunks(&conn, DEFAULT_CONNECTION_ID).expect("wipe");
@@ -957,10 +990,8 @@ fn test_delete_all_signatures_scoped_to_connection() {
             .is_empty()
     );
     assert_eq!(
-        storage::get_signatures_for_connection(&conn, "conn-B")
-            .expect("read B")
-            .len(),
-        1,
+        storage::get_signatures_for_connection(&conn, "conn-B").expect("read B"),
+        signature_map(&[["db", "b", "b1"]]),
         "other connections must be untouched"
     );
 }

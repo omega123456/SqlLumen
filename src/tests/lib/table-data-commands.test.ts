@@ -11,6 +11,11 @@ import {
   writeFileBytes,
 } from '../../lib/table-data-commands'
 import type { FilterCondition, PrimaryKeyInfo, TableDataResponse } from '../../types/schema'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../helpers/test-constants'
+
+const SECOND_ROW_ID = 2
+const INSERTED_ROW_ID = 3
+const CSV_EXPORT_PATH = '/tmp/export.csv'
 
 const DEFAULT_FETCH_RESPONSE: TableDataResponse = {
   columns: [
@@ -27,7 +32,7 @@ const DEFAULT_FETCH_RESPONSE: TableDataResponse = {
       isAutoIncrement: true,
     },
   ],
-  rows: [[1], [2]],
+  rows: [[1], [SECOND_ROW_ID]],
   currentPage: 1,
   pageSize: 1000,
   primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
@@ -35,7 +40,7 @@ const DEFAULT_FETCH_RESPONSE: TableDataResponse = {
 }
 
 const DEFAULT_INSERT_RESPONSE = [
-  ['id', 3],
+  ['id', INSERTED_ROW_ID],
   ['name', 'Charlie'],
 ]
 
@@ -54,25 +59,34 @@ function payloadOf(call: unknown): Record<string, unknown> {
 describe('fetchTableData', () => {
   it('invokes fetch_table_data and returns response', async () => {
     const result = await fetchTableData({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       database: 'mydb',
       table: 'users',
       page: 1,
       pageSize: 1000,
     })
-    expect(result.columns).toHaveLength(1)
-    expect(result.rows).toEqual([[1], [2]])
+    expect(result.columns).toEqual(DEFAULT_FETCH_RESPONSE.columns)
+    expect(result.rows).toEqual([[1], [SECOND_ROW_ID]])
     expect(result.primaryKey?.keyColumns).toEqual(['id'])
-    expect(ipc.calls('fetch_table_data')).toHaveLength(1)
+    expect(ipc.payloads('fetch_table_data')).toEqual([
+      expect.objectContaining({
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
+        database: 'mydb',
+        table: 'users',
+        page: 1,
+        pageSize: 1000,
+      }),
+    ])
   })
 
   it('invokes with sort and filter params', async () => {
     const filterModel: FilterCondition[] = [{ column: 'name', operator: 'LIKE', value: '%Alice%' }]
 
     await fetchTableData({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       database: 'mydb',
       table: 'users',
       page: 1,
@@ -81,15 +95,27 @@ describe('fetchTableData', () => {
       sortDirection: 'asc',
       filterModel: filterModel,
     })
-    expect(ipc.calls('fetch_table_data')).toHaveLength(1)
+    expect(ipc.payloads('fetch_table_data')).toEqual([
+      expect.objectContaining({
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
+        database: 'mydb',
+        table: 'users',
+        page: 1,
+        pageSize: 50,
+        sortColumn: 'id',
+        sortDirection: 'asc',
+        filterModel: filterModel,
+      }),
+    ])
   })
 
   it('maps filter conditions to backend format', async () => {
     const filterModel: FilterCondition[] = [{ column: 'name', operator: '==', value: 'Alice' }]
 
     await fetchTableData({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       database: 'mydb',
       table: 'users',
       page: 1,
@@ -97,19 +123,12 @@ describe('fetchTableData', () => {
       filterModel: filterModel,
     })
 
-    const calls = ipc.calls('fetch_table_data')
-    expect(calls).toHaveLength(1)
-    const capturedArgs = payloadOf(calls[0])
-    expect(capturedArgs.tabId).toBe('tab-1')
-    const sentFilter = capturedArgs.filterModel as {
-      column: string
-      operator: string
-      value: string
-    }[]
-    expect(sentFilter).toHaveLength(1)
-    expect(sentFilter[0].column).toBe('name')
-    expect(sentFilter[0].operator).toBe('==')
-    expect(sentFilter[0].value).toBe('Alice')
+    expect(ipc.payloads('fetch_table_data')).toEqual([
+      expect.objectContaining({
+        tabId: TEST_TAB_ID,
+        filterModel: [{ column: 'name', operator: '==', value: 'Alice' }],
+      }),
+    ])
   })
 
   it('sends multiple filter conditions including same column', async () => {
@@ -119,8 +138,8 @@ describe('fetchTableData', () => {
     ]
 
     await fetchTableData({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       database: 'mydb',
       table: 'events',
       page: 1,
@@ -129,14 +148,10 @@ describe('fetchTableData', () => {
     })
 
     const capturedArgs = payloadOf(ipc.calls('fetch_table_data')[0])
-    const sentFilter = capturedArgs.filterModel as {
-      column: string
-      operator: string
-      value: string
-    }[]
-    expect(sentFilter).toHaveLength(2)
-    expect(sentFilter[0].operator).toBe('>')
-    expect(sentFilter[1].operator).toBe('<')
+    expect(capturedArgs.filterModel).toEqual([
+      { column: 'price', operator: '>', value: '10' },
+      { column: 'price', operator: '<', value: '100' },
+    ])
   })
 
   it('preserves enumValues from fetch_table_data responses', async () => {
@@ -164,8 +179,8 @@ describe('fetchTableData', () => {
     }))
 
     const result = await fetchTableData({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       database: 'mydb',
       table: 'users',
       page: 1,
@@ -200,8 +215,8 @@ describe('fetchTableData', () => {
     }))
 
     const result = await fetchTableData({
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       database: 'mydb',
       table: 'users',
       page: 1,
@@ -215,7 +230,7 @@ describe('fetchTableData', () => {
 describe('updateTableRow', () => {
   it('invokes update_table_row with correct params', async () => {
     await updateTableRow({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
       primaryKeyColumns: ['id'],
@@ -223,15 +238,16 @@ describe('updateTableRow', () => {
       updatedValues: { name: 'Updated' },
     })
 
-    const calls = ipc.payloads('update_table_row')
-    expect(calls).toHaveLength(1)
-    const capturedArgs = calls[0] as Record<string, unknown>
-    expect(capturedArgs.connectionId).toBe('conn-1')
-    expect(capturedArgs.database).toBe('mydb')
-    expect(capturedArgs.table).toBe('users')
-    expect(capturedArgs.primaryKeyColumns).toEqual(['id'])
-    expect(capturedArgs.originalPrimaryKeyValues).toEqual({ id: 1 })
-    expect(capturedArgs.updatedValues).toEqual({ name: 'Updated' })
+    expect(ipc.payloads('update_table_row')).toEqual([
+      {
+        connectionId: TEST_CONNECTION_ID,
+        database: 'mydb',
+        table: 'users',
+        primaryKeyColumns: ['id'],
+        originalPrimaryKeyValues: { id: 1 },
+        updatedValues: { name: 'Updated' },
+      },
+    ])
   })
 })
 
@@ -244,67 +260,75 @@ describe('insertTableRow', () => {
     }
 
     const result = await insertTableRow({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
       values: { name: 'Charlie' },
       primaryKeyInfo: pkInfo,
     })
 
-    expect(result).toEqual([
-      ['id', 3],
-      ['name', 'Charlie'],
+    expect(result).toEqual(DEFAULT_INSERT_RESPONSE)
+    expect(ipc.payloads('insert_table_row')).toEqual([
+      expect.objectContaining({
+        connectionId: TEST_CONNECTION_ID,
+        database: 'mydb',
+        table: 'users',
+        values: { name: 'Charlie' },
+      }),
     ])
-    expect(ipc.payloads('insert_table_row')).toHaveLength(1)
   })
 })
 
 describe('deleteTableRow', () => {
   it('invokes delete_table_row with correct params', async () => {
     await deleteTableRow({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
       primaryKeyColumns: ['id'],
       primaryKeyValues: { id: 1 },
     })
 
-    const calls = ipc.payloads('delete_table_row')
-    expect(calls).toHaveLength(1)
-    const capturedArgs = calls[0] as Record<string, unknown>
-    expect(capturedArgs.connectionId).toBe('conn-1')
-    expect(capturedArgs.primaryKeyColumns).toEqual(['id'])
-    expect(capturedArgs.primaryKeyValues).toEqual({ id: 1 })
+    expect(ipc.payloads('delete_table_row')).toEqual([
+      expect.objectContaining({
+        connectionId: TEST_CONNECTION_ID,
+        database: 'mydb',
+        table: 'users',
+        primaryKeyColumns: ['id'],
+        primaryKeyValues: { id: 1 },
+      }),
+    ])
   })
 })
 
 describe('exportTableData', () => {
   it('invokes export_table_data with correct params', async () => {
     await exportTableData({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
       format: 'csv',
-      filePath: '/tmp/export.csv',
+      filePath: CSV_EXPORT_PATH,
       includeHeaders: true,
       tableNameForSql: 'users',
     })
 
-    const calls = ipc.calls('export_table_data')
-    expect(calls).toHaveLength(1)
-    const capturedArgs = payloadOf(calls[0])
-    expect(capturedArgs.connectionId).toBe('conn-1')
-    expect(capturedArgs.format).toBe('csv')
-    expect(capturedArgs.filePath).toBe('/tmp/export.csv')
-    expect(capturedArgs.includeHeaders).toBe(true)
-    expect(capturedArgs.tableNameForSql).toBe('users')
+    expect(ipc.payloads('export_table_data')).toEqual([
+      expect.objectContaining({
+        connectionId: TEST_CONNECTION_ID,
+        format: 'csv',
+        filePath: CSV_EXPORT_PATH,
+        includeHeaders: true,
+        tableNameForSql: 'users',
+      }),
+    ])
   })
 
   it('passes filter and sort params for export', async () => {
     const filterModel: FilterCondition[] = [{ column: 'status', operator: '==', value: 'active' }]
 
     await exportTableData({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
       format: 'json',
@@ -319,19 +343,14 @@ describe('exportTableData', () => {
     const capturedArgs = payloadOf(ipc.calls('export_table_data')[0])
     expect(capturedArgs.sortColumn).toBe('name')
     expect(capturedArgs.sortDirection).toBe('desc')
-    const sentFilter = capturedArgs.filterModel as {
-      column: string
-      operator: string
-      value: string
-    }[]
-    expect(sentFilter).toHaveLength(1)
-    expect(sentFilter[0].column).toBe('status')
-    expect(sentFilter[0].operator).toBe('==')
+    expect(capturedArgs.filterModel).toEqual([
+      { column: 'status', operator: '==', value: 'active' },
+    ])
   })
 
   it('maps sql-insert format to sql for the backend', async () => {
     await exportTableData({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
       format: 'sql-insert',
@@ -346,11 +365,11 @@ describe('exportTableData', () => {
 
   it('passes through non-sql-insert formats unchanged', async () => {
     await exportTableData({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
       format: 'csv',
-      filePath: '/tmp/export.csv',
+      filePath: CSV_EXPORT_PATH,
       includeHeaders: true,
       tableNameForSql: 'users',
     })
@@ -369,7 +388,7 @@ describe('fetchBlobValue', () => {
     }))
 
     const result = await fetchBlobValue({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'db',
       table: 'photos',
       column: 'photo',
@@ -381,16 +400,17 @@ describe('fetchBlobValue', () => {
 
     expect(result).toEqual({ base64: 'aGk=', byteLength: 2, tooLarge: false })
 
-    const calls = ipc.payloads('fetch_blob_value')
-    expect(calls).toHaveLength(1)
-    const args = calls[0] as Record<string, unknown>
-    expect(args.connectionId).toBe('conn-1')
-    expect(args.database).toBe('db')
-    expect(args.table).toBe('photos')
-    expect(args.column).toBe('photo')
-    expect(args.primaryKeyPairs).toEqual([
-      ['id', 1],
-      ['version', 'v2'],
+    expect(ipc.payloads('fetch_blob_value')).toEqual([
+      {
+        connectionId: TEST_CONNECTION_ID,
+        database: 'db',
+        table: 'photos',
+        column: 'photo',
+        primaryKeyPairs: [
+          ['id', 1],
+          ['version', 'v2'],
+        ],
+      },
     ])
   })
 })

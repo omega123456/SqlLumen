@@ -18,6 +18,9 @@ import {
 } from '../../../stores/table-designer-store/designer-schema'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
 import type { TableDesignerColumnDef, TableDesignerSchema } from '../../../types/schema'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+
+const OUT_OF_RANGE_INDEX = 9
 
 function column(name: string, overrides: Partial<TableDesignerColumnDef> = {}) {
   return {
@@ -38,7 +41,7 @@ function tabWithSchema(schema: Partial<TableDesignerSchema>): TableDesignerTabSt
   return {
     ...createDefaultTabState({
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'shop',
       objectName: 'users',
     }),
@@ -71,13 +74,19 @@ describe('schema edits', () => {
   })
 
   it('ignores out-of-range positions', () => {
-    expect(editColumnField(populatedTab, { index: 9, field: 'name', value: 'x' })).toBeNull()
-    expect(removeColumn(populatedTab, 9)).toBeNull()
+    expect(
+      editColumnField(populatedTab, { index: OUT_OF_RANGE_INDEX, field: 'name', value: 'x' })
+    ).toBeNull()
+    expect(removeColumn(populatedTab, OUT_OF_RANGE_INDEX)).toBeNull()
     expect(moveColumn(populatedTab, { fromIndex: 0, toIndex: 0 })).toBeNull()
-    expect(editIndexField(populatedTab, { index: 9, field: 'name', value: 'x' })).toBeNull()
-    expect(removeIndex(populatedTab, 9)).toBeNull()
-    expect(editForeignKeyField(populatedTab, { index: 9, field: 'name', value: 'x' })).toBeNull()
-    expect(removeForeignKey(populatedTab, 9)).toBeNull()
+    expect(
+      editIndexField(populatedTab, { index: OUT_OF_RANGE_INDEX, field: 'name', value: 'x' })
+    ).toBeNull()
+    expect(removeIndex(populatedTab, OUT_OF_RANGE_INDEX)).toBeNull()
+    expect(
+      editForeignKeyField(populatedTab, { index: OUT_OF_RANGE_INDEX, field: 'name', value: 'x' })
+    ).toBeNull()
+    expect(removeForeignKey(populatedTab, OUT_OF_RANGE_INDEX)).toBeNull()
   })
 
   it('edits, adds and removes indexes with index validation', () => {

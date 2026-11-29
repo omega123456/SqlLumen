@@ -7,42 +7,70 @@ import { flat } from '../../helpers/query-test-utils'
 import { patchResult, registerQueryStoreSetup } from '../../helpers/query-store-fixtures'
 import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
 
+const CANCELLABLE_TAB_ID = 'tab-act'
+const THRESHOLD_TAB_ID = 'tab-act2'
+const TABLE_PROGRESS_TAB_ID = 'tbl-act'
+const REPLACED_ACTION_TAB_ID = 'tab-act3'
+const EXPIRED_TAB_ID = 'tab-exp-one'
+const SIMPLE_QUERY_SQL = 'SELECT 1'
+
+const COPY_TOTAL_ROWS = 5000
+const COPY_DONE_ROWS = 2000
+const PASTE_TOTAL_ROWS = 4000
+const PASTE_DONE_ROWS = 2000
+const PROGRESS_VISIBLE_THRESHOLD_MS = 1000
+const TABLE_COPY_TOTAL_ROWS = 3000
+const STALE_ACTION_TOTAL_ROWS = 10
+const STALE_ACTION_DONE_ROWS = 5
+const NEWER_ACTION_TOTAL_ROWS = 20
+
 registerQueryStoreSetup()
 
 describe('row actions', () => {
   it('cancelRowAction calls the cancel hook of a cancellable action once', () => {
-    useQueryStore.getState().setContent('tab-act', 'SELECT 1')
-    patchResult('tab-act', {
+    useQueryStore.getState().setContent(CANCELLABLE_TAB_ID, SIMPLE_QUERY_SQL)
+    patchResult(CANCELLABLE_TAB_ID, {
       view: { slot: { queryId: 'q-act' } },
     })
     const onCancel = vi.fn()
-    const handle = useQueryStore.getState().beginRowAction(activeQuerySurfaceRef('tab-act'), {
-      verb: 'Copying',
-      total: 5000,
-      onCancel: onCancel,
+    const handle = useQueryStore
+      .getState()
+      .beginRowAction(activeQuerySurfaceRef(CANCELLABLE_TAB_ID), {
+        verb: 'Copying',
+        total: COPY_TOTAL_ROWS,
+        onCancel: onCancel,
+      })
+    expect(flat(CANCELLABLE_TAB_ID).view.rowAction).toMatchObject({
+      cancellable: true,
+      total: COPY_TOTAL_ROWS,
     })
-    expect(flat('tab-act').view.rowAction).toMatchObject({ cancellable: true, total: 5000 })
-    handle.update(2000)
-    cancelRowAction(activeQuerySurfaceRef('tab-act'))
-    cancelRowAction(activeQuerySurfaceRef('tab-act'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    handle.update(COPY_DONE_ROWS)
+    cancelRowAction(activeQuerySurfaceRef(CANCELLABLE_TAB_ID))
+    cancelRowAction(activeQuerySurfaceRef(CANCELLABLE_TAB_ID))
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith()
     expect(handle.finish()).toBe(false)
-    expect(flat('tab-act').view.rowAction).toBeNull()
+    expect(flat(CANCELLABLE_TAB_ID).view.rowAction).toBeNull()
   })
 
   it('updates the visible progress after the 1 s threshold', () => {
     vi.useFakeTimers()
     try {
-      useQueryStore.getState().setContent('tab-act2', 'SELECT 1')
-      patchResult('tab-act2', {
+      useQueryStore.getState().setContent(THRESHOLD_TAB_ID, SIMPLE_QUERY_SQL)
+      patchResult(THRESHOLD_TAB_ID, {
         view: { slot: { queryId: 'q-act2' } },
       })
       const handle = useQueryStore
         .getState()
-        .beginRowAction(activeQuerySurfaceRef('tab-act2'), { verb: 'Pasting', total: 4000 })
-      vi.advanceTimersByTime(1000)
-      handle.update(2000)
-      expect(flat('tab-act2').view.rowAction).toMatchObject({ visible: true, done: 2000 })
+        .beginRowAction(activeQuerySurfaceRef(THRESHOLD_TAB_ID), {
+          verb: 'Pasting',
+          total: PASTE_TOTAL_ROWS,
+        })
+      vi.advanceTimersByTime(PROGRESS_VISIBLE_THRESHOLD_MS)
+      handle.update(PASTE_DONE_ROWS)
+      expect(flat(THRESHOLD_TAB_ID).view.rowAction).toMatchObject({
+        visible: true,
+        done: PASTE_DONE_ROWS,
+      })
       expect(handle.finish()).toBe(true)
     } finally {
       vi.useRealTimers()
@@ -51,37 +79,46 @@ describe('row actions', () => {
 
   it('keeps table progress through a page swap and clears it when the action finishes', () => {
     useTableDataStore.setState({
-      tabs: { 'tbl-act': makeTableDataTabState({ view: { slot: { queryId: 'page-1' } } }) },
+      tabs: {
+        [TABLE_PROGRESS_TAB_ID]: makeTableDataTabState({ view: { slot: { queryId: 'page-1' } } }),
+      },
     })
-    const ref = tableSurfaceRef('tbl-act')
-    const handle = beginRowAction(ref, { verb: 'Copying', total: 3000 })
+    const ref = tableSurfaceRef(TABLE_PROGRESS_TAB_ID)
+    const handle = beginRowAction(ref, { verb: 'Copying', total: TABLE_COPY_TOTAL_ROWS })
     updateView(ref, { slot: { queryId: 'page-2' } })
-    expect(readView(ref)?.rowAction).toMatchObject({ verb: 'Copying', total: 3000 })
+    expect(readView(ref)?.rowAction).toMatchObject({
+      verb: 'Copying',
+      total: TABLE_COPY_TOTAL_ROWS,
+    })
     handle.finish()
     expect(readView(ref)?.rowAction).toBeNull()
   })
 
   it('never lets a replaced action clear the progress of a newer one', () => {
-    useQueryStore.getState().setContent('tab-act3', 'SELECT 1')
-    patchResult('tab-act3', {
+    useQueryStore.getState().setContent(REPLACED_ACTION_TAB_ID, SIMPLE_QUERY_SQL)
+    patchResult(REPLACED_ACTION_TAB_ID, {
       view: { slot: { queryId: 'q-act3' } },
     })
-    const ref = activeQuerySurfaceRef('tab-act3')
-    const staleHandle = beginRowAction(ref, { verb: 'Copying', total: 10 })
+    const ref = activeQuerySurfaceRef(REPLACED_ACTION_TAB_ID)
+    const staleHandle = beginRowAction(ref, { verb: 'Copying', total: STALE_ACTION_TOTAL_ROWS })
     updateView(ref, { rowAction: null, slot: { queryId: 'q-act3-rerun' } })
-    beginRowAction(ref, { verb: 'Pasting', total: 20 })
-    staleHandle.update(5)
+    beginRowAction(ref, { verb: 'Pasting', total: NEWER_ACTION_TOTAL_ROWS })
+    staleHandle.update(STALE_ACTION_DONE_ROWS)
     staleHandle.finish()
-    expect(readView(ref)?.rowAction).toMatchObject({ verb: 'Pasting', total: 20, done: 0 })
+    expect(readView(ref)?.rowAction).toMatchObject({
+      verb: 'Pasting',
+      total: NEWER_ACTION_TOTAL_ROWS,
+      done: 0,
+    })
   })
 
   it('markResultExpired expires only the given result', () => {
-    useQueryStore.getState().setContent('tab-exp-one', 'SELECT 1')
-    patchResult('tab-exp-one', {
+    useQueryStore.getState().setContent(EXPIRED_TAB_ID, SIMPLE_QUERY_SQL)
+    patchResult(EXPIRED_TAB_ID, {
       view: { slot: { queryId: 'q-exp-one' } },
     })
-    useQueryStore.getState().markResultExpired('tab-exp-one', 0)
-    expect(flat('tab-exp-one').view.residency.isExpired).toBe(true)
+    useQueryStore.getState().markResultExpired(EXPIRED_TAB_ID, 0)
+    expect(flat(EXPIRED_TAB_ID).view.residency.isExpired).toBe(true)
     useQueryStore.getState().markResultExpired('missing', 0)
     expect(useQueryStore.getState().tabs.missing).toBeUndefined()
   })

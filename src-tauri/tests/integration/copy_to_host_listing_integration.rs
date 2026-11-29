@@ -105,8 +105,12 @@ async fn listing_collects_tables_routines_triggers_and_events() {
             "{query} goes through the logged_query helpers"
         );
     }
-    assert_eq!(objects.tables.len(), 1);
-    assert_eq!(objects.tables[0].name, "orders");
+    let table_names: Vec<&str> = objects
+        .tables
+        .iter()
+        .map(|table| table.name.as_str())
+        .collect();
+    assert_eq!(table_names, vec!["orders"]);
     assert_eq!(objects.procedures, vec!["archive".to_string()]);
     assert_eq!(objects.functions, vec!["total".to_string()]);
     assert_eq!(objects.triggers, vec!["audit_orders".to_string()]);

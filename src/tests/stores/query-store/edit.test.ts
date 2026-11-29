@@ -9,14 +9,7 @@ import {
 } from '../../../stores/query-store'
 import { useToastStore } from '../../../stores/toast-store'
 import { retryViewChange, retryWindow } from '../../../stores/data-view/view-actions'
-import type {
-  QueryTableEditInfo,
-  TableDataColumnMeta,
-  ColumnMeta,
-  FilterCondition,
-  ResultWindow,
-  SetResultViewResult,
-} from '../../../types/schema'
+import type { QueryTableEditInfo, TableDataColumnMeta } from '../../../types/schema'
 import {
   makeEditTable,
   makePrimaryKey,
@@ -52,7 +45,63 @@ import {
   registerQueryEditStoreSetup,
   resultWith,
 } from '../../helpers/query-store-fixtures'
+import { FIRST_WINDOW_ROWS } from '../../helpers/shared-ipc-fixtures'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
+import {
+  AMBIGUOUS_PK_ROWS,
+  CHANGE_ROW_LIMIT_VALUE,
+  CLONE_INSERTED_ROW_ID,
+  CREATED_AT_COLUMN_INDEX,
+  DML_AFFECTED_ROWS,
+  DML_EXECUTION_TIME_MS,
+  EXPECTED_PATCHED_WINDOW_ROWS,
+  EXPRESSION_COUNT_ONLY_ROWS,
+  EXPRESSION_COUNT_WITH_NAME_ROWS,
+  FLUSH_MICROTASK_TICKS,
+  JOINED_ALIASED_ROWS,
+  JOINED_CREATED_AT_ROWS,
+  JOINED_SELECT_STAR_ROWS,
+  LARGE_VIEW_ROW_COUNT,
+  ORDERS_ID_ONLY_ROWS,
+  OUT_OF_RANGE_RESULT_INDEX,
+  PEOPLE_BASE_INDICES_ALL,
+  PEOPLE_CHARLIE_BASE_INDICES,
+  PEOPLE_CHARLIE_ONLY_ROWS,
+  PEOPLE_COLUMNS,
+  PEOPLE_DESC_AFTER_TOMBSTONE_ROWS,
+  PEOPLE_FILTER_A,
+  PEOPLE_FILTERED_BASE_INDICES,
+  PEOPLE_FILTERED_ROW_COUNT,
+  PEOPLE_FILTERED_ROWS,
+  PEOPLE_REVERSED_BASE_INDICES,
+  PEOPLE_REVERSED_ROWS,
+  PEOPLE_ROWS,
+  PEOPLE_SERVER_MOVED_WINDOW,
+  PEOPLE_TOMBSTONE_WINDOW,
+  PEOPLE_TOTAL_ROWS,
+  RERUN_WINDOW_BASE_INDICES,
+  RERUN_WINDOW_ROWS,
+  ROW_LIMIT_10,
+  ROW_LIMIT_25,
+  ROW_LIMIT_50,
+  SEEDED_SORTED_BASE_INDICES,
+  SEEDED_SORTED_WINDOW_ROWS,
+  STALE_REPLACEMENT_VIEW_VERSION,
+  UNLOADED_VISIBLE_RANGE,
+  USERS_TABLE_KEY,
+  VIEW_VERSION_2,
+  VIEW_VERSION_3,
+  VIEW_VERSION_4,
+  WINDOWED_COLUMNS,
+  WINDOWED_EXPECTED_SPEC,
+  WINDOWED_FILTERS,
+  WINDOWED_INITIAL_VIEW_VERSION,
+  WINDOWED_ROWS_AFTER_INSERT,
+  WINDOWED_TAB_ID,
+  WINDOWED_TOTAL_ROWS,
+  WINDOWED_VIEW_ROW_COUNT,
+  peopleViewResponse,
+} from './edit.fixtures'
 
 registerQueryEditStoreSetup()
 
@@ -63,12 +112,12 @@ registerQueryEditStoreSetup()
 describe('useQueryStore — setEditMode', () => {
   it('enables edit mode for a valid table', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
 
-    const result = flat('tab-1')
+    const result = flat(TEST_TAB_ID)
     expect(result.view.editTarget.tableName).toBe('testdb.users')
     expect(result.view.editTarget.editableColumns.size).toBeGreaterThan(0)
-    expect(result.view.slot.connectionId).toBe('conn-1')
+    expect(result.view.slot.connectionId).toBe(TEST_CONNECTION_ID)
     expect(result.view.edit.state).toBeNull()
   })
 
@@ -80,7 +129,7 @@ describe('useQueryStore — setEditMode', () => {
           {
             name: 'fk_users_email',
             columnName: 'email',
-            referencedDatabase: 'testdb',
+            referencedDatabase: TEST_DATABASE,
             referencedTable: 'accounts',
             referencedColumn: 'id',
             onDelete: 'CASCADE',
@@ -99,7 +148,7 @@ describe('useQueryStore — setEditMode', () => {
     expect(tab.view.editTarget.foreignKeys).toEqual([
       {
         columnName: 'email',
-        referencedDatabase: 'testdb',
+        referencedDatabase: TEST_DATABASE,
         referencedTable: 'accounts',
         referencedColumn: 'id',
         constraintName: 'fk_users_email',
@@ -161,7 +210,7 @@ describe('useQueryStore — setEditMode', () => {
           { name: 'name', dataType: 'VARCHAR' },
           { name: 'id', dataType: 'INT' },
         ],
-        rows: [[1, 'Alice', 2]],
+        rows: AMBIGUOUS_PK_ROWS,
       })
     )
 
@@ -169,12 +218,12 @@ describe('useQueryStore — setEditMode', () => {
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM users JOIN orders')
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBeNull()
 
     const errorToasts = useToastStore.getState().toasts.filter((toast) => toast.variant === 'error')
-    expect(errorToasts.length).toBeGreaterThan(0)
+    expect(errorToasts).toEqual([expect.objectContaining({ variant: 'error' })])
   })
 
   it('shows warning toast for ambiguous non-key columns but enables editing', async () => {
@@ -208,7 +257,7 @@ describe('useQueryStore — setEditMode', () => {
             { name: 'user_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          rows: [[1, 'Alice', 'alice@test.com', 101, 1, '99.95']],
+          rows: JOINED_SELECT_STAR_ROWS,
         }),
       analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
@@ -221,10 +270,10 @@ describe('useQueryStore — setEditMode', () => {
         'SELECT users.*, orders.* FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     let tab = flat(TEST_TAB_ID)
-    expect(tab.view.editTarget.tableName).toBe('testdb.users')
+    expect(tab.view.editTarget.tableName).toBe(USERS_TABLE_KEY)
 
     useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     tab = flat(TEST_TAB_ID)
@@ -247,7 +296,7 @@ describe('useQueryStore — setEditMode', () => {
             { name: 'order_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          rows: [[1, 'Alice', 'alice@test.com', 101, '99.95']],
+          rows: JOINED_ALIASED_ROWS,
         }),
       analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
@@ -260,10 +309,10 @@ describe('useQueryStore — setEditMode', () => {
         'SELECT users.id AS user_id, users.name, users.email, orders.id AS order_id, orders.total FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     let tab = flat(TEST_TAB_ID)
-    expect(tab.view.editTarget.tableName).toBe('testdb.users')
+    expect(tab.view.editTarget.tableName).toBe(USERS_TABLE_KEY)
 
     useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     tab = flat(TEST_TAB_ID)
@@ -304,7 +353,7 @@ describe('useQueryStore — setEditMode', () => {
             { name: 'id', dataType: 'INT' },
             { name: 'created_at', dataType: 'DATETIME' },
           ],
-          rows: [[1, 'Alice', '2025-01-01 12:00:00', 101, '2025-01-02 09:30:00']],
+          rows: JOINED_CREATED_AT_ROWS,
         }),
       analyze_query_for_edit: () => analyzeResultWithCreatedAt,
     })
@@ -317,23 +366,24 @@ describe('useQueryStore — setEditMode', () => {
         'SELECT users.id, users.name, users.created_at, orders.id, orders.created_at FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     const tab = flat(TEST_TAB_ID)
-    expect(tab.view.editTarget.tableName).toBe('testdb.users')
-    expect(tab.view.editTarget.editableColumns.get(2)).toBe(true)
+    expect(tab.view.editTarget.tableName).toBe(USERS_TABLE_KEY)
+    expect(tab.view.editTarget.editableColumns.get(CREATED_AT_COLUMN_INDEX)).toBe(true)
 
     const warnings = useToastStore
       .getState()
       .toasts.filter(
         (toast) => toast.variant === 'warning' && toast.message?.includes('created_at')
       )
-    expect(warnings).toHaveLength(0)
+    expect(warnings).toEqual([])
   })
 
   it('does not enable edit mode when only another joined table contributes the key column name', async () => {
     overrideIpcCommands({
-      execute_query: () => aliceBobExecuteQueryResult({ columns: ID_INT_COLUMNS, rows: [[101]] }),
+      execute_query: () =>
+        aliceBobExecuteQueryResult({ columns: ID_INT_COLUMNS, rows: ORDERS_ID_ONLY_ROWS }),
       analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
 
@@ -345,7 +395,7 @@ describe('useQueryStore — setEditMode', () => {
         'SELECT orders.id FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
@@ -359,7 +409,7 @@ describe('useQueryStore — setEditMode', () => {
           { name: 'id', dataType: 'BIGINT' },
           { name: 'name', dataType: 'VARCHAR' },
         ],
-        rows: [[5, 'Alice']],
+        rows: EXPRESSION_COUNT_WITH_NAME_ROWS,
       })
     )
 
@@ -367,7 +417,7 @@ describe('useQueryStore — setEditMode', () => {
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT COUNT(*) AS id, users.name FROM users')
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
@@ -379,7 +429,7 @@ describe('useQueryStore — setEditMode', () => {
     ipc.override('execute_query', () =>
       aliceBobExecuteQueryResult({
         columns: [{ name: 'id', dataType: 'BIGINT' }],
-        rows: [[5]],
+        rows: EXPRESSION_COUNT_ONLY_ROWS,
       })
     )
 
@@ -387,7 +437,7 @@ describe('useQueryStore — setEditMode', () => {
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT COUNT(*) AS id FROM users')
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
@@ -398,7 +448,7 @@ describe('useQueryStore — setEditMode', () => {
     ipc.override('execute_query', () =>
       aliceBobExecuteQueryResult({
         columns: [{ name: 'id', dataType: 'BIGINT' }],
-        rows: [[5]],
+        rows: EXPRESSION_COUNT_ONLY_ROWS,
       })
     )
 
@@ -406,7 +456,7 @@ describe('useQueryStore — setEditMode', () => {
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT id + 1 id FROM users')
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
@@ -420,7 +470,7 @@ describe('useQueryStore — setEditMode', () => {
           { name: 'id', dataType: 'BIGINT' },
           { name: 'name', dataType: 'VARCHAR' },
         ],
-        rows: [[5, 'Alice']],
+        rows: EXPRESSION_COUNT_WITH_NAME_ROWS,
       })
     )
 
@@ -432,7 +482,7 @@ describe('useQueryStore — setEditMode', () => {
         'SELECT x.* FROM (SELECT COUNT(*) AS id, MAX(name) AS name FROM users) x'
       )
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     const tab = flat(TEST_TAB_ID)
     expect(tab.view.editTarget.tableName).toBeNull()
@@ -459,11 +509,11 @@ describe('useQueryStore — setEditMode', () => {
     await executeAndAnalyze()
     const countBefore = analyzeCallCount
 
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     const countAfterFirst = analyzeCallCount
 
     await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), null)
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     const countAfterSecond = analyzeCallCount
 
     expect(countAfterSecond).toBe(countAfterFirst)
@@ -482,7 +532,7 @@ describe('useQueryStore — setEditMode', () => {
             { name: 'user_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          rows: [[1, 'Alice', 'alice@test.com', 101, 1, '99.95']],
+          rows: JOINED_SELECT_STAR_ROWS,
         }),
       analyze_query_for_edit: () => mockJoinAnalyzeResult,
     })
@@ -495,9 +545,9 @@ describe('useQueryStore — setEditMode', () => {
         'SELECT users.*, orders.* FROM users JOIN orders ON users.id = orders.user_id'
       )
 
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
-    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBe('testdb.users')
+    expect(flat(TEST_TAB_ID).view.editTarget.tableName).toBe(USERS_TABLE_KEY)
   })
 
   it('shows error toast when no primary key exists', async () => {
@@ -559,9 +609,8 @@ describe('useQueryStore — executeQuery background analysis', () => {
 
     const tab = flat(TEST_TAB_ID)
     const tables = Object.values(tab.view.editTarget.tables)
-    expect(tables).toHaveLength(1)
-    expect(tables[0].table).toBe('users')
-    expect(tab.view.editTarget.tables['testdb.users']).toBeDefined()
+    expect(tables.map((table) => table.table)).toEqual(['users'])
+    expect(tab.view.editTarget.tables[USERS_TABLE_KEY]).toBeDefined()
     expect(tab.isAnalyzingQuery).toBe(false)
   })
 
@@ -572,8 +621,8 @@ describe('useQueryStore — executeQuery background analysis', () => {
           queryId: 'q-dml',
           columns: [],
           rows: [],
-          executionTimeMs: 5,
-          affectedRows: 3,
+          executionTimeMs: DML_EXECUTION_TIME_MS,
+          affectedRows: DML_AFFECTED_ROWS,
         }),
       analyze_query_for_edit: () => {
         throw new Error('Should not be called for DML')
@@ -615,7 +664,7 @@ describe('useQueryStore — executeQuery background analysis', () => {
           queryId: 'q-show',
           columns: [{ name: 'Tables_in_db', dataType: 'VARCHAR' }],
           rows: [['users'], ['orders'], ['products']],
-          executionTimeMs: 5,
+          executionTimeMs: DML_EXECUTION_TIME_MS,
         }),
       analyze_query_for_edit: () => {
         throw new Error('Should not be called for SHOW')
@@ -757,75 +806,69 @@ describe('isEditableSelectSql', () => {
 describe('useQueryStore — changeRowLimit clears edit state', () => {
   it('clears edit mode, editableColumnMap, editTableMetadata, editState, and editingRowIndex', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Changed')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
+    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Changed')
 
-    // Verify edit state is active
-    const before = flat('tab-1')
-    expect(before.view.editTarget.tableName).toBe('testdb.users')
+    const before = flat(TEST_TAB_ID)
+    expect(before.view.editTarget.tableName).toBe(USERS_TABLE_KEY)
     expect(before.view.edit.state).not.toBeNull()
     expect(before.view.editTarget.editableColumns.size).toBeGreaterThan(0)
-    expect(Object.keys(before.view.editTarget.tables).length).toBeGreaterThan(0)
+    expect(Object.keys(before.view.editTarget.tables)).toEqual([USERS_TABLE_KEY])
     expect(before.view.edit.rowIndex).toBe(0)
 
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 500)
+    await useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, CHANGE_ROW_LIMIT_VALUE)
     await flushPendingCallbacks()
 
-    const after = flat('tab-1')
+    const after = flat(TEST_TAB_ID)
     expect(after.view.editTarget.tableName).toBeNull()
     expect(after.view.edit.state).toBeNull()
     expect(after.view.editTarget.editableColumns.size).toBe(0)
     expect(after.view.editTarget.bindings.size).toBe(0)
     expect(after.view.editTarget.boundIndexByName.size).toBe(0)
-    // editTableMetadata is cleared then repopulated by background analysis
-    // After flushPendingCallbacks it should be repopulated
     expect(after.view.edit.rowIndex).toBeNull()
     expect(after.resultStatus).toBe('success')
   })
 })
 
-// ---------------------------------------------------------------------------
-// sortResults (sort-clear) — clears edit state before re-execution
-// ---------------------------------------------------------------------------
-
 describe('useQueryStore — sortResults sort-clear clears edit state', () => {
   it('clearing a sort keeps edit mode but drops the editing row (no re-run)', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef('tab-1'), 'testdb.users')
-    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef('tab-1'), 0)
-    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef('tab-1'), 1, 'Changed')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
+    useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
+    useQueryStore.getState().updateCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Changed')
 
-    // Verify edit state is active
-    const before = flat('tab-1')
-    expect(before.view.editTarget.tableName).toBe('testdb.users')
+    const before = flat(TEST_TAB_ID)
+    expect(before.view.editTarget.tableName).toBe(USERS_TABLE_KEY)
     expect(before.view.edit.state).not.toBeNull()
 
     await useQueryStore
       .getState()
-      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: null })
+      .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'id', direction: null })
     await flushPendingCallbacks()
 
-    const after = flat('tab-1')
-    expect(after.view.editTarget.tableName).toBe('testdb.users')
+    const after = flat(TEST_TAB_ID)
+    expect(after.view.editTarget.tableName).toBe(USERS_TABLE_KEY)
     expect(after.view.editTarget.editableColumns.size).toBeGreaterThan(0)
     expect(after.view.edit.state).toBeNull()
     expect(after.view.edit.rowIndex).toBeNull()
     expect(after.view.edit.baseIndex).toBeNull()
     expect(after.resultStatus).toBe('success')
-    expect(ipc.payloads('execute_query')).toHaveLength(1)
+    expect(ipc.payloads('execute_query')).toEqual([expect.objectContaining({ tabId: TEST_TAB_ID })])
   })
 
   it('does not clear edit state for normal sort (asc/desc)', async () => {
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
 
     await useQueryStore
       .getState()
       .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'id', direction: 'asc' })
 
     const after = flat(TEST_TAB_ID)
-    expect(after.view.editTarget.tableName).toBe('testdb.users')
+    expect(after.view.editTarget.tableName).toBe(USERS_TABLE_KEY)
     expect(after.view.editTarget.editableColumns.size).toBeGreaterThan(0)
   })
 })
@@ -834,44 +877,12 @@ describe('result view filter and sort', () => {
   const TAB = TEST_TAB_ID
   const CONN = TEST_CONNECTION_ID
 
-  const COLUMNS: ColumnMeta[] = [
-    { name: 'id', dataType: 'INT' },
-    { name: 'name', dataType: 'VARCHAR' },
-    { name: 'age', dataType: 'INT' },
-  ]
-
-  const ROWS: unknown[][] = [
-    [1, 'Alice', 30],
-    [2, 'Bob', 25],
-    [3, 'Charlie', 35],
-  ]
-
-  const FILTER_A: FilterCondition[] = [{ column: 'age', operator: '>', value: '26' }]
-
-  function windowOf(rows: unknown[][], baseIndices: number[]): ResultWindow {
-    return { offset: 0, rows: rows, baseIndices: baseIndices }
-  }
-
-  function viewResponse(
-    viewVersion: number,
-    rows: unknown[][],
-    baseIndices: number[]
-  ): SetResultViewResult {
-    return {
-      viewVersion: viewVersion,
-      viewRowCount: rows.length,
-      totalRows: ROWS.length,
-      firstWindow: windowOf(rows, baseIndices),
-    }
-  }
-
   interface Pending {
     args: Record<string, unknown>
     resolve: (value: unknown) => void
     reject: (error: Error) => void
   }
 
-  /** Queue `set_result_view` calls so a test can settle them in any order. */
   function deferSetResultView(): Pending[] {
     const pending: Pending[] = []
     ipc.overridePayload(
@@ -889,7 +900,7 @@ describe('result view filter and sort', () => {
   }
 
   async function flush() {
-    for (let tick = 0; tick < 5; tick++) await Promise.resolve()
+    for (let tick = 0; tick < FLUSH_MICROTASK_TICKS; tick++) await Promise.resolve()
   }
 
   beforeEach(() => {
@@ -901,10 +912,10 @@ describe('result view filter and sort', () => {
             connectionId: CONN,
             status: 'success',
             view: {
-              slot: { columns: COLUMNS, queryId: 'q-1', viewVersion: 1 },
+              slot: { columns: PEOPLE_COLUMNS, queryId: 'q-1', viewVersion: 1 },
               selection: { rowIndex: 1 },
             },
-            rows: ROWS,
+            rows: PEOPLE_ROWS,
             lastExecutedSql: 'SELECT * FROM people',
             checkedRowIndices: [0],
           }),
@@ -915,34 +926,37 @@ describe('result view filter and sort', () => {
 
   describe('applyQueryFilters', () => {
     it('sends the whole view spec with the latest known version and paints the first window', async () => {
-      ipc.override('set_result_view', () => viewResponse(2, [ROWS[0], ROWS[2]], [0, 2]))
+      ipc.override('set_result_view', () =>
+        peopleViewResponse(VIEW_VERSION_2, PEOPLE_FILTERED_ROWS, PEOPLE_FILTERED_BASE_INDICES)
+      )
 
       await act(async () => {
-        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), FILTER_A)
+        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), PEOPLE_FILTER_A)
         expect(result().view.spec.applying).toBe('filter')
         await flush()
       })
 
-      expect(ipc.payloads('set_result_view')[0]).toEqual({
-        connectionId: CONN,
-        tabId: TAB,
-        resultIndex: 0,
-        queryId: 'q-1',
-        baseViewVersion: 1,
-        viewSpec: { sort: null, filters: FILTER_A },
-      })
+      expect(ipc.payloads('set_result_view')).toEqual([
+        {
+          connectionId: CONN,
+          tabId: TAB,
+          resultIndex: 0,
+          queryId: 'q-1',
+          baseViewVersion: 1,
+          viewSpec: { sort: null, filters: PEOPLE_FILTER_A },
+        },
+      ])
       const painted = result()
       expect(painted.view.spec.applying).not.toBe('filter')
-      expect(painted.view.spec.filters).toEqual(FILTER_A)
-      expect(painted.view.slot.viewVersion).toBe(2)
-      expect(painted.view.slot.viewRowCount).toBe(2)
-      expect(painted.view.slot.totalRows).toBe(3)
-      expect(rowsOf(TAB)).toEqual([ROWS[0], ROWS[2]])
-      // Checked rows and the selection belong to the old view.
+      expect(painted.view.spec.filters).toEqual(PEOPLE_FILTER_A)
+      expect(painted.view.slot.viewVersion).toBe(VIEW_VERSION_2)
+      expect(painted.view.slot.viewRowCount).toBe(PEOPLE_FILTERED_ROW_COUNT)
+      expect(painted.view.slot.totalRows).toBe(PEOPLE_TOTAL_ROWS)
+      expect(rowsOf(TAB)).toEqual(PEOPLE_FILTERED_ROWS)
       expect(painted.view.checked.ranges).toEqual([])
-      expect(painted.view.checked.viewVersion).toBe(2)
+      expect(painted.view.checked.viewVersion).toBe(VIEW_VERSION_2)
       expect(painted.view.selection.rowIndex).toBeNull()
-      expect(ipc.payloads('execute_query')).toHaveLength(0)
+      expect(ipc.payloads('execute_query')).toEqual([])
     })
 
     it('keeps the current sort when filtering', async () => {
@@ -964,40 +978,50 @@ describe('result view filter and sort', () => {
           },
         }))
       })
-      ipc.override('set_result_view', () => viewResponse(2, [ROWS[2]], [2]))
+      ipc.override('set_result_view', () =>
+        peopleViewResponse(VIEW_VERSION_2, PEOPLE_CHARLIE_ONLY_ROWS, PEOPLE_CHARLIE_BASE_INDICES)
+      )
 
       await act(async () => {
-        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), FILTER_A)
+        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), PEOPLE_FILTER_A)
         await flush()
       })
 
-      expect(ipc.payloads('set_result_view')[0]).toMatchObject({
-        viewSpec: { sort: { column: 'name', direction: 'desc' }, filters: FILTER_A },
-      })
+      expect(ipc.payloads('set_result_view')).toEqual([
+        expect.objectContaining({
+          viewSpec: { sort: { column: 'name', direction: 'desc' }, filters: PEOPLE_FILTER_A },
+        }),
+      ])
       expect(result().view.spec.sort?.column).toBe('name')
     })
 
     it('clearing filters restores the unfiltered view in Rust without a re-run', async () => {
-      ipc.override('set_result_view', () => viewResponse(3, ROWS, [0, 1, 2]))
+      ipc.override('set_result_view', () =>
+        peopleViewResponse(VIEW_VERSION_3, PEOPLE_ROWS, PEOPLE_BASE_INDICES_ALL)
+      )
 
       await act(async () => {
         useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), [])
         await flush()
       })
 
-      expect(ipc.payloads('set_result_view')[0]).toMatchObject({
-        viewSpec: { sort: null, filters: [] },
-      })
+      expect(ipc.payloads('set_result_view')).toEqual([
+        expect.objectContaining({
+          viewSpec: { sort: null, filters: [] },
+        }),
+      ])
       expect(result().view.spec.filters).toEqual([])
-      expect(rowsOf(TAB)).toEqual(ROWS)
-      expect(ipc.payloads('execute_query')).toHaveLength(0)
-      expect(ipc.payloads('reexecute_single_result')).toHaveLength(0)
+      expect(rowsOf(TAB)).toEqual(PEOPLE_ROWS)
+      expect(ipc.payloads('execute_query')).toEqual([])
+      expect(ipc.payloads('reexecute_single_result')).toEqual([])
     })
 
     it('ignores an out-of-range result index', () => {
-      useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 5), FILTER_A)
-      useQueryStore.getState().applyQueryFilters(querySurfaceRef('missing', 0), FILTER_A)
-      expect(ipc.payloads('set_result_view')).toHaveLength(0)
+      useQueryStore
+        .getState()
+        .applyQueryFilters(querySurfaceRef(TAB, OUT_OF_RANGE_RESULT_INDEX), PEOPLE_FILTER_A)
+      useQueryStore.getState().applyQueryFilters(querySurfaceRef('missing', 0), PEOPLE_FILTER_A)
+      expect(ipc.payloads('set_result_view')).toEqual([])
     })
   })
 
@@ -1012,7 +1036,7 @@ describe('result view filter and sort', () => {
       })
       expect(result().view.spec.applying).toBe('sort')
       await act(async () => {
-        pending[0].resolve(viewResponse(2, ROWS, [0, 1, 2]))
+        pending[0].resolve(peopleViewResponse(VIEW_VERSION_2, PEOPLE_ROWS, PEOPLE_BASE_INDICES_ALL))
         await sortPromise
       })
       expect(result().view.spec.applying).not.toBe('sort')
@@ -1045,7 +1069,13 @@ describe('result view filter and sort', () => {
         }))
       })
       await act(async () => {
-        pending[0].resolve(viewResponse(9, [ROWS[2]], [2]))
+        pending[0].resolve(
+          peopleViewResponse(
+            STALE_REPLACEMENT_VIEW_VERSION,
+            PEOPLE_CHARLIE_ONLY_ROWS,
+            PEOPLE_CHARLIE_BASE_INDICES
+          )
+        )
         await sortPromise
       })
       expect(result().view.slot.viewVersion).toBe(1)
@@ -1057,9 +1087,8 @@ describe('result view filter and sort', () => {
     it('an older success updates the latest known version; a superseded newer request is re-issued once and painted', async () => {
       const pending = deferSetResultView()
 
-      // Filter A (seq 1) and sort B (seq 2) both start from version 1.
       act(() => {
-        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), FILTER_A)
+        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), PEOPLE_FILTER_A)
       })
       let sortPromise: Promise<void> = Promise.resolve()
       act(() => {
@@ -1070,51 +1099,51 @@ describe('result view filter and sort', () => {
       expect(pending.map((call) => call.args.baseViewVersion)).toEqual([1, 1])
       expect(pending[1].args.viewSpec).toEqual({
         sort: { column: 'name', direction: 'asc' },
-        filters: FILTER_A,
+        filters: PEOPLE_FILTER_A,
       })
 
-      // A wins the compare-and-swap: not painted (older sequence), but its version is kept.
       await act(async () => {
-        pending[0].resolve(viewResponse(2, [ROWS[0], ROWS[2]], [0, 2]))
+        pending[0].resolve(
+          peopleViewResponse(VIEW_VERSION_2, PEOPLE_FILTERED_ROWS, PEOPLE_FILTERED_BASE_INDICES)
+        )
         await flush()
       })
-      expect(result().latestKnownViewVersion).toBe(2)
+      expect(result().latestKnownViewVersion).toBe(VIEW_VERSION_2)
       expect(result().view.slot.viewVersion).toBe(1)
       expect(result().view.spec.filters).toEqual([])
 
-      // B is refused against the old version and re-issued once against <n>.
       await act(async () => {
         pending[1].reject(new Error('view_superseded: current=2'))
         await flush()
       })
-      expect(pending).toHaveLength(3)
-      expect(pending[2].args.baseViewVersion).toBe(2)
+      expect(pending.map((call) => call.args.baseViewVersion)).toEqual([1, 1, VIEW_VERSION_2])
 
       await act(async () => {
-        pending[2].resolve(viewResponse(3, [ROWS[0], ROWS[2]], [0, 2]))
+        pending[2].resolve(
+          peopleViewResponse(VIEW_VERSION_3, PEOPLE_FILTERED_ROWS, PEOPLE_FILTERED_BASE_INDICES)
+        )
         await sortPromise
       })
       const painted = result()
-      expect(painted.view.slot.viewVersion).toBe(3)
+      expect(painted.view.slot.viewVersion).toBe(VIEW_VERSION_3)
       expect(painted.view.spec.sort?.column).toBe('name')
-      expect(painted.view.spec.filters).toEqual(FILTER_A)
+      expect(painted.view.spec.filters).toEqual(PEOPLE_FILTER_A)
       expect(painted.view.spec.error).toBeNull()
 
-      // Window fetches keep working against the painted version.
       ipc.overridePayload('fetch_result_window', (args) => ({
         offset: args?.offset,
         rows: [],
         baseIndices: [],
-        viewRowCount: 2,
-        viewVersion: 3,
+        viewRowCount: PEOPLE_FILTERED_ROW_COUNT,
+        viewVersion: VIEW_VERSION_3,
       }))
-      expect(getResultSurface(TAB, 0)?.viewVersion).toBe(3)
+      expect(getResultSurface(TAB, 0)?.viewVersion).toBe(VIEW_VERSION_3)
     })
 
     it('a second refusal reverts to the latest successful view and shows the view-error band', async () => {
       const pending = deferSetResultView()
       act(() => {
-        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), FILTER_A)
+        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), PEOPLE_FILTER_A)
       })
       let sortPromise: Promise<void> = Promise.resolve()
       act(() => {
@@ -1123,7 +1152,9 @@ describe('result view filter and sort', () => {
           .sortResults(activeQuerySurfaceRef(TAB), { column: 'name', direction: 'asc' })
       })
       await act(async () => {
-        pending[0].resolve(viewResponse(2, [ROWS[0], ROWS[2]], [0, 2]))
+        pending[0].resolve(
+          peopleViewResponse(VIEW_VERSION_2, PEOPLE_FILTERED_ROWS, PEOPLE_FILTERED_BASE_INDICES)
+        )
         pending[1].reject(new Error('view_superseded: current=2'))
         await flush()
       })
@@ -1132,22 +1163,21 @@ describe('result view filter and sort', () => {
         await sortPromise
       })
 
-      // No automatic re-issue after the second refusal.
-      expect(pending).toHaveLength(3)
+      expect(pending.map((call) => call.args.baseViewVersion)).toEqual([1, 1, VIEW_VERSION_2])
       const reverted = result()
-      expect(reverted.view.slot.viewVersion).toBe(2)
-      expect(reverted.view.spec.filters).toEqual(FILTER_A)
+      expect(reverted.view.slot.viewVersion).toBe(VIEW_VERSION_2)
+      expect(reverted.view.spec.filters).toEqual(PEOPLE_FILTER_A)
       expect(reverted.view.spec.sort).toBeNull()
       expect(reverted.view.spec.error).toBe('view_superseded: current=2')
       expect(reverted.view.spec.applying).not.toBe('sort')
-      expect(rowsOf(TAB)).toEqual([ROWS[0], ROWS[2]])
+      expect(rowsOf(TAB)).toEqual(PEOPLE_FILTERED_ROWS)
       await expectToast('error', "Couldn't apply sort or filter")
     })
 
     it('a newer request failing with a non-superseded error reverts to the latest success without re-issuing', async () => {
       const pending = deferSetResultView()
       act(() => {
-        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), FILTER_A)
+        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), PEOPLE_FILTER_A)
       })
       let sortPromise: Promise<void> = Promise.resolve()
       act(() => {
@@ -1156,26 +1186,22 @@ describe('result view filter and sort', () => {
           .sortResults(activeQuerySurfaceRef(TAB), { column: 'missing', direction: 'asc' })
       })
       await act(async () => {
-        pending[0].resolve(viewResponse(2, [ROWS[0], ROWS[2]], [0, 2]))
+        pending[0].resolve(
+          peopleViewResponse(VIEW_VERSION_2, PEOPLE_FILTERED_ROWS, PEOPLE_FILTERED_BASE_INDICES)
+        )
         pending[1].reject(new Error("Sort column 'missing' not found"))
         await sortPromise
       })
 
-      expect(pending).toHaveLength(2)
-      expect(result().view.slot.viewVersion).toBe(2)
-      expect(result().view.spec.filters).toEqual(FILTER_A)
+      expect(pending.map((call) => call.args.baseViewVersion)).toEqual([1, 1])
+      expect(result().view.slot.viewVersion).toBe(VIEW_VERSION_2)
+      expect(result().view.spec.filters).toEqual(PEOPLE_FILTER_A)
       expect(result().view.spec.error).toBe("Sort column 'missing' not found")
     })
 
     it('with no successful view, keeps the server view and refetches it when its version moved on', async () => {
       const pending = deferSetResultView()
-      ipc.override('fetch_result_window', () => ({
-        offset: 0,
-        rows: [ROWS[1]],
-        baseIndices: [1],
-        viewRowCount: 1,
-        viewVersion: 4,
-      }))
+      ipc.override('fetch_result_window', () => PEOPLE_SERVER_MOVED_WINDOW)
       let sortPromise: Promise<void> = Promise.resolve()
       act(() => {
         sortPromise = useQueryStore
@@ -1191,10 +1217,12 @@ describe('result view filter and sort', () => {
         await sortPromise
       })
 
-      expect(ipc.payloads('fetch_result_window')[0]).toMatchObject({ viewVersion: 4, offset: 0 })
-      expect(result().view.slot.viewVersion).toBe(4)
+      expect(ipc.payloads('fetch_result_window')).toEqual([
+        expect.objectContaining({ viewVersion: VIEW_VERSION_4, offset: 0 }),
+      ])
+      expect(result().view.slot.viewVersion).toBe(VIEW_VERSION_4)
       expect(result().view.spec.error).toBe('view_superseded: current=4')
-      expect(rowsOf(TAB)).toEqual([ROWS[1]])
+      expect(rowsOf(TAB)).toEqual([PEOPLE_ROWS[1]])
     })
 
     it('with no successful view and no newer version, only shows the band', async () => {
@@ -1209,7 +1237,7 @@ describe('result view filter and sort', () => {
       expect(result().view.slot.viewVersion).toBe(1)
       expect(result().view.spec.sort).toBeNull()
       expect(result().view.spec.error).toBe('boom')
-      expect(rowsOf(TAB)).toEqual(ROWS)
+      expect(rowsOf(TAB)).toEqual(PEOPLE_ROWS)
     })
 
     it('keeps the band when refetching the server view also fails', async () => {
@@ -1241,7 +1269,6 @@ describe('result view filter and sort', () => {
           .getState()
           .sortResults(activeQuerySurfaceRef(TAB), { column: 'name', direction: 'desc' })
       })
-      // Meanwhile a delete tombstoned row 1 on top of the sorted view (v3) and painted.
       act(() => {
         useQueryStore.setState((state) => {
           const tab = state.tabs[TAB]
@@ -1253,8 +1280,8 @@ describe('result view filter and sort', () => {
                 results: [
                   resultWith(
                     {
-                      view: { slot: { viewVersion: 3 } },
-                      latestKnownViewVersion: 3,
+                      view: { slot: { viewVersion: VIEW_VERSION_3 } },
+                      latestKnownViewVersion: VIEW_VERSION_3,
                     },
                     tab.results[0]
                   ),
@@ -1264,30 +1291,27 @@ describe('result view filter and sort', () => {
           }
         })
       })
-      ipc.override('fetch_result_window', () => ({
-        offset: 0,
-        rows: [ROWS[2], ROWS[0]],
-        baseIndices: [2, 0],
-        viewRowCount: 2,
-        viewVersion: 3,
-      }))
+      ipc.override('fetch_result_window', () => PEOPLE_TOMBSTONE_WINDOW)
       await act(async () => {
-        pending[0].resolve(viewResponse(2, [ROWS[2], ROWS[1], ROWS[0]], [2, 1, 0]))
+        pending[0].resolve(
+          peopleViewResponse(VIEW_VERSION_2, PEOPLE_REVERSED_ROWS, PEOPLE_REVERSED_BASE_INDICES)
+        )
         await sortPromise
       })
 
-      // v2 is never painted: its windows would all be view_stale.
-      expect(ipc.payloads('fetch_result_window')[0]).toMatchObject({
-        viewVersion: 3,
-        offset: 0,
-        limit: 1000,
-      })
+      expect(ipc.payloads('fetch_result_window')).toEqual([
+        expect.objectContaining({
+          viewVersion: VIEW_VERSION_3,
+          offset: 0,
+          limit: FIRST_WINDOW_ROWS,
+        }),
+      ])
       const painted = result()
-      expect(painted.view.slot.viewVersion).toBe(3)
+      expect(painted.view.slot.viewVersion).toBe(VIEW_VERSION_3)
       expect(painted.view.spec.sort).toEqual({ column: 'name', direction: 'desc' })
       expect(painted.view.spec.applying).not.toBe('sort')
       expect(painted.view.spec.error).toBeNull()
-      expect(rowsOf(TAB)).toEqual([ROWS[2], ROWS[0]])
+      expect(rowsOf(TAB)).toEqual(PEOPLE_DESC_AFTER_TOMBSTONE_ROWS)
     })
 
     it('settles with the view-error band when repainting the server view fails', async () => {
@@ -1304,7 +1328,10 @@ describe('result view filter and sort', () => {
           return {
             tabs: {
               ...state.tabs,
-              [TAB]: { ...tab, results: [{ ...tab.results[0], latestKnownViewVersion: 3 }] },
+              [TAB]: {
+                ...tab,
+                results: [{ ...tab.results[0], latestKnownViewVersion: VIEW_VERSION_3 }],
+              },
             },
           }
         })
@@ -1313,7 +1340,7 @@ describe('result view filter and sort', () => {
         throw new Error('offline')
       })
       await act(async () => {
-        pending[0].resolve(viewResponse(2, ROWS, [0, 1, 2]))
+        pending[0].resolve(peopleViewResponse(VIEW_VERSION_2, PEOPLE_ROWS, PEOPLE_BASE_INDICES_ALL))
         await sortPromise
       })
       expect(result().view.spec.applying).not.toBe('sort')
@@ -1325,26 +1352,28 @@ describe('result view filter and sort', () => {
         throw new Error('boom')
       })
       await act(async () => {
-        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), FILTER_A)
+        useQueryStore.getState().applyQueryFilters(querySurfaceRef(TAB, 0), PEOPLE_FILTER_A)
         await flush()
       })
       expect(result().view.spec.error).toBe('boom')
 
-      ipc.override('set_result_view', () => viewResponse(2, [ROWS[0], ROWS[2]], [0, 2]))
+      ipc.override('set_result_view', () =>
+        peopleViewResponse(VIEW_VERSION_2, PEOPLE_FILTERED_ROWS, PEOPLE_FILTERED_BASE_INDICES)
+      )
       await act(async () => {
         retryViewChange(activeQuerySurfaceRef(TAB))
         await flush()
       })
       expect(ipc.payloads('set_result_view')[1]).toMatchObject({
-        viewSpec: { sort: null, filters: FILTER_A },
+        viewSpec: { sort: null, filters: PEOPLE_FILTER_A },
       })
       expect(result().view.spec.error).toBeNull()
-      expect(result().view.spec.filters).toEqual(FILTER_A)
+      expect(result().view.spec.filters).toEqual(PEOPLE_FILTER_A)
     })
 
     it('retryViewChange is a no-op for unknown tabs', () => {
       retryViewChange(activeQuerySurfaceRef('missing'))
-      expect(ipc.payloads('set_result_view')).toHaveLength(0)
+      expect(ipc.payloads('set_result_view')).toEqual([])
     })
   })
 
@@ -1362,7 +1391,7 @@ describe('result view filter and sort', () => {
               results: [
                 resultWith(
                   {
-                    view: { slot: { viewRowCount: 3000 } },
+                    view: { slot: { viewRowCount: LARGE_VIEW_ROW_COUNT } },
                   },
                   result()
                 ),
@@ -1371,12 +1400,11 @@ describe('result view filter and sort', () => {
           },
         }))
       })
-      // A larger view than the seeded rows: positions past the first window aren't loaded.
       useQueryStore.setState((state) => state)
       const surface = getResultSurface(TAB, 0)
       expect(surface).toBeDefined()
       await act(async () => {
-        requestVisibleRange(TAB, 0, [3, 3])
+        requestVisibleRange(TAB, 0, UNLOADED_VISIBLE_RANGE)
         await flush()
       })
       act(() => {
@@ -1388,27 +1416,8 @@ describe('result view filter and sort', () => {
 })
 
 describe('windowed results', () => {
-  /**
-   * Windowed query results in the store:
-   * - every re-run path passes the current view spec, so the first window comes
-   *   back already sorted and filtered in one execute call (D18);
-   * - a saved edit under a sort and filter targets the row's base index and
-   *   patches the page cache (the view version doesn't change).
-   */
-
-  const TAB = 'tab-win'
-  const CONN = 'conn-1'
-
-  const COLUMNS: ColumnMeta[] = [
-    { name: 'id', dataType: 'INT' },
-    { name: 'name', dataType: 'VARCHAR' },
-  ]
-
-  const FILTERS: FilterCondition[] = [
-    { column: 'name', operator: 'LIKE', value: '%a%' },
-    // A column the re-run result no longer has: Rust drops it silently.
-    { column: 'gone', operator: '==', value: '1' },
-  ]
+  const TAB = WINDOWED_TAB_ID
+  const CONN = TEST_CONNECTION_ID
 
   function setTab(results: SingleResultState[], content = 'SELECT id, name FROM t') {
     act(() => {
@@ -1427,26 +1436,20 @@ describe('windowed results', () => {
 
   const SORTED_FILTERED = resultWith({
     resultStatus: 'success',
-    latestKnownViewVersion: 4,
+    latestKnownViewVersion: WINDOWED_INITIAL_VIEW_VERSION,
     lastExecutedSql: 'SELECT id, name FROM t',
     reExecutable: true,
-    ...withRows([
-      [2, 'Dana'],
-      [1, 'Ada'],
-    ]),
+    ...withRows(RERUN_WINDOW_ROWS),
     view: {
-      slot: { queryId: 'q-old', columns: COLUMNS, totalRows: 3, viewVersion: 4 },
-      spec: { filters: FILTERS, sort: { column: 'name', direction: 'desc' } },
+      slot: {
+        queryId: 'q-old',
+        columns: WINDOWED_COLUMNS,
+        totalRows: WINDOWED_TOTAL_ROWS,
+        viewVersion: WINDOWED_INITIAL_VIEW_VERSION,
+      },
+      spec: { filters: WINDOWED_FILTERS, sort: { column: 'name', direction: 'desc' } },
     },
   })
-
-  const EXPECTED_SPEC = { sort: { column: 'name', direction: 'desc' }, filters: FILTERS }
-
-  /** A re-run response already sorted and filtered by Rust (identity base indices differ). */
-  const RERUN_WINDOW_ROWS = [
-    [2, 'Dana'],
-    [1, 'Ada'],
-  ]
 
   beforeEach(() => {
     ipc.override('analyze_query_for_edit', () => [])
@@ -1458,30 +1461,34 @@ describe('windowed results', () => {
       ipc.override('execute_query', () =>
         windowedResponse({
           queryId: 'q-new',
-          columns: COLUMNS,
-          totalRows: 3,
-          viewRowCount: 2,
+          columns: WINDOWED_COLUMNS,
+          totalRows: WINDOWED_TOTAL_ROWS,
+          viewRowCount: WINDOWED_VIEW_ROW_COUNT,
           viewVersion: 1,
-          firstWindow: { offset: 0, rows: RERUN_WINDOW_ROWS, baseIndices: [1, 0] },
+          firstWindow: {
+            offset: 0,
+            rows: RERUN_WINDOW_ROWS,
+            baseIndices: RERUN_WINDOW_BASE_INDICES,
+          },
         })
       )
 
       await act(async () => {
-        await useQueryStore.getState().changeRowLimit(CONN, TAB, 50)
+        await useQueryStore.getState().changeRowLimit(CONN, TAB, ROW_LIMIT_50)
       })
 
-      expect(ipc.payloads('execute_query')).toHaveLength(1)
-      expect(ipc.payloads('execute_query')[0]).toMatchObject({
-        rowLimit: 50,
-        viewSpec: EXPECTED_SPEC,
-      })
-      expect(ipc.payloads('set_result_view')).toHaveLength(0)
+      expect(ipc.payloads('execute_query')).toEqual([
+        expect.objectContaining({
+          rowLimit: ROW_LIMIT_50,
+          viewSpec: WINDOWED_EXPECTED_SPEC,
+        }),
+      ])
+      expect(ipc.payloads('set_result_view')).toEqual([])
       const result = useQueryStore.getState().tabs[TAB].results[0]
       expect(result.view.slot.queryId).toBe('q-new')
       expect(result.view.spec.sort?.column).toBe('name')
-      // The condition on the missing column is dropped without an error.
-      expect(result.view.spec.filters).toEqual([FILTERS[0]])
-      expect(result.view.slot.viewRowCount).toBe(2)
+      expect(result.view.spec.filters).toEqual([WINDOWED_FILTERS[0]])
+      expect(result.view.slot.viewRowCount).toBe(WINDOWED_VIEW_ROW_COUNT)
       expect(rowsOf(TAB)).toEqual(RERUN_WINDOW_ROWS)
     })
 
@@ -1498,32 +1505,38 @@ describe('windowed results', () => {
       ipc.override('reexecute_single_result', () =>
         windowedItem({
           queryId: 'q-new',
-          columns: COLUMNS,
-          totalRows: 3,
-          viewRowCount: 2,
-          firstWindow: { offset: 0, rows: RERUN_WINDOW_ROWS, baseIndices: [1, 0] },
+          columns: WINDOWED_COLUMNS,
+          totalRows: WINDOWED_TOTAL_ROWS,
+          viewRowCount: WINDOWED_VIEW_ROW_COUNT,
+          firstWindow: {
+            offset: 0,
+            rows: RERUN_WINDOW_ROWS,
+            baseIndices: RERUN_WINDOW_BASE_INDICES,
+          },
         })
       )
 
       await act(async () => {
-        await useQueryStore.getState().changeRowLimit(CONN, TAB, 25)
+        await useQueryStore.getState().changeRowLimit(CONN, TAB, ROW_LIMIT_25)
       })
 
-      expect(ipc.payloads('reexecute_single_result')[0]).toMatchObject({
-        resultIndex: 0,
-        rowLimit: 25,
-        viewSpec: EXPECTED_SPEC,
-      })
-      expect(ipc.payloads('set_result_view')).toHaveLength(0)
+      expect(ipc.payloads('reexecute_single_result')).toEqual([
+        expect.objectContaining({
+          resultIndex: 0,
+          rowLimit: ROW_LIMIT_25,
+          viewSpec: WINDOWED_EXPECTED_SPEC,
+        }),
+      ])
+      expect(ipc.payloads('set_result_view')).toEqual([])
       expect(rowsOf(TAB, 0)).toEqual(RERUN_WINDOW_ROWS)
     })
 
     it('omits the view spec when the result has no sort or filter', async () => {
       setTab([resultWith({ view: { spec: { sort: null, filters: [] } } }, SORTED_FILTERED)])
-      ipc.override('execute_query', () => windowedResponse({ columns: COLUMNS }))
+      ipc.override('execute_query', () => windowedResponse({ columns: WINDOWED_COLUMNS }))
 
       await act(async () => {
-        await useQueryStore.getState().changeRowLimit(CONN, TAB, 10)
+        await useQueryStore.getState().changeRowLimit(CONN, TAB, ROW_LIMIT_10)
       })
 
       expect('viewSpec' in ipc.payloadOf<Record<string, unknown>>('execute_query')!).toBe(false)
@@ -1534,10 +1547,14 @@ describe('windowed results', () => {
       ipc.override('execute_query', () =>
         windowedResponse({
           queryId: 'q-restored',
-          columns: COLUMNS,
-          totalRows: 3,
-          viewRowCount: 2,
-          firstWindow: { offset: 0, rows: RERUN_WINDOW_ROWS, baseIndices: [1, 0] },
+          columns: WINDOWED_COLUMNS,
+          totalRows: WINDOWED_TOTAL_ROWS,
+          viewRowCount: WINDOWED_VIEW_ROW_COUNT,
+          firstWindow: {
+            offset: 0,
+            rows: RERUN_WINDOW_ROWS,
+            baseIndices: RERUN_WINDOW_BASE_INDICES,
+          },
         })
       )
 
@@ -1545,8 +1562,9 @@ describe('windowed results', () => {
         await useQueryStore.getState().retryExpiredResult(TAB)
       })
 
-      expect(ipc.payloads('execute_query')).toHaveLength(1)
-      expect(ipc.payloads('execute_query')[0]).toMatchObject({ viewSpec: EXPECTED_SPEC })
+      expect(ipc.payloads('execute_query')).toEqual([
+        expect.objectContaining({ viewSpec: WINDOWED_EXPECTED_SPEC }),
+      ])
       const result = useQueryStore.getState().tabs[TAB].results[0]
       expect(result.view.residency.isExpired).toBe(false)
       expect(result.view.spec.sort?.column).toBe('name')
@@ -1596,9 +1614,13 @@ describe('windowed results', () => {
           SORTED_FILTERED
         ),
       ])
-      ipc.override('insert_table_row', () => [['id', 9]])
+      ipc.override('insert_table_row', () => [['id', CLONE_INSERTED_ROW_ID]])
       ipc.override('execute_query', () =>
-        windowedResponse({ queryId: 'q-after-insert', columns: COLUMNS, totalRows: 4 })
+        windowedResponse({
+          queryId: 'q-after-insert',
+          columns: WINDOWED_COLUMNS,
+          totalRows: WINDOWED_ROWS_AFTER_INSERT,
+        })
       )
 
       act(() => {
@@ -1608,8 +1630,12 @@ describe('windowed results', () => {
         await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TAB))
       })
 
-      expect(ipc.payloads('insert_table_row')).toHaveLength(1)
-      expect(ipc.payloads('execute_query')[0]).toMatchObject({ viewSpec: EXPECTED_SPEC })
+      expect(ipc.payloads('insert_table_row')).toEqual([
+        expect.objectContaining({ database: 'db', table: 't', values: { name: 'Dana' } }),
+      ])
+      expect(ipc.payloads('execute_query')).toEqual([
+        expect.objectContaining({ viewSpec: WINDOWED_EXPECTED_SPEC }),
+      ])
       expect(useQueryStore.getState().tabs[TAB].results[0].view.slot.queryId).toBe('q-after-insert')
     })
   })
@@ -1646,23 +1672,19 @@ describe('windowed results', () => {
           SORTED_FILTERED
         ),
       ])
-      // The sorted, filtered view: position 0 is base row 2, position 1 is base row 0.
       seedResultWindow({
         route: 'query',
         connectionId: CONN,
         tabId: TAB,
         resultIndex: 0,
         queryId: 'q-old',
-        viewVersion: 4,
-        viewRowCount: 2,
-        columns: COLUMNS,
+        viewVersion: WINDOWED_INITIAL_VIEW_VERSION,
+        viewRowCount: WINDOWED_VIEW_ROW_COUNT,
+        columns: WINDOWED_COLUMNS,
         window: {
           offset: 0,
-          rows: [
-            [3, 'Dana'],
-            [1, 'Ada'],
-          ],
-          baseIndices: [2, 0],
+          rows: SEEDED_SORTED_WINDOW_ROWS,
+          baseIndices: SEEDED_SORTED_BASE_INDICES,
         },
       })
       ipc.override('update_table_row', () => undefined)
@@ -1678,22 +1700,22 @@ describe('windowed results', () => {
         expect(await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TAB))).toBe(true)
       })
 
-      expect(ipc.payloads('update_table_row')[0]).toMatchObject({
-        originalPrimaryKeyValues: { id: 1 },
-      })
-      expect(ipc.payloads('update_result_cell')[0]).toMatchObject({
-        tabId: TAB,
-        rowIndex: 0,
-        resultIndex: 0,
-        updates: { 1: 'Zed' },
-      })
-      // Same view version: the saved row is patched where it is shown.
-      expect(rowsOf(TAB)).toEqual([
-        [3, 'Dana'],
-        [1, 'Zed'],
+      expect(ipc.payloads('update_table_row')).toEqual([
+        expect.objectContaining({
+          originalPrimaryKeyValues: { id: 1 },
+        }),
       ])
+      expect(ipc.payloads('update_result_cell')).toEqual([
+        expect.objectContaining({
+          tabId: TAB,
+          rowIndex: 0,
+          resultIndex: 0,
+          updates: { 1: 'Zed' },
+        }),
+      ])
+      expect(rowsOf(TAB)).toEqual(EXPECTED_PATCHED_WINDOW_ROWS)
       const result = useQueryStore.getState().tabs[TAB].results[0]
-      expect(result.view.slot.viewVersion).toBe(4)
+      expect(result.view.slot.viewVersion).toBe(WINDOWED_INITIAL_VIEW_VERSION)
       expect(result.view.edit.state).toBeNull()
     })
   })

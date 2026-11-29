@@ -20,6 +20,13 @@ import {
 import { activePanel, monacoEditor } from './query-editor-helpers'
 import { getGridScroller } from './glide-grid-helpers'
 
+const EDITOR_CLICK_POSITION = { x: 160, y: 40 }
+const HALF_DIVISOR = 2
+const NO_WINDOW_OFFSET = -1
+const MID_RESULT_MIN_OFFSET = 5_000
+const WINDOW_PAGE_SIZE = 500
+const CHECKED_FIRST_TWO_ROWS_END = 2
+
 async function runQuery(page: Page, sql: string) {
   await connectToSample(page)
   await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
@@ -27,7 +34,7 @@ async function runQuery(page: Page, sql: string) {
   })
   const editorSurface = monacoEditor(activePanel(page))
   await expect(editorSurface).toBeVisible({ timeout: APP_READY_MS })
-  await editorSurface.click({ position: { x: 160, y: 40 } })
+  await editorSurface.click({ position: EDITOR_CLICK_POSITION })
   await page.keyboard.type(sql)
   await page.keyboard.press('F9')
 }
@@ -52,20 +59,19 @@ test.describe('windowed query results', () => {
     // The first window came with the result: no page fetch yet.
     expect(await windowRequestOffsets(page)).toEqual([])
 
-    await getGridScroller(grid).evaluate((scroller) => {
-      scroller.scrollTop = scroller.scrollHeight / 2
+    await getGridScroller(grid).evaluate((scroller, divisor) => {
+      scroller.scrollTop = scroller.scrollHeight / divisor
       scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
-    })
+    }, HALF_DIVISOR)
 
     await expect
-      .poll(async () => Math.max(-1, ...(await windowRequestOffsets(page))), {
+      .poll(async () => Math.max(NO_WINDOW_OFFSET, ...(await windowRequestOffsets(page))), {
         timeout: APP_READY_MS,
       })
-      .toBeGreaterThanOrEqual(5000)
+      .toBeGreaterThanOrEqual(MID_RESULT_MIN_OFFSET)
     const offsets = await windowRequestOffsets(page)
-    // 500-row pages, each requested once.
-    expect(offsets.every((offset) => offset % 500 === 0)).toBe(true)
-    expect(new Set(offsets).size).toBe(offsets.length)
+    expect(offsets.every((offset) => offset % WINDOW_PAGE_SIZE === 0)).toBe(true)
+    expect(offsets).toEqual([...new Set(offsets)])
   })
 
   test('sorting and clearing the sort keep the original order (no re-run)', async ({ page }) => {
@@ -174,7 +180,7 @@ test.describe('windowed query results', () => {
     await callWindowStore(page, {
       storeName: '__queryStore__',
       action: 'setCheckedRanges',
-      args: [{ route: 'query', tabId: tabId, resultIndex: 0 }, [[0, 2]]],
+      args: [{ route: 'query', tabId: tabId, resultIndex: 0 }, [[0, CHECKED_FIRST_TWO_ROWS_END]]],
     })
 
     await activePanel(page).getByTestId('btn-delete-row').click()

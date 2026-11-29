@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CommandPaletteResults } from '../../../components/command-palette/CommandPaletteResults'
 import type { PaletteSearchResult } from '../../../lib/command-palette-search'
+import { USERS_FUZZY_MATCH_INDICES } from './CommandPaletteResults.fixtures'
 
 function makeResult(overrides: Partial<PaletteSearchResult> = {}): PaletteSearchResult {
   return {
@@ -32,7 +33,9 @@ describe('CommandPaletteResults', () => {
     )
 
     expect(screen.getByText('Recent')).toBeInTheDocument()
-    expect(screen.getAllByLabelText('Recent object')).toHaveLength(2)
+    expect(
+      screen.getAllByLabelText('Recent object').map((icon) => icon.getAttribute('aria-label'))
+    ).toEqual(['Recent object', 'Recent object'])
   })
 
   it('renders the Objects group header with the result count', () => {
@@ -91,10 +94,7 @@ describe('CommandPaletteResults', () => {
       <CommandPaletteResults
         results={[
           makeResult({
-            matchIndices: [
-              [0, 1],
-              [4, 4],
-            ],
+            matchIndices: USERS_FUZZY_MATCH_INDICES,
           }),
         ]}
         activeIndex={0}

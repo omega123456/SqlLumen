@@ -27,6 +27,13 @@ struct FkChunkFixture<'a> {
     embedding: Vec<f32>,
 }
 
+fn chunk_keys(results: &[SearchResult]) -> Vec<&str> {
+    results
+        .iter()
+        .map(|result| result.chunk_key.as_str())
+        .collect()
+}
+
 fn insert_fk_chunk(conn: &Connection, fixture: FkChunkFixture<'_>) -> i64 {
     let FkChunkFixture {
         connection_id,
@@ -261,8 +268,14 @@ fn test_single_query_returns_top_k() {
     )
     .expect("search should succeed");
 
-    assert!(!results.is_empty(), "should have results");
-    assert!(results.len() <= 5, "should be capped at top_k_per_query");
+    assert_eq!(
+        chunk_keys(&results),
+        vec![
+            "table:testdb.users",
+            "table:testdb.products",
+            "table:testdb.orders"
+        ]
+    );
 
     // First result should be "users" (perfect match along axis 0)
     assert_eq!(results[0].table_name, "users");
@@ -275,7 +288,7 @@ fn test_single_query_returns_top_k() {
         results[0].ddl_text
     );
     assert!(
-        results[0].score > results.last().unwrap().score || results.len() == 1,
+        results[0].score > results.last().unwrap().score,
         "first result should have highest score"
     );
 }
@@ -315,10 +328,11 @@ fn test_multi_query_dedup_keeps_best_score() {
         .filter(|result| result.table_name == "users")
         .collect();
     assert_eq!(
-        users_results.len(),
-        1,
+        chunk_keys(&results),
+        vec!["table:testdb.users", "table:testdb.orders"],
         "users should appear exactly once after dedup"
     );
+    assert_eq!(users_results[0].table_name, "users");
 
     // The score should reflect RRF accumulation from multiple queries
     // With 2 queries both hitting "users", the RRF score should be > a single-query hit
@@ -365,11 +379,12 @@ fn test_top_n_selection() {
         .iter()
         .filter(|result| result.chunk_type == "table")
         .collect();
-    assert!(
-        table_chunks.len() <= 2,
-        "should have at most 2 table chunks in top-N, got {}",
-        table_chunks.len()
+    assert_eq!(
+        chunk_keys(&results),
+        vec!["table:testdb.t0", "table:testdb.t3"],
+        "should have at most 2 table chunks in top-N"
     );
+    assert!(table_chunks.iter().all(|chunk| chunk.chunk_type == "table"));
 }
 
 // ── FK fan-out includes related table chunks for tables in top-N ────────
@@ -493,10 +508,14 @@ fn test_fk_fanout_is_capped() {
         .filter(|result| result.table_name != "users")
         .collect();
     assert_eq!(
-        fanout_chunks.len(),
-        1,
-        "Graph expansion should be capped at max_fk_chunks=1, got {}",
-        fanout_chunks.len()
+        chunk_keys(&results),
+        vec!["table:testdb.users", "table:testdb.related_table_0"],
+        "Graph expansion should be capped at max_fk_chunks=1"
+    );
+    assert!(
+        fanout_chunks
+            .iter()
+            .all(|chunk| chunk.table_name != "users")
     );
 }
 
@@ -656,13 +675,14 @@ fn test_fk_in_top_n_not_duplicated_by_fanout() {
     )
     .expect("search should succeed");
 
-    // The FK chunk should appear exactly once
-    let fk_count = results
+    let matching_fk_ids: Vec<i64> = results
         .iter()
         .filter(|result| result.chunk_id == fk_id)
-        .count();
+        .map(|result| result.chunk_id)
+        .collect();
     assert_eq!(
-        fk_count, 1,
+        matching_fk_ids,
+        vec![fk_id],
         "FK chunk in top-N should not be duplicated by fan-out"
     );
 }
@@ -740,7 +760,7 @@ fn test_score_is_distance_based_similarity() {
     )
     .expect("search should succeed");
 
-    assert_eq!(results.len(), 1);
+    assert_eq!(chunk_keys(&results), vec!["table:testdb.users"]);
     // Score is now RRF-based: 1/(60+1) ≈ 0.01639 for rank 1 with single query
     let expected_rrf_rank1 = 1.0 / 61.0;
     assert!(
@@ -768,7 +788,7 @@ fn test_score_is_distance_based_similarity() {
     )
     .expect("search should succeed");
 
-    assert_eq!(results_ortho.len(), 1);
+    assert_eq!(chunk_keys(&results_ortho), chunk_keys(&results));
     // Even with orthogonal vector, the single chunk is still returned with rank 1
     assert!(
         results_ortho[0].score > 0.0,
@@ -810,10 +830,9 @@ fn test_search_result_fields() {
     )
     .expect("search should succeed");
 
-    assert_eq!(results.len(), 1);
+    assert_eq!(chunk_keys(&results), vec!["table:mydb.accounts"]);
     let result = &results[0];
     assert_eq!(result.chunk_id, chunk_id);
-    assert_eq!(result.chunk_key, "table:mydb.accounts");
     assert_eq!(result.db_name, "mydb");
     assert_eq!(result.table_name, "accounts");
     assert_eq!(result.chunk_type, "table");
@@ -939,13 +958,14 @@ fn test_fk_fanout_dedup_within_fanout() {
     )
     .expect("search should succeed");
 
-    // The FK chunk should appear exactly once even though both tables trigger fan-out
-    let fk_count = results
+    let matching_fk_ids: Vec<i64> = results
         .iter()
         .filter(|result| result.chunk_id == fk_id)
-        .count();
+        .map(|result| result.chunk_id)
+        .collect();
     assert_eq!(
-        fk_count, 1,
+        matching_fk_ids,
+        vec![fk_id],
         "FK chunk should appear exactly once despite being reachable from two tables in top-N"
     );
 }
@@ -989,7 +1009,10 @@ fn test_fk_chunks_in_top_n_sorted_after_table_chunks() {
     )
     .expect("search should succeed");
 
-    assert!(results.len() >= 2, "should have at least 2 results");
+    assert_eq!(
+        chunk_keys(&results),
+        vec!["table:testdb.users", "fk:testdb.orders:fk_user_id"]
+    );
 
     // Table chunks should come before FK chunks (even if FK scored higher)
     let first_fk_idx = results.iter().position(|result| result.chunk_type == "fk");
@@ -1302,7 +1325,7 @@ fn test_single_chunk_single_query() {
     )
     .expect("search should succeed");
 
-    assert_eq!(results.len(), 1);
+    assert_eq!(chunk_keys(&results), vec!["table:testdb.solo"]);
     assert_eq!(results[0].table_name, "solo");
     // RRF score for rank 1 with single query: 1/(60+1) ≈ 0.01639
     let expected_rrf = 1.0 / 61.0;
@@ -1426,10 +1449,15 @@ fn test_multiple_fk_chunks_same_table_pair() {
         .filter(|result| result.chunk_type == "fk")
         .collect();
     assert_eq!(
-        fk_chunks.len(),
-        2,
+        chunk_keys(&results),
+        vec![
+            "table:testdb.users",
+            "fk:testdb.orders:fk_manager_id",
+            "fk:testdb.orders:fk_user_id"
+        ],
         "Both FK constraints should be in results via fan-out"
     );
+    assert!(fk_chunks.iter().all(|chunk| chunk.chunk_type == "fk"));
 }
 
 // ── Empty KNN results from non-matching vector ──────────────────────────
@@ -1503,10 +1531,10 @@ fn test_top_k_per_query_limit() {
     .expect("search should succeed");
 
     // Should have at most 2 results (top_k_per_query=2)
-    assert!(
-        results.len() <= 2,
-        "top_k_per_query=2 should limit results to at most 2, got {}",
-        results.len()
+    assert_eq!(
+        chunk_keys(&results),
+        vec!["table:testdb.t0", "table:testdb.t1"],
+        "top_k_per_query=2 should limit results to at most 2"
     );
 }
 
@@ -1552,7 +1580,10 @@ fn extended_search_applies_hint_boost_to_reorder_results() {
     )
     .expect("extended search");
 
-    assert!(results.len() >= 2);
+    assert_eq!(
+        chunk_keys(&results),
+        vec!["table:db1.orders", "table:db1.users"]
+    );
     // With a strong boost on 'orders', it should be ranked first
     assert_eq!(results[0].table_name, "orders");
 }
@@ -1737,7 +1768,10 @@ fn extended_search_with_accepted_tables_boost() {
         &config,
     )
     .unwrap();
-    assert!(results.len() >= 2);
+    assert_eq!(
+        chunk_keys(&results),
+        vec!["table:db1.beta", "table:db1.alpha"]
+    );
     // beta should be first due to strong accepted boost
     assert_eq!(results[0].table_name, "beta");
 }
@@ -2330,7 +2364,7 @@ fn apply_graph_expansion_zero_depth_noop() {
         },
     )
     .unwrap();
-    assert_eq!(results.len(), initial.len());
+    assert_eq!(chunk_keys(&results), chunk_keys(&initial));
 }
 
 #[test]

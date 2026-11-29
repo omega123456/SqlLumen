@@ -89,18 +89,20 @@ fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
     )
     .expect("search should succeed");
 
-    assert_eq!(results.len(), 1, "should have exactly one result");
-
-    // With RRF scoring, even orthogonal vectors get a positive score (rank-based).
-    // The important thing is that the score is small and rank-based: 1/(60+1) ≈ 0.0164.
-    // This proves the result was returned (sqlite-vec uses cosine distance) and RRF assigned a score.
-    let score = results[0].score;
     let expected_rrf_rank1 = 1.0 / 61.0;
-
-    assert!(
-        (score - expected_rrf_rank1).abs() < 0.01,
-        "Orthogonal unit vectors should have RRF score ≈ {expected_rrf_rank1:.4} (rank 1 in single-query RRF), \
-         but got score = {score:.6}."
+    let matched: Vec<_> = results
+        .iter()
+        .map(|result| {
+            (
+                result.table_name.as_str(),
+                (result.score - expected_rrf_rank1).abs() < 0.01,
+            )
+        })
+        .collect();
+    assert_eq!(
+        matched,
+        vec![("users", true)],
+        "Orthogonal unit vectors should return the single chunk with RRF score ≈ {expected_rrf_rank1:.4}, got: {results:?}"
     );
 }
 
@@ -118,17 +120,23 @@ fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
 // Cosine distance: vec_b is closer (same direction), vec_a is farther (45° off).
 // L2 distance: vec_a (L2 ≈ 0.41) might be closer than vec_b (L2 = 0.9).
 
+fn score_for(
+    results: &[sqllumen_lib::schema_index::search::SearchResult],
+    table_name: &str,
+) -> f64 {
+    results
+        .iter()
+        .find(|result| result.table_name == table_name)
+        .map(|result| result.score)
+        .unwrap_or(f64::NAN)
+}
+
 #[test]
 fn test_cosine_ranks_by_direction_not_magnitude() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
-    // vec_a: 45° angle from query but unit length
-    let vec_a = {
-        let component = 1.0_f32 / 2.0_f32.sqrt();
-        vec![component, component, 0.0, 0.0]
-    };
-
-    // vec_b: same direction as query but small magnitude (not normalized)
+    let component = 1.0_f32 / 2.0_f32.sqrt();
+    let vec_a = vec![component, component, 0.0, 0.0];
     let vec_b = vec![0.1_f32, 0.0, 0.0, 0.0];
 
     insert_table_chunk(
@@ -137,7 +145,7 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
             connection_id: DEFAULT_CONNECTION_ID,
             db_name: DEFAULT_DATABASE,
             table_name: "table_a",
-            embedding: vec_a.clone(),
+            embedding: vec_a,
         },
     );
     insert_table_chunk(
@@ -146,11 +154,10 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
             connection_id: DEFAULT_CONNECTION_ID,
             db_name: DEFAULT_DATABASE,
             table_name: "table_b",
-            embedding: vec_b.clone(),
+            embedding: vec_b,
         },
     );
 
-    // Query along axis 0
     let query = vec![unit_vec(0)];
     let results = multi_query_search(
         &conn,
@@ -167,27 +174,15 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
     )
     .expect("search should succeed");
 
-    assert_eq!(results.len(), 2, "should have 2 results");
-
-    // With cosine distance: table_b (same direction) should rank higher than table_a (45° off)
-    // With L2 distance: table_a (closer in L2 space) might rank higher than table_b
+    let ranked_tables: Vec<&str> = results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect();
     assert_eq!(
-        results[0].table_name,
-        "table_b",
-        "With cosine distance, the vector pointing in the same direction (table_b) should rank \
-         first, regardless of magnitude. Got '{}' first instead. \
-         Scores: {} (table_a={}, table_b={})",
-        results[0].table_name,
-        results[0].table_name,
-        results
-            .iter()
-            .find(|result| result.table_name == "table_a")
-            .map(|result| result.score)
-            .unwrap_or(f64::NAN),
-        results
-            .iter()
-            .find(|result| result.table_name == "table_b")
-            .map(|result| result.score)
-            .unwrap_or(f64::NAN),
+        ranked_tables,
+        vec!["table_b", "table_a"],
+        "table_b should rank first (table_a={}, table_b={})",
+        score_for(&results, "table_a"),
+        score_for(&results, "table_b"),
     );
 }

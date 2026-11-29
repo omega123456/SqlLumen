@@ -52,7 +52,7 @@ describe('DialogShell', () => {
     render(<DialogShell {...defaultProps} onClose={onClose} />)
 
     await user.keyboard('{Escape}')
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('calls onClose when backdrop is clicked', async () => {
@@ -62,7 +62,7 @@ describe('DialogShell', () => {
 
     const backdrop = screen.getByTestId('test-dialog')
     await user.click(backdrop)
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('does not call onClose when nonDismissible and Escape is pressed', async () => {

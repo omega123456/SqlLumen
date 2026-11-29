@@ -12,11 +12,15 @@ import {
 } from '../../../components/query-editor/mysql-language-setup'
 import { MySqlSemanticTokensProvider } from '../../../components/query-editor/semantic-highlighting/semantic-tokens-provider'
 
+const PENULTIMATE_RULE_OFFSET = 2
+
 describe('mysql language setup — star operator token', () => {
   it('adds the `*` rule once, just before the generic operator-symbol rule', () => {
     const root = language.tokenizer.root
-    expect(root.filter((rule: unknown) => rule === STAR_OPERATOR_RULE)).toHaveLength(1)
-    expect(root.indexOf(STAR_OPERATOR_RULE)).toBe(root.length - 2)
+    expect(root.filter((rule: unknown) => rule === STAR_OPERATOR_RULE)).toEqual([
+      STAR_OPERATOR_RULE,
+    ])
+    expect(root.indexOf(STAR_OPERATOR_RULE)).toBe(root.length - PENULTIMATE_RULE_OFFSET)
     const [pattern, token] = STAR_OPERATOR_RULE
     expect(token).toBe('operator.star')
     expect(pattern.test('*')).toBe(true)
@@ -45,7 +49,8 @@ describe('mysql language setup — language mode', () => {
   it('shares one worker between diagnostics, completion and semantic tokens', () => {
     setUpFreshLanguageMode()
 
-    expect(WorkerManager).toHaveBeenCalledTimes(1)
+    const defaults = vi.mocked(LanguageServiceDefaultsImpl).mock.instances[0]
+    expect(vi.mocked(WorkerManager).mock.calls).toEqual([[defaults]])
     const workerManager = vi.mocked(WorkerManager).mock.instances[0]
     const worker = vi.mocked(DiagnosticsAdapter).mock.calls[0][1]
     const uri = { toString: () => 'inmemory://model/1' } as unknown as Uri

@@ -5,14 +5,17 @@ import { TablePropertiesEditor } from '../../../components/table-designer/TableP
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { ipc } from '../../ipc-mock'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+
+const AUTO_INCREMENT_START = 42
 
 /** Charset/collation effects resolve after mount; wait so React state updates stay inside `waitFor`/`act`. */
 async function waitForTablePropertiesEditorEffects() {
   await waitFor(() => {
-    expect(ipc.calls('list_charsets')).toContainEqual({ connectionId: 'conn-1' })
+    expect(ipc.calls('list_charsets')).toContainEqual({ connectionId: TEST_CONNECTION_ID })
   })
   await waitFor(() => {
-    expect(ipc.calls('list_collations')).toContainEqual({ connectionId: 'conn-1' })
+    expect(ipc.calls('list_collations')).toContainEqual({ connectionId: TEST_CONNECTION_ID })
   })
   await waitFor(() => {
     expect(screen.getByTestId('table-properties-collation')).toHaveTextContent('utf8mb4_unicode_ci')
@@ -21,7 +24,7 @@ async function waitForTablePropertiesEditorEffects() {
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
   return {
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     databaseName: 'app_db',
     objectName: 'users',
     mode: 'alter',
@@ -57,14 +60,14 @@ function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesi
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
   useTableDesignerStore.setState({
     tabs: {
-      'tab-1': makeTabState(overrides),
+      [TEST_TAB_ID]: makeTabState(overrides),
     },
   })
 }
 
 describe('TablePropertiesEditor', () => {
   beforeEach(() => {
-    useTableDesignerStore.getState().cleanupTab('tab-1')
+    useTableDesignerStore.getState().cleanupTab(TEST_TAB_ID)
     useTableDesignerStore.setState({ tabs: {} })
     ipc.override('list_charsets', () => [
       {
@@ -90,7 +93,13 @@ describe('TablePropertiesEditor', () => {
 
   it('renders engine dropdown with InnoDB selected by default', async () => {
     seedStore()
-    render(<TablePropertiesEditor tabId="tab-1" connectionId="conn-1" databaseName="app_db" />)
+    render(
+      <TablePropertiesEditor
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        databaseName="app_db"
+      />
+    )
 
     await waitForTablePropertiesEditorEffects()
     expect(screen.getByTestId('table-properties-engine')).toHaveTextContent('InnoDB')
@@ -101,13 +110,19 @@ describe('TablePropertiesEditor', () => {
     seedStore()
     const updatePropertiesSpy = vi.spyOn(useTableDesignerStore.getState(), 'updateProperties')
 
-    render(<TablePropertiesEditor tabId="tab-1" connectionId="conn-1" databaseName="app_db" />)
+    render(
+      <TablePropertiesEditor
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        databaseName="app_db"
+      />
+    )
 
     await waitForTablePropertiesEditorEffects()
     await user.click(screen.getByTestId('table-properties-engine'))
     await user.click(screen.getByRole('option', { name: 'MyISAM' }))
 
-    expect(updatePropertiesSpy).toHaveBeenCalledWith('tab-1', 'engine', 'MyISAM')
+    expect(updatePropertiesSpy).toHaveBeenCalledWith(TEST_TAB_ID, 'engine', 'MyISAM')
   })
 
   it('comment textarea change calls store.updateProperties', async () => {
@@ -115,19 +130,35 @@ describe('TablePropertiesEditor', () => {
     seedStore()
     const updatePropertiesSpy = vi.spyOn(useTableDesignerStore.getState(), 'updateProperties')
 
-    render(<TablePropertiesEditor tabId="tab-1" connectionId="conn-1" databaseName="app_db" />)
+    render(
+      <TablePropertiesEditor
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        databaseName="app_db"
+      />
+    )
 
     await waitForTablePropertiesEditorEffects()
     await user.type(screen.getByTestId('table-properties-comment'), 'User accounts table')
 
-    expect(updatePropertiesSpy).toHaveBeenLastCalledWith('tab-1', 'comment', 'User accounts table')
+    expect(updatePropertiesSpy).toHaveBeenLastCalledWith(
+      TEST_TAB_ID,
+      'comment',
+      'User accounts table'
+    )
   })
 
   it('charset dropdown loads from mocked listCharsets', async () => {
     const user = userEvent.setup()
     seedStore()
 
-    render(<TablePropertiesEditor tabId="tab-1" connectionId="conn-1" databaseName="app_db" />)
+    render(
+      <TablePropertiesEditor
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        databaseName="app_db"
+      />
+    )
 
     await waitForTablePropertiesEditorEffects()
 
@@ -140,7 +171,13 @@ describe('TablePropertiesEditor', () => {
     const user = userEvent.setup()
     seedStore()
 
-    render(<TablePropertiesEditor tabId="tab-1" connectionId="conn-1" databaseName="app_db" />)
+    render(
+      <TablePropertiesEditor
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        databaseName="app_db"
+      />
+    )
 
     await waitForTablePropertiesEditorEffects()
     const collationTrigger = screen.getByTestId('table-properties-collation')
@@ -157,14 +194,24 @@ describe('TablePropertiesEditor', () => {
     const user = userEvent.setup()
     seedStore()
 
-    render(<TablePropertiesEditor tabId="tab-1" connectionId="conn-1" databaseName="app_db" />)
+    render(
+      <TablePropertiesEditor
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        databaseName="app_db"
+      />
+    )
 
     await waitForTablePropertiesEditorEffects()
     await user.click(screen.getByTestId('table-properties-charset'))
     await user.click(screen.getByRole('option', { name: 'latin1' }))
 
     await waitFor(() => {
-      expect(ipc.calls('list_collations').length).toBeGreaterThan(0)
+      expect(ipc.calls('list_collations')).toEqual([
+        { connectionId: TEST_CONNECTION_ID },
+        { connectionId: TEST_CONNECTION_ID },
+        { connectionId: TEST_CONNECTION_ID },
+      ])
     })
 
     const collationSelect = screen.getByTestId('table-properties-collation')
@@ -179,13 +226,23 @@ describe('TablePropertiesEditor', () => {
     seedStore()
     const updatePropertiesSpy = vi.spyOn(useTableDesignerStore.getState(), 'updateProperties')
 
-    render(<TablePropertiesEditor tabId="tab-1" connectionId="conn-1" databaseName="app_db" />)
+    render(
+      <TablePropertiesEditor
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        databaseName="app_db"
+      />
+    )
 
     await waitForTablePropertiesEditorEffects()
     const input = screen.getByTestId('table-properties-auto-increment')
-    fireEvent.change(input, { target: { value: '42' } })
+    fireEvent.change(input, { target: { value: String(AUTO_INCREMENT_START) } })
 
-    expect(updatePropertiesSpy).toHaveBeenLastCalledWith('tab-1', 'autoIncrement', 42)
+    expect(updatePropertiesSpy).toHaveBeenLastCalledWith(
+      TEST_TAB_ID,
+      'autoIncrement',
+      AUTO_INCREMENT_START
+    )
   })
 
   it('row format dropdown calls store.updateProperties', async () => {
@@ -193,12 +250,18 @@ describe('TablePropertiesEditor', () => {
     seedStore()
     const updatePropertiesSpy = vi.spyOn(useTableDesignerStore.getState(), 'updateProperties')
 
-    render(<TablePropertiesEditor tabId="tab-1" connectionId="conn-1" databaseName="app_db" />)
+    render(
+      <TablePropertiesEditor
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        databaseName="app_db"
+      />
+    )
 
     await waitForTablePropertiesEditorEffects()
     await user.click(screen.getByTestId('table-properties-row-format'))
     await user.click(screen.getByRole('option', { name: 'COMPACT' }))
 
-    expect(updatePropertiesSpy).toHaveBeenCalledWith('tab-1', 'rowFormat', 'COMPACT')
+    expect(updatePropertiesSpy).toHaveBeenCalledWith(TEST_TAB_ID, 'rowFormat', 'COMPACT')
   })
 })

@@ -5,6 +5,7 @@ import { AiPanelHeader } from '../../../components/ai-panel/AiPanelHeader'
 import { useAiStore } from '../../../stores/ai-store'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 
 /** Convenience: panel-open tab state for AiPanelHeader tests. */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
@@ -14,28 +15,28 @@ function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
 beforeEach(() => {
   silenceConsole()
   vi.clearAllMocks()
-  useAiStore.setState({ tabs: { 'tab-1': emptyTabState() } })
+  useAiStore.setState({ tabs: { [TEST_TAB_ID]: emptyTabState() } })
 })
 
 describe('AiPanelHeader', () => {
   it('renders with data-testid="ai-panel-header"', () => {
-    render(<AiPanelHeader tabId="tab-1" />)
+    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('ai-panel-header')).toBeInTheDocument()
   })
 
   it('shows AI Assistant title', () => {
-    render(<AiPanelHeader tabId="tab-1" />)
+    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
     expect(screen.getByText('AI assistant')).toBeInTheDocument()
   })
 
   it('renders clear conversation button', () => {
-    render(<AiPanelHeader tabId="tab-1" />)
+    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('ai-clear-button')).toBeInTheDocument()
     expect(screen.getByLabelText('Clear conversation')).toBeInTheDocument()
   })
 
   it('renders close panel button', () => {
-    render(<AiPanelHeader tabId="tab-1" />)
+    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('ai-close-button')).toBeInTheDocument()
     expect(screen.getByLabelText('Close AI panel')).toBeInTheDocument()
   })
@@ -46,10 +47,10 @@ describe('AiPanelHeader', () => {
     const original = useAiStore.getState().clearConversation
     useAiStore.setState({ clearConversation: clearSpy })
 
-    render(<AiPanelHeader tabId="tab-1" />)
+    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
     await user.click(screen.getByTestId('ai-clear-button'))
 
-    expect(clearSpy).toHaveBeenCalledWith('tab-1')
+    expect(clearSpy).toHaveBeenCalledWith(TEST_TAB_ID)
     useAiStore.setState({ clearConversation: original })
   })
 
@@ -59,10 +60,10 @@ describe('AiPanelHeader', () => {
     const original = useAiStore.getState().closePanel
     useAiStore.setState({ closePanel: closeSpy })
 
-    render(<AiPanelHeader tabId="tab-1" />)
+    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
     await user.click(screen.getByTestId('ai-close-button'))
 
-    expect(closeSpy).toHaveBeenCalledWith('tab-1')
+    expect(closeSpy).toHaveBeenCalledWith(TEST_TAB_ID)
     useAiStore.setState({ closePanel: original })
   })
 })

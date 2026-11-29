@@ -6,6 +6,7 @@ import {
   generateTableDdl,
   loadTableForDesigner,
 } from '../../lib/table-designer-commands'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 describe('loadTableForDesigner', () => {
   it('calls invoke with the correct command and args', async () => {
@@ -26,10 +27,10 @@ describe('loadTableForDesigner', () => {
 
     ipc.override('load_table_for_designer', () => response)
 
-    const result = await loadTableForDesigner('conn-1', 'app_db', 'users')
+    const result = await loadTableForDesigner(TEST_CONNECTION_ID, 'app_db', 'users')
 
     expect(ipc.payloads('load_table_for_designer')).toEqual([
-      { connectionId: 'conn-1', database: 'app_db', tableName: 'users' },
+      { connectionId: TEST_CONNECTION_ID, database: 'app_db', tableName: 'users' },
     ])
     expect(result).toEqual(response)
   })
@@ -73,14 +74,14 @@ describe('generateTableDdl', () => {
 describe('applyTableDdl', () => {
   it('calls invoke with the correct command and args', async () => {
     const result = await applyTableDdl(
-      'conn-1',
+      TEST_CONNECTION_ID,
       'app_db',
       'ALTER TABLE `users` ADD COLUMN `x` INT;'
     )
 
     expect(ipc.payloads('apply_table_ddl')).toEqual([
       {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'app_db',
         ddl: 'ALTER TABLE `users` ADD COLUMN `x` INT;',
       },

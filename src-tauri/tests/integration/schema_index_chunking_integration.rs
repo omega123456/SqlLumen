@@ -230,15 +230,12 @@ fn fk_edges_replace_and_get() {
 
     let all =
         storage::get_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("get edges");
-    assert_eq!(all.len(), 2);
-    assert!(
-        all.iter()
-            .any(|entry| entry.constraint_name == "fk_user_id")
-    );
-    assert!(
-        all.iter()
-            .any(|entry| entry.constraint_name == "fk_product_id")
-    );
+    let mut constraint_names: Vec<&str> = all
+        .iter()
+        .map(|entry| entry.constraint_name.as_str())
+        .collect();
+    constraint_names.sort_unstable();
+    assert_eq!(constraint_names, vec!["fk_product_id", "fk_user_id"]);
 }
 
 #[test]
@@ -292,8 +289,11 @@ fn fk_edges_replace_overwrites_existing() {
     .expect("v2");
 
     let all = storage::get_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("get");
-    assert_eq!(all.len(), 1, "old edges should be replaced");
-    assert_eq!(all[0].constraint_name, "fk2");
+    let constraint_names: Vec<&str> = all
+        .iter()
+        .map(|entry| entry.constraint_name.as_str())
+        .collect();
+    assert_eq!(constraint_names, vec!["fk2"]);
 }
 
 #[test]
@@ -453,9 +453,13 @@ fn extract_table_comment_handles_escaped_quotes() {
 fn extract_column_comments_finds_all() {
     let ddl = "CREATE TABLE `t` (\n  `id` INT COMMENT 'primary key',\n  `name` VARCHAR(100) NOT NULL COMMENT 'user name',\n  `age` INT\n);";
     let cols = extract_column_comments(ddl);
-    assert_eq!(cols.len(), 2);
-    assert_eq!(cols[0], ("id".to_string(), "primary key".to_string()));
-    assert_eq!(cols[1], ("name".to_string(), "user name".to_string()));
+    assert_eq!(
+        cols,
+        vec![
+            ("id".to_string(), "primary key".to_string()),
+            ("name".to_string(), "user name".to_string()),
+        ]
+    );
 }
 
 #[test]
@@ -582,6 +586,9 @@ fn replace_fk_edges_for_connection_replaces_all() {
         .expect("replace all");
 
     let all = storage::get_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("get");
-    assert_eq!(all.len(), 1);
-    assert_eq!(all[0].constraint_name, "fk3");
+    let constraint_names: Vec<&str> = all
+        .iter()
+        .map(|entry| entry.constraint_name.as_str())
+        .collect();
+    assert_eq!(constraint_names, vec!["fk3"]);
 }

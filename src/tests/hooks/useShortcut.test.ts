@@ -55,7 +55,7 @@ describe('useShortcut', () => {
     const { unmount } = renderHook(() => useShortcut())
 
     fireKeydown('F9')
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     unmount()
   })
@@ -128,7 +128,7 @@ describe('useShortcut', () => {
     })
 
     fireKeydown('F9')
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     // Cleanup
     Object.defineProperty(document, 'activeElement', {
@@ -158,7 +158,7 @@ describe('useShortcut', () => {
     })
 
     fireKeydown('T', { ctrlKey: true })
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     // Cleanup
     Object.defineProperty(document, 'activeElement', {
@@ -207,7 +207,7 @@ describe('useShortcut', () => {
 
     // Ctrl+S should match save-file
     fireKeydown('S', { ctrlKey: true })
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     unmount()
   })
@@ -250,7 +250,7 @@ describe('useShortcut', () => {
     document.body.appendChild(input)
     fireKeydown('=', { ctrlKey: true }, input)
 
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     document.body.removeChild(input)
     unmount()
@@ -266,7 +266,7 @@ describe('useShortcut', () => {
     document.body.appendChild(textarea)
     fireKeydown('-', { ctrlKey: true }, textarea)
 
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     document.body.removeChild(textarea)
     unmount()
@@ -282,7 +282,7 @@ describe('useShortcut', () => {
     document.body.appendChild(select)
     fireKeydown('0', { ctrlKey: true }, select)
 
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     document.body.removeChild(select)
     unmount()
@@ -333,7 +333,7 @@ describe('useShortcut', () => {
     })
 
     fireKeydown('=', { ctrlKey: true })
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     Object.defineProperty(document, 'activeElement', {
       value: document.body,
@@ -351,7 +351,7 @@ describe('useShortcut', () => {
 
     // Pressing Shift+= produces '+' as e.key
     fireKeydown('+', { ctrlKey: true, shiftKey: true })
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
 
     unmount()
   })
@@ -363,12 +363,12 @@ describe('useShortcut', () => {
     const { unmount } = renderHook(() => useShortcut())
 
     fireKeydown('F1', { shiftKey: true })
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback.mock.calls).toEqual([[]])
 
     const input = document.createElement('input')
     document.body.appendChild(input)
     fireKeydown('F1', { shiftKey: true }, input)
-    expect(callback).toHaveBeenCalledTimes(2)
+    expect(callback.mock.calls).toEqual([[], []])
     document.body.removeChild(input)
 
     const monacoContainer = document.createElement('div')
@@ -382,7 +382,7 @@ describe('useShortcut', () => {
     })
 
     fireKeydown('F1', { shiftKey: true })
-    expect(callback).toHaveBeenCalledTimes(3)
+    expect(callback.mock.calls).toEqual([[], [], []])
 
     Object.defineProperty(document, 'activeElement', {
       value: document.body,
@@ -390,9 +390,8 @@ describe('useShortcut', () => {
     })
     document.body.removeChild(monacoContainer)
 
-    // Plain F1 is not bound
     fireKeydown('F1')
-    expect(callback).toHaveBeenCalledTimes(3)
+    expect(callback.mock.calls).toEqual([[], [], []])
     unmount()
   })
 })

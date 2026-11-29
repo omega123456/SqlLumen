@@ -3,6 +3,7 @@ import {
   resolveFavoriteSql,
   buildFavoriteDraft,
 } from '../../../components/query-editor/save-favorite-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 describe('resolveFavoriteSql', () => {
   it('returns the trimmed selection when a selection exists', () => {
@@ -31,14 +32,14 @@ describe('resolveFavoriteSql', () => {
 
 describe('buildFavoriteDraft', () => {
   it('builds a blank create-mode entry with the given SQL and connection', () => {
-    const draft = buildFavoriteDraft('SELECT 1', 'conn-1')
+    const draft = buildFavoriteDraft('SELECT 1', TEST_CONNECTION_ID)
     expect(draft).toEqual({
       id: 0,
       name: '',
       sqlText: 'SELECT 1',
       description: null,
       category: null,
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       createdAt: '',
       updatedAt: '',
     })

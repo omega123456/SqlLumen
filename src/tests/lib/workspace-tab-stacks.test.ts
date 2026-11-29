@@ -10,6 +10,7 @@ import {
   isTabInStack,
 } from '../../lib/workspace-tab-stacks'
 import type { WorkspaceTab } from '../../types/schema'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 function makeTab(
   tab: Partial<WorkspaceTab> & Pick<WorkspaceTab, 'id' | 'type' | 'label' | 'connectionId'>
@@ -71,20 +72,20 @@ describe('isScopedTableDataTab', () => {
     id: 'table-1',
     type: 'table-data',
     label: 'users',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     parentQueryTabId: 'query-1',
   })
   const standaloneTab = makeTab({
     id: 'table-2',
     type: 'table-data',
     label: 'orders',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
   })
   const queryTab = makeTab({
     id: 'query-1',
     type: 'query-editor',
     label: 'Query',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
   })
 
   it('is true only for table-data tabs that belong to a query tab', () => {
@@ -104,13 +105,28 @@ describe('isScopedTableDataTab', () => {
 describe('workspace-tab-stacks', () => {
   it('groups non-pinned tabs strictly by tab type and preserves member order', () => {
     const tabs = [
-      makeTab({ id: 'q1', type: 'query-editor', label: 'Query 1', connectionId: 'conn-1' }),
-      makeTab({ id: 'h1', type: 'history', label: 'History', connectionId: 'conn-1' }),
-      makeTab({ id: 't1', type: 'table-data', label: 'users', connectionId: 'conn-1' }),
-      makeTab({ id: 'q2', type: 'query-editor', label: 'Query 2', connectionId: 'conn-1' }),
-      makeTab({ id: 's1', type: 'schema-info', label: 'orders', connectionId: 'conn-1' }),
-      makeTab({ id: 'o1', type: 'object-editor', label: 'proc', connectionId: 'conn-1' }),
-      makeTab({ id: 'd1', type: 'table-designer', label: 'users', connectionId: 'conn-1' }),
+      makeTab({
+        id: 'q1',
+        type: 'query-editor',
+        label: 'Query 1',
+        connectionId: TEST_CONNECTION_ID,
+      }),
+      makeTab({ id: 'h1', type: 'history', label: 'History', connectionId: TEST_CONNECTION_ID }),
+      makeTab({ id: 't1', type: 'table-data', label: 'users', connectionId: TEST_CONNECTION_ID }),
+      makeTab({
+        id: 'q2',
+        type: 'query-editor',
+        label: 'Query 2',
+        connectionId: TEST_CONNECTION_ID,
+      }),
+      makeTab({ id: 's1', type: 'schema-info', label: 'orders', connectionId: TEST_CONNECTION_ID }),
+      makeTab({ id: 'o1', type: 'object-editor', label: 'proc', connectionId: TEST_CONNECTION_ID }),
+      makeTab({
+        id: 'd1',
+        type: 'table-designer',
+        label: 'users',
+        connectionId: TEST_CONNECTION_ID,
+      }),
     ]
 
     expect(groupWorkspaceTabsByStack(tabs)).toEqual([
@@ -127,13 +143,13 @@ describe('workspace-tab-stacks', () => {
       id: 'h1',
       type: 'history',
       label: 'History',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
     })
     const scopedTableTab = makeTab({
       id: 't1',
       type: 'table-data',
       label: 'users',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       parentQueryTabId: 'q1',
     })
 
@@ -144,8 +160,18 @@ describe('workspace-tab-stacks', () => {
 
   it('falls back to the first visible member when recency is missing or stale', () => {
     const queryTabs = [
-      makeTab({ id: 'q1', type: 'query-editor', label: 'Query 1', connectionId: 'conn-1' }),
-      makeTab({ id: 'q2', type: 'query-editor', label: 'Query 2', connectionId: 'conn-1' }),
+      makeTab({
+        id: 'q1',
+        type: 'query-editor',
+        label: 'Query 1',
+        connectionId: TEST_CONNECTION_ID,
+      }),
+      makeTab({
+        id: 'q2',
+        type: 'query-editor',
+        label: 'Query 2',
+        connectionId: TEST_CONNECTION_ID,
+      }),
     ]
 
     expect(
@@ -167,9 +193,19 @@ describe('workspace-tab-stacks', () => {
 
   it('returns the most recent visible member for the requested stack', () => {
     const tabs = [
-      makeTab({ id: 'q1', type: 'query-editor', label: 'Query 1', connectionId: 'conn-1' }),
-      makeTab({ id: 't1', type: 'table-data', label: 'users', connectionId: 'conn-1' }),
-      makeTab({ id: 'q2', type: 'query-editor', label: 'Query 2', connectionId: 'conn-1' }),
+      makeTab({
+        id: 'q1',
+        type: 'query-editor',
+        label: 'Query 1',
+        connectionId: TEST_CONNECTION_ID,
+      }),
+      makeTab({ id: 't1', type: 'table-data', label: 'users', connectionId: TEST_CONNECTION_ID }),
+      makeTab({
+        id: 'q2',
+        type: 'query-editor',
+        label: 'Query 2',
+        connectionId: TEST_CONNECTION_ID,
+      }),
     ]
 
     expect(

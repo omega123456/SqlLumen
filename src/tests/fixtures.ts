@@ -8,6 +8,7 @@
  * and the plugin commands used by the app.
  */
 
+import { getUnixTime } from 'date-fns'
 import {
   COPY_TO_HOST_START_JOB_ID,
   DEFAULT_APP_INFO,
@@ -16,6 +17,9 @@ import {
   SQL_DUMP_JOB_ID,
   SQL_IMPORT_JOB_ID,
 } from './helpers/shared-ipc-fixtures'
+
+const MOCK_UPDATER_BYTES_RID = 201
+const DEFAULT_EXPORTED_LOG_COUNT = 2
 
 export type IpcHandler = (args?: Record<string, unknown>, commandName?: string) => unknown
 
@@ -37,7 +41,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   // --- Tauri plugin: updater ---
   'plugin:updater|check': () => null,
   'plugin:updater|download_and_install': () => null,
-  'plugin:updater|download': () => 201,
+  'plugin:updater|download': () => MOCK_UPDATER_BYTES_RID,
   'plugin:updater|install': () => null,
 
   // --- Tauri plugin: os ---
@@ -81,7 +85,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     page: 1,
     pageSize: 20,
   }),
-  export_logs: () => 2,
+  export_logs: () => DEFAULT_EXPORTED_LOG_COUNT,
 
   // --- Settings ---
   get_setting: () => null,
@@ -436,7 +440,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     connectionId: 'conn-mock-1',
     groupId: null,
     content: '',
-    createdAt: Math.floor(Date.now() / 1000),
+    createdAt: getUnixTime(new Date()),
     source: 'manual',
   }),
   list_global_memories: () => [],
@@ -448,7 +452,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     connectionId: null,
     groupId: null,
     content: '',
-    createdAt: Math.floor(Date.now() / 1000),
+    createdAt: getUnixTime(new Date()),
     source: 'manual',
   }),
   delete_memory: () => null,

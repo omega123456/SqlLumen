@@ -25,11 +25,25 @@ import { useSettingsStore } from '../../../stores/settings-store'
 import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
 import { ipc } from '../../ipc-mock'
+import {
+  BACKGROUND_INACTIVE_SINCE,
+  BOB_ROWS,
+  GHOST_ROWS,
+  NEXT_DIRTY_RESULT_INDEX,
+  PAST_PINNED_TABS_INDEX,
+  PINNED_TAB_COUNT,
+  RESTORED_QUERY_ROWS,
+  RESTORED_TABLE_ROW,
+  TWO_TABS_PER_GROUP,
+  VISIBLE_RESTORED_TABLE_ROW,
+  VISIBLE_SESSION_RESTORED_ROWS,
+} from './store.fixtures'
 import type {
   TableDataTab,
   SchemaInfoTab,
   TableDesignerTab,
   ObjectEditorTab,
+  WorkspaceTab,
 } from '../../../types/schema'
 
 beforeEach(() => {
@@ -40,6 +54,10 @@ beforeEach(() => {
   useAiStore.setState({ tabs: {} })
   resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'false' }))
 })
+
+function tabSummaries(tabs: WorkspaceTab[]) {
+  return tabs.map((tab) => ({ type: tab.type, label: tab.label }))
+}
 
 function setBottomPanelEnabled(enabled: boolean) {
   useSettingsStore.setState((state) => ({
@@ -130,23 +148,32 @@ describe('useWorkspaceStore — openTab', () => {
     useWorkspaceStore.getState().openTab(makeTab())
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect(state.tabsByConnection['conn-1'][0].label).toBe('users')
-    expect(state.activeTabByConnection['conn-1']).toBe(state.tabsByConnection['conn-1'][0].id)
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'table-data', label: 'users' },
+    ])
+    expect(state.tabsByConnection[TEST_CONNECTION_ID][0].label).toBe('users')
+    expect(state.activeTabByConnection[TEST_CONNECTION_ID]).toBe(
+      state.tabsByConnection[TEST_CONNECTION_ID][0].id
+    )
   })
 
   it('focuses existing tab when same connectionId + database + object + type (dedup)', () => {
     useWorkspaceStore.getState().openTab(makeTab())
-    const firstTabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const firstTabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'orders', label: 'orders' }))
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).not.toBe(firstTabId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).not.toBe(
+      firstTabId
+    )
 
     useWorkspaceStore.getState().openTab(makeTab())
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(2)
-    expect(state.activeTabByConnection['conn-1']).toBe(firstTabId)
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'table-data', label: 'users' },
+      { type: 'table-data', label: 'orders' },
+    ])
+    expect(state.activeTabByConnection[TEST_CONNECTION_ID]).toBe(firstTabId)
   })
 
   it('creates a new tab when same object but different type', () => {
@@ -154,30 +181,35 @@ describe('useWorkspaceStore — openTab', () => {
     useWorkspaceStore.getState().openTab(makeSchemaTab({ type: 'schema-info' }))
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(2)
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'table-data', label: 'users' },
+      { type: 'schema-info', label: 'users' },
+    ])
   })
 
   it('dedups table-designer tabs by object identity', () => {
     useWorkspaceStore.getState().openTab(makeDesignerTab())
-    const firstId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const firstId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().openTab(makeDesignerTab())
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect(state.activeTabByConnection['conn-1']).toBe(firstId)
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'table-designer', label: 'users' },
+    ])
+    expect(state.activeTabByConnection[TEST_CONNECTION_ID]).toBe(firstId)
   })
 
   it('scopes table-data tabs to the active query tab when the setting is enabled', () => {
     setBottomPanelEnabled(true)
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     useWorkspaceStore.getState().openTab(makeTab())
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const tableTab = tabs.find((tab) => tab.type === 'table-data')
     expect(tableTab).toMatchObject({ type: 'table-data', parentQueryTabId: queryTabId })
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(queryTabId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(queryTabId)
     expect(useQueryStore.getState().getTabState(queryTabId).activeBottomPanelItem).toEqual({
       type: 'table-data',
       tabId: tableTab?.id,
@@ -189,33 +221,40 @@ describe('useWorkspaceStore — openTab', () => {
 
     useWorkspaceStore.getState().openTab(makeTab())
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const queryTab = tabs.find((tab) => tab.type === 'query-editor')
     const tableTab = tabs.find((tab) => tab.type === 'table-data')
     expect(queryTab).toBeDefined()
     expect(tableTab).toMatchObject({ type: 'table-data', parentQueryTabId: queryTab?.id })
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(queryTab?.id)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(
+      queryTab?.id
+    )
   })
 
   it('allows the same table in different query scopes', () => {
     setBottomPanelEnabled(true)
-    const queryTabOne = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const queryTabOne = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useWorkspaceStore.getState().openTab(makeTab())
 
-    const queryTabTwo = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 2')
+    const queryTabTwo = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 2')
     useWorkspaceStore.getState().openTab(makeTab())
 
     const tableTabs = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].filter((tab): tab is TableDataTab => tab.type === 'table-data')
+      .tabsByConnection[TEST_CONNECTION_ID].filter(
+        (tab): tab is TableDataTab => tab.type === 'table-data'
+      )
 
-    expect(tableTabs).toHaveLength(2)
+    expect(tabSummaries(tableTabs)).toEqual([
+      { type: 'table-data', label: 'users' },
+      { type: 'table-data', label: 'users' },
+    ])
     expect(tableTabs.map((tab) => tab.parentQueryTabId)).toEqual([queryTabOne, queryTabTwo])
   })
 
   it('normalizes existing scoped table-data tabs back to standalone when the setting is disabled', () => {
     setBottomPanelEnabled(true)
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
     useWorkspaceStore.getState().openTab(makeTab())
 
     setBottomPanelEnabled(false)
@@ -225,23 +264,25 @@ describe('useWorkspaceStore — openTab', () => {
 
     const tableTab = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab): tab is TableDataTab => tab.type === 'table-data')
+      .tabsByConnection[TEST_CONNECTION_ID].find(
+        (tab): tab is TableDataTab => tab.type === 'table-data'
+      )
     expect(queryTabId).toBeTruthy()
     expect(tableTab?.parentQueryTabId).toBeUndefined()
   })
 
   it('deduplicates identical standalone table-data tabs while normalizing scoped tabs', () => {
     useWorkspaceStore.getState().openTab(makeTab())
-    const standaloneTabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const standaloneTabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     setBottomPanelEnabled(true)
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
     useWorkspaceStore.getState().openTab(makeTab())
     useQueryStore.getState().setActiveBottomPanelItem(queryTabId, {
       type: 'table-data',
       tabId: useWorkspaceStore
         .getState()
-        .tabsByConnection['conn-1'].find(
+        .tabsByConnection[TEST_CONNECTION_ID].find(
           (tab) => tab.type === 'table-data' && tab.parentQueryTabId === queryTabId
         )!.id,
     })
@@ -250,19 +291,23 @@ describe('useWorkspaceStore — openTab', () => {
 
     const tableTabs = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].filter((tab): tab is TableDataTab => tab.type === 'table-data')
+      .tabsByConnection[TEST_CONNECTION_ID].filter(
+        (tab): tab is TableDataTab => tab.type === 'table-data'
+      )
 
-    expect(tableTabs).toHaveLength(1)
+    expect(tabSummaries(tableTabs)).toEqual([{ type: 'table-data', label: 'users' }])
     expect(tableTabs[0].id).toBe(standaloneTabId)
     expect(tableTabs[0].parentQueryTabId).toBeUndefined()
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(standaloneTabId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(
+      standaloneTabId
+    )
   })
 })
 
 describe('useWorkspaceStore — query result validation on activation', () => {
   it('touches active query results when a query tab becomes active', () => {
-    useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
-    const queryTab = useWorkspaceStore.getState().tabsByConnection['conn-1'][0]
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
+    const queryTab = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0]
 
     useQueryStore.setState({
       tabs: {
@@ -270,19 +315,17 @@ describe('useWorkspaceStore — query result validation on activation', () => {
       },
     })
 
-    useWorkspaceStore.getState().setActiveTab('conn-1', queryTab.id)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, queryTab.id)
 
-    expect(ipc.payloads('touch_results')).toHaveLength(1)
-    expect(ipc.payloads('touch_results')[0]).toMatchObject({
-      connectionId: 'conn-1',
-      tabId: queryTab.id,
-    })
+    expect(ipc.payloads('touch_results')).toEqual([
+      { connectionId: TEST_CONNECTION_ID, tabId: queryTab.id },
+    ])
   })
 })
 
 describe('useWorkspaceStore — visible surface activation lifecycle', () => {
   it('marks the previously visible query result inactive when opening a new query tab', async () => {
-    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useQueryStore.setState({
       tabs: {
         [firstQueryTabId]: makeQueryTabState({
@@ -306,10 +349,14 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
       },
     })
 
-    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 2')
+    const secondQueryTabId = useWorkspaceStore
+      .getState()
+      .openQueryTab(TEST_CONNECTION_ID, 'Query 2')
 
     await vi.waitFor(() => {
-      expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(secondQueryTabId)
+      expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(
+        secondQueryTabId
+      )
       expect(useQueryStore.getState().tabs[firstQueryTabId].results[0].view.residency.rows).toEqual(
         {
           status: 'resident',
@@ -324,7 +371,7 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
     useWorkspaceStore.getState().openTab(makeTab())
     useWorkspaceStore.getState().openTab(makeSchemaTab({ objectName: 'orders', label: 'orders' }))
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const tableTab = tabs.find((tab): tab is TableDataTab => tab.type === 'table-data')
     if (!tableTab) {
       throw new Error('Expected table tab')
@@ -335,7 +382,13 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
         [tableTab.id]: makeTableDataTabState({
           view: {
             slot: { queryId: 'table-page-1', viewRowCount: 1 },
-            residency: { rows: { status: 'resident', isActive: false, inactiveSince: 123 } },
+            residency: {
+              rows: {
+                status: 'resident',
+                isActive: false,
+                inactiveSince: BACKGROUND_INACTIVE_SINCE,
+              },
+            },
           },
         }),
       },
@@ -353,11 +406,11 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
   })
 
   it('marks query result surfaces inactive and active when switching top-level tabs', () => {
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useWorkspaceStore.getState().openTab(makeSchemaTab({ objectName: 'orders', label: 'orders' }))
     const schemaTabId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.type === 'schema-info')?.id
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'schema-info')?.id
 
     if (!schemaTabId) {
       throw new Error('Expected schema tab')
@@ -385,15 +438,15 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
         }),
       },
     })
-    useWorkspaceStore.getState().setActiveTab('conn-1', queryTabId)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, queryTabId)
 
-    useWorkspaceStore.getState().setActiveTab('conn-1', schemaTabId)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, schemaTabId)
 
     let result = useQueryStore.getState().tabs[queryTabId].results[0]
     expect(result.view.residency.rows.isActive).toBe(false)
     expect(result.view.residency.rows.inactiveSince).toBeTypeOf('number')
 
-    useWorkspaceStore.getState().setActiveTab('conn-1', queryTabId)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, queryTabId)
 
     result = useQueryStore.getState().tabs[queryTabId].results[0]
     expect(result.view.residency.rows.isActive).toBe(true)
@@ -404,7 +457,7 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
     useWorkspaceStore.getState().openTab(makeTab())
     useWorkspaceStore.getState().openTab(makeSchemaTab({ objectName: 'orders', label: 'orders' }))
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const tableTab = tabs.find((tab): tab is TableDataTab => tab.type === 'table-data')
     const schemaTabId = tabs.find((tab) => tab.type === 'schema-info')?.id
 
@@ -420,9 +473,9 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
 
     serveRestoredTableRow([1, 'alice'])
 
-    useWorkspaceStore.getState().setActiveTab('conn-1', tableTab.id)
-    useWorkspaceStore.getState().setActiveTab('conn-1', schemaTabId)
-    useWorkspaceStore.getState().setActiveTab('conn-1', tableTab.id)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, tableTab.id)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, schemaTabId)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, tableTab.id)
 
     await vi.waitFor(() => {
       expect(rowsOf(tableTab.id, 0)).toEqual([[1, 'alice']])
@@ -436,12 +489,14 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
 
   it('switches bottom-panel visibility between result and table-data surfaces', async () => {
     setBottomPanelEnabled(true)
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useWorkspaceStore.getState().openTab(makeTab())
 
     const tableTab = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab): tab is TableDataTab => tab.type === 'table-data')
+      .tabsByConnection[TEST_CONNECTION_ID].find(
+        (tab): tab is TableDataTab => tab.type === 'table-data'
+      )
 
     if (!tableTab) {
       throw new Error('Expected scoped table-data tab')
@@ -474,7 +529,7 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
         [tableTab.id]: evictedTableTabState(),
       },
     })
-    serveRestoredTableRow([7, 'restored'])
+    serveRestoredTableRow(RESTORED_TABLE_ROW)
 
     useQueryStore.getState().setActiveBottomPanelItem(queryTabId, {
       type: 'table-data',
@@ -485,7 +540,7 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
       expect(
         useQueryStore.getState().tabs[queryTabId].results[0].view.residency.rows.isActive
       ).toBe(false)
-      expect(rowsOf(tableTab.id, 0)).toEqual([[7, 'restored']])
+      expect(rowsOf(tableTab.id, 0)).toEqual([RESTORED_TABLE_ROW])
       expect(useTableDataStore.getState().tabs[tableTab.id].view.residency.rows.isActive).toBe(true)
     })
 
@@ -502,7 +557,7 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
   })
 
   it('keeps hidden results inactive when changing active result index and activates the new visible result', async () => {
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
 
     useQueryStore.setState({
       tabs: {
@@ -524,7 +579,7 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
             }),
             resultWith({
               resultStatus: 'success',
-              ...withRows([[2, 'bob']]),
+              ...withRows(BOB_ROWS),
               view: {
                 slot: { queryId: 'query-2' },
                 residency: {
@@ -598,18 +653,22 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
   }
 
   it('is a no-op when the visible session does not change', () => {
-    const { queryTabId } = seedActiveQueryResult('conn-1', 'Query 1', 'query-1')
+    const { queryTabId } = seedActiveQueryResult(TEST_CONNECTION_ID, 'Query 1', 'query-1')
 
-    useWorkspaceStore.getState().setVisibleConnectionSession('conn-1')
+    useWorkspaceStore.getState().setVisibleConnectionSession(TEST_CONNECTION_ID)
 
     const result = useQueryStore.getState().tabs[queryTabId].results[0]
-    expect(useWorkspaceStore.getState().visibleConnectionSessionId).toBe('conn-1')
+    expect(useWorkspaceStore.getState().visibleConnectionSessionId).toBe(TEST_CONNECTION_ID)
     expect(result.view.residency.rows.isActive).toBe(true)
     expect(result.view.residency.rows.inactiveSince).toBeNull()
   })
 
   it('marks the previously visible surface inactive and the newly visible surface active', () => {
-    const { queryTabId: firstTabId } = seedActiveQueryResult('conn-1', 'Query 1', 'query-1')
+    const { queryTabId: firstTabId } = seedActiveQueryResult(
+      TEST_CONNECTION_ID,
+      'Query 1',
+      'query-1'
+    )
 
     // conn-2 has its own query tab with an inactive resident result.
     const secondTabId = useWorkspaceStore.getState().openQueryTab('conn-2', 'Query 2')
@@ -621,14 +680,14 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
           results: [
             resultWith({
               resultStatus: 'success',
-              ...withRows([[2, 'bob']]),
+              ...withRows(BOB_ROWS),
               view: {
                 slot: { queryId: 'query-2' },
                 residency: {
                   rows: {
                     status: 'resident',
                     isActive: false,
-                    inactiveSince: 123,
+                    inactiveSince: BACKGROUND_INACTIVE_SINCE,
                   },
                 },
               },
@@ -650,7 +709,7 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
   })
 
   it('only deactivates the previous surface when the new session has no active tab', () => {
-    const { queryTabId } = seedActiveQueryResult('conn-1', 'Query 1', 'query-1')
+    const { queryTabId } = seedActiveQueryResult(TEST_CONNECTION_ID, 'Query 1', 'query-1')
 
     useWorkspaceStore.getState().setVisibleConnectionSession('conn-empty')
 
@@ -661,7 +720,7 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
   })
 
   it('deactivates the previous surface and reveals nothing when cleared with an empty session', () => {
-    const { queryTabId } = seedActiveQueryResult('conn-1', 'Query 1', 'query-1')
+    const { queryTabId } = seedActiveQueryResult(TEST_CONNECTION_ID, 'Query 1', 'query-1')
 
     useWorkspaceStore.getState().setVisibleConnectionSession('')
 
@@ -682,14 +741,14 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
           results: [
             resultWith({
               resultStatus: 'success',
-              ...withRows([[9, 'ghost']]),
+              ...withRows(GHOST_ROWS),
               view: {
                 slot: { queryId: 'bg-query' },
                 residency: {
                   rows: {
                     status: 'resident',
                     isActive: false,
-                    inactiveSince: 123,
+                    inactiveSince: BACKGROUND_INACTIVE_SINCE,
                   },
                 },
               },
@@ -714,7 +773,7 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
     // The previously-active background surface remains untouched (still inactive).
     const result = useQueryStore.getState().tabs[backgroundTabId].results[0]
     expect(result.view.residency.rows.isActive).toBe(false)
-    expect(result.view.residency.rows.inactiveSince).toBe(123)
+    expect(result.view.residency.rows.inactiveSince).toBe(BACKGROUND_INACTIVE_SINCE)
   })
 
   it('restores scoped standalone table-data rows when its connection becomes visible', async () => {
@@ -736,12 +795,12 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
       },
     })
 
-    serveRestoredTableRow([42, 'visible'])
+    serveRestoredTableRow(VISIBLE_RESTORED_TABLE_ROW)
 
     useWorkspaceStore.getState().setVisibleConnectionSession('conn-bg')
 
     await vi.waitFor(() => {
-      expect(rowsOf(tableTab.id, 0)).toEqual([[42, 'visible']])
+      expect(rowsOf(tableTab.id, 0)).toEqual([VISIBLE_RESTORED_TABLE_ROW])
       expect(useTableDataStore.getState().tabs[tableTab.id].view.residency.rows).toMatchObject({
         status: 'resident',
         isActive: true,
@@ -756,8 +815,10 @@ describe('useWorkspaceStore — openTab (object-editor)', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    const tab = state.tabsByConnection['conn-1'][0] as ObjectEditorTab
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'object-editor', label: 'Stored Procedure: my_proc' },
+    ])
+    const tab = state.tabsByConnection[TEST_CONNECTION_ID][0] as ObjectEditorTab
     expect(tab.type).toBe('object-editor')
     expect(tab.objectType).toBe('procedure')
     expect(tab.objectName).toBe('my_proc')
@@ -765,13 +826,15 @@ describe('useWorkspaceStore — openTab (object-editor)', () => {
 
   it('dedups object-editor tabs by connectionId + databaseName + objectName + type + objectType', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
-    const firstId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const firstId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect(state.activeTabByConnection['conn-1']).toBe(firstId)
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'object-editor', label: 'Stored Procedure: my_proc' },
+    ])
+    expect(state.activeTabByConnection[TEST_CONNECTION_ID]).toBe(firstId)
   })
 
   it('allows two object-editor tabs for same-named objects of different types', () => {
@@ -791,9 +854,16 @@ describe('useWorkspaceStore — openTab (object-editor)', () => {
     )
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(2)
-    expect((state.tabsByConnection['conn-1'][0] as ObjectEditorTab).objectType).toBe('procedure')
-    expect((state.tabsByConnection['conn-1'][1] as ObjectEditorTab).objectType).toBe('function')
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'object-editor', label: 'Stored Procedure: my_obj' },
+      { type: 'object-editor', label: 'Function: my_obj' },
+    ])
+    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as ObjectEditorTab).objectType).toBe(
+      'procedure'
+    )
+    expect((state.tabsByConnection[TEST_CONNECTION_ID][1] as ObjectEditorTab).objectType).toBe(
+      'function'
+    )
   })
 
   it('dedups create-mode tabs by placeholder name and objectType', () => {
@@ -804,7 +874,7 @@ describe('useWorkspaceStore — openTab (object-editor)', () => {
         mode: 'create',
       })
     )
-    const firstId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const firstId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().openTab(
       makeObjectEditorTab({
@@ -815,36 +885,40 @@ describe('useWorkspaceStore — openTab (object-editor)', () => {
     )
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect(state.activeTabByConnection['conn-1']).toBe(firstId)
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'object-editor', label: 'Stored Procedure: my_proc' },
+    ])
+    expect(state.activeTabByConnection[TEST_CONNECTION_ID]).toBe(firstId)
   })
 })
 
 describe('useWorkspaceStore — openQueryTab', () => {
   it('creates a new query-editor tab with auto-incrementing label', () => {
-    useWorkspaceStore.getState().openQueryTab('conn-1')
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect(state.tabsByConnection['conn-1'][0].type).toBe('query-editor')
-    expect(state.tabsByConnection['conn-1'][0].label).toBe('Query 1')
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'query-editor', label: 'Query 1' },
+    ])
+    expect(state.tabsByConnection[TEST_CONNECTION_ID][0].type).toBe('query-editor')
+    expect(state.tabsByConnection[TEST_CONNECTION_ID][0].label).toBe('Query 1')
   })
 })
 
 describe('useWorkspaceStore — renameQueryTab', () => {
   it('renames query-editor tabs only', () => {
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Old Name')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Old Name')
     useWorkspaceStore.getState().openTab(makeTab({ label: 'users' }))
     const dataTabId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.type === 'table-data')?.id
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data')?.id
 
-    useWorkspaceStore.getState().renameQueryTab('conn-1', queryTabId, 'New name')
+    useWorkspaceStore.getState().renameQueryTab(TEST_CONNECTION_ID, queryTabId, 'New name')
     if (!dataTabId) {
       throw new Error('Expected table-data tab id')
     }
-    useWorkspaceStore.getState().renameQueryTab('conn-1', dataTabId, 'Nope')
+    useWorkspaceStore.getState().renameQueryTab(TEST_CONNECTION_ID, dataTabId, 'Nope')
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const queryTab = tabs.find((tab) => tab.id === queryTabId)
     const dataTab = tabs.find((tab) => tab.id === dataTabId)
     expect(queryTab?.label).toBe('New name')
@@ -852,59 +926,67 @@ describe('useWorkspaceStore — renameQueryTab', () => {
   })
 
   it('rejects blank and whitespace-only labels', () => {
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Original')
-    useWorkspaceStore.getState().renameQueryTab('conn-1', queryTabId, '   ')
-    useWorkspaceStore.getState().renameQueryTab('conn-1', queryTabId, '')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Original')
+    useWorkspaceStore.getState().renameQueryTab(TEST_CONNECTION_ID, queryTabId, '   ')
+    useWorkspaceStore.getState().renameQueryTab(TEST_CONNECTION_ID, queryTabId, '')
 
     const queryTab = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.id === queryTabId)
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.id === queryTabId)
     expect(queryTab?.label).toBe('Original')
   })
 })
 
 describe('useWorkspaceStore — reorderWorkspaceTab', () => {
   it('reorders movable tabs while keeping pinned tabs fixed', () => {
-    useWorkspaceStore.getState().openHistoryTab('conn-1', false)
-    useWorkspaceStore.getState().openProcessListTab('conn-1')
-    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
-    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q2')
-    const thirdQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q3')
+    useWorkspaceStore.getState().openHistoryTab(TEST_CONNECTION_ID, false)
+    useWorkspaceStore.getState().openProcessListTab(TEST_CONNECTION_ID)
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
+    const thirdQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q3')
 
-    useWorkspaceStore.getState().reorderWorkspaceTab('conn-1', thirdQueryTabId, 0)
+    useWorkspaceStore.getState().reorderWorkspaceTab(TEST_CONNECTION_ID, thirdQueryTabId, 0)
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     expect(tabs[0].type).toBe('history')
     expect(tabs[1].type).toBe('processlist')
-    expect(tabs.slice(2).map((tab) => tab.id)).toEqual([
+    expect(tabs.slice(PINNED_TAB_COUNT).map((tab) => tab.id)).toEqual([
       thirdQueryTabId,
       firstQueryTabId,
       secondQueryTabId,
     ])
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(thirdQueryTabId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(
+      thirdQueryTabId
+    )
   })
 
   it('ignores pinned tab reorder requests', () => {
-    useWorkspaceStore.getState().openHistoryTab('conn-1', false)
-    useWorkspaceStore.getState().openProcessListTab('conn-1')
-    useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
-    const before = useWorkspaceStore.getState().tabsByConnection['conn-1'].map((tab) => tab.id)
+    useWorkspaceStore.getState().openHistoryTab(TEST_CONNECTION_ID, false)
+    useWorkspaceStore.getState().openProcessListTab(TEST_CONNECTION_ID)
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
+    const before = useWorkspaceStore
+      .getState()
+      .tabsByConnection[TEST_CONNECTION_ID].map((tab) => tab.id)
     const historyId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.type === 'history')?.id
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'history')?.id
 
     if (!historyId) {
       throw new Error('Expected history tab id')
     }
 
-    useWorkspaceStore.getState().reorderWorkspaceTab('conn-1', historyId, 2)
-    const after = useWorkspaceStore.getState().tabsByConnection['conn-1'].map((tab) => tab.id)
+    useWorkspaceStore
+      .getState()
+      .reorderWorkspaceTab(TEST_CONNECTION_ID, historyId, PAST_PINNED_TABS_INDEX)
+    const after = useWorkspaceStore
+      .getState()
+      .tabsByConnection[TEST_CONNECTION_ID].map((tab) => tab.id)
     expect(after).toEqual(before)
   })
 
   it('preserves AI tab state after rename and reorder', () => {
-    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
-    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q2')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
 
     useAiStore.setState({
       tabs: {
@@ -915,34 +997,40 @@ describe('useWorkspaceStore — reorderWorkspaceTab', () => {
       },
     })
 
-    useWorkspaceStore.getState().renameQueryTab('conn-1', firstQueryTabId, 'Renamed Q1')
-    useWorkspaceStore.getState().reorderWorkspaceTab('conn-1', firstQueryTabId, 2)
+    useWorkspaceStore.getState().renameQueryTab(TEST_CONNECTION_ID, firstQueryTabId, 'Renamed Q1')
+    useWorkspaceStore
+      .getState()
+      .reorderWorkspaceTab(TEST_CONNECTION_ID, firstQueryTabId, PAST_PINNED_TABS_INDEX)
 
-    expect(useAiStore.getState().tabs[firstQueryTabId]?.messages).toHaveLength(1)
+    expect(useAiStore.getState().tabs[firstQueryTabId]?.messages).toEqual([
+      { id: 'm1', role: 'user', content: 'hello', timestamp: 1 },
+    ])
     expect(useAiStore.getState().tabs[firstQueryTabId]?.isPanelOpen).toBe(true)
     expect(useAiStore.getState().tabs[secondQueryTabId]).toBeUndefined()
   })
 
   it('keeps scoped table-data children grouped with their parent query tab in bottom-panel mode', () => {
     setBottomPanelEnabled(true)
-    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q1')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'users', label: 'users' }))
-    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Q2')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'orders', label: 'orders' }))
 
-    useWorkspaceStore.getState().reorderWorkspaceTab('conn-1', secondQueryTabId, 0)
+    useWorkspaceStore.getState().reorderWorkspaceTab(TEST_CONNECTION_ID, secondQueryTabId, 0)
 
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1'].map((tab) => tab.id)).toEqual([
+    expect(
+      useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID].map((tab) => tab.id)
+    ).toEqual([
       secondQueryTabId,
       useWorkspaceStore
         .getState()
-        .tabsByConnection['conn-1'].find(
+        .tabsByConnection[TEST_CONNECTION_ID].find(
           (tab) => tab.type === 'table-data' && tab.parentQueryTabId === secondQueryTabId
         )!.id,
       firstQueryTabId,
       useWorkspaceStore
         .getState()
-        .tabsByConnection['conn-1'].find(
+        .tabsByConnection[TEST_CONNECTION_ID].find(
           (tab) => tab.type === 'table-data' && tab.parentQueryTabId === firstQueryTabId
         )!.id,
     ])
@@ -952,13 +1040,13 @@ describe('useWorkspaceStore — reorderWorkspaceTab', () => {
 describe('useWorkspaceStore — closeTab', () => {
   it('removes the tab', () => {
     useWorkspaceStore.getState().openTab(makeTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
-    useWorkspaceStore.getState().closeTab('conn-1', tabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(0)
-    expect(state.activeTabByConnection['conn-1']).toBeNull()
+    expect(state.tabsByConnection[TEST_CONNECTION_ID]).toEqual([])
+    expect(state.activeTabByConnection[TEST_CONNECTION_ID]).toBeNull()
   })
 
   it('activates adjacent tab when closing active tab', () => {
@@ -966,27 +1054,27 @@ describe('useWorkspaceStore — closeTab', () => {
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'b', label: 'b' }))
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'c', label: 'c' }))
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    useWorkspaceStore.getState().closeTab('conn-1', tabs[2].id)
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabs[2].id)
 
     const state = useWorkspaceStore.getState()
-    expect(state.activeTabByConnection['conn-1']).toBe(tabs[1].id)
+    expect(state.activeTabByConnection[TEST_CONNECTION_ID]).toBe(tabs[1].id)
   })
 
   it('keeps focus in the same stack when closing an active query in mixed flat order', () => {
-    const queryOneId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const queryOneId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'users', label: 'users' }))
-    const queryTwoId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 2')
+    const queryTwoId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 2')
 
-    useWorkspaceStore.getState().setActiveTab('conn-1', queryOneId)
-    useWorkspaceStore.getState().closeTab('conn-1', queryOneId)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, queryOneId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, queryOneId)
 
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(queryTwoId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(queryTwoId)
   })
 
   it('runs activation lifecycle for the tab revealed by closeTab', async () => {
-    useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
-    const queryTabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
+    const queryTabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     useQueryStore.setState({
       tabs: {
         [queryTabId]: makeQueryTabState({
@@ -995,7 +1083,7 @@ describe('useWorkspaceStore — closeTab', () => {
               resultStatus: 'success',
               view: {
                 slot: {
-                  connectionId: 'conn-1',
+                  connectionId: TEST_CONNECTION_ID,
                   queryId: 'query-restore-on-close',
                   viewRowCount: 1,
                 },
@@ -1003,7 +1091,7 @@ describe('useWorkspaceStore — closeTab', () => {
                   rows: {
                     status: 'evicted',
                     isActive: false,
-                    inactiveSince: 123,
+                    inactiveSince: BACKGROUND_INACTIVE_SINCE,
                   },
                 },
               },
@@ -1015,7 +1103,7 @@ describe('useWorkspaceStore — closeTab', () => {
     ipc.override('touch_results', () => ({ status: 'available' }))
     ipc.override('fetch_result_window', () => ({
       offset: 0,
-      rows: [[77]],
+      rows: RESTORED_QUERY_ROWS,
       baseIndices: [0],
       viewRowCount: 1,
       viewVersion: 0,
@@ -1024,29 +1112,31 @@ describe('useWorkspaceStore — closeTab', () => {
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'users', label: 'users' }))
     const tableTabId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.type === 'table-data')!.id
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data')!.id
     useTableDataStore.setState({
       tabs: {
         [tableTabId]: makeTableDataTabState(),
       },
     })
 
-    useWorkspaceStore.getState().closeTab('conn-1', tableTabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tableTabId)
 
     await vi.waitFor(() => {
-      expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(queryTabId)
+      expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(
+        queryTabId
+      )
       expect(useQueryStore.getState().tabs[queryTabId].results[0].view.residency.rows).toEqual({
         status: 'resident',
         isActive: true,
         inactiveSince: null,
       })
-      expect(rowsOf(queryTabId)).toEqual([[77]])
+      expect(rowsOf(queryTabId)).toEqual(RESTORED_QUERY_ROWS)
     })
   })
 
   it('closeTab with dirty table-designer tab calls requestNavigationAction instead of closing', () => {
     useWorkspaceStore.getState().openTab(makeDesignerTab())
-    const designerTabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const designerTabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     const requestNavigationAction = vi.spyOn(
       useTableDesignerStore.getState(),
       'requestNavigationAction'
@@ -1054,7 +1144,7 @@ describe('useWorkspaceStore — closeTab', () => {
 
     useTableDesignerStore.getState().initTab(designerTabId, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'mydb',
       objectName: 'users',
     })
@@ -1068,15 +1158,20 @@ describe('useWorkspaceStore — closeTab', () => {
       },
     }))
 
-    useWorkspaceStore.getState().closeTab('conn-1', designerTabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, designerTabId)
 
-    expect(requestNavigationAction).toHaveBeenCalledTimes(1)
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(1)
+    expect(requestNavigationAction).toHaveBeenCalledExactlyOnceWith(
+      designerTabId,
+      expect.any(Function)
+    )
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [{ type: 'table-designer', label: 'users' }]
+    )
   })
 
   it('closeTab with dirty object-editor tab calls requestNavigationAction instead of closing', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     const requestNavigationAction = vi.spyOn(
       useObjectEditorStore.getState(),
       'requestNavigationAction'
@@ -1085,7 +1180,7 @@ describe('useWorkspaceStore — closeTab', () => {
     useObjectEditorStore.setState({
       tabs: {
         [tabId]: {
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           database: 'mydb',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -1101,21 +1196,23 @@ describe('useWorkspaceStore — closeTab', () => {
       },
     })
 
-    useWorkspaceStore.getState().closeTab('conn-1', tabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
-    expect(requestNavigationAction).toHaveBeenCalledTimes(1)
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(1)
+    expect(requestNavigationAction).toHaveBeenCalledExactlyOnceWith(tabId, expect.any(Function))
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [{ type: 'object-editor', label: 'Stored Procedure: my_proc' }]
+    )
   })
 
   it('closeTab on clean object-editor tab closes immediately', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     const cleanupSpy = vi.spyOn(useObjectEditorStore.getState(), 'cleanupTab')
 
     useObjectEditorStore.setState({
       tabs: {
         [tabId]: {
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           database: 'mydb',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -1131,32 +1228,35 @@ describe('useWorkspaceStore — closeTab', () => {
       },
     })
 
-    useWorkspaceStore.getState().closeTab('conn-1', tabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
     expect(cleanupSpy).toHaveBeenCalledWith(tabId)
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(0)
+    expect(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]).toEqual([])
   })
 
   it('cascade-closes clean scoped table-data tabs when closing a query tab', () => {
     setBottomPanelEnabled(true)
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
     useWorkspaceStore.getState().openTab(makeTab())
+    const tableTabId = useWorkspaceStore
+      .getState()
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data')?.id
     const cleanupSpy = vi.spyOn(useTableDataStore.getState(), 'cleanupTab')
 
-    useWorkspaceStore.getState().closeTab('conn-1', queryTabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, queryTabId)
 
     expect(useWorkspaceStore.getState().pendingCascadeClose).toBeNull()
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toEqual([])
-    expect(cleanupSpy).toHaveBeenCalledTimes(1)
+    expect(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]).toEqual([])
+    expect(cleanupSpy).toHaveBeenCalledExactlyOnceWith(tableTabId)
   })
 
   it('opens a single discard-only cascade dialog for dirty query/table scoped tabs', () => {
     setBottomPanelEnabled(true)
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
     useWorkspaceStore.getState().openTab(makeTab())
     const tableTabId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.type === 'table-data')?.id
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data')?.id
 
     if (!tableTabId) {
       throw new Error('Expected table-data tab')
@@ -1166,7 +1266,7 @@ describe('useWorkspaceStore — closeTab', () => {
       tabs: {
         [queryTabId]: {
           ...useQueryStore.getState().getTabState(queryTabId),
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               view: {
@@ -1191,22 +1291,27 @@ describe('useWorkspaceStore — closeTab', () => {
       },
     })
 
-    useWorkspaceStore.getState().closeTab('conn-1', queryTabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, queryTabId)
 
     const pending = useWorkspaceStore.getState().pendingCascadeClose
     expect(pending).not.toBeNull()
     expect(pending?.queryResultItems).toEqual(['Result 1'])
     expect(pending?.tableDataItems).toEqual(['users'])
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(2)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [
+        { type: 'query-editor', label: 'Query 1' },
+        { type: 'table-data', label: 'users' },
+      ]
+    )
   })
 
   it('keeps tabs open when the cascade close is cancelled', () => {
     setBottomPanelEnabled(true)
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
     useWorkspaceStore.getState().openTab(makeTab())
     const tableTabId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.type === 'table-data')?.id
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data')?.id
 
     if (!tableTabId) {
       throw new Error('Expected table-data tab')
@@ -1218,11 +1323,16 @@ describe('useWorkspaceStore — closeTab', () => {
       },
     })
 
-    useWorkspaceStore.getState().closeTab('conn-1', queryTabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, queryTabId)
     useWorkspaceStore.getState().pendingCascadeClose?.onCancel()
 
     expect(useWorkspaceStore.getState().pendingCascadeClose).toBeNull()
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(2)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [
+        { type: 'query-editor', label: 'Query 1' },
+        { type: 'table-data', label: 'users' },
+      ]
+    )
   })
 })
 
@@ -1238,17 +1348,20 @@ describe('useWorkspaceStore — closeTabsByDatabase', () => {
       .getState()
       .openTab(makeTab({ databaseName: 'db2', objectName: 'c', label: 'c' }))
 
-    useWorkspaceStore.getState().closeTabsByDatabase('conn-1', 'db1')
+    useWorkspaceStore.getState().closeTabsByDatabase(TEST_CONNECTION_ID, 'db1')
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect((state.tabsByConnection['conn-1'][0] as TableDataTab).databaseName).toBe('db2')
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'table-data', label: 'c' },
+    ])
+    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab).databaseName).toBe('db2')
   })
 
   it('closes object-editor tabs for a database', () => {
     useWorkspaceStore
       .getState()
       .openTab(makeObjectEditorTab({ databaseName: 'db1', objectName: 'proc1' }))
+    const closedTabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     useWorkspaceStore
       .getState()
       .openTab(makeObjectEditorTab({ databaseName: 'db2', objectName: 'proc2' }))
@@ -1262,29 +1375,33 @@ describe('useWorkspaceStore — closeTabsByDatabase', () => {
       },
     })
 
-    useWorkspaceStore.getState().closeTabsByDatabase('conn-1', 'db1')
+    useWorkspaceStore.getState().closeTabsByDatabase(TEST_CONNECTION_ID, 'db1')
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect((state.tabsByConnection['conn-1'][0] as ObjectEditorTab).databaseName).toBe('db2')
-    expect(cleanupSpy).toHaveBeenCalledTimes(1)
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'object-editor', label: 'Stored Procedure: my_proc' },
+    ])
+    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as ObjectEditorTab).databaseName).toBe(
+      'db2'
+    )
+    expect(cleanupSpy).toHaveBeenCalledExactlyOnceWith(closedTabId)
   })
 
   it('keeps focus in the same stack when closing the active database tab in mixed flat order', () => {
     useWorkspaceStore
       .getState()
       .openTab(makeSchemaTab({ databaseName: 'db1', objectName: 'users', label: 'users schema' }))
-    const schemaOneId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
-    useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const schemaOneId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useWorkspaceStore
       .getState()
       .openTab(makeSchemaTab({ databaseName: 'db2', objectName: 'orders', label: 'orders schema' }))
-    const schemaTwoId = useWorkspaceStore.getState().tabsByConnection['conn-1'][2].id
+    const schemaTwoId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][2].id
 
-    useWorkspaceStore.getState().setActiveTab('conn-1', schemaOneId)
-    useWorkspaceStore.getState().closeTabsByDatabase('conn-1', 'db1')
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, schemaOneId)
+    useWorkspaceStore.getState().closeTabsByDatabase(TEST_CONNECTION_ID, 'db1')
 
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(schemaTwoId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(schemaTwoId)
   })
 })
 
@@ -1301,11 +1418,15 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
 
     useWorkspaceStore
       .getState()
-      .closeTabsByObject('conn-1', { databaseName: 'mydb', objectName: 'users' })
+      .closeTabsByObject(TEST_CONNECTION_ID, { databaseName: 'mydb', objectName: 'users' })
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect((state.tabsByConnection['conn-1'][0] as TableDataTab).objectName).toBe('orders')
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'table-data', label: 'orders' },
+    ])
+    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab).objectName).toBe(
+      'orders'
+    )
   })
 
   it('closes object-editor tabs without objectType arg (backward compat)', () => {
@@ -1327,12 +1448,16 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
 
     useWorkspaceStore
       .getState()
-      .closeTabsByObject('conn-1', { databaseName: 'mydb', objectName: 'my_proc' })
+      .closeTabsByObject(TEST_CONNECTION_ID, { databaseName: 'mydb', objectName: 'my_proc' })
 
     const state = useWorkspaceStore.getState()
     // Both object-editor tabs should be closed
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect((state.tabsByConnection['conn-1'][0] as TableDataTab).objectName).toBe('orders')
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'table-data', label: 'orders' },
+    ])
+    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab).objectName).toBe(
+      'orders'
+    )
   })
 
   it("closeTabsByObject with objectType='procedure' does NOT close table-data tabs for same-named table", () => {
@@ -1352,7 +1477,7 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
     )
 
     // Dropping the procedure named "orders" should NOT touch the table tabs
-    useWorkspaceStore.getState().closeTabsByObject('conn-1', {
+    useWorkspaceStore.getState().closeTabsByObject(TEST_CONNECTION_ID, {
       databaseName: 'mydb',
       objectName: 'orders',
       objectType: 'procedure',
@@ -1360,8 +1485,11 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
 
     const state = useWorkspaceStore.getState()
     // table-data and table-designer tabs should survive
-    expect(state.tabsByConnection['conn-1']).toHaveLength(2)
-    const types = state.tabsByConnection['conn-1'].map((tab) => tab.type)
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'table-data', label: 'orders data' },
+      { type: 'table-designer', label: 'orders designer' },
+    ])
+    const types = state.tabsByConnection[TEST_CONNECTION_ID].map((tab) => tab.type)
     expect(types).toContain('table-data')
     expect(types).toContain('table-designer')
     // The procedure object-editor tab should be gone
@@ -1384,43 +1512,47 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
       })
     )
 
-    useWorkspaceStore.getState().closeTabsByObject('conn-1', {
+    useWorkspaceStore.getState().closeTabsByObject(TEST_CONNECTION_ID, {
       databaseName: 'mydb',
       objectName: 'my_obj',
       objectType: 'procedure',
     })
 
     const state = useWorkspaceStore.getState()
-    expect(state.tabsByConnection['conn-1']).toHaveLength(1)
-    expect((state.tabsByConnection['conn-1'][0] as ObjectEditorTab).objectType).toBe('function')
+    expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
+      { type: 'object-editor', label: 'Func: my_obj' },
+    ])
+    expect((state.tabsByConnection[TEST_CONNECTION_ID][0] as ObjectEditorTab).objectType).toBe(
+      'function'
+    )
   })
 
   it('keeps focus in the same stack when closing the active object tab in mixed flat order', () => {
     useWorkspaceStore
       .getState()
       .openTab(makeSchemaTab({ objectName: 'users', label: 'users schema' }))
-    const schemaOneId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
-    useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const schemaOneId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useWorkspaceStore
       .getState()
       .openTab(makeSchemaTab({ objectName: 'orders', label: 'orders schema' }))
-    const schemaTwoId = useWorkspaceStore.getState().tabsByConnection['conn-1'][2].id
+    const schemaTwoId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][2].id
 
-    useWorkspaceStore.getState().setActiveTab('conn-1', schemaOneId)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, schemaOneId)
     useWorkspaceStore
       .getState()
-      .closeTabsByObject('conn-1', { databaseName: 'mydb', objectName: 'users' })
+      .closeTabsByObject(TEST_CONNECTION_ID, { databaseName: 'mydb', objectName: 'users' })
 
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(schemaTwoId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(schemaTwoId)
   })
 
   it('falls back the active scoped bottom-panel table tab to results when bulk removal closes it', () => {
     setBottomPanelEnabled(true)
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useQueryStore.setState({
       tabs: {
         [queryTabId]: makeQueryTabState({
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           activeBottomPanelItem: { type: 'result' },
         }),
       },
@@ -1430,7 +1562,7 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
 
     const tableTabId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find(
+      .tabsByConnection[TEST_CONNECTION_ID].find(
         (tab): tab is TableDataTab =>
           tab.type === 'table-data' && tab.parentQueryTabId === queryTabId
       )?.id
@@ -1443,10 +1575,10 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
 
     useWorkspaceStore
       .getState()
-      .closeTabsByObject('conn-1', { databaseName: 'mydb', objectName: 'users' })
+      .closeTabsByObject(TEST_CONNECTION_ID, { databaseName: 'mydb', objectName: 'users' })
 
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(queryTabId)
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toEqual([
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(queryTabId)
+    expect(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]).toEqual([
       expect.objectContaining({ id: queryTabId, type: 'query-editor' }),
     ])
     expect(useQueryStore.getState().getTabState(queryTabId).activeBottomPanelItem).toEqual({
@@ -1458,10 +1590,10 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
 describe('useWorkspaceStore — updateTabDatabase', () => {
   it('renames database in tab identifiers', () => {
     useWorkspaceStore.getState().openTab(makeTab({ databaseName: 'olddb', label: 'olddb.users' }))
-    useWorkspaceStore.getState().updateTabDatabase('conn-1', 'olddb', 'newdb')
+    useWorkspaceStore.getState().updateTabDatabase(TEST_CONNECTION_ID, 'olddb', 'newdb')
 
     const state = useWorkspaceStore.getState()
-    const tabs = state.tabsByConnection['conn-1']
+    const tabs = state.tabsByConnection[TEST_CONNECTION_ID]
     expect((tabs[0] as TableDataTab).databaseName).toBe('newdb')
     expect(tabs[0].label).toBe('users')
   })
@@ -1472,14 +1604,14 @@ describe('useWorkspaceStore — updateTabObject', () => {
     useWorkspaceStore
       .getState()
       .openTab(makeTab({ objectName: 'old_table', label: 'mydb.old_table' }))
-    useWorkspaceStore.getState().updateTabObject('conn-1', {
+    useWorkspaceStore.getState().updateTabObject(TEST_CONNECTION_ID, {
       databaseName: 'mydb',
       oldObjectName: 'old_table',
       newObjectName: 'new_table',
     })
 
     const state = useWorkspaceStore.getState()
-    const tabs = state.tabsByConnection['conn-1']
+    const tabs = state.tabsByConnection[TEST_CONNECTION_ID]
     expect((tabs[0] as TableDataTab).objectName).toBe('new_table')
     expect(tabs[0].label).toBe('new_table')
   })
@@ -1488,23 +1620,23 @@ describe('useWorkspaceStore — updateTabObject', () => {
 describe('useWorkspaceStore — table-data tab label should only show object name', () => {
   it('updateTabObject sets label to only objectName for table-data tabs', () => {
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'old_table', label: 'old_table' }))
-    useWorkspaceStore.getState().updateTabObject('conn-1', {
+    useWorkspaceStore.getState().updateTabObject(TEST_CONNECTION_ID, {
       databaseName: 'mydb',
       oldObjectName: 'old_table',
       newObjectName: 'new_table',
     })
 
     const state = useWorkspaceStore.getState()
-    const tabs = state.tabsByConnection['conn-1']
+    const tabs = state.tabsByConnection[TEST_CONNECTION_ID]
     expect(tabs[0].label).toBe('new_table')
   })
 
   it('updateTabDatabase sets label to only objectName for table-data tabs', () => {
     useWorkspaceStore.getState().openTab(makeTab({ databaseName: 'olddb', label: 'users' }))
-    useWorkspaceStore.getState().updateTabDatabase('conn-1', 'olddb', 'newdb')
+    useWorkspaceStore.getState().updateTabDatabase(TEST_CONNECTION_ID, 'olddb', 'newdb')
 
     const state = useWorkspaceStore.getState()
-    const tabs = state.tabsByConnection['conn-1']
+    const tabs = state.tabsByConnection[TEST_CONNECTION_ID]
     expect(tabs[0].label).toBe('users')
   })
 })
@@ -1512,14 +1644,16 @@ describe('useWorkspaceStore — table-data tab label should only show object nam
 describe('useWorkspaceStore — updateTableDesignerTab', () => {
   it('updateTableDesignerTab updates mode and objectName on a table-designer tab', () => {
     useWorkspaceStore.getState().openTab(makeDesignerTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().updateTableDesignerTab(tabId, {
       mode: 'create',
       objectName: 'accounts',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection['conn-1'][0] as TableDesignerTab
+    const tab = useWorkspaceStore.getState().tabsByConnection[
+      TEST_CONNECTION_ID
+    ][0] as TableDesignerTab
     expect(tab.mode).toBe('create')
     expect(tab.objectName).toBe('accounts')
     expect(tab.label).toBe('accounts')
@@ -1527,14 +1661,14 @@ describe('useWorkspaceStore — updateTableDesignerTab', () => {
 
   it('updateTableDesignerTab does not affect non-designer tabs', () => {
     useWorkspaceStore.getState().openTab(makeTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().updateTableDesignerTab(tabId, {
       mode: 'create',
       objectName: 'accounts',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection['conn-1'][0] as TableDataTab
+    const tab = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab
     expect(tab.objectName).toBe('users')
     expect(tab.label).toBe('users')
   })
@@ -1543,7 +1677,7 @@ describe('useWorkspaceStore — updateTableDesignerTab', () => {
 describe('useWorkspaceStore — updateObjectEditorTab', () => {
   it('updates objectName, mode, and label on an object-editor tab', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().updateObjectEditorTab(tabId, {
       objectName: 'renamed_proc',
@@ -1551,7 +1685,9 @@ describe('useWorkspaceStore — updateObjectEditorTab', () => {
       label: 'Stored Procedure: renamed_proc',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection['conn-1'][0] as ObjectEditorTab
+    const tab = useWorkspaceStore.getState().tabsByConnection[
+      TEST_CONNECTION_ID
+    ][0] as ObjectEditorTab
     expect(tab.objectName).toBe('renamed_proc')
     expect(tab.mode).toBe('alter')
     expect(tab.label).toBe('Stored Procedure: renamed_proc')
@@ -1559,27 +1695,29 @@ describe('useWorkspaceStore — updateObjectEditorTab', () => {
 
   it('does not affect non-object-editor tabs', () => {
     useWorkspaceStore.getState().openTab(makeTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().updateObjectEditorTab(tabId, {
       objectName: 'renamed',
       label: 'renamed',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection['conn-1'][0] as TableDataTab
+    const tab = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0] as TableDataTab
     expect(tab.objectName).toBe('users')
     expect(tab.label).toBe('users')
   })
 
   it('preserves existing label if no label in partial', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useWorkspaceStore.getState().updateObjectEditorTab(tabId, {
       mode: 'alter',
     })
 
-    const tab = useWorkspaceStore.getState().tabsByConnection['conn-1'][0] as ObjectEditorTab
+    const tab = useWorkspaceStore.getState().tabsByConnection[
+      TEST_CONNECTION_ID
+    ][0] as ObjectEditorTab
     expect(tab.mode).toBe('alter')
     expect(tab.label).toBe('Stored Procedure: my_proc')
   })
@@ -1588,28 +1726,28 @@ describe('useWorkspaceStore — updateObjectEditorTab', () => {
 describe('useWorkspaceStore — forceCloseTab', () => {
   it('forceCloseTab calls tableDesignerStore.cleanupTab', () => {
     useWorkspaceStore.getState().openTab(makeDesignerTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     const cleanupSpy = vi.spyOn(useTableDesignerStore.getState(), 'cleanupTab')
 
-    useWorkspaceStore.getState().forceCloseTab('conn-1', tabId)
+    useWorkspaceStore.getState().forceCloseTab(TEST_CONNECTION_ID, tabId)
 
     expect(cleanupSpy).toHaveBeenCalledWith(tabId)
   })
 
   it('forceCloseTab calls objectEditorStore.cleanupTab for object-editor tabs', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     const cleanupSpy = vi.spyOn(useObjectEditorStore.getState(), 'cleanupTab')
 
-    useWorkspaceStore.getState().forceCloseTab('conn-1', tabId)
+    useWorkspaceStore.getState().forceCloseTab(TEST_CONNECTION_ID, tabId)
 
     expect(cleanupSpy).toHaveBeenCalledWith(tabId)
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(0)
+    expect(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]).toEqual([])
   })
 
   it('runs activation lifecycle for the tab revealed by forceCloseTab', async () => {
-    useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
-    const queryTabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
+    const queryTabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     useQueryStore.setState({
       tabs: {
         [queryTabId]: makeQueryTabState({
@@ -1618,7 +1756,7 @@ describe('useWorkspaceStore — forceCloseTab', () => {
               resultStatus: 'success',
               view: {
                 slot: {
-                  connectionId: 'conn-1',
+                  connectionId: TEST_CONNECTION_ID,
                   queryId: 'query-restore-on-force-close',
                   viewRowCount: 1,
                 },
@@ -1638,7 +1776,7 @@ describe('useWorkspaceStore — forceCloseTab', () => {
     ipc.override('touch_results', () => ({ status: 'available' }))
     ipc.override('fetch_result_window', () => ({
       offset: 0,
-      rows: [[88]],
+      rows: VISIBLE_SESSION_RESTORED_ROWS,
       baseIndices: [0],
       viewRowCount: 1,
       viewVersion: 0,
@@ -1647,58 +1785,60 @@ describe('useWorkspaceStore — forceCloseTab', () => {
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'users', label: 'users' }))
     const tableTabId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.type === 'table-data')!.id
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'table-data')!.id
     useTableDataStore.setState({
       tabs: {
         [tableTabId]: makeTableDataTabState(),
       },
     })
 
-    useWorkspaceStore.getState().forceCloseTab('conn-1', tableTabId)
+    useWorkspaceStore.getState().forceCloseTab(TEST_CONNECTION_ID, tableTabId)
 
     await vi.waitFor(() => {
-      expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(queryTabId)
+      expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(
+        queryTabId
+      )
       expect(useQueryStore.getState().tabs[queryTabId].results[0].view.residency.rows).toEqual({
         status: 'resident',
         isActive: true,
         inactiveSince: null,
       })
-      expect(rowsOf(queryTabId)).toEqual([[88]])
+      expect(rowsOf(queryTabId)).toEqual(VISIBLE_SESSION_RESTORED_ROWS)
     })
   })
 
   it('keeps focus in the same stack when force-closing an active query in mixed flat order', () => {
-    const queryOneId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const queryOneId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'users', label: 'users' }))
-    const queryTwoId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 2')
+    const queryTwoId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 2')
 
-    useWorkspaceStore.getState().setActiveTab('conn-1', queryOneId)
-    useWorkspaceStore.getState().forceCloseTab('conn-1', queryOneId)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, queryOneId)
+    useWorkspaceStore.getState().forceCloseTab(TEST_CONNECTION_ID, queryOneId)
 
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(queryTwoId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(queryTwoId)
   })
 })
 
 describe('useWorkspaceStore — clearConnectionTabs', () => {
   it('clearConnectionTabs calls tableDesignerStore.cleanupTab for designer tabs', () => {
     useWorkspaceStore.getState().openTab(makeDesignerTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     const cleanupSpy = vi.spyOn(useTableDesignerStore.getState(), 'cleanupTab')
 
-    useWorkspaceStore.getState().clearConnectionTabs('conn-1')
+    useWorkspaceStore.getState().clearConnectionTabs(TEST_CONNECTION_ID)
 
     expect(cleanupSpy).toHaveBeenCalledWith(tabId)
   })
 
   it('clearConnectionTabs calls objectEditorStore.cleanupTab for object-editor tabs', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab())
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
     const cleanupSpy = vi.spyOn(useObjectEditorStore.getState(), 'cleanupTab')
 
-    useWorkspaceStore.getState().clearConnectionTabs('conn-1')
+    useWorkspaceStore.getState().clearConnectionTabs(TEST_CONNECTION_ID)
 
     expect(cleanupSpy).toHaveBeenCalledWith(tabId)
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toBeUndefined()
+    expect(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]).toBeUndefined()
   })
 })
 
@@ -1713,7 +1853,7 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
 
   it('switches to dirty result and sets pendingNavigationAction when dirty result is non-active', () => {
     // Open a query-editor tab
-    const tabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     // Set up query store with a dirty non-active result (index 1 is dirty, active is 0)
     useQueryStore.setState({
@@ -1765,11 +1905,11 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     })
 
     // Try to close the tab
-    useWorkspaceStore.getState().closeTab('conn-1', tabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
     // Tab should NOT have been closed — it should still exist with pendingClose
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    expect(tabs).toHaveLength(1)
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
+    expect(tabSummaries(tabs)).toEqual([{ type: 'query-editor', label: 'Query 1' }])
     expect(tabs[0].id).toBe(tabId)
 
     // The query store should have switched activeResultIndex to the dirty result
@@ -1784,7 +1924,7 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
 
   it('uses requestNavigationAction when dirty result IS the active result', () => {
     // Open a query-editor tab
-    const tabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     // Set up query store with a dirty ACTIVE result (index 0 is dirty and active)
     useQueryStore.setState({
@@ -1820,11 +1960,11 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     })
 
     // Try to close the tab
-    useWorkspaceStore.getState().closeTab('conn-1', tabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
     // Tab should NOT have been closed
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
-    expect(tabs).toHaveLength(1)
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
+    expect(tabSummaries(tabs)).toEqual([{ type: 'query-editor', label: 'Query 1' }])
 
     // requestNavigationAction should have set the pending action
     const queryTab = useQueryStore.getState().tabs[tabId]
@@ -1832,7 +1972,7 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
   })
 
   it('loops through multiple dirty results before closing (resolve first → check next)', () => {
-    const tabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     // Two dirty results: index 0 and index 2
     useQueryStore.setState({
@@ -1885,10 +2025,12 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     })
 
     // Trigger close
-    useWorkspaceStore.getState().closeTab('conn-1', tabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
     // Tab should still be open
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(1)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [{ type: 'query-editor', label: 'Query 1' }]
+    )
 
     // Should have switched to first dirty result (index 0) and set pendingNavigationAction
     let queryTab = useQueryStore.getState().tabs[tabId]
@@ -1911,8 +2053,10 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     // Now the loop should have found result 2 as the next dirty result
     queryTab = useQueryStore.getState().tabs[tabId]
     // Tab should STILL be open (result 2 is still dirty)
-    expect(useWorkspaceStore.getState().tabsByConnection['conn-1']).toHaveLength(1)
-    expect(queryTab?.activeResultIndex).toBe(2)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [{ type: 'query-editor', label: 'Query 1' }]
+    )
+    expect(queryTab?.activeResultIndex).toBe(NEXT_DIRTY_RESULT_INDEX)
     expect(getActiveResult(queryTab).view.prompts.pendingNavigation).not.toBeNull()
 
     // Simulate user discarding result 2
@@ -1928,12 +2072,12 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
     secondAction?.()
 
     // Now all results are clean — tab should be closed
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1'] ?? []
-    expect(tabs).toHaveLength(0)
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID] ?? []
+    expect(tabs).toEqual([])
   })
 
   it('closes query-editor tab normally when no results are dirty', () => {
-    const tabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     // Set up query store with clean results
     useQueryStore.setState({
@@ -1956,11 +2100,11 @@ describe('useWorkspaceStore — closeTab query-editor with dirty non-active resu
       },
     })
 
-    useWorkspaceStore.getState().closeTab('conn-1', tabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
     // Tab should have been closed
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1'] ?? []
-    expect(tabs).toHaveLength(0)
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID] ?? []
+    expect(tabs).toEqual([])
   })
 })
 
@@ -1974,7 +2118,7 @@ describe('useWorkspaceStore — AI store cleanup', () => {
   })
 
   it('closeTab on query-editor tab cleans up AI store state', () => {
-    const tabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     // Set up AI state for the tab
     useAiStore.setState({
@@ -1986,14 +2130,14 @@ describe('useWorkspaceStore — AI store cleanup', () => {
       },
     })
 
-    useWorkspaceStore.getState().closeTab('conn-1', tabId)
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
     // AI state should be cleaned up
     expect(useAiStore.getState().tabs[tabId]).toBeUndefined()
   })
 
   it('forceCloseTab cleans up AI store state', () => {
-    const tabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     useAiStore.setState({
       tabs: {
@@ -2001,14 +2145,14 @@ describe('useWorkspaceStore — AI store cleanup', () => {
       },
     })
 
-    useWorkspaceStore.getState().forceCloseTab('conn-1', tabId)
+    useWorkspaceStore.getState().forceCloseTab(TEST_CONNECTION_ID, tabId)
 
     expect(useAiStore.getState().tabs[tabId]).toBeUndefined()
   })
 
   it('clearConnectionTabs cleans up AI store state for all tabs', () => {
-    const tabId1 = useWorkspaceStore.getState().openQueryTab('conn-1')
-    const tabId2 = useWorkspaceStore.getState().openQueryTab('conn-1')
+    const tabId1 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
+    const tabId2 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     useAiStore.setState({
       tabs: {
@@ -2017,7 +2161,7 @@ describe('useWorkspaceStore — AI store cleanup', () => {
       },
     })
 
-    useWorkspaceStore.getState().clearConnectionTabs('conn-1')
+    useWorkspaceStore.getState().clearConnectionTabs(TEST_CONNECTION_ID)
 
     expect(useAiStore.getState().tabs[tabId1]).toBeUndefined()
     expect(useAiStore.getState().tabs[tabId2]).toBeUndefined()
@@ -2027,7 +2171,7 @@ describe('useWorkspaceStore — AI store cleanup', () => {
     useWorkspaceStore
       .getState()
       .openTab(makeTab({ databaseName: 'db1', objectName: 'a', label: 'a' }))
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useAiStore.setState({
       tabs: {
@@ -2035,14 +2179,14 @@ describe('useWorkspaceStore — AI store cleanup', () => {
       },
     })
 
-    useWorkspaceStore.getState().closeTabsByDatabase('conn-1', 'db1')
+    useWorkspaceStore.getState().closeTabsByDatabase(TEST_CONNECTION_ID, 'db1')
 
     expect(useAiStore.getState().tabs[tabId]).toBeUndefined()
   })
 
   it('closeTabsByObject cleans up AI store state for affected tabs', () => {
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'users', label: 'users data' }))
-    const tabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     useAiStore.setState({
       tabs: {
@@ -2052,60 +2196,64 @@ describe('useWorkspaceStore — AI store cleanup', () => {
 
     useWorkspaceStore
       .getState()
-      .closeTabsByObject('conn-1', { databaseName: 'mydb', objectName: 'users' })
+      .closeTabsByObject(TEST_CONNECTION_ID, { databaseName: 'mydb', objectName: 'users' })
 
     expect(useAiStore.getState().tabs[tabId]).toBeUndefined()
   })
 
   it('tracks runtime stack recency for non-pinned top-level tabs only', () => {
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
 
     useWorkspaceStore.getState().openTab(makeSchemaTab({ objectName: 'orders', label: 'orders' }))
     const schemaTabId = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].find((tab) => tab.type === 'schema-info')?.id
+      .tabsByConnection[TEST_CONNECTION_ID].find((tab) => tab.type === 'schema-info')?.id
 
-    useWorkspaceStore.getState().openHistoryTab('conn-1')
+    useWorkspaceStore.getState().openHistoryTab(TEST_CONNECTION_ID)
 
-    expect(useWorkspaceStore.getState().stackRecencyByConnection['conn-1']).toEqual({
+    expect(useWorkspaceStore.getState().stackRecencyByConnection[TEST_CONNECTION_ID]).toEqual({
       queries: queryTabId,
       schema: schemaTabId,
     })
   })
 
   it('cleans up stale stack recency when tabs close or connection state clears', () => {
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
-    expect(useWorkspaceStore.getState().stackRecencyByConnection['conn-1']).toEqual({
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
+    expect(useWorkspaceStore.getState().stackRecencyByConnection[TEST_CONNECTION_ID]).toEqual({
       queries: queryTabId,
     })
 
-    useWorkspaceStore.getState().closeTab('conn-1', queryTabId)
-    expect(useWorkspaceStore.getState().stackRecencyByConnection['conn-1']).toEqual({})
+    useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, queryTabId)
+    expect(useWorkspaceStore.getState().stackRecencyByConnection[TEST_CONNECTION_ID]).toEqual({})
 
     useWorkspaceStore.getState().openTab(makeSchemaTab())
-    const schemaTabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
-    expect(useWorkspaceStore.getState().stackRecencyByConnection['conn-1']).toEqual({
+    const schemaTabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
+    expect(useWorkspaceStore.getState().stackRecencyByConnection[TEST_CONNECTION_ID]).toEqual({
       schema: schemaTabId,
     })
 
-    useWorkspaceStore.getState().clearConnectionTabs('conn-1')
-    expect(useWorkspaceStore.getState().stackRecencyByConnection['conn-1']).toBeUndefined()
+    useWorkspaceStore.getState().clearConnectionTabs(TEST_CONNECTION_ID)
+    expect(
+      useWorkspaceStore.getState().stackRecencyByConnection[TEST_CONNECTION_ID]
+    ).toBeUndefined()
   })
 
   it('remaps table stack recency when scope normalization removes a scoped duplicate', () => {
     useWorkspaceStore.getState().openTab(makeTab())
-    const standaloneTabId = useWorkspaceStore.getState().tabsByConnection['conn-1'][0].id
+    const standaloneTabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
     setBottomPanelEnabled(true)
-    useWorkspaceStore.getState().openQueryTab('conn-1', 'Query 1')
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query 1')
     useWorkspaceStore.getState().openTab(makeTab())
 
     setBottomPanelEnabled(false)
     useWorkspaceStore.getState().normalizeTableDataTabScopes()
 
-    expect(useWorkspaceStore.getState().stackRecencyByConnection['conn-1']).toMatchObject({
-      tables: standaloneTabId,
-    })
+    expect(useWorkspaceStore.getState().stackRecencyByConnection[TEST_CONNECTION_ID]).toMatchObject(
+      {
+        tables: standaloneTabId,
+      }
+    )
   })
 })
 
@@ -2117,7 +2265,7 @@ describe('useWorkspaceStore — max tabs per group', () => {
   }
 
   function tabIds(): string[] {
-    return useWorkspaceStore.getState().tabsByConnection['conn-1'].map((tab) => tab.id)
+    return useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID].map((tab) => tab.id)
   }
 
   function openSchemaTabs(...names: string[]): string[] {
@@ -2125,25 +2273,32 @@ describe('useWorkspaceStore — max tabs per group', () => {
       useWorkspaceStore
         .getState()
         .openTab(makeSchemaTab({ objectName: objectName, label: objectName }))
-      return useWorkspaceStore.getState().activeTabByConnection['conn-1']!
+      return useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]!
     })
   }
 
   it('keeps every tab when the limit is unlimited', () => {
     openSchemaTabs('a', 'b', 'c', 'd')
 
-    expect(tabIds()).toHaveLength(4)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [
+        { type: 'schema-info', label: 'a' },
+        { type: 'schema-info', label: 'b' },
+        { type: 'schema-info', label: 'c' },
+        { type: 'schema-info', label: 'd' },
+      ]
+    )
   })
 
   it('closes the least recently used tab of the group when the limit is exceeded', () => {
-    setMaxTabsPerGroup(2)
+    setMaxTabsPerGroup(TWO_TABS_PER_GROUP)
     const [firstTabId, secondTabId] = openSchemaTabs('a', 'b')
-    useWorkspaceStore.getState().setActiveTab('conn-1', firstTabId)
+    useWorkspaceStore.getState().setActiveTab(TEST_CONNECTION_ID, firstTabId)
 
     const [thirdTabId] = openSchemaTabs('c')
 
     expect(tabIds()).toEqual([firstTabId, thirdTabId])
-    expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(thirdTabId)
+    expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(thirdTabId)
     expect(tabIds()).not.toContain(secondTabId)
   })
 
@@ -2153,11 +2308,16 @@ describe('useWorkspaceStore — max tabs per group', () => {
     useWorkspaceStore.getState().openTab(makeDesignerTab())
 
     expect(tabIds()).toContain(schemaTab)
-    expect(tabIds()).toHaveLength(2)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [
+        { type: 'schema-info', label: 'a' },
+        { type: 'table-designer', label: 'users' },
+      ]
+    )
   })
 
   it('does not close a tab when re-activating an existing one', () => {
-    setMaxTabsPerGroup(2)
+    setMaxTabsPerGroup(TWO_TABS_PER_GROUP)
     const [firstTabId, secondTabId] = openSchemaTabs('a', 'b')
     openSchemaTabs('a')
 
@@ -2166,22 +2326,28 @@ describe('useWorkspaceStore — max tabs per group', () => {
 
   it('never limits query tabs', () => {
     setMaxTabsPerGroup(1)
-    useWorkspaceStore.getState().openQueryTab('conn-1')
-    useWorkspaceStore.getState().openQueryTab('conn-1')
-    useWorkspaceStore.getState().openQueryTab('conn-1')
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
-    expect(tabIds()).toHaveLength(3)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [
+        { type: 'query-editor', label: 'Query 1' },
+        { type: 'query-editor', label: 'Query 2' },
+        { type: 'query-editor', label: 'Query 3' },
+      ]
+    )
   })
 
   it('skips designer tabs with unsaved changes', () => {
-    setMaxTabsPerGroup(2)
+    setMaxTabsPerGroup(TWO_TABS_PER_GROUP)
     useWorkspaceStore.getState().openTab(makeDesignerTab({ objectName: 'a' }))
     const dirty = tabIds()[0]
     useWorkspaceStore.getState().openTab(makeDesignerTab({ objectName: 'b' }))
     const clean = tabIds()[1]
     useTableDesignerStore.getState().initTab(dirty, {
       mode: 'alter',
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       databaseName: 'mydb',
       objectName: 'a',
     })
@@ -2193,7 +2359,12 @@ describe('useWorkspaceStore — max tabs per group', () => {
 
     expect(tabIds()).toContain(dirty)
     expect(tabIds()).not.toContain(clean)
-    expect(tabIds()).toHaveLength(2)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [
+        { type: 'table-designer', label: 'users' },
+        { type: 'table-designer', label: 'users' },
+      ]
+    )
   })
 
   it('skips object-editor tabs with unsaved changes and stays over the limit when all are dirty', () => {
@@ -2203,7 +2374,7 @@ describe('useWorkspaceStore — max tabs per group', () => {
     useObjectEditorStore.setState({
       tabs: {
         [dirty]: {
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           database: 'mydb',
           objectName: 'p1',
           objectType: 'procedure',
@@ -2222,7 +2393,12 @@ describe('useWorkspaceStore — max tabs per group', () => {
     useWorkspaceStore.getState().openTab(makeObjectEditorTab({ objectName: 'p2' }))
 
     expect(tabIds()).toContain(dirty)
-    expect(tabIds()).toHaveLength(2)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [
+        { type: 'object-editor', label: 'Stored Procedure: my_proc' },
+        { type: 'object-editor', label: 'Stored Procedure: my_proc' },
+      ]
+    )
   })
 
   it('skips table-data tabs with unsaved edits', () => {
@@ -2238,7 +2414,12 @@ describe('useWorkspaceStore — max tabs per group', () => {
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'orders', label: 'orders' }))
 
     expect(tabIds()).toContain(dirty)
-    expect(tabIds()).toHaveLength(2)
+    expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID])).toEqual(
+      [
+        { type: 'table-data', label: 'users' },
+        { type: 'table-data', label: 'orders' },
+      ]
+    )
   })
 
   it('does not limit table-data tabs scoped to a query tab in bottom-panel mode', () => {
@@ -2249,13 +2430,16 @@ describe('useWorkspaceStore — max tabs per group', () => {
 
     const tableTabs = useWorkspaceStore
       .getState()
-      .tabsByConnection['conn-1'].filter((tab) => tab.type === 'table-data')
-    expect(tableTabs).toHaveLength(2)
+      .tabsByConnection[TEST_CONNECTION_ID].filter((tab) => tab.type === 'table-data')
+    expect(tabSummaries(tableTabs)).toEqual([
+      { type: 'table-data', label: 'users' },
+      { type: 'table-data', label: 'orders' },
+    ])
   })
 })
 
 describe('process list tabs', () => {
-  const CONN = 'conn-1'
+  const CONN = TEST_CONNECTION_ID
 
   beforeEach(() => {
     resetWorkspaceStore()
@@ -2266,7 +2450,7 @@ describe('process list tabs', () => {
     it('creates a processlist tab', () => {
       useWorkspaceStore.getState().openProcessListTab(CONN)
       const tabs = useWorkspaceStore.getState().tabsByConnection[CONN]
-      expect(tabs).toHaveLength(1)
+      expect(tabSummaries(tabs)).toEqual([{ type: 'processlist', label: 'Process list' }])
       expect(tabs[0].type).toBe('processlist')
       expect(tabs[0].label).toBe('Process list')
       expect(tabs[0].id).toBe(`processlist-${CONN}`)
@@ -2276,14 +2460,17 @@ describe('process list tabs', () => {
       useWorkspaceStore.getState().openProcessListTab(CONN)
       useWorkspaceStore.getState().openProcessListTab(CONN)
       const tabs = useWorkspaceStore.getState().tabsByConnection[CONN]
-      expect(tabs).toHaveLength(1)
+      expect(tabSummaries(tabs)).toEqual([{ type: 'processlist', label: 'Process list' }])
     })
 
     it('inserts after history tab', () => {
       useWorkspaceStore.getState().openHistoryTab(CONN, false)
       useWorkspaceStore.getState().openProcessListTab(CONN)
       const tabs = useWorkspaceStore.getState().tabsByConnection[CONN]
-      expect(tabs).toHaveLength(2)
+      expect(tabSummaries(tabs)).toEqual([
+        { type: 'history', label: 'History' },
+        { type: 'processlist', label: 'Process list' },
+      ])
       expect(tabs[0].type).toBe('history')
       expect(tabs[1].type).toBe('processlist')
     })
@@ -2303,14 +2490,18 @@ describe('process list tabs', () => {
       useWorkspaceStore.getState().openProcessListTab(CONN)
       const tabId = useWorkspaceStore.getState().tabsByConnection[CONN][0].id
       useWorkspaceStore.getState().closeTab(CONN, tabId)
-      expect(useWorkspaceStore.getState().tabsByConnection[CONN]).toHaveLength(1)
+      expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[CONN])).toEqual([
+        { type: 'processlist', label: 'Process list' },
+      ])
     })
 
     it('forceCloseTab does not close processlist tab', () => {
       useWorkspaceStore.getState().openProcessListTab(CONN)
       const tabId = useWorkspaceStore.getState().tabsByConnection[CONN][0].id
       useWorkspaceStore.getState().forceCloseTab(CONN, tabId)
-      expect(useWorkspaceStore.getState().tabsByConnection[CONN]).toHaveLength(1)
+      expect(tabSummaries(useWorkspaceStore.getState().tabsByConnection[CONN])).toEqual([
+        { type: 'processlist', label: 'Process list' },
+      ])
     })
   })
 })

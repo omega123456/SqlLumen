@@ -18,10 +18,39 @@ import {
   DEFAULT_MONACO_POSITION,
   DEFAULT_MONACO_SELECTION,
   makeFakeMonacoModel,
+  MONACO_KEY_CODES,
+  MONACO_KEY_MODS,
   spiedFn,
   spyOnEmptySchemaCache,
 } from '../../helpers/monaco-fakes'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+
+const MODEL_URI_ONE = 'inmemory://model/1'
+const MODEL_URI_TWO = 'inmemory://model/2'
+const UPDATED_MODEL_VERSION_ID = 2
+const DEFAULT_FONT_SIZE_PX = 14
+const CUSTOM_FONT_SIZE_PX = 16
+const UPDATED_FONT_SIZE_PX = 18
+const SAVED_CURSOR_LINE = 5
+const SAVED_CURSOR_COLUMN = 10
+const OLD_CONTEXT_END_COLUMN = 12
+const SELECT_ONE_END_COLUMN = 9
+const SHORT_OLD_END_COLUMN = 4
+const SELECT_WORD_END_COLUMN = 7
+const SELECT_42_END_COLUMN = 10
+
+const F9_KEYBINDING = MONACO_KEY_CODES.F9
+const F12_KEYBINDING = MONACO_KEY_CODES.F12
+const CTRL_CMD_T_KEYBINDING = MONACO_KEY_MODS.CtrlCmd | MONACO_KEY_CODES.KeyT
+const CTRL_CMD_SHIFT_N_KEYBINDING =
+  MONACO_KEY_MODS.CtrlCmd | MONACO_KEY_MODS.Shift | MONACO_KEY_CODES.KeyN
+const FIND_REPLACE_KEYBINDINGS = [
+  MONACO_KEY_MODS.CtrlCmd | MONACO_KEY_CODES.KeyH,
+  MONACO_KEY_MODS.CtrlCmd | MONACO_KEY_MODS.Shift | MONACO_KEY_CODES.KeyR,
+  MONACO_KEY_MODS.WinCtrl | MONACO_KEY_CODES.KeyH,
+  MONACO_KEY_MODS.WinCtrl | MONACO_KEY_MODS.Shift | MONACO_KEY_CODES.KeyR,
+]
 
 const mockSetTheme = vi.fn()
 const mockDefineTheme = vi.fn()
@@ -169,140 +198,157 @@ function mockUnregisterModelConnection() {
 
 describe('MonacoEditorWrapper', () => {
   it('renders the editor container', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('monaco-editor-wrapper')).toBeInTheDocument()
   })
 
   it('renders with initial content from query store', () => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1 FROM t')
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1 FROM t')
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const editor = screen.getByTestId('monaco-editor')
     expect(editor).toHaveValue('SELECT 1 FROM t')
   })
 
   it('renders with empty content when tab has no state', () => {
-    render(<MonacoEditorWrapper tabId="tab-nonexistent" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId="tab-nonexistent" connectionId={TEST_CONNECTION_ID} />)
     const editor = screen.getByTestId('monaco-editor')
     expect(editor).toHaveValue('')
   })
 
   it('registers Monaco themes when monaco is available', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     // registerMonacoThemes should have been called via the effect
     expect(mockDefineTheme).toHaveBeenCalledWith('precision-studio-dark', expect.any(Object))
     expect(mockDefineTheme).toHaveBeenCalledWith('precision-studio-light', expect.any(Object))
   })
 
   it('sets Monaco theme based on current app theme', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     // Should have called setTheme at least once via the effect
     expect(mockSetTheme).toHaveBeenCalled()
   })
 
   it('updates query store when editor content changes', () => {
-    useQueryStore.getState().setContent('tab-1', '')
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    useQueryStore.getState().setContent(TEST_TAB_ID, '')
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const editor = screen.getByTestId('monaco-editor')
     fireEvent.change(editor, { target: { value: 'NEW CONTENT' } })
-    expect(useQueryStore.getState().tabs['tab-1']?.content).toBe('NEW CONTENT')
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.content).toBe('NEW CONTENT')
   })
 
   it('calls onMount callback when provided', () => {
     const onMount = vi.fn()
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" onMount={onMount} />)
+    render(
+      <MonacoEditorWrapper
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        onMount={onMount}
+      />
+    )
     expect(onMount).toHaveBeenCalledWith(mockEditorInstance)
   })
 
   it('registers model-connection mapping when connectionId is provided', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(mockRegisterModelConnection()).toHaveBeenCalledWith({
-      uri: 'inmemory://model/1',
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      uri: MODEL_URI_ONE,
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       tabType: 'query-editor',
     })
   })
 
   it('does not register model-connection mapping when connectionId is not provided', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} />)
     expect(mockRegisterModelConnection()).not.toHaveBeenCalled()
   })
 
   it('unregisters model-connection mapping on editor dispose', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-    expect(mockOnDidDispose).toHaveBeenCalledTimes(1)
+    expect(mockOnDidDispose).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
     const handleDispose = registeredDisposeHandlers[0]
     handleDispose()
 
-    expect(mockUnregisterModelConnection()).toHaveBeenCalledWith('inmemory://model/1')
+    expect(mockUnregisterModelConnection()).toHaveBeenCalledWith(MODEL_URI_ONE)
   })
 
   it('disposes the cursor listener when the editor is disposed', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-    expect(mockOnDidDispose).toHaveBeenCalledTimes(1)
+    expect(mockOnDidDispose).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
     const handleDispose = registeredDisposeHandlers[0]
     handleDispose()
 
-    expect(mockCursorPositionDispose).toHaveBeenCalledTimes(1)
+    expect(mockCursorPositionDispose).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('registers one cursor listener per mount', () => {
-    const firstRender = render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
-    expect(mockEditorInstance.onDidChangeCursorPosition).toHaveBeenCalledTimes(1)
+    const firstRender = render(
+      <MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />
+    )
+    expect(mockEditorInstance.onDidChangeCursorPosition).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Function)
+    )
 
     firstRender.unmount()
     registeredDisposeHandlers[0]?.()
 
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-    expect(mockEditorInstance.onDidChangeCursorPosition).toHaveBeenCalledTimes(2)
-    expect(mockCursorPositionDispose).toHaveBeenCalledTimes(1)
+    expect(mockEditorInstance.onDidChangeCursorPosition.mock.calls).toEqual([
+      [expect.any(Function)],
+      [expect.any(Function)],
+    ])
+    expect(mockCursorPositionDispose).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('renders without connectionId (backward compat)', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('monaco-editor-wrapper')).toBeInTheDocument()
   })
 
   it('passes language="mysql" to the Editor component', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(mockEditorComponent).toHaveBeenCalled()
     const props = mockEditorComponent.mock.calls[0][0]
     expect(props.language).toBe('mysql')
   })
 
   it('enables semantic highlighting', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const lastCall = mockEditorComponent.mock.calls[mockEditorComponent.mock.calls.length - 1]
     const props = lastCall[0]
     expect(props.options['semanticHighlighting.enabled']).toBe(true)
   })
 
   it('marks the wrapper ready once semantic tokens arrive for its model version', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const wrapper = screen.getByTestId('monaco-editor-wrapper')
     expect(wrapper).toHaveAttribute('data-semantic-highlighting', 'pending')
 
-    act(() => markSemanticHighlightingApplied({ uri: 'inmemory://model/2', versionId: 1 }))
+    act(() => markSemanticHighlightingApplied({ uri: MODEL_URI_TWO, versionId: 1 }))
     expect(wrapper).toHaveAttribute('data-semantic-highlighting', 'pending')
 
-    act(() => markSemanticHighlightingApplied({ uri: 'inmemory://model/1', versionId: 1 }))
+    act(() => markSemanticHighlightingApplied({ uri: MODEL_URI_ONE, versionId: 1 }))
     expect(wrapper).toHaveAttribute('data-semantic-highlighting', 'ready')
 
-    mockModelVersionId = 2
-    act(() => markSemanticHighlightingApplied({ uri: 'inmemory://model/2', versionId: 2 }))
+    mockModelVersionId = UPDATED_MODEL_VERSION_ID
+    act(() =>
+      markSemanticHighlightingApplied({ uri: MODEL_URI_TWO, versionId: UPDATED_MODEL_VERSION_ID })
+    )
     expect(wrapper).toHaveAttribute('data-semantic-highlighting', 'pending')
 
-    act(() => markSemanticHighlightingApplied({ uri: 'inmemory://model/1', versionId: 2 }))
+    act(() =>
+      markSemanticHighlightingApplied({ uri: MODEL_URI_ONE, versionId: UPDATED_MODEL_VERSION_ID })
+    )
     expect(wrapper).toHaveAttribute('data-semantic-highlighting', 'ready')
 
-    act(() => clearSemanticHighlightingStatus('inmemory://model/1'))
+    act(() => clearSemanticHighlightingStatus(MODEL_URI_ONE))
     expect(wrapper).toHaveAttribute('data-semantic-highlighting', 'pending')
-    act(() => clearSemanticHighlightingStatus('inmemory://model/1'))
+    act(() => clearSemanticHighlightingStatus(MODEL_URI_ONE))
     expect(wrapper).toHaveAttribute('data-semantic-highlighting', 'pending')
-    clearSemanticHighlightingStatus('inmemory://model/2')
+    clearSemanticHighlightingStatus(MODEL_URI_TWO)
     mockModelVersionId = 1
   })
 
@@ -310,7 +356,7 @@ describe('MonacoEditorWrapper', () => {
     mockEditorInstance.getModel.mockReturnValue(
       null as unknown as ReturnType<typeof mockEditorInstance.getModel>
     )
-    render(<MonacoEditorWrapper tabId="tab-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('monaco-editor-wrapper')).toHaveAttribute(
       'data-semantic-highlighting',
       'pending'
@@ -318,20 +364,20 @@ describe('MonacoEditorWrapper', () => {
   })
 
   it('enables fixedOverflowWidgets so suggest popup is not clipped by container', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const lastCall = mockEditorComponent.mock.calls[mockEditorComponent.mock.calls.length - 1]
     const props = lastCall[0]
     expect(props.options.fixedOverflowWidgets).toBe(true)
   })
 
   it('unregisters model-connection using captured URI even when getModel returns null on dispose', () => {
-    render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+    render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     // Verify initial registration used the correct URI
     expect(mockRegisterModelConnection()).toHaveBeenCalledWith({
       uri: 'inmemory://model/1',
-      connectionId: 'conn-1',
-      tabId: 'tab-1',
+      connectionId: TEST_CONNECTION_ID,
+      tabId: TEST_TAB_ID,
       tabType: 'query-editor',
     })
 
@@ -355,8 +401,14 @@ describe('MonacoEditorWrapper', () => {
 
   describe('override props', () => {
     it('uses override value instead of query-store content when value prop is provided', () => {
-      useQueryStore.getState().setContent('tab-1', 'store content')
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" value="override content" />)
+      useQueryStore.getState().setContent(TEST_TAB_ID, 'store content')
+      render(
+        <MonacoEditorWrapper
+          tabId={TEST_TAB_ID}
+          connectionId={TEST_CONNECTION_ID}
+          value="override content"
+        />
+      )
       const editor = screen.getByTestId('monaco-editor')
       expect(editor).toHaveValue('override content')
     })
@@ -365,8 +417,8 @@ describe('MonacoEditorWrapper', () => {
       const onChange = vi.fn()
       render(
         <MonacoEditorWrapper
-          tabId="tab-1"
-          connectionId="conn-1"
+          tabId={TEST_TAB_ID}
+          connectionId={TEST_CONNECTION_ID}
           value="initial"
           onChange={onChange}
         />
@@ -375,30 +427,50 @@ describe('MonacoEditorWrapper', () => {
       fireEvent.change(editor, { target: { value: 'new value' } })
       expect(onChange).toHaveBeenCalledWith('new value')
       // Query store should NOT have been updated
-      expect(useQueryStore.getState().tabs['tab-1']?.content ?? '').toBe('')
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.content ?? '').toBe('')
     })
 
     it('skips cursor position restore when value prop is provided', () => {
-      // Set a saved cursor position in query store
-      useQueryStore.getState().setContent('tab-1', '')
-      useQueryStore.getState().setCursorPosition('tab-1', { lineNumber: 5, column: 10 })
+      useQueryStore.getState().setContent(TEST_TAB_ID, '')
+      useQueryStore.getState().setCursorPosition(TEST_TAB_ID, {
+        lineNumber: SAVED_CURSOR_LINE,
+        column: SAVED_CURSOR_COLUMN,
+      })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" value="override" />)
+      render(
+        <MonacoEditorWrapper
+          tabId={TEST_TAB_ID}
+          connectionId={TEST_CONNECTION_ID}
+          value="override"
+        />
+      )
 
-      // setPosition should NOT have been called because we're in override mode
       expect(mockEditorInstance.setPosition).not.toHaveBeenCalled()
     })
 
     it('skips cursor position tracking when value prop is provided', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" value="override" />)
+      render(
+        <MonacoEditorWrapper
+          tabId={TEST_TAB_ID}
+          connectionId={TEST_CONNECTION_ID}
+          value="override"
+        />
+      )
 
-      // onDidChangeCursorPosition should NOT have been called in override mode
       expect(mockEditorInstance.onDidChangeCursorPosition).not.toHaveBeenCalled()
-      expect(mockEditorInstance.onDidChangeCursorSelection).toHaveBeenCalledTimes(1)
+      expect(mockEditorInstance.onDidChangeCursorSelection).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Function)
+      )
     })
 
     it('uses override readOnly prop instead of status-based computation', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" readOnly={true} />)
+      render(
+        <MonacoEditorWrapper
+          tabId={TEST_TAB_ID}
+          connectionId={TEST_CONNECTION_ID}
+          readOnly={true}
+        />
+      )
       const lastCall = mockEditorComponent.mock.calls[mockEditorComponent.mock.calls.length - 1]
       const props = lastCall[0]
       expect(props.options.readOnly).toBe(true)
@@ -408,32 +480,38 @@ describe('MonacoEditorWrapper', () => {
       // Set status to running in query store
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            ...useQueryStore.getState().getTabState('tab-1'),
+          [TEST_TAB_ID]: {
+            ...useQueryStore.getState().getTabState(TEST_TAB_ID),
             tabStatus: 'running',
           },
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" readOnly={false} />)
+      render(
+        <MonacoEditorWrapper
+          tabId={TEST_TAB_ID}
+          connectionId={TEST_CONNECTION_ID}
+          readOnly={false}
+        />
+      )
       const lastCall = mockEditorComponent.mock.calls[mockEditorComponent.mock.calls.length - 1]
       const props = lastCall[0]
       expect(props.options.readOnly).toBe(false)
     })
 
     it('falls back to query-store content when value prop is not provided', () => {
-      useQueryStore.getState().setContent('tab-1', 'store content')
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      useQueryStore.getState().setContent(TEST_TAB_ID, 'store content')
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       const editor = screen.getByTestId('monaco-editor')
       expect(editor).toHaveValue('store content')
     })
 
     it('falls back to query-store setContent when onChange is not provided', () => {
-      useQueryStore.getState().setContent('tab-1', '')
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      useQueryStore.getState().setContent(TEST_TAB_ID, '')
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       const editor = screen.getByTestId('monaco-editor')
       fireEvent.change(editor, { target: { value: 'NEW CONTENT' } })
-      expect(useQueryStore.getState().tabs['tab-1']?.content).toBe('NEW CONTENT')
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.content).toBe('NEW CONTENT')
     })
   })
 
@@ -445,70 +523,76 @@ describe('MonacoEditorWrapper', () => {
     it('shows ai-pending-overlay when status is ai-pending', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            ...useQueryStore.getState().getTabState('tab-1'),
+          [TEST_TAB_ID]: {
+            ...useQueryStore.getState().getTabState(TEST_TAB_ID),
             tabStatus: 'ai-pending',
           },
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       expect(screen.getByTestId('ai-pending-overlay')).toBeInTheDocument()
     })
 
     it('shows ai-pending-overlay when status is ai-reviewing', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            ...useQueryStore.getState().getTabState('tab-1'),
+          [TEST_TAB_ID]: {
+            ...useQueryStore.getState().getTabState(TEST_TAB_ID),
             tabStatus: 'ai-reviewing',
           },
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       expect(screen.getByTestId('ai-pending-overlay')).toBeInTheDocument()
     })
 
     it('does not show ai-pending-overlay when status is idle', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            ...useQueryStore.getState().getTabState('tab-1'),
+          [TEST_TAB_ID]: {
+            ...useQueryStore.getState().getTabState(TEST_TAB_ID),
             tabStatus: 'idle',
           },
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       expect(screen.queryByTestId('ai-pending-overlay')).not.toBeInTheDocument()
     })
 
     it('does not show ai-pending-overlay when status is running', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            ...useQueryStore.getState().getTabState('tab-1'),
+          [TEST_TAB_ID]: {
+            ...useQueryStore.getState().getTabState(TEST_TAB_ID),
             tabStatus: 'running',
           },
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       expect(screen.queryByTestId('ai-pending-overlay')).not.toBeInTheDocument()
     })
 
     it('does not show ai-pending-overlay when overrideReadOnly is set', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
-            ...useQueryStore.getState().getTabState('tab-1'),
+          [TEST_TAB_ID]: {
+            ...useQueryStore.getState().getTabState(TEST_TAB_ID),
             tabStatus: 'ai-pending',
           },
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" readOnly={true} />)
+      render(
+        <MonacoEditorWrapper
+          tabId={TEST_TAB_ID}
+          connectionId={TEST_CONNECTION_ID}
+          readOnly={true}
+        />
+      )
       expect(screen.queryByTestId('ai-pending-overlay')).not.toBeInTheDocument()
     })
   })
@@ -519,30 +603,27 @@ describe('MonacoEditorWrapper', () => {
 
   describe('settings integration', () => {
     it('registers F9, F12, and CtrlCmd+T keybindings via addCommand on mount', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
-      expect(mockEditorInstance.addCommand).toHaveBeenCalledTimes(3)
-      // F9 for execute-query
-      expect(mockEditorInstance.addCommand).toHaveBeenCalledWith(78, expect.any(Function))
-      // F12 for format-query
-      expect(mockEditorInstance.addCommand).toHaveBeenCalledWith(81, expect.any(Function))
-      // CtrlCmd+T for new-query-tab
-      expect(mockEditorInstance.addCommand).toHaveBeenCalledWith(2100, expect.any(Function))
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
+      expect(mockEditorInstance.addCommand.mock.calls).toEqual([
+        [F9_KEYBINDING, expect.any(Function)],
+        [F12_KEYBINDING, expect.any(Function)],
+        [CTRL_CMD_T_KEYBINDING, expect.any(Function)],
+      ])
     })
 
     it('applies default editor settings to Monaco options', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       const lastCall = mockEditorComponent.mock.calls[mockEditorComponent.mock.calls.length - 1]
       const props = lastCall[0]
-      // Default font family from SETTINGS_DEFAULTS is JetBrains Mono
       expect(props.options.fontFamily).toContain('JetBrains Mono')
-      expect(props.options.fontSize).toBe(14)
+      expect(props.options.fontSize).toBe(DEFAULT_FONT_SIZE_PX)
     })
 
     it('applies custom editor settings from settings store', () => {
       useSettingsStore.setState({
         settings: {
           'editor.fontFamily': 'Fira Code',
-          'editor.fontSize': '16',
+          'editor.fontSize': String(CUSTOM_FONT_SIZE_PX),
           'editor.lineHeight': '2.0',
           'editor.wordWrap': 'true',
           'editor.minimap': 'true',
@@ -550,36 +631,36 @@ describe('MonacoEditorWrapper', () => {
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       const lastCall = mockEditorComponent.mock.calls[mockEditorComponent.mock.calls.length - 1]
       const props = lastCall[0]
       expect(props.options.fontFamily).toContain('Fira Code')
-      expect(props.options.fontSize).toBe(16)
+      expect(props.options.fontSize).toBe(CUSTOM_FONT_SIZE_PX)
       expect(props.options.wordWrap).toBe('on')
       expect(props.options.minimap).toEqual({ enabled: true })
       expect(props.options.lineNumbers).toBe('off')
     })
 
     it('keeps the options reference stable across unrelated re-renders', () => {
-      useQueryStore.getState().setContent('tab-1', 'SELECT 1')
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
       const lastOptions = () =>
         mockEditorComponent.mock.calls[mockEditorComponent.mock.calls.length - 1][0].options
       const initialOptions = lastOptions()
 
-      // Content change re-renders the wrapper but must not produce new options
       act(() => {
-        useQueryStore.getState().setContent('tab-1', 'SELECT 2')
+        useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 2')
       })
       expect(screen.getByTestId('monaco-editor')).toHaveValue('SELECT 2')
       expect(lastOptions()).toBe(initialOptions)
 
-      // A real settings change produces a new options object
       act(() => {
-        useSettingsStore.setState({ settings: { 'editor.fontSize': '18' } })
+        useSettingsStore.setState({
+          settings: { 'editor.fontSize': String(UPDATED_FONT_SIZE_PX) },
+        })
       })
       expect(lastOptions()).not.toBe(initialOptions)
-      expect(lastOptions().fontSize).toBe(18)
+      expect(lastOptions().fontSize).toBe(UPDATED_FONT_SIZE_PX)
     })
 
     it('registers the current shortcut-store binding for new-query-tab', () => {
@@ -590,16 +671,23 @@ describe('MonacoEditorWrapper', () => {
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      expect(mockEditorInstance.addCommand).toHaveBeenCalledWith(3121, expect.any(Function))
-      expect(capturedAddCommandHandlers[3121]).toBeDefined()
-      expect(capturedAddCommandHandlers[2100]).toBeUndefined()
+      expect(mockEditorInstance.addCommand).toHaveBeenCalledWith(
+        CTRL_CMD_SHIFT_N_KEYBINDING,
+        expect.any(Function)
+      )
+      expect(capturedAddCommandHandlers[CTRL_CMD_SHIFT_N_KEYBINDING]).toBeDefined()
+      expect(capturedAddCommandHandlers[CTRL_CMD_T_KEYBINDING]).toBeUndefined()
     })
 
     it('re-registers Monaco shortcuts when shortcut settings change', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
-      expect(mockEditorInstance.addCommand).toHaveBeenCalledTimes(3)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
+      expect(mockEditorInstance.addCommand.mock.calls.map(([keyCode]) => keyCode)).toEqual([
+        F9_KEYBINDING,
+        F12_KEYBINDING,
+        CTRL_CMD_T_KEYBINDING,
+      ])
 
       act(() => {
         useShortcutStore.setState({
@@ -610,103 +698,98 @@ describe('MonacoEditorWrapper', () => {
         })
       })
 
-      expect(mockEditorInstance.addCommand).toHaveBeenCalledTimes(6)
-      expect(capturedAddCommandHandlers[3121]).toBeDefined()
+      expect(mockEditorInstance.addCommand.mock.calls.map(([keyCode]) => keyCode)).toEqual([
+        F9_KEYBINDING,
+        F12_KEYBINDING,
+        CTRL_CMD_T_KEYBINDING,
+        F9_KEYBINDING,
+        F12_KEYBINDING,
+        CTRL_CMD_SHIFT_N_KEYBINDING,
+      ])
+      expect(capturedAddCommandHandlers[CTRL_CMD_SHIFT_N_KEYBINDING]).toBeDefined()
     })
   })
 
-  // -----------------------------------------------------------------------
-  // onDidChangeModelContent callback tests
-  // -----------------------------------------------------------------------
-
   describe('onDidChangeModelContent callback', () => {
     it('does not rewrite unchanged selected text on plain typing', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      const beforeTabState = useQueryStore.getState().tabs['tab-1']
+      const beforeTabState = useQueryStore.getState().tabs[TEST_TAB_ID]
       act(() => {
         capturedContentChangeHandler!()
         capturedContentChangeHandler!()
       })
 
-      expect(useQueryStore.getState().tabs['tab-1']).toBe(beforeTabState)
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID]).toBe(beforeTabState)
     })
 
     it('updates AI attached context when content changes and context exists', () => {
-      // Set up AI store with attached context for this tab
-      useAiStore.getState().setAttachedContext('tab-1', {
+      useAiStore.getState().setAttachedContext(TEST_TAB_ID, {
         sql: 'old content',
         range: {
           startLineNumber: 1,
           startColumn: 1,
           endLineNumber: 1,
-          endColumn: 12,
+          endColumn: OLD_CONTEXT_END_COLUMN,
         },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      // Trigger the content change callback
       capturedContentChangeHandler!()
 
-      // Verify AI store was updated with new model content
-      const ctx = useAiStore.getState().tabs['tab-1']?.attachedContext
-      expect(ctx).not.toBeNull()
-      expect(ctx!.sql).toBe('SELECT 1')
-      expect(ctx!.range).toEqual({
+      const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
+      expect(attachedContext).not.toBeNull()
+      expect(attachedContext!.sql).toBe('SELECT 1')
+      expect(attachedContext!.range).toEqual({
         startLineNumber: 1,
         startColumn: 1,
         endLineNumber: 1,
-        endColumn: 9, // line length 8 + 1
+        endColumn: SELECT_ONE_END_COLUMN,
       })
     })
 
     it('does not update AI context when no attached context exists', () => {
-      // No AI context set — attachedContext is null by default
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       capturedContentChangeHandler!()
 
-      // AI store should have no attached context for this tab
-      const ctx = useAiStore.getState().tabs['tab-1']?.attachedContext
-      expect(ctx).toBeFalsy()
+      const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
+      expect(attachedContext).toBeFalsy()
     })
 
     it('handles null model gracefully during AI context update', () => {
-      // Set up AI context
-      useAiStore.getState().setAttachedContext('tab-1', {
+      useAiStore.getState().setAttachedContext(TEST_TAB_ID, {
         sql: 'old',
-        range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 4 },
+        range: {
+          startLineNumber: 1,
+          startColumn: 1,
+          endLineNumber: 1,
+          endColumn: SHORT_OLD_END_COLUMN,
+        },
       })
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      // Simulate model being null when content change fires
       mockEditorInstance.getModel.mockReturnValue(
         null as unknown as ReturnType<typeof mockEditorInstance.getModel>
       )
 
       capturedContentChangeHandler!()
 
-      // The context should remain unchanged (the old value) since model was null
-      const ctx = useAiStore.getState().tabs['tab-1']?.attachedContext
-      expect(ctx!.sql).toBe('old')
+      const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
+      expect(attachedContext!.sql).toBe('old')
     })
   })
-
-  // -----------------------------------------------------------------------
-  // F9 / F12 keybinding handler tests
-  // -----------------------------------------------------------------------
 
   describe('keybinding handlers', () => {
     it('F9 handler dispatches execute-query action through shortcut store', () => {
       const dispatchSpy = vi.spyOn(useShortcutStore.getState(), 'dispatchAction')
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      // F9 key code is 78 in our mock
-      expect(capturedAddCommandHandlers[78]).toBeDefined()
-      capturedAddCommandHandlers[78]()
+      expect(capturedAddCommandHandlers[F9_KEYBINDING]).toBeDefined()
+      capturedAddCommandHandlers[F9_KEYBINDING]()
 
       expect(dispatchSpy).toHaveBeenCalledWith('execute-query')
       dispatchSpy.mockRestore()
@@ -715,11 +798,10 @@ describe('MonacoEditorWrapper', () => {
     it('F12 handler dispatches format-query action through shortcut store', () => {
       const dispatchSpy = vi.spyOn(useShortcutStore.getState(), 'dispatchAction')
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      // F12 key code is 81 in our mock
-      expect(capturedAddCommandHandlers[81]).toBeDefined()
-      capturedAddCommandHandlers[81]()
+      expect(capturedAddCommandHandlers[F12_KEYBINDING]).toBeDefined()
+      capturedAddCommandHandlers[F12_KEYBINDING]()
 
       expect(dispatchSpy).toHaveBeenCalledWith('format-query')
       dispatchSpy.mockRestore()
@@ -728,11 +810,10 @@ describe('MonacoEditorWrapper', () => {
     it('CtrlCmd+T handler dispatches new-query-tab action through shortcut store', () => {
       const dispatchSpy = vi.spyOn(useShortcutStore.getState(), 'dispatchAction')
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      // CtrlCmd+T is KeyMod.CtrlCmd | KeyCode.KeyT in our mock
-      expect(capturedAddCommandHandlers[2100]).toBeDefined()
-      capturedAddCommandHandlers[2100]()
+      expect(capturedAddCommandHandlers[CTRL_CMD_T_KEYBINDING]).toBeDefined()
+      capturedAddCommandHandlers[CTRL_CMD_T_KEYBINDING]()
 
       expect(dispatchSpy).toHaveBeenCalledWith('new-query-tab')
       dispatchSpy.mockRestore()
@@ -748,41 +829,36 @@ describe('MonacoEditorWrapper', () => {
 
       const dispatchSpy = vi.spyOn(useShortcutStore.getState(), 'dispatchAction')
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      expect(capturedAddCommandHandlers[3121]).toBeDefined()
-      capturedAddCommandHandlers[3121]()
+      expect(capturedAddCommandHandlers[CTRL_CMD_SHIFT_N_KEYBINDING]).toBeDefined()
+      capturedAddCommandHandlers[CTRL_CMD_SHIFT_N_KEYBINDING]()
 
       expect(dispatchSpy).toHaveBeenCalledWith('new-query-tab')
       dispatchSpy.mockRestore()
     })
   })
 
-  // -----------------------------------------------------------------------
-  // contentChangeDisposable disposal test
-  // -----------------------------------------------------------------------
-
   describe('content change disposable', () => {
     it('disposes the content-change listener when the editor is disposed', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      // Trigger editor dispose
       const handleDispose = registeredDisposeHandlers[0]
       handleDispose()
 
-      expect(mockContentChangeDispose).toHaveBeenCalledTimes(
-        mockEditorInstance.onDidChangeModelContent.mock.calls.length
+      expect(mockContentChangeDispose.mock.calls).toEqual(
+        mockEditorInstance.onDidChangeModelContent.mock.calls.map(() => [])
       )
     })
 
     it('disposes the selection-change listener when the editor is disposed', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const handleDispose = registeredDisposeHandlers[0]
       handleDispose()
 
-      expect(mockSelectionDispose).toHaveBeenCalledTimes(
-        mockEditorInstance.onDidChangeCursorSelection.mock.calls.length
+      expect(mockSelectionDispose.mock.calls).toEqual(
+        mockEditorInstance.onDidChangeCursorSelection.mock.calls.map(() => [])
       )
     })
   })
@@ -791,7 +867,7 @@ describe('MonacoEditorWrapper', () => {
     it('stores selected text when Monaco selection changes', () => {
       mockEditorInstance.getModel.mockImplementation(() => createMockModel('SELECT'))
 
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       expect(capturedSelectionChangeHandler).not.toBeNull()
       capturedSelectionChangeHandler!({
@@ -799,30 +875,29 @@ describe('MonacoEditorWrapper', () => {
           startLineNumber: 1,
           startColumn: 1,
           endLineNumber: 1,
-          endColumn: 7,
+          endColumn: SELECT_WORD_END_COLUMN,
         },
       })
 
-      expect(useQueryStore.getState().tabs['tab-1']?.selectedText).toBe('SELECT')
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.selectedText).toBe('SELECT')
     })
 
     it('initializes selected text to empty when nothing is selected', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      expect(useQueryStore.getState().tabs['tab-1']?.selectedText).toBe('')
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.selectedText).toBe('')
     })
   })
 
   describe('Find and Replace action', () => {
     it('binds Ctrl/Cmd+H and Ctrl/Cmd+Shift+R to the built-in find-replace widget', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const action = capturedActions['sqllumen.find-replace']
-      // CtrlCmd(2048)/WinCtrl(256) | KeyH(38), and | Shift(1024) | KeyR(48)
-      expect(action.keybindings).toEqual([2086, 3120, 294, 1328])
+      expect(action.keybindings).toEqual(FIND_REPLACE_KEYBINDINGS)
 
       action.run(mockEditorInstance)
-      expect(mockFindReplaceRun).toHaveBeenCalledTimes(1)
+      expect(mockFindReplaceRun).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
@@ -832,20 +907,20 @@ describe('MonacoEditorWrapper', () => {
     })
 
     it('registers the save-as-favorite action in query-store mode', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       expect(capturedActions['sqllumen.save-as-favorite']).toBeDefined()
     })
 
     it('does not register the action in override mode', () => {
-      render(<MonacoEditorWrapper tabId="tab-1" value="SELECT 1" onChange={() => {}} />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} value="SELECT 1" onChange={() => {}} />)
 
       expect(capturedActions['sqllumen.save-as-favorite']).toBeUndefined()
     })
 
     it('opens the favorites dialog pre-populated with the current statement', () => {
       mockEditorInstance.getModel.mockImplementation(() => createMockModel())
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       act(() => {
         capturedActions['sqllumen.save-as-favorite'].run(mockEditorInstance)
@@ -855,7 +930,7 @@ describe('MonacoEditorWrapper', () => {
       expect(state.dialogOpen).toBe(true)
       expect(state.editingFavorite?.sqlText).toBe('SELECT 1')
       expect(state.editingFavorite?.id).toBe(0)
-      expect(state.editingFavorite?.connectionId).toBe('conn-1')
+      expect(state.editingFavorite?.connectionId).toBe(TEST_CONNECTION_ID)
     })
 
     it('pre-populates with the selected text when a selection exists', () => {
@@ -864,9 +939,9 @@ describe('MonacoEditorWrapper', () => {
         startLineNumber: 1,
         startColumn: 1,
         endLineNumber: 1,
-        endColumn: 10,
+        endColumn: SELECT_42_END_COLUMN,
       }))
-      render(<MonacoEditorWrapper tabId="tab-1" connectionId="conn-1" />)
+      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       act(() => {
         capturedActions['sqllumen.save-as-favorite'].run(mockEditorInstance)

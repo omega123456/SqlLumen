@@ -1,10 +1,6 @@
-/**
- * Tests for snapshot-store: manual/auto create, restore ordering, delete,
- * periodic scheduling, and on-close behavior.
- */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from '@testing-library/react'
-import { getUnixTime } from 'date-fns'
+import { getUnixTime, subDays, subHours } from 'date-fns'
 
 import { ipc } from '../ipc-mock'
 import {
@@ -25,15 +21,43 @@ import { useSessionRestoreStore } from '../../stores/session-restore-store'
 import { useToastStore } from '../../stores/toast-store'
 import { resetWorkspaceStore } from '../helpers/workspace-test-utils'
 import * as tauriEnv from '../../lib/tauri-env'
+import type { WorkspaceTab } from '../../types/schema'
+import { TEST_DATABASE } from '../helpers/test-constants'
+import {
+  EXPECTED_MANUAL_SNAPSHOT_METADATA,
+  EXPECTED_MANUAL_SNAPSHOT_SUMMARY,
+  LOCAL_CALENDAR_SCENARIOS,
+  MANUAL_SNAPSHOT_LIST,
+  PROD_PROFILE_ID,
+  PROD_SESSION_ID,
+  RECOVERED_PROD_SESSION_ID,
+  RESTORE_SNAPSHOT_STATE,
+  RESTORE_SNAPSHOT_STATE_JSON,
+  STAGING_PROFILE_ID,
+  STAGING_SESSION_ID,
+  type PeriodicBoundaryScenario,
+} from './snapshot-store.fixtures'
 
 const restoreFromStateMock = vi.fn(async (_state: unknown) => {})
-import type { SnapshotSummary } from '../../lib/session-snapshot-commands'
-import type { WorkspaceTab } from '../../types/schema'
 
 const SNAPSHOT_FREQUENCY_KEY = 'snapshots.frequency'
 const SNAPSHOT_KEEP_KEY = 'snapshots.keep'
+const SNAPSHOT_LAST_PERIODIC_AT_KEY = 'snapshots.lastPeriodicAt'
+const DEFAULT_KEEP_SETTING = '10'
+const CUSTOM_KEEP_SETTING = String(EXPECTED_MANUAL_SNAPSHOT_METADATA.keep)
+const CREATED_SNAPSHOT_ID = 7
+const BEFORE_RESTORE_SNAPSHOT_ID = 99
+const TARGET_SNAPSHOT_ID = 5
+const SELECTED_SNAPSHOT_ID = 3
+const OTHER_SELECTED_SNAPSHOT_ID = 9
+const TWO_SCHEDULER_INTERVALS = 2
+const YESTERDAY_OFFSET_HOURS = 25
+const LAST_WEEK_OFFSET_DAYS = 8
+const DAILY_CHECK_TIMESTAMP = '2026-06-06T14:15:16Z'
+const WEEKLY_CHECK_TIMESTAMP = '2026-06-10T09:30:45Z'
+const SERVER_VERSION = '8.0.0'
 
-function seedSnapshotSettings(frequency = 'daily', keep = '10'): void {
+function seedSnapshotSettings(frequency = 'daily', keep = DEFAULT_KEEP_SETTING): void {
   resetSettingsStore({ [SNAPSHOT_FREQUENCY_KEY]: frequency, [SNAPSHOT_KEEP_KEY]: keep })
 }
 
@@ -43,47 +67,58 @@ function queryTab(connectionId: string, id: string): WorkspaceTab {
 
 function seedSession(): void {
   const prod = makeSavedConnection({
-    id: 'p-prod',
+    id: PROD_PROFILE_ID,
     name: 'ProdDB',
-    defaultDatabase: 'testdb',
+    defaultDatabase: TEST_DATABASE,
     color: null,
   })
   const staging = makeSavedConnection({
-    id: 'p-staging',
+    id: STAGING_PROFILE_ID,
     name: 'Staging',
-    defaultDatabase: 'testdb',
+    defaultDatabase: TEST_DATABASE,
     color: null,
   })
   useConnectionStore.setState({
     activeConnections: {
-      'sess-prod': makeActiveConnection({
-        id: 'sess-prod',
+      [PROD_SESSION_ID]: makeActiveConnection({
+        id: PROD_SESSION_ID,
         profile: prod,
-        serverVersion: '8.0.0',
+        serverVersion: SERVER_VERSION,
       }),
-      'sess-staging': makeActiveConnection({
-        id: 'sess-staging',
+      [STAGING_SESSION_ID]: makeActiveConnection({
+        id: STAGING_SESSION_ID,
         profile: staging,
-        serverVersion: '8.0.0',
+        serverVersion: SERVER_VERSION,
       }),
     },
-    activeConnectionOrder: ['sess-prod', 'sess-staging'],
-    activeTabId: 'sess-prod',
+    activeConnectionOrder: [PROD_SESSION_ID, STAGING_SESSION_ID],
+    activeTabId: PROD_SESSION_ID,
   })
   useWorkspaceStore.setState({
     tabsByConnection: {
-      'sess-prod': [
-        queryTab('sess-prod', 't1'),
-        queryTab('sess-prod', 't2'),
+      [PROD_SESSION_ID]: [
+        queryTab(PROD_SESSION_ID, 't1'),
+        queryTab(PROD_SESSION_ID, 't2'),
         {
           id: 't3',
           type: 'processlist',
           label: 'Processes',
-          connectionId: 'sess-prod',
+          connectionId: PROD_SESSION_ID,
         },
       ],
-      'sess-staging': [queryTab('sess-staging', 't4')],
+      [STAGING_SESSION_ID]: [queryTab(STAGING_SESSION_ID, 't4')],
     },
+  })
+}
+
+function removeActiveConnection(sessionId: string): void {
+  const state = useConnectionStore.getState()
+  const activeConnections = { ...state.activeConnections }
+  delete activeConnections[sessionId]
+  useConnectionStore.setState({
+    activeConnections: activeConnections,
+    activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
+    activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
   })
 }
 
@@ -97,7 +132,7 @@ beforeEach(() => {
   useSnapshotStore.setState(useSnapshotStore.getInitialState(), true)
   resetConnectionStore()
   resetWorkspaceStore()
-  seedSnapshotSettings('daily', '10')
+  seedSnapshotSettings('daily', DEFAULT_KEEP_SETTING)
   useToastStore.setState({ toasts: [] })
 
   ipc.override('log_frontend', () => undefined)
@@ -112,40 +147,23 @@ afterEach(() => {
 describe('createManualSnapshot', () => {
   it('computes counts/summary, passes current keep, and reloads the list', async () => {
     seedSession()
-    seedSnapshotSettings('daily', '20')
+    seedSnapshotSettings('daily', CUSTOM_KEEP_SETTING)
 
     let createArgs: Record<string, unknown> | undefined
-    const listResult: SnapshotSummary[] = [
-      {
-        id: 1,
-        createdAt: '2026-06-05T10:00:00Z',
-        triggerType: 'manual',
-        connectionCount: 2,
-        tabCount: 3,
-        connections: [],
-      },
-    ]
     ipc.overridePayload('create_session_snapshot', (args) => {
       createArgs = args
       return 1
     })
-    ipc.override('list_session_snapshots', () => listResult)
+    ipc.override('list_session_snapshots', () => MANUAL_SNAPSHOT_LIST)
 
     await act(async () => {
       await useSnapshotStore.getState().createManualSnapshot()
     })
 
-    expect(createArgs?.triggerType).toBe('manual')
-    expect(createArgs?.connectionCount).toBe(2)
-    // ProdDB has 2 serializable tabs (processlist excluded) + Staging 1 = 3
-    expect(createArgs?.tabCount).toBe(3)
-    expect(createArgs?.keep).toBe(20)
+    expect(createArgs).toMatchObject(EXPECTED_MANUAL_SNAPSHOT_METADATA)
     const summary = JSON.parse(createArgs?.summaryJson as string)
-    expect(summary).toEqual([
-      { name: 'ProdDB', tabCount: 2 },
-      { name: 'Staging', tabCount: 1 },
-    ])
-    expect(useSnapshotStore.getState().snapshots).toEqual(listResult)
+    expect(summary).toEqual(EXPECTED_MANUAL_SNAPSHOT_SUMMARY)
+    expect(useSnapshotStore.getState().snapshots).toEqual(MANUAL_SNAPSHOT_LIST)
     expect(useSnapshotStore.getState().isBusy).toBe(false)
   })
 })
@@ -153,7 +171,7 @@ describe('createManualSnapshot', () => {
 describe('automatic snapshot persistence guard', () => {
   it('suppresses automatic snapshots but permits explicit snapshots', async () => {
     useSessionRestoreStore.setState({ hasIncompleteRestore: true })
-    ipc.override('create_session_snapshot', () => 7)
+    ipc.override('create_session_snapshot', () => CREATED_SNAPSHOT_ID)
     ipc.override('list_session_snapshots', () => [])
 
     await expect(useSnapshotStore.getState().createAutoSnapshot('daily')).resolves.toBeNull()
@@ -161,7 +179,9 @@ describe('automatic snapshot persistence guard', () => {
     await expect(useSnapshotStore.getState().createAutoSnapshot('onClose')).resolves.toBeNull()
     expect(ipc.payloads('create_session_snapshot')).toEqual([])
 
-    await expect(useSnapshotStore.getState().createAutoSnapshot('beforeRestore')).resolves.toBe(7)
+    await expect(useSnapshotStore.getState().createAutoSnapshot('beforeRestore')).resolves.toBe(
+      CREATED_SNAPSHOT_ID
+    )
     await useSnapshotStore.getState().createManualSnapshot()
     expect(
       ipc
@@ -178,27 +198,17 @@ describe('restoreSnapshot', () => {
 
     ipc.override('get_session_snapshot', () => {
       order.push('get')
-      return JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
+      return RESTORE_SNAPSHOT_STATE_JSON
     })
     ipc.override('create_session_snapshot', () => {
       order.push('beforeRestore')
-      return 99
+      return BEFORE_RESTORE_SNAPSHOT_ID
     })
     ipc.override('list_session_snapshots', () => [])
 
     const closeConnectionSpy = vi.fn(async (sessionId: string) => {
       order.push(`close:${sessionId}`)
-      const state = useConnectionStore.getState()
-      const activeConnections = { ...state.activeConnections }
-      delete activeConnections[sessionId]
-      useConnectionStore.setState({
-        activeConnections: activeConnections,
-        activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
-        activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
-      })
+      removeActiveConnection(sessionId)
       return true
     })
     act(() => {
@@ -209,52 +219,39 @@ describe('restoreSnapshot', () => {
     })
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
     })
 
     expect(order).toEqual([
       'get',
       'beforeRestore',
-      'close:sess-prod',
-      'close:sess-staging',
+      `close:${PROD_SESSION_ID}`,
+      `close:${STAGING_SESSION_ID}`,
       'restore',
     ])
-    expect(closeConnectionSpy).toHaveBeenNthCalledWith(1, 'sess-prod', { force: true })
-    expect(closeConnectionSpy).toHaveBeenNthCalledWith(2, 'sess-staging', { force: true })
-    expect(restoreFromStateMock).toHaveBeenCalledWith(expect.objectContaining({ version: 1 }))
+    expect(closeConnectionSpy.mock.calls).toEqual([
+      [PROD_SESSION_ID, { force: true }],
+      [STAGING_SESSION_ID, { force: true }],
+    ])
+    expect(restoreFromStateMock).toHaveBeenCalledExactlyOnceWith(RESTORE_SNAPSHOT_STATE)
     expect(useSnapshotStore.getState().isBusy).toBe(false)
     expect(useSnapshotStore.getState().isRestoring).toBe(false)
   })
 
   it('keeps isRestoring true through the whole restore, even after the nested beforeRestore create resets isBusy', async () => {
     seedSession()
-    ipc.override('get_session_snapshot', () =>
-      JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
-    )
-    ipc.override('create_session_snapshot', () => 99)
+    ipc.override('get_session_snapshot', () => RESTORE_SNAPSHOT_STATE_JSON)
+    ipc.override('create_session_snapshot', () => BEFORE_RESTORE_SNAPSHOT_ID)
     ipc.override('list_session_snapshots', () => [])
 
     const closeConnectionSpy = vi.fn(async (sessionId: string) => {
-      const state = useConnectionStore.getState()
-      const activeConnections = { ...state.activeConnections }
-      delete activeConnections[sessionId]
-      useConnectionStore.setState({
-        activeConnections: activeConnections,
-        activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
-        activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
-      })
+      removeActiveConnection(sessionId)
       return true
     })
     act(() => {
       useConnectionStore.setState({ closeConnection: closeConnectionSpy })
     })
 
-    // The beforeRestore create runs (and its finally resets isBusy) before
-    // restoreFromState. Capture the flags at that point: isRestoring must still
-    // gate the UI so the confirm button cannot be spammed mid-restore.
     let busyAtRestore: boolean | null = null
     let restoringAtRestore: boolean | null = null
     restoreFromStateMock.mockImplementation(async () => {
@@ -263,7 +260,7 @@ describe('restoreSnapshot', () => {
     })
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
     })
 
     expect(busyAtRestore).toBe(false)
@@ -273,32 +270,18 @@ describe('restoreSnapshot', () => {
 
   it('ignores a second restore call while one is already in progress', async () => {
     seedSession()
-    ipc.override('get_session_snapshot', () =>
-      JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
-    )
-    ipc.override('create_session_snapshot', () => 99)
+    ipc.override('get_session_snapshot', () => RESTORE_SNAPSHOT_STATE_JSON)
+    ipc.override('create_session_snapshot', () => BEFORE_RESTORE_SNAPSHOT_ID)
     ipc.override('list_session_snapshots', () => [])
 
     const closeConnectionSpy = vi.fn(async (sessionId: string) => {
-      const state = useConnectionStore.getState()
-      const activeConnections = { ...state.activeConnections }
-      delete activeConnections[sessionId]
-      useConnectionStore.setState({
-        activeConnections: activeConnections,
-        activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
-        activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
-      })
+      removeActiveConnection(sessionId)
       return true
     })
     act(() => {
       useConnectionStore.setState({ closeConnection: closeConnectionSpy })
     })
 
-    // Hold the restore open inside restoreFromState so a second call lands
-    // while the first is still in flight.
     let releaseRestore: (() => void) | null = null
     const restoreGate = new Promise<void>((resolve) => {
       releaseRestore = resolve
@@ -310,20 +293,19 @@ describe('restoreSnapshot', () => {
 
     let firstCall: Promise<void> = Promise.resolve()
     await act(async () => {
-      firstCall = useSnapshotStore.getState().restoreSnapshot(5)
+      firstCall = useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
       await Promise.resolve()
     })
 
     expect(useSnapshotStore.getState().isRestoring).toBe(true)
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
       secondCallResolved = true
     })
 
-    // The second call must have returned immediately without a second restore.
     expect(secondCallResolved).toBe(true)
-    expect(restoreFromStateMock).toHaveBeenCalledTimes(1)
+    expect(restoreFromStateMock).toHaveBeenCalledExactlyOnceWith(RESTORE_SNAPSHOT_STATE)
 
     await act(async () => {
       releaseRestore?.()
@@ -334,13 +316,7 @@ describe('restoreSnapshot', () => {
   })
 
   it('skips the beforeRestore snapshot when the current session is empty', async () => {
-    // No seedSession — no active connections.
-    ipc.override('get_session_snapshot', () =>
-      JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
-    )
+    ipc.override('get_session_snapshot', () => RESTORE_SNAPSHOT_STATE_JSON)
     act(() => {
       useConnectionStore.setState({
         closeAllConnections: vi.fn(async () => {
@@ -365,7 +341,7 @@ describe('restoreSnapshot', () => {
     })
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
     })
 
     expect(createCalls).not.toHaveBeenCalled()
@@ -377,22 +353,10 @@ describe('restoreSnapshot', () => {
     const confirmSpy = vi.fn(() => true)
     vi.stubGlobal('confirm', confirmSpy)
 
-    ipc.override('get_session_snapshot', () =>
-      JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
-    )
+    ipc.override('get_session_snapshot', () => RESTORE_SNAPSHOT_STATE_JSON)
     ipc.override('create_session_snapshot', () => 1)
     const closeConnectionSpy = vi.fn(async (sessionId: string) => {
-      const state = useConnectionStore.getState()
-      const activeConnections = { ...state.activeConnections }
-      delete activeConnections[sessionId]
-      useConnectionStore.setState({
-        activeConnections: activeConnections,
-        activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
-        activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
-      })
+      removeActiveConnection(sessionId)
       return true
     })
     act(() => {
@@ -400,23 +364,20 @@ describe('restoreSnapshot', () => {
     })
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
     })
 
-    expect(closeConnectionSpy).toHaveBeenNthCalledWith(1, 'sess-prod', { force: true })
-    expect(closeConnectionSpy).toHaveBeenNthCalledWith(2, 'sess-staging', { force: true })
+    expect(closeConnectionSpy.mock.calls).toEqual([
+      [PROD_SESSION_ID, { force: true }],
+      [STAGING_SESSION_ID, { force: true }],
+    ])
     expect(confirmSpy).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
 
   it('aborts restore when the beforeRestore snapshot cannot be created', async () => {
     seedSession()
-    ipc.override('get_session_snapshot', () =>
-      JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
-    )
+    ipc.override('get_session_snapshot', () => RESTORE_SNAPSHOT_STATE_JSON)
     ipc.override('create_session_snapshot', () => {
       throw new Error('disk full')
     })
@@ -428,23 +389,18 @@ describe('restoreSnapshot', () => {
     })
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
     })
 
     expect(closeConnectionSpy).not.toHaveBeenCalled()
     expect(restoreFromStateMock).not.toHaveBeenCalled()
-    expect(useConnectionStore.getState().activeConnections['sess-prod']).toBeDefined()
+    expect(useConnectionStore.getState().activeConnections[PROD_SESSION_ID]).toBeDefined()
   })
 
   it('fails fast when a session restore is already in progress', async () => {
     seedSession()
     const createSnapshotSpy = vi.fn(() => 1)
-    const getSnapshotSpy = vi.fn(() =>
-      JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
-    )
+    const getSnapshotSpy = vi.fn(() => RESTORE_SNAPSHOT_STATE_JSON)
     const closeConnectionSpy = vi.fn(async () => true)
     const logFrontendSpy = vi.fn((_args: unknown) => undefined)
 
@@ -461,7 +417,7 @@ describe('restoreSnapshot', () => {
     })
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
     })
 
     expect(getSnapshotSpy).not.toHaveBeenCalled()
@@ -488,23 +444,18 @@ describe('restoreSnapshot', () => {
 
   it('recovers already-closed connections when force-closing fails mid-restore', async () => {
     seedSession()
-    ipc.override('get_session_snapshot', () =>
-      JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
-    )
+    ipc.override('get_session_snapshot', () => RESTORE_SNAPSHOT_STATE_JSON)
     ipc.override('create_session_snapshot', () => 1)
 
     const closeConnectionSpy = vi.fn(async (sessionId: string) => {
-      if (sessionId === 'sess-prod') {
+      if (sessionId === PROD_SESSION_ID) {
         const state = useConnectionStore.getState()
         const activeConnections = { ...state.activeConnections }
         delete activeConnections[sessionId]
         useConnectionStore.setState({
           activeConnections: activeConnections,
           activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
-          activeTabId: 'sess-staging',
+          activeTabId: STAGING_SESSION_ID,
         })
         return true
       }
@@ -518,15 +469,17 @@ describe('restoreSnapshot', () => {
       useConnectionStore.setState({
         activeConnections: {
           ...existingConnections,
-          'sess-prod-recovered': makeActiveConnection({
-            id: 'sess-prod-recovered',
-            profile: makeSavedConnection({ id: 'p-prod', name: 'ProdDB' }),
+          [RECOVERED_PROD_SESSION_ID]: makeActiveConnection({
+            id: RECOVERED_PROD_SESSION_ID,
+            profile: makeSavedConnection({ id: PROD_PROFILE_ID, name: 'ProdDB' }),
           }),
         },
-        activeConnectionOrder: ['sess-prod-recovered', 'sess-staging'],
-        activeTabId: 'sess-prod-recovered',
+        activeConnectionOrder: [RECOVERED_PROD_SESSION_ID, STAGING_SESSION_ID],
+        activeTabId: RECOVERED_PROD_SESSION_ID,
       })
-      expect(recoveryState.connections).toEqual([expect.objectContaining({ profileId: 'p-prod' })])
+      expect(recoveryState.connections).toEqual([
+        expect.objectContaining({ profileId: PROD_PROFILE_ID }),
+      ])
     })
 
     act(() => {
@@ -534,43 +487,40 @@ describe('restoreSnapshot', () => {
     })
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
     })
 
-    expect(closeConnectionSpy).toHaveBeenNthCalledWith(1, 'sess-prod', { force: true })
-    expect(closeConnectionSpy).toHaveBeenNthCalledWith(2, 'sess-staging', { force: true })
-    expect(restoreFromStateMock).toHaveBeenCalledTimes(1)
-    expect(useConnectionStore.getState().activeConnections['sess-staging']).toBeDefined()
-    expect(useConnectionStore.getState().activeConnections['sess-prod-recovered']).toBeDefined()
+    expect(closeConnectionSpy.mock.calls).toEqual([
+      [PROD_SESSION_ID, { force: true }],
+      [STAGING_SESSION_ID, { force: true }],
+    ])
+    expect(restoreFromStateMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        version: 1,
+        connections: [expect.objectContaining({ profileId: PROD_PROFILE_ID })],
+      })
+    )
+    expect(useConnectionStore.getState().activeConnections[STAGING_SESSION_ID]).toBeDefined()
+    expect(useConnectionStore.getState().activeConnections[RECOVERED_PROD_SESSION_ID]).toBeDefined()
     expect(useConnectionStore.getState().activeConnectionOrder).toEqual([
-      'sess-prod-recovered',
-      'sess-staging',
+      RECOVERED_PROD_SESSION_ID,
+      STAGING_SESSION_ID,
     ])
   })
 
   it('fetches the target state before any create/prune (independent of list state)', async () => {
     seedSession()
-    const seq: string[] = []
+    const callOrder: string[] = []
     ipc.override('get_session_snapshot', () => {
-      seq.push('get')
-      return JSON.stringify({
-        version: 1,
-        connections: [{ profileId: 'p-prod', activeTabIndex: 0, tabs: [] }],
-      })
+      callOrder.push('get')
+      return RESTORE_SNAPSHOT_STATE_JSON
     })
     ipc.override('create_session_snapshot', () => {
-      seq.push('create')
-      return 7
+      callOrder.push('create')
+      return CREATED_SNAPSHOT_ID
     })
     const closeConnectionSpy = vi.fn(async (sessionId: string) => {
-      const state = useConnectionStore.getState()
-      const activeConnections = { ...state.activeConnections }
-      delete activeConnections[sessionId]
-      useConnectionStore.setState({
-        activeConnections: activeConnections,
-        activeConnectionOrder: state.activeConnectionOrder.filter((id) => id !== sessionId),
-        activeTabId: state.activeTabId === sessionId ? null : state.activeTabId,
-      })
+      removeActiveConnection(sessionId)
       return true
     })
     act(() => {
@@ -578,11 +528,10 @@ describe('restoreSnapshot', () => {
     })
 
     await act(async () => {
-      await useSnapshotStore.getState().restoreSnapshot(5)
+      await useSnapshotStore.getState().restoreSnapshot(TARGET_SNAPSHOT_ID)
     })
 
-    expect(seq[0]).toBe('get')
-    expect(seq.indexOf('get')).toBeLessThan(seq.indexOf('create'))
+    expect(callOrder).toEqual(['get', 'create'])
   })
 })
 
@@ -597,7 +546,7 @@ describe('registerSnapshotScheduler', () => {
     })
 
     registerSnapshotScheduler()
-    vi.advanceTimersByTime(SNAPSHOT_CHECK_INTERVAL_MS * 2)
+    vi.advanceTimersByTime(SNAPSHOT_CHECK_INTERVAL_MS * TWO_SCHEDULER_INTERVALS)
 
     expect(runPeriodicCheckSpy).not.toHaveBeenCalled()
   })
@@ -606,7 +555,7 @@ describe('registerSnapshotScheduler', () => {
 describe('deleteSnapshot', () => {
   it('reloads the list and clears selection when the deleted snapshot was selected', async () => {
     act(() => {
-      useSnapshotStore.setState({ selectedSnapshotId: 3 })
+      useSnapshotStore.setState({ selectedSnapshotId: SELECTED_SNAPSHOT_ID })
     })
     let deleted: number | undefined
     ipc.override('delete_session_snapshot', (args) => {
@@ -616,25 +565,25 @@ describe('deleteSnapshot', () => {
     ipc.override('list_session_snapshots', () => [])
 
     await act(async () => {
-      await useSnapshotStore.getState().deleteSnapshot(3)
+      await useSnapshotStore.getState().deleteSnapshot(SELECTED_SNAPSHOT_ID)
     })
 
-    expect(deleted).toBe(3)
+    expect(deleted).toBe(SELECTED_SNAPSHOT_ID)
     expect(useSnapshotStore.getState().selectedSnapshotId).toBeNull()
   })
 
   it('keeps selection when a different snapshot is deleted', async () => {
     act(() => {
-      useSnapshotStore.setState({ selectedSnapshotId: 9 })
+      useSnapshotStore.setState({ selectedSnapshotId: OTHER_SELECTED_SNAPSHOT_ID })
     })
     ipc.override('delete_session_snapshot', () => undefined)
     ipc.override('list_session_snapshots', () => [])
 
     await act(async () => {
-      await useSnapshotStore.getState().deleteSnapshot(3)
+      await useSnapshotStore.getState().deleteSnapshot(SELECTED_SNAPSHOT_ID)
     })
 
-    expect(useSnapshotStore.getState().selectedSnapshotId).toBe(9)
+    expect(useSnapshotStore.getState().selectedSnapshotId).toBe(OTHER_SELECTED_SNAPSHOT_ID)
   })
 })
 
@@ -642,16 +591,16 @@ describe('runPeriodicCheck — daily', () => {
   it('creates a daily snapshot only when crossing a day boundary and updates the marker', async () => {
     seedSession()
     vi.useFakeTimers()
-    const now = new Date('2026-06-06T14:15:16Z')
+    const now = new Date(DAILY_CHECK_TIMESTAMP)
     vi.setSystemTime(now)
-    seedSnapshotSettings('daily', '10')
+    seedSnapshotSettings('daily', DEFAULT_KEEP_SETTING)
 
-    const yesterdayEpochSeconds = String(Math.floor((now.getTime() - 25 * 60 * 60 * 1000) / 1000))
+    const yesterdayEpochSeconds = String(getUnixTime(subHours(now, YESTERDAY_OFFSET_HOURS)))
     let setMarker: string | undefined
     ipc.override('get_setting', () => yesterdayEpochSeconds)
     ipc.overridePayload('set_setting', (args) => {
       const payload = args as { key: string; value: string }
-      if (payload.key === 'snapshots.lastPeriodicAt') {
+      if (payload.key === SNAPSHOT_LAST_PERIODIC_AT_KEY) {
         setMarker = payload.value
       }
       return undefined
@@ -666,16 +615,16 @@ describe('runPeriodicCheck — daily', () => {
       await useSnapshotStore.getState().runPeriodicCheck()
     })
 
-    expect(createCalls).toHaveBeenCalledWith('daily')
-    expect(setMarker).toBe(String(Math.floor(now.getTime() / 1000)))
+    expect(createCalls).toHaveBeenCalledExactlyOnceWith('daily')
+    expect(setMarker).toBe(String(getUnixTime(now)))
   })
 
   it('does NOT create a daily snapshot when the marker is within today', async () => {
     seedSession()
     vi.useFakeTimers()
-    const now = new Date('2026-06-06T14:15:16Z')
+    const now = new Date(DAILY_CHECK_TIMESTAMP)
     vi.setSystemTime(now)
-    ipc.override('get_setting', () => String(Math.floor(now.getTime() / 1000)))
+    ipc.override('get_setting', () => String(getUnixTime(now)))
     ipc.override('set_setting', () => undefined)
     const createCalls = vi.fn()
     ipc.override('create_session_snapshot', () => {
@@ -695,18 +644,16 @@ describe('runPeriodicCheck — weekly', () => {
   it('creates a weekly snapshot only when crossing a week boundary and updates the marker', async () => {
     seedSession()
     vi.useFakeTimers()
-    const now = new Date('2026-06-10T09:30:45Z')
+    const now = new Date(WEEKLY_CHECK_TIMESTAMP)
     vi.setSystemTime(now)
-    seedSnapshotSettings('weekly', '10')
+    seedSnapshotSettings('weekly', DEFAULT_KEEP_SETTING)
 
-    const lastWeekEpochSeconds = String(
-      Math.floor((now.getTime() - 8 * 24 * 60 * 60 * 1000) / 1000)
-    )
+    const lastWeekEpochSeconds = String(getUnixTime(subDays(now, LAST_WEEK_OFFSET_DAYS)))
     let setMarker: string | undefined
     ipc.override('get_setting', () => lastWeekEpochSeconds)
     ipc.overridePayload('set_setting', (args) => {
       const payload = args as { key: string; value: string }
-      if (payload.key === 'snapshots.lastPeriodicAt') {
+      if (payload.key === SNAPSHOT_LAST_PERIODIC_AT_KEY) {
         setMarker = payload.value
       }
       return undefined
@@ -721,17 +668,17 @@ describe('runPeriodicCheck — weekly', () => {
       await useSnapshotStore.getState().runPeriodicCheck()
     })
 
-    expect(createCalls).toHaveBeenCalledWith('weekly')
-    expect(setMarker).toBe(String(Math.floor(now.getTime() / 1000)))
+    expect(createCalls).toHaveBeenCalledExactlyOnceWith('weekly')
+    expect(setMarker).toBe(String(getUnixTime(now)))
   })
 
   it('does NOT create a weekly snapshot when the marker is within the current week', async () => {
     seedSession()
     vi.useFakeTimers()
-    const now = new Date('2026-06-10T09:30:45Z')
+    const now = new Date(WEEKLY_CHECK_TIMESTAMP)
     vi.setSystemTime(now)
-    seedSnapshotSettings('weekly', '10')
-    ipc.override('get_setting', () => String(Math.floor(now.getTime() / 1000)))
+    seedSnapshotSettings('weekly', DEFAULT_KEEP_SETTING)
+    ipc.override('get_setting', () => String(getUnixTime(now)))
     ipc.override('set_setting', () => undefined)
     const createCalls = vi.fn()
     ipc.override('create_session_snapshot', () => {
@@ -749,7 +696,7 @@ describe('runPeriodicCheck — weekly', () => {
 
 describe('off frequency', () => {
   beforeEach(() => {
-    seedSnapshotSettings('off', '10')
+    seedSnapshotSettings('off', DEFAULT_KEEP_SETTING)
   })
 
   it('suppresses periodic snapshots', async () => {
@@ -798,22 +745,16 @@ describe('handleAppClose', () => {
       await useSnapshotStore.getState().handleAppClose()
     })
 
-    expect(createCalls).toHaveBeenCalledWith('onClose')
+    expect(createCalls).toHaveBeenCalledExactlyOnceWith('onClose')
   })
 })
 
 describe('runPeriodicCheck — local calendar boundaries', () => {
-  interface PeriodicScenario {
-    frequency: 'daily' | 'weekly'
-    marker: Date
-    now: Date
-  }
-
-  async function periodicSnapshotCreated(scenario: PeriodicScenario): Promise<boolean> {
+  async function periodicSnapshotCreated(scenario: PeriodicBoundaryScenario): Promise<boolean> {
     seedSession()
     vi.useFakeTimers()
     vi.setSystemTime(scenario.now)
-    seedSnapshotSettings(scenario.frequency, '10')
+    seedSnapshotSettings(scenario.frequency, DEFAULT_KEEP_SETTING)
     const markerEpochSeconds = String(getUnixTime(scenario.marker))
     ipc.override('get_setting', () => markerEpochSeconds)
     ipc.override('set_setting', () => undefined)
@@ -831,41 +772,25 @@ describe('runPeriodicCheck — local calendar boundaries', () => {
   }
 
   it('starts a new daily period at local midnight', async () => {
-    const created = await periodicSnapshotCreated({
-      frequency: 'daily',
-      marker: new Date(2026, 5, 5, 23, 59, 0),
-      now: new Date(2026, 5, 6, 0, 1, 0),
-    })
+    const created = await periodicSnapshotCreated(LOCAL_CALENDAR_SCENARIOS.dailyCrossesMidnight)
 
     expect(created).toBe(true)
   })
 
   it('stays in the same daily period across a whole local day', async () => {
-    const created = await periodicSnapshotCreated({
-      frequency: 'daily',
-      marker: new Date(2026, 5, 6, 0, 1, 0),
-      now: new Date(2026, 5, 6, 23, 59, 0),
-    })
+    const created = await periodicSnapshotCreated(LOCAL_CALENDAR_SCENARIOS.dailySameDay)
 
     expect(created).toBe(false)
   })
 
   it('starts a new weekly period on local Monday', async () => {
-    const created = await periodicSnapshotCreated({
-      frequency: 'weekly',
-      marker: new Date(2026, 5, 7, 23, 0, 0),
-      now: new Date(2026, 5, 8, 1, 0, 0),
-    })
+    const created = await periodicSnapshotCreated(LOCAL_CALENDAR_SCENARIOS.weeklyCrossesMonday)
 
     expect(created).toBe(true)
   })
 
   it('keeps Monday to Sunday in one weekly period', async () => {
-    const created = await periodicSnapshotCreated({
-      frequency: 'weekly',
-      marker: new Date(2026, 5, 8, 1, 0, 0),
-      now: new Date(2026, 5, 14, 23, 0, 0),
-    })
+    const created = await periodicSnapshotCreated(LOCAL_CALENDAR_SCENARIOS.weeklyMondayToSunday)
 
     expect(created).toBe(false)
   })

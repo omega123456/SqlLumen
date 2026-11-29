@@ -6,6 +6,7 @@ import type { ExportableDatabase, DumpJobProgress } from '../../../lib/sql-dump-
 import { ipc, expectToast } from '../../ipc-mock'
 import { setInputValue } from '../../helpers/dom-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 // ---------------------------------------------------------------------------
 // Test data
@@ -64,7 +65,7 @@ beforeEach(() => {
 
 describe('SqlDumpDialog', () => {
   const defaultProps = {
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     onClose: vi.fn(),
   }
 
@@ -238,33 +239,33 @@ describe('SqlDumpDialog', () => {
     await user.click(screen.getByTestId('dump-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.calls('start_sql_dump')
-      expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
-      const input = args.input as Record<string, unknown>
-      const tables = input.tables as Record<string, Array<{ name: string; objectType: string }>>
-      // Verify tables are sent as DumpTableEntry with objectType
-      const testDbEntries = tables.test_db
-      expect(testDbEntries).toHaveLength(3)
-      // Find specific entries by name
-      const usersEntry = testDbEntries.find((entry) => entry.name === 'users')
-      const ordersEntry = testDbEntries.find((entry) => entry.name === 'orders')
-      const viewEntry = testDbEntries.find((entry) => entry.name === 'user_stats_view')
-      expect(usersEntry).toEqual({ name: 'users', objectType: 'table' })
-      expect(ordersEntry).toEqual({ name: 'orders', objectType: 'table' })
-      expect(viewEntry).toEqual({ name: 'user_stats_view', objectType: 'view' })
-      // Verify other input fields
-      expect(input).toMatchObject({
-        connectionId: 'conn-1',
-        filePath: '/tmp/dump.sql',
-        databases: ['test_db'],
-        options: {
-          includeStructure: true,
-          includeData: true,
-          includeDrop: true,
-          useTransaction: true,
+      const calls = ipc.calls('start_sql_dump') as Array<{ input: Record<string, unknown> }>
+      expect(calls).toEqual([
+        {
+          input: expect.objectContaining({
+            connectionId: TEST_CONNECTION_ID,
+            filePath: '/tmp/dump.sql',
+            databases: ['test_db'],
+            options: {
+              includeStructure: true,
+              includeData: true,
+              includeDrop: true,
+              useTransaction: true,
+            },
+          }),
         },
-      })
+      ])
+      const tables = calls[0].input.tables as Record<
+        string,
+        Array<{ name: string; objectType: string }>
+      >
+      expect(
+        [...tables.test_db].sort((left, right) => left.name.localeCompare(right.name))
+      ).toEqual([
+        { name: 'orders', objectType: 'table' },
+        { name: 'user_stats_view', objectType: 'view' },
+        { name: 'users', objectType: 'table' },
+      ])
     })
   })
 
@@ -304,10 +305,8 @@ describe('SqlDumpDialog', () => {
       expect(screen.getByTestId('dump-error')).toHaveTextContent(/metadata not found for "users"/)
     })
 
-    // Verify no start_sql_dump IPC call was made
-    expect(ipc.calls('start_sql_dump')).toHaveLength(0)
+    expect(ipc.calls('start_sql_dump')).toEqual([])
 
-    // Verify the submit button is not in the exporting state (not disabled/replaced)
     expect(screen.getByTestId('dump-submit-button')).toBeInTheDocument()
   })
 
@@ -335,7 +334,7 @@ describe('SqlDumpDialog', () => {
     await waitForDumpDialogLoaded()
 
     await user.click(screen.getByTestId('dump-cancel-button'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('close X button calls onClose', async () => {
@@ -344,9 +343,9 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} onClose={onClose} />)
     await waitForDumpDialogLoaded()
 
-    const closeBtn = screen.getByRole('button', { name: /close/i })
-    await user.click(closeBtn)
-    expect(onClose).toHaveBeenCalledTimes(1)
+    const closeButton = screen.getByRole('button', { name: /close/i })
+    await user.click(closeButton)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('initialDatabase pre-selects all tables in that database', async () => {

@@ -7,6 +7,9 @@ use sqllumen_lib::timestamps::{
     unix_seconds_now,
 };
 
+const STORED_FRACTION_DIGITS: usize = 6;
+const LOGGED_FRACTION_DIGITS: usize = 3;
+
 fn sample_instant() -> Timestamp {
     utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 123_456_789))
 }
@@ -44,8 +47,26 @@ fn now_variants_use_the_same_shapes() {
         "unexpected stored text: {stored}"
     );
     assert!(logged.ends_with('Z'), "unexpected log text: {logged}");
-    assert_eq!(stored.len(), "2026-06-06T12:00:00.123456+00:00".len());
-    assert_eq!(logged.len(), "2026-06-06T12:00:00.123Z".len());
+    let stored_fraction = stored
+        .split_once('.')
+        .map(|(_, fraction)| fraction)
+        .unwrap_or_default();
+    let logged_fraction = logged
+        .split_once('.')
+        .map(|(_, fraction)| fraction)
+        .unwrap_or_default();
+    assert!(
+        stored_fraction
+            .strip_suffix("+00:00")
+            .is_some_and(|digits| digits.len() == STORED_FRACTION_DIGITS),
+        "stored text carries six fraction digits: {stored}"
+    );
+    assert!(
+        logged_fraction
+            .strip_suffix('Z')
+            .is_some_and(|digits| digits.len() == LOGGED_FRACTION_DIGITS),
+        "log text carries three fraction digits: {logged}"
+    );
 }
 
 #[test]

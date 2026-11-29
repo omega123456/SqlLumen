@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FavouritesSnippetCard } from '../../../components/favourites/FavouritesSnippetCard'
 import type { FavoriteEntry } from '../../../types/schema'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 function makeFavourite(overrides: Partial<FavoriteEntry> = {}): FavoriteEntry {
   return {
@@ -11,7 +12,7 @@ function makeFavourite(overrides: Partial<FavoriteEntry> = {}): FavoriteEntry {
     sqlText: 'SELECT * FROM orders',
     description: 'Gets all orders',
     category: 'shopdb',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     createdAt: '2025-06-15T10:00:00Z',
     updatedAt: '2025-06-15T10:00:00Z',
     ...overrides,
@@ -85,7 +86,7 @@ describe('FavouritesSnippetCard', () => {
     )
 
     await user.click(screen.getByTestId('snippet-card-edit'))
-    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('insert button calls onInsert', async () => {
@@ -104,7 +105,7 @@ describe('FavouritesSnippetCard', () => {
     )
 
     await user.click(screen.getByTestId('snippet-card-insert'))
-    expect(onInsert).toHaveBeenCalledTimes(1)
+    expect(onInsert).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('exposes the selected state as expanded', () => {
@@ -139,7 +140,7 @@ describe('FavouritesSnippetCard', () => {
     )
 
     await user.click(screen.getByTestId('favourites-snippet-card-1'))
-    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('does not render description when null', () => {
@@ -238,7 +239,7 @@ describe('FavouritesSnippetCard', () => {
     const card = screen.getByTestId('favourites-snippet-card-1')
     card.focus()
     await user.keyboard('{Enter}')
-    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('pressing Space on card calls onSelect', async () => {
@@ -259,6 +260,6 @@ describe('FavouritesSnippetCard', () => {
     const card = screen.getByTestId('favourites-snippet-card-1')
     card.focus()
     await user.keyboard(' ')
-    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith()
   })
 })

@@ -27,7 +27,7 @@ describe('SplitButton', () => {
     const trigger = screen.getByRole('button', { name: 'More run options' })
 
     await user.click(screen.getByTestId('run'))
-    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(onClick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
 
@@ -39,7 +39,7 @@ describe('SplitButton', () => {
 
     await user.click(trigger)
     await user.click(screen.getByRole('menuitem', { name: 'Extra action' }))
-    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
 
     await user.click(trigger)

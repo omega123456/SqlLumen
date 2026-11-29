@@ -566,11 +566,20 @@ fn test_exportable_database_serde() {
     let json = serde_json::to_value(&db).expect("serialize");
     assert_eq!(json["name"], serde_json::json!("test_db"));
     let tables = json["tables"].as_array().unwrap();
-    assert_eq!(tables.len(), 2);
-    assert_eq!(tables[0]["name"], serde_json::json!("users"));
-    assert_eq!(tables[0]["objectType"], serde_json::json!("table"));
+    let table_summaries: Vec<(&str, &str)> = tables
+        .iter()
+        .map(|table| {
+            (
+                table["name"].as_str().unwrap_or_default(),
+                table["objectType"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        table_summaries,
+        vec![("users", "table"), ("user_stats", "view")]
+    );
     assert_eq!(tables[0]["estimatedRows"], serde_json::json!(1000));
-    assert_eq!(tables[1]["objectType"], serde_json::json!("view"));
 }
 
 // ── StartDumpInput serde ──────────────────────────────────────────────────
@@ -604,8 +613,13 @@ fn test_start_dump_input_serde_with_object_entries() {
     assert_eq!(input.databases, vec!["db1"]);
 
     let entries = input.tables.get("db1").unwrap();
-    assert_eq!(entries.len(), 3);
-    assert_eq!(entries[0].name, "users");
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["users", "orders", "user_stats"]
+    );
     assert_eq!(
         entries[0].object_type,
         sqllumen_lib::commands::sql_dump::DumpObjectType::Table
@@ -1195,7 +1209,7 @@ fn test_start_dump_input_empty_tables_is_no_work() {
     let input: sqllumen_lib::commands::sql_dump::StartDumpInput =
         serde_json::from_value(input_json).expect("deserialize");
 
-    assert_eq!(input.databases.len(), 2);
+    assert_eq!(input.databases, vec!["db1", "db2"]);
     assert!(input.tables.is_empty());
     assert!(!input.options.include_structure);
     assert!(!input.options.use_transaction);

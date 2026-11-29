@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { CreateDatabaseDialog } from '../../../components/dialogs/CreateDatabaseDialog'
 import { ipc } from '../../ipc-mock'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 const MOCK_CHARSETS = [
   {
@@ -42,7 +43,7 @@ beforeEach(() => {
 describe('CreateDatabaseDialog', () => {
   const defaultProps = {
     isOpen: true,
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     onSuccess: vi.fn(),
     onCancel: vi.fn(),
   }
@@ -99,15 +100,14 @@ describe('CreateDatabaseDialog', () => {
     await user.click(screen.getByTestId('create-db-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.payloads<Record<string, unknown>>('create_database')
-      expect(calls).toHaveLength(1)
-      const args = calls[0]
-      expect(args).toMatchObject({
-        connectionId: 'conn-1',
-        name: 'new_database',
-        charset: null,
-        collation: null,
-      })
+      expect(ipc.payloads<Record<string, unknown>>('create_database')).toEqual([
+        expect.objectContaining({
+          connectionId: TEST_CONNECTION_ID,
+          name: 'new_database',
+          charset: null,
+          collation: null,
+        }),
+      ])
     })
   })
 
@@ -123,10 +123,9 @@ describe('CreateDatabaseDialog', () => {
     await user.type(screen.getByTestId('create-db-name-input'), 'new_database{Enter}')
 
     await waitFor(() => {
-      const calls = ipc.payloads<Record<string, unknown>>('create_database')
-      expect(calls).toHaveLength(1)
-      const args = calls[0]
-      expect(args.name).toBe('new_database')
+      expect(ipc.payloads<Record<string, unknown>>('create_database')).toEqual([
+        expect.objectContaining({ name: 'new_database' }),
+      ])
     })
   })
 
@@ -231,14 +230,14 @@ describe('CreateDatabaseDialog', () => {
     render(<CreateDatabaseDialog {...defaultProps} />)
 
     await waitFor(() => {
-      const charsetCalls = ipc.calls('list_charsets')
-      expect(charsetCalls).toHaveLength(1)
-      const args = charsetCalls[0] as Record<string, unknown>
-      expect(args).toMatchObject({ connectionId: 'conn-1' })
+      expect(ipc.calls('list_charsets')).toEqual([
+        expect.objectContaining({ connectionId: TEST_CONNECTION_ID }),
+      ])
     })
     await waitFor(() => {
-      const collationCalls = ipc.calls('list_collations')
-      expect(collationCalls).toHaveLength(1)
+      expect(ipc.calls('list_collations')).toEqual([
+        expect.objectContaining({ connectionId: TEST_CONNECTION_ID }),
+      ])
     })
     await waitForCreateDatabaseEncodingIdle()
   })
@@ -250,7 +249,7 @@ describe('CreateDatabaseDialog', () => {
 
     await waitForCreateDatabaseEncodingIdle()
     await user.click(screen.getByTestId('create-db-cancel-button'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
     rerender(<CreateDatabaseDialog {...defaultProps} onCancel={onCancel} isOpen={false} />)
   })
 

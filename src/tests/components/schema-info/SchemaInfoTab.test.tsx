@@ -7,9 +7,10 @@ import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { ipc } from '../../ipc-mock'
 import type { SchemaInfoTab as SchemaInfoTabType, SchemaInfoResponse } from '../../../types/schema'
 import { schemaInfoTab, schemaInfoTabInput } from '../../helpers/workspace-tab-fixtures'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
 
 function makeTab(overrides: Partial<SchemaInfoTabType> = {}): SchemaInfoTabType {
-  return schemaInfoTab('tab-1', { databaseName: 'mydb', ...overrides })
+  return schemaInfoTab(TEST_TAB_ID, { databaseName: 'mydb', ...overrides })
 }
 
 function makeSchemaInfoResponse(overrides: Partial<SchemaInfoResponse> = {}): SchemaInfoResponse {
@@ -60,7 +61,7 @@ function makeSchemaInfoResponse(overrides: Partial<SchemaInfoResponse> = {}): Sc
 }
 
 beforeEach(() => {
-  resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
+  resetWorkspaceStore({ visibleConnectionSessionId: TEST_CONNECTION_ID })
 })
 
 describe('SchemaInfoTab', () => {
@@ -101,7 +102,7 @@ describe('SchemaInfoTab', () => {
     await user.click(screen.getByTestId('schema-info-alter-table'))
     await user.click(screen.getByTestId('schema-info-view-data'))
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1'] ?? []
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID] ?? []
     expect(tabs).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'table-designer', mode: 'alter', objectName: 'users' }),
@@ -174,27 +175,31 @@ describe('SchemaInfoTab', () => {
 
   it('shows column count stat on every table sub-tab', async () => {
     const user = userEvent.setup()
-    ipc.override('get_schema_info', () => makeSchemaInfoResponse())
+    const schemaInfo = makeSchemaInfoResponse()
+    const expectedColumnCountText = schemaInfo.columns.length.toLocaleString()
+    ipc.override('get_schema_info', () => schemaInfo)
 
     useWorkspaceStore.getState().openTab(schemaInfoTabInput({ databaseName: 'mydb' }))
-    const tab = useWorkspaceStore.getState().tabsByConnection['conn-1'][0] as SchemaInfoTabType
+    const tab = useWorkspaceStore.getState().tabsByConnection[
+      TEST_CONNECTION_ID
+    ][0] as SchemaInfoTabType
 
     const { rerender } = render(<SchemaInfoTab tab={tab} />)
 
     await waitFor(() => {
       expect(screen.getByTestId('stats-columns-card')).toBeInTheDocument()
     })
-    expect(screen.getByTestId('stats-columns-card')).toHaveTextContent(Number(2).toLocaleString())
+    expect(screen.getByTestId('stats-columns-card')).toHaveTextContent(expectedColumnCountText)
 
     await user.click(screen.getByRole('button', { name: 'DDL' }))
 
     const updatedTab = useWorkspaceStore.getState().tabsByConnection[
-      'conn-1'
+      TEST_CONNECTION_ID
     ][0] as SchemaInfoTabType
     rerender(<SchemaInfoTab tab={updatedTab} />)
 
     expect(screen.getByTestId('stats-columns-card')).toBeInTheDocument()
-    expect(screen.getByTestId('stats-columns-card')).toHaveTextContent(Number(2).toLocaleString())
+    expect(screen.getByTestId('stats-columns-card')).toHaveTextContent(expectedColumnCountText)
   })
 
   it('renders stats row for tables, not for other types', async () => {
@@ -229,7 +234,7 @@ describe('SchemaInfoTab', () => {
     // Set up the tab in the workspace store to track sub-tab changes
     useWorkspaceStore.getState().openTab(schemaInfoTabInput({ databaseName: 'mydb' }))
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
+    const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const tab = tabs[0] as SchemaInfoTabType
 
     render(<SchemaInfoTab tab={tab} />)
@@ -240,7 +245,7 @@ describe('SchemaInfoTab', () => {
 
     await user.click(screen.getByText('DDL'))
 
-    const updatedTabs = useWorkspaceStore.getState().tabsByConnection['conn-1']
+    const updatedTabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     expect(updatedTabs[0].subTabId).toBe('ddl')
   })
 
@@ -248,7 +253,7 @@ describe('SchemaInfoTab', () => {
     ipc.override('get_schema_info', () => makeSchemaInfoResponse())
     const tab = makeTab({
       connectionId: 'conn-2',
-      databaseName: 'testdb',
+      databaseName: TEST_DATABASE,
       objectName: 'orders',
       objectType: 'view',
     })
@@ -258,7 +263,7 @@ describe('SchemaInfoTab', () => {
     await waitFor(() => {
       expect(ipc.payloads('get_schema_info')).toContainEqual({
         connectionId: 'conn-2',
-        database: 'testdb',
+        database: TEST_DATABASE,
         objectName: 'orders',
         objectType: 'view',
       })

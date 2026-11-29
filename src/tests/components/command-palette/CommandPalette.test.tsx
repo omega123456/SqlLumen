@@ -27,6 +27,9 @@ import { ipc } from '../../ipc-mock'
 import * as ObjectActivationModule from '../../../lib/object-activation'
 import type { PaletteColumnTarget, PaletteObjectTarget } from '../../../lib/object-activation'
 
+const SEARCH_DEBOUNCE_ADVANCE_MS = 85
+const MAX_NAVIGATION_ATTEMPTS = 6
+
 const activateObjectFromPaletteMock = vi.fn<(target: PaletteObjectTarget) => Promise<void>>(() =>
   Promise.resolve()
 )
@@ -162,7 +165,10 @@ describe('CommandPalette', () => {
     await user.type(await screen.findByTestId('command-palette-input'), 'orders')
 
     expect(await screen.findByRole('option', { name: /orders/ })).toBeInTheDocument()
-    expect(ipc.calls('fetch_schema_metadata_full')).toHaveLength(2)
+    expect(ipc.calls('fetch_schema_metadata_full')).toEqual([
+      { connectionId: 'session-1' },
+      { connectionId: 'session-1' },
+    ])
   })
 
   it('starts scoped to the active standalone table', async () => {
@@ -232,7 +238,7 @@ describe('CommandPalette', () => {
     const input = await screen.findByTestId('command-palette-input')
     await user.type(input, 'orders')
     await act(async () => {
-      vi.advanceTimersByTime(85)
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_ADVANCE_MS)
     })
     expect(screen.getByRole('option', { name: /orders/i })).toHaveAttribute('data-active', 'true')
 
@@ -284,7 +290,7 @@ describe('CommandPalette', () => {
     const input = await screen.findByTestId('command-palette-input')
     await user.type(input, 'user')
     await act(async () => {
-      vi.advanceTimersByTime(85)
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_ADVANCE_MS)
     })
 
     expect(await screen.findByTestId('command-palette-results')).toBeInTheDocument()
@@ -294,7 +300,7 @@ describe('CommandPalette', () => {
         .some((option) => option.textContent?.includes('usersTable · analytics'))
     ).toBe(true)
 
-    for (let attempt = 0; attempt < 6; attempt += 1) {
+    for (let attempt = 0; attempt < MAX_NAVIGATION_ATTEMPTS; attempt += 1) {
       const activeRow = screen
         .getAllByRole('option')
         .find((option) => option.getAttribute('data-active') === 'true')
@@ -367,7 +373,7 @@ describe('CommandPalette', () => {
     const input = await screen.findByTestId('command-palette-input')
     await user.type(input, 'orders')
     await act(async () => {
-      vi.advanceTimersByTime(85)
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_ADVANCE_MS)
     })
     const footer = screen.getByTestId('command-palette-footer')
     expect(footer).toHaveTextContent('↑↓MoveEnterOpenTabColumnsEscClose')
@@ -386,12 +392,12 @@ describe('CommandPalette', () => {
 
     await user.type(input, 'orders')
     await act(async () => {
-      vi.advanceTimersByTime(85)
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_ADVANCE_MS)
     })
     await user.keyboard('{Tab}')
     await user.type(input, 'ship')
     await act(async () => {
-      vi.advanceTimersByTime(85)
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_ADVANCE_MS)
     })
     await user.keyboard('{Enter}')
 
@@ -474,7 +480,7 @@ describe('CommandPalette', () => {
     const input = await screen.findByTestId('command-palette-input')
     await user.type(input, '/table /analytics users')
     await act(async () => {
-      vi.advanceTimersByTime(85)
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_ADVANCE_MS)
     })
 
     expect(screen.getByTestId('command-palette-pill-type')).toHaveTextContent('Tables')
@@ -523,7 +529,7 @@ describe('CommandPalette', () => {
     const input = await screen.findByTestId('command-palette-input')
     await user.type(input, '/table /analytics ')
     await act(async () => {
-      vi.advanceTimersByTime(85)
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_ADVANCE_MS)
     })
 
     expect(screen.getByTestId('command-palette-pill-type')).toBeInTheDocument()
@@ -634,7 +640,7 @@ describe('CommandPalette', () => {
     // analytics pill applied must NOT surface the identically-named app_main table.
     await user.type(input, 'users')
     await act(async () => {
-      vi.advanceTimersByTime(85)
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_ADVANCE_MS)
     })
 
     const results = await screen.findByTestId('command-palette-results')

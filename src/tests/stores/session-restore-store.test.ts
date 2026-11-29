@@ -24,14 +24,26 @@ import { useSettingsStore } from '../../stores/settings-store'
 import { useTableDataStore } from '../../stores/table-data-store'
 import { groupWorkspaceTabsByStack } from '../../lib/workspace-tab-stacks'
 import type { ActiveConnection, SavedConnection } from '../../types/connection'
+import { TEST_DATABASE, TEST_TAB_ID } from '../helpers/test-constants'
 
 type SessionCommandHandler = (args?: Record<string, unknown>) => unknown
 
+const SESSION_RESTORE_KEY = 'session.restore'
+const SESSION_STATE_KEY = 'session.state'
+const TABLE_TABS_IN_BOTTOM_PANEL_KEY = 'results.tableTabsInBottomPanel'
+const PROFILE_ONE_ID = 'profile-1'
+const PROFILE_TWO_ID = 'profile-2'
+const SESSION_ONE_ID = 'session-1'
+const RESTORED_SESSION_ONE_ID = 'session-profile-1'
+const SERVER_VERSION = '8.0.0'
+const SAVED_CURSOR_COLUMN = 10
+const RESTORED_CURSOR_POSITION = { lineNumber: 2, column: 5 }
+
 function savedProfile(overrides: Partial<SavedConnection> = {}): SavedConnection {
   return makeSavedConnection({
-    id: 'profile-1',
+    id: PROFILE_ONE_ID,
     name: 'Test MySQL',
-    defaultDatabase: 'testdb',
+    defaultDatabase: TEST_DATABASE,
     color: null,
     keepaliveIntervalSecs: 60,
     createdAt: '2024-01-01T00:00:00Z',
@@ -41,21 +53,21 @@ function savedProfile(overrides: Partial<SavedConnection> = {}): SavedConnection
 }
 
 function activeSession(
-  sessionId = 'session-1',
+  sessionId = SESSION_ONE_ID,
   profileOverrides: Partial<SavedConnection> = {},
   connectionOverrides: Partial<ActiveConnection> = {}
 ): ActiveConnection {
   return makeActiveConnection({
     id: sessionId,
     profile: savedProfile(profileOverrides),
-    sessionDatabase: 'testdb',
-    serverVersion: '8.0.0',
+    sessionDatabase: TEST_DATABASE,
+    serverVersion: SERVER_VERSION,
     ...connectionOverrides,
   })
 }
 
 function seedActiveSession(
-  sessionId = 'session-1',
+  sessionId = SESSION_ONE_ID,
   profileOverrides: Partial<SavedConnection> = {}
 ): void {
   useConnectionStore.setState({
@@ -67,8 +79,8 @@ function seedActiveSession(
 
 function twoProfiles(): SavedConnection[] {
   return [
-    savedProfile({ id: 'profile-1', name: 'Test MySQL 1', sortOrder: 0 }),
-    savedProfile({ id: 'profile-2', name: 'Test MySQL 2', sortOrder: 1 }),
+    savedProfile({ id: PROFILE_ONE_ID, name: 'Test MySQL 1', sortOrder: 0 }),
+    savedProfile({ id: PROFILE_TWO_ID, name: 'Test MySQL 2', sortOrder: 1 }),
   ]
 }
 
@@ -76,8 +88,8 @@ const DEFAULT_SESSION_HANDLERS: Record<string, SessionCommandHandler> = {
   log_frontend: () => undefined,
   get_all_settings: () => ({
     theme: 'system',
-    'session.restore': 'true',
-    'session.state': 'null',
+    [SESSION_RESTORE_KEY]: 'true',
+    [SESSION_STATE_KEY]: 'null',
   }),
   get_setting: () => null,
   set_setting: () => null,
@@ -86,7 +98,7 @@ const DEFAULT_SESSION_HANDLERS: Record<string, SessionCommandHandler> = {
   list_open_connection_sessions: () => [],
   open_connection: (args) => ({
     sessionId: `session-${String(args?.profileId ?? args?.id ?? 'unknown')}`,
-    serverVersion: '8.0.0',
+    serverVersion: SERVER_VERSION,
   }),
   close_connection: () => null,
   evict_results: () => null,
@@ -111,7 +123,7 @@ function captureSavedSession(): { read: () => string | null } {
   let savedValue: string | null = null
   overrideSessionCommands({
     set_setting: (args) => {
-      if (args?.key === 'session.state') {
+      if (args?.key === SESSION_STATE_KEY) {
         savedValue = String(args.value)
       }
       return null
@@ -125,8 +137,8 @@ function overrideSavedState(
   extraOverrides: Record<string, SessionCommandHandler> = {}
 ): void {
   overrideSessionCommands({
-    get_setting: (args) => (args?.key === 'session.state' ? JSON.stringify(savedState) : null),
-    open_connection: () => ({ sessionId: 'session-profile-1', serverVersion: '8.0.0' }),
+    get_setting: (args) => (args?.key === SESSION_STATE_KEY ? JSON.stringify(savedState) : null),
+    open_connection: () => ({ sessionId: RESTORED_SESSION_ONE_ID, serverVersion: SERVER_VERSION }),
     ...extraOverrides,
   })
 }
@@ -153,7 +165,7 @@ function resetRestoreTestStores(): void {
   resetWorkspaceStore()
   useQueryStore.setState({ tabs: {} })
   useTableDataStore.setState({ tabs: {} })
-  resetSettingsStore({ 'session.restore': 'true' })
+  resetSettingsStore({ [SESSION_RESTORE_KEY]: 'true' })
   _resetListenersSetup()
   _resetSessionPersistenceForTests()
 }
@@ -172,10 +184,10 @@ afterEach(() => {
 
 describe('useSessionRestoreStore — isEnabled', () => {
   it('reads the session.restore setting and defaults to enabled when it is missing', () => {
-    useSettingsStore.setState({ settings: { 'session.restore': 'true' }, pendingChanges: {} })
+    useSettingsStore.setState({ settings: { [SESSION_RESTORE_KEY]: 'true' }, pendingChanges: {} })
     expect(useSessionRestoreStore.getState().isEnabled()).toBe(true)
 
-    useSettingsStore.setState({ settings: { 'session.restore': 'false' }, pendingChanges: {} })
+    useSettingsStore.setState({ settings: { [SESSION_RESTORE_KEY]: 'false' }, pendingChanges: {} })
     expect(useSessionRestoreStore.getState().isEnabled()).toBe(false)
 
     useSettingsStore.setState({ settings: {}, pendingChanges: {} })
@@ -186,11 +198,13 @@ describe('useSessionRestoreStore — isEnabled', () => {
 describe('useSessionRestoreStore — saveSession', () => {
   it('serializes active connections and their tabs', async () => {
     const capture = captureSavedSession()
-    seedActiveSession('session-1')
+    seedActiveSession(SESSION_ONE_ID)
 
-    const tabId = useWorkspaceStore.getState().openQueryTab('session-1', 'My query')
+    const tabId = useWorkspaceStore.getState().openQueryTab(SESSION_ONE_ID, 'My query')
     useQueryStore.getState().setContent(tabId, 'SELECT * FROM users')
-    useQueryStore.getState().setCursorPosition(tabId, { lineNumber: 1, column: 10 })
+    useQueryStore
+      .getState()
+      .setCursorPosition(tabId, { lineNumber: 1, column: SAVED_CURSOR_COLUMN })
 
     await useSessionRestoreStore.getState().saveSession()
 
@@ -198,33 +212,39 @@ describe('useSessionRestoreStore — saveSession', () => {
     expect(savedValue).not.toBeNull()
     const parsed = JSON.parse(savedValue!)
     expect(parsed.version).toBe(1)
-    expect(parsed.connections).toHaveLength(1)
-    expect(parsed.connections[0].profileId).toBe('profile-1')
-    expect(parsed.connections[0].tabs).toHaveLength(1)
-    expect(parsed.connections[0].tabs[0].type).toBe('query-editor')
-    expect(parsed.connections[0].tabs[0].sql).toBe('SELECT * FROM users')
-    expect(parsed.connections[0].tabs[0].cursorLine).toBe(1)
-    expect(parsed.connections[0].tabs[0].cursorColumn).toBe(10)
-    expect(parsed.connections[0].tabs[0].label).toBe('My query')
+    expect(parsed.connections).toEqual([
+      expect.objectContaining({
+        profileId: PROFILE_ONE_ID,
+        tabs: [
+          expect.objectContaining({
+            type: 'query-editor',
+            sql: 'SELECT * FROM users',
+            cursorLine: 1,
+            cursorColumn: SAVED_CURSOR_COLUMN,
+            label: 'My query',
+          }),
+        ],
+      }),
+    ])
   })
 
   it('serializes the active scoped bottom-panel table tab on query tabs', async () => {
     const capture = captureSavedSession()
-    seedActiveSession('session-1')
+    seedActiveSession(SESSION_ONE_ID)
     useSettingsStore.setState((state) => ({
       ...state,
       settings: {
         ...state.settings,
-        'results.tableTabsInBottomPanel': 'true',
+        [TABLE_TABS_IN_BOTTOM_PANEL_KEY]: 'true',
       },
     }))
 
-    const queryTabId = useWorkspaceStore.getState().openQueryTab('session-1', 'My query')
+    const queryTabId = useWorkspaceStore.getState().openQueryTab(SESSION_ONE_ID, 'My query')
     useWorkspaceStore.getState().openTab({
       type: 'table-data',
       label: 'users',
-      connectionId: 'session-1',
-      databaseName: 'testdb',
+      connectionId: SESSION_ONE_ID,
+      databaseName: TEST_DATABASE,
       objectName: 'users',
       objectType: 'table',
     })
@@ -243,28 +263,29 @@ describe('useSessionRestoreStore — saveSession', () => {
 
   it('skips table-designer and object-editor tabs', async () => {
     const capture = captureSavedSession()
-    seedActiveSession('session-1')
+    seedActiveSession(SESSION_ONE_ID)
 
-    useWorkspaceStore.getState().openQueryTab('session-1', 'Query 1')
+    useWorkspaceStore.getState().openQueryTab(SESSION_ONE_ID, 'Query 1')
     useWorkspaceStore.getState().openTab({
       type: 'table-designer',
       label: 'users',
-      connectionId: 'session-1',
+      connectionId: SESSION_ONE_ID,
       mode: 'alter',
-      databaseName: 'testdb',
+      databaseName: TEST_DATABASE,
       objectName: 'users',
     })
 
     await useSessionRestoreStore.getState().saveSession()
 
     const parsed = JSON.parse(capture.read()!)
-    expect(parsed.connections[0].tabs).toHaveLength(1)
-    expect(parsed.connections[0].tabs[0].type).toBe('query-editor')
+    expect(parsed.connections[0].tabs).toEqual([
+      expect.objectContaining({ type: 'query-editor', label: 'Query 1' }),
+    ])
   })
 
   it('does nothing when session restore is disabled', async () => {
     useSettingsStore.setState({
-      settings: { 'session.restore': 'false' },
+      settings: { [SESSION_RESTORE_KEY]: 'false' },
       pendingChanges: {},
     })
 
@@ -282,13 +303,13 @@ describe('useSessionRestoreStore — saveSession', () => {
 
   it('serializes table-data tabs', async () => {
     const capture = captureSavedSession()
-    seedActiveSession('session-1', { name: 'Test' })
+    seedActiveSession(SESSION_ONE_ID, { name: 'Test' })
 
     useWorkspaceStore.getState().openTab({
       type: 'table-data',
       label: 'testdb.users',
-      connectionId: 'session-1',
-      databaseName: 'testdb',
+      connectionId: SESSION_ONE_ID,
+      databaseName: TEST_DATABASE,
       objectName: 'users',
       objectType: 'view',
       parentQueryTabId: 'query-tab-1',
@@ -297,36 +318,38 @@ describe('useSessionRestoreStore — saveSession', () => {
     await useSessionRestoreStore.getState().saveSession()
 
     const parsed = JSON.parse(capture.read()!)
-    expect(parsed.connections[0].tabs).toHaveLength(1)
-    expect(parsed.connections[0].tabs[0].type).toBe('table-data')
-    expect(parsed.connections[0].tabs[0].databaseName).toBe('testdb')
-    expect(parsed.connections[0].tabs[0].tableName).toBe('users')
-    expect(parsed.connections[0].tabs[0].parentQueryTabId).toBe('query-tab-1')
-    expect(parsed.connections[0].tabs[0].objectType).toBe('view')
+    expect(parsed.connections[0].tabs).toEqual([
+      expect.objectContaining({
+        type: 'table-data',
+        databaseName: TEST_DATABASE,
+        tableName: 'users',
+        parentQueryTabId: 'query-tab-1',
+        objectType: 'view',
+      }),
+    ])
   })
 
   it('serializes history tabs', async () => {
     const capture = captureSavedSession()
-    seedActiveSession('session-1', { name: 'Test' })
+    seedActiveSession(SESSION_ONE_ID, { name: 'Test' })
 
-    useWorkspaceStore.getState().openHistoryTab('session-1')
+    useWorkspaceStore.getState().openHistoryTab(SESSION_ONE_ID)
 
     await useSessionRestoreStore.getState().saveSession()
 
     const parsed = JSON.parse(capture.read()!)
-    expect(parsed.connections[0].tabs).toHaveLength(1)
-    expect(parsed.connections[0].tabs[0].type).toBe('history')
+    expect(parsed.connections[0].tabs).toEqual([expect.objectContaining({ type: 'history' })])
   })
 
   it('preserves renamed query labels and workspace order in saved session state', async () => {
     const capture = captureSavedSession()
-    seedActiveSession('session-1', { name: 'Test' })
+    seedActiveSession(SESSION_ONE_ID, { name: 'Test' })
 
-    const q1 = useWorkspaceStore.getState().openQueryTab('session-1', 'Q1')
-    const q2 = useWorkspaceStore.getState().openQueryTab('session-1', 'Q2')
-    useWorkspaceStore.getState().renameQueryTab('session-1', q2, 'Renamed Q2')
-    useWorkspaceStore.getState().reorderWorkspaceTab('session-1', q2, 0)
-    useWorkspaceStore.getState().setActiveTab('session-1', q1)
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(SESSION_ONE_ID, 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(SESSION_ONE_ID, 'Q2')
+    useWorkspaceStore.getState().renameQueryTab(SESSION_ONE_ID, secondQueryTabId, 'Renamed Q2')
+    useWorkspaceStore.getState().reorderWorkspaceTab(SESSION_ONE_ID, secondQueryTabId, 0)
+    useWorkspaceStore.getState().setActiveTab(SESSION_ONE_ID, firstQueryTabId)
 
     await useSessionRestoreStore.getState().saveSession()
 
@@ -368,19 +391,20 @@ describe('useSessionRestoreStore — restoreSession', () => {
     const connStore = useConnectionStore.getState()
     expect(Object.keys(connStore.activeConnections)).toContain('session-profile-1')
 
-    const workspaceTabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    expect(workspaceTabs.length).toBeGreaterThanOrEqual(1)
+    const workspaceTabs =
+      useWorkspaceStore.getState().tabsByConnection[RESTORED_SESSION_ONE_ID] ?? []
+    expect(workspaceTabs.map((tab) => ({ type: tab.type, label: tab.label }))).toEqual([
+      { type: 'query-editor', label: 'Restored Query' },
+      { type: 'history', label: 'History' },
+      { type: 'processlist', label: 'Process list' },
+    ])
     const queryTab = workspaceTabs.find((tab) => tab.type === 'query-editor')
     expect(queryTab).toBeDefined()
 
     const queryState = useQueryStore.getState().tabs[queryTab!.id]
     expect(queryState).toBeDefined()
     expect(queryState.content).toBe('SELECT * FROM users')
-    expect(queryState.cursorPosition).toEqual({ lineNumber: 2, column: 5 })
-
-    const processlistTab = workspaceTabs.find((tab) => tab.type === 'processlist')
-    expect(processlistTab).toBeDefined()
-    expect(processlistTab!.label).toBe('Process list')
+    expect(queryState.cursorPosition).toEqual(RESTORED_CURSOR_POSITION)
   })
 
   it('restores active connection using saved activeConnectionIndex', async () => {
@@ -453,7 +477,7 @@ describe('useSessionRestoreStore — restoreSession', () => {
 
   it('does nothing when session restore is disabled', async () => {
     useSettingsStore.setState({
-      settings: { 'session.restore': 'false' },
+      settings: { [SESSION_RESTORE_KEY]: 'false' },
       pendingChanges: {},
     })
 
@@ -461,7 +485,7 @@ describe('useSessionRestoreStore — restoreSession', () => {
     expect(useSessionRestoreStore.getState().isRestoring).toBe(false)
 
     const connStore = useConnectionStore.getState()
-    expect(Object.keys(connStore.activeConnections)).toHaveLength(0)
+    expect(connStore.activeConnections).toEqual({})
   })
 
   it('does nothing when no saved state exists', async () => {
@@ -472,7 +496,7 @@ describe('useSessionRestoreStore — restoreSession', () => {
 
     await useSessionRestoreStore.getState().restoreSession()
     expect(useSessionRestoreStore.getState().isRestoring).toBe(false)
-    expect(Object.keys(useConnectionStore.getState().activeConnections)).toHaveLength(0)
+    expect(useConnectionStore.getState().activeConnections).toEqual({})
   })
 
   it('shows error toast when connection fails but does not crash', async () => {
@@ -480,7 +504,7 @@ describe('useSessionRestoreStore — restoreSession', () => {
       {
         profileId: 'nonexistent-profile',
         activeTabIndex: 0,
-        tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1' }],
+        tabs: [{ type: 'query-editor', tabId: TEST_TAB_ID, sql: 'SELECT 1' }],
       },
     ])
 
@@ -491,15 +515,15 @@ describe('useSessionRestoreStore — restoreSession', () => {
     await useSessionRestoreStore.getState().restoreSession()
 
     expect(useSessionRestoreStore.getState().isRestoring).toBe(false)
-    expect(Object.keys(useConnectionStore.getState().activeConnections)).toHaveLength(0)
+    expect(useConnectionStore.getState().activeConnections).toEqual({})
   })
 
   it('handles connection failure with error toast gracefully', async () => {
     const savedState = savedSessionState([
       {
-        profileId: 'profile-1',
+        profileId: PROFILE_ONE_ID,
         activeTabIndex: 0,
-        tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1' }],
+        tabs: [{ type: 'query-editor', tabId: TEST_TAB_ID, sql: 'SELECT 1' }],
       },
     ])
 
@@ -512,7 +536,7 @@ describe('useSessionRestoreStore — restoreSession', () => {
     await useSessionRestoreStore.getState().restoreSession()
 
     expect(useSessionRestoreStore.getState().isRestoring).toBe(false)
-    expect(Object.keys(useConnectionStore.getState().activeConnections)).toHaveLength(0)
+    expect(useConnectionStore.getState().activeConnections).toEqual({})
   })
 
   it('does not open duplicate connections when called twice concurrently (StrictMode guard)', async () => {
@@ -520,7 +544,7 @@ describe('useSessionRestoreStore — restoreSession', () => {
 
     const savedState = savedSessionState([
       {
-        profileId: 'profile-1',
+        profileId: PROFILE_ONE_ID,
         activeTabIndex: 0,
         tabs: [{ type: 'query-editor', tabId: 'old-tab-1', sql: 'SELECT 1', label: 'Tab 1' }],
       },
@@ -529,7 +553,10 @@ describe('useSessionRestoreStore — restoreSession', () => {
     overrideSavedState(savedState, {
       open_connection: () => {
         openConnectionCount++
-        return { sessionId: `session-profile-1-${openConnectionCount}`, serverVersion: '8.0.0' }
+        return {
+          sessionId: `session-profile-1-${openConnectionCount}`,
+          serverVersion: SERVER_VERSION,
+        }
       },
     })
 
@@ -540,13 +567,13 @@ describe('useSessionRestoreStore — restoreSession', () => {
     expect(openConnectionCount).toBe(1)
 
     const activeIds = Object.keys(useConnectionStore.getState().activeConnections)
-    expect(activeIds).toHaveLength(1)
+    expect(activeIds).toEqual(['session-profile-1-1'])
   })
 
   it('tracks activeTabIndex correctly when restoring multiple tabs', async () => {
     const savedState = savedSessionState([
       {
-        profileId: 'profile-1',
+        profileId: PROFILE_ONE_ID,
         activeTabIndex: 1,
         tabs: [
           { type: 'query-editor', tabId: 'old-tab-1', sql: 'SELECT 1', label: 'Tab 1' },
@@ -559,11 +586,12 @@ describe('useSessionRestoreStore — restoreSession', () => {
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    const workspaceTabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
+    const workspaceTabs =
+      useWorkspaceStore.getState().tabsByConnection[RESTORED_SESSION_ONE_ID] ?? []
     const queryTabs = workspaceTabs.filter((tab) => tab.type === 'query-editor')
-    expect(queryTabs).toHaveLength(2)
+    expect(queryTabs.map((tab) => tab.label)).toEqual(['Tab 1', 'Tab 2'])
     const activeTabId =
-      useWorkspaceStore.getState().activeTabByConnection['session-profile-1'] ?? null
+      useWorkspaceStore.getState().activeTabByConnection[RESTORED_SESSION_ONE_ID] ?? null
     expect(activeTabId).toBe(queryTabs[1].id)
   })
 })
@@ -579,7 +607,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'table-data',
               tabId: 'old-td-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'users',
             },
           ],
@@ -592,13 +620,13 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
     const tableDataTab = tabs.find((tab) => tab.type === 'table-data')
     expect(tableDataTab).toBeDefined()
-    expect(tableDataTab!.databaseName).toBe('testdb')
+    expect(tableDataTab!.databaseName).toBe(TEST_DATABASE)
     expect(tableDataTab!.objectName).toBe('users')
     expect(tableDataTab!.objectType).toBe('table')
   })
 
   it('restores scoped table-data tabs under their restored parent query tab', async () => {
-    resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'true' }))
+    resetSettingsStore(settingsWith({ [TABLE_TABS_IN_BOTTOM_PANEL_KEY]: 'true' }))
 
     overrideSavedState(
       savedSessionState([
@@ -616,7 +644,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'table-data',
               tabId: 'old-table-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'users',
               parentQueryTabId: 'old-query-1',
               objectType: 'view',
@@ -648,7 +676,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('restores same-table scoped tabs independently under different query tabs', async () => {
-    resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'true' }))
+    resetSettingsStore(settingsWith({ [TABLE_TABS_IN_BOTTOM_PANEL_KEY]: 'true' }))
 
     overrideSavedState(
       savedSessionState([
@@ -666,7 +694,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'table-data',
               tabId: 'old-table-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'users',
               parentQueryTabId: 'old-query-1',
             },
@@ -680,7 +708,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'table-data',
               tabId: 'old-table-2',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'users',
               parentQueryTabId: 'old-query-2',
             },
@@ -691,24 +719,29 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
+    const tabs = useWorkspaceStore.getState().tabsByConnection[RESTORED_SESSION_ONE_ID] ?? []
     const queryTabs = tabs.filter((tab) => tab.type === 'query-editor')
     const tableTabs = tabs.filter((tab) => tab.type === 'table-data')
 
-    expect(queryTabs).toHaveLength(2)
-    expect(tableTabs).toHaveLength(2)
-    expect(new Set(tableTabs.map((tab) => tab.parentQueryTabId))).toEqual(
-      new Set(queryTabs.map((tab) => tab.id))
+    expect(queryTabs.map((tab) => tab.label)).toEqual(['Query 1', 'Query 2'])
+    expect(
+      tableTabs.map((tab) => ({
+        type: tab.type,
+        databaseName: tab.databaseName,
+        objectName: tab.objectName,
+        parentQueryTabId: tab.parentQueryTabId,
+      }))
+    ).toEqual(
+      queryTabs.map((queryTab) => ({
+        type: 'table-data',
+        databaseName: TEST_DATABASE,
+        objectName: 'users',
+        parentQueryTabId: queryTab.id,
+      }))
     )
 
     for (const queryTab of queryTabs) {
       const scopedChild = tableTabs.find((tab) => tab.parentQueryTabId === queryTab.id)
-      expect(scopedChild).toBeDefined()
-      expect(scopedChild).toMatchObject({
-        type: 'table-data',
-        databaseName: 'testdb',
-        objectName: 'users',
-      })
       expect(useQueryStore.getState().getTabState(queryTab.id).activeBottomPanelItem).toEqual({
         type: 'table-data',
         tabId: scopedChild?.id,
@@ -717,7 +750,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('restores scoped table-data tabs as standalone when bottom-panel tabs are disabled', async () => {
-    resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'false' }))
+    resetSettingsStore(settingsWith({ [TABLE_TABS_IN_BOTTOM_PANEL_KEY]: 'false' }))
 
     overrideSavedState(
       savedSessionState([
@@ -735,7 +768,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'table-data',
               tabId: 'old-table-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'users',
               parentQueryTabId: 'old-query-1',
             },
@@ -764,7 +797,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('deduplicates restored standalone and flattened scoped table-data tabs when bottom-panel tabs are disabled', async () => {
-    resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'false' }))
+    resetSettingsStore(settingsWith({ [TABLE_TABS_IN_BOTTOM_PANEL_KEY]: 'false' }))
 
     overrideSavedState(
       savedSessionState([
@@ -782,13 +815,13 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'table-data',
               tabId: 'old-table-standalone',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'users',
             },
             {
               type: 'table-data',
               tabId: 'old-table-scoped',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'users',
               parentQueryTabId: 'old-query-1',
             },
@@ -799,17 +832,18 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
+    const tabs = useWorkspaceStore.getState().tabsByConnection[RESTORED_SESSION_ONE_ID] ?? []
     const tableTabs = tabs.filter((tab) => tab.type === 'table-data')
 
-    expect(tableTabs).toHaveLength(1)
-    expect(tableTabs[0]).toMatchObject({
-      type: 'table-data',
-      parentQueryTabId: undefined,
-      databaseName: 'testdb',
-      objectName: 'users',
-    })
-    expect(useWorkspaceStore.getState().activeTabByConnection['session-profile-1']).toBe(
+    expect(tableTabs).toEqual([
+      expect.objectContaining({
+        type: 'table-data',
+        parentQueryTabId: undefined,
+        databaseName: TEST_DATABASE,
+        objectName: 'users',
+      }),
+    ])
+    expect(useWorkspaceStore.getState().activeTabByConnection[RESTORED_SESSION_ONE_ID]).toBe(
       tableTabs[0].id
     )
   })
@@ -824,7 +858,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'table-data',
               tabId: 'old-table-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'users',
               parentQueryTabId: 'missing-query',
             },
@@ -852,7 +886,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'schema-info',
               tabId: 'old-si-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               objectName: 'orders',
               objectType: 'table',
             },
@@ -866,7 +900,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
     const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
     const schemaTab = tabs.find((tab) => tab.type === 'schema-info')
     expect(schemaTab).toBeDefined()
-    expect(schemaTab!.databaseName).toBe('testdb')
+    expect(schemaTab!.databaseName).toBe(TEST_DATABASE)
     expect(schemaTab!.objectName).toBe('orders')
   })
 
@@ -909,13 +943,13 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
             {
               type: 'table-data',
               tabId: 'old-td-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               tableName: 'products',
             },
             {
               type: 'schema-info',
               tabId: 'old-si-1',
-              databaseName: 'testdb',
+              databaseName: TEST_DATABASE,
               objectName: 'orders',
               objectType: 'view',
             },
@@ -930,18 +964,18 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
-    const queryTabs = tabs.filter((tab) => tab.type === 'query-editor')
+    const tabs = useWorkspaceStore.getState().tabsByConnection[RESTORED_SESSION_ONE_ID] ?? []
     const tableDataTabs = tabs.filter((tab) => tab.type === 'table-data')
-    const schemaInfoTabs = tabs.filter((tab) => tab.type === 'schema-info')
-    const historyTabs = tabs.filter((tab) => tab.type === 'history')
-    expect(queryTabs).toHaveLength(1)
-    expect(tableDataTabs).toHaveLength(1)
-    expect(schemaInfoTabs).toHaveLength(1)
-    expect(historyTabs).toHaveLength(1)
+    expect(tabs.map((tab) => tab.type)).toEqual([
+      'query-editor',
+      'table-data',
+      'schema-info',
+      'history',
+      'processlist',
+    ])
 
     const activeTabId =
-      useWorkspaceStore.getState().activeTabByConnection['session-profile-1'] ?? null
+      useWorkspaceStore.getState().activeTabByConnection[RESTORED_SESSION_ONE_ID] ?? null
     expect(activeTabId).toBe(tableDataTabs[0].id)
   })
 
@@ -949,7 +983,7 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
     overrideSavedState(
       savedSessionState([
         {
-          profileId: 'profile-1',
+          profileId: PROFILE_ONE_ID,
           activeTabIndex: 1,
           tabs: [
             {
@@ -971,12 +1005,10 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
 
     await useSessionRestoreStore.getState().restoreSession()
 
-    const tabs = useWorkspaceStore.getState().tabsByConnection['session-profile-1'] ?? []
+    const tabs = useWorkspaceStore.getState().tabsByConnection[RESTORED_SESSION_ONE_ID] ?? []
     const queryTabs = tabs.filter((tab) => tab.type === 'query-editor')
-    expect(queryTabs).toHaveLength(2)
-    expect(queryTabs[0].label).toBe('Renamed Q2')
-    expect(queryTabs[1].label).toBe('Q1')
-    const activeTabId = useWorkspaceStore.getState().activeTabByConnection['session-profile-1']
+    expect(queryTabs.map((tab) => tab.label)).toEqual(['Renamed Q2', 'Q1'])
+    const activeTabId = useWorkspaceStore.getState().activeTabByConnection[RESTORED_SESSION_ONE_ID]
     expect(activeTabId).toBe(queryTabs[1].id)
   })
 })
@@ -989,7 +1021,7 @@ describe('useSessionRestoreStore — connectByProfileId edge cases', () => {
       {
         profileId: 'profile-1',
         activeTabIndex: 0,
-        tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1', label: 'Q' }],
+        tabs: [{ type: 'query-editor', tabId: TEST_TAB_ID, sql: 'SELECT 1', label: 'Q' }],
       },
     ])
 
@@ -1115,7 +1147,7 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
           profileId: 'profile-1',
           status: 'connected',
           serverVersion: '8.0.36',
-          sessionDatabase: 'testdb',
+          sessionDatabase: TEST_DATABASE,
         },
       ],
       open_connection: () => ({ sessionId: 'session-new', serverVersion: '8.0.36' }),
@@ -1164,7 +1196,7 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
     let savedSessionWrites = 0
     overrideSavedState(savedState, {
       set_setting: (args) => {
-        if (args?.key === 'session.state') savedSessionWrites += 1
+        if (args?.key === SESSION_STATE_KEY) savedSessionWrites += 1
         return null
       },
       list_connections: () => [
@@ -1179,7 +1211,7 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
                 profileId: 'profile-1',
                 status: 'connected',
                 serverVersion: '8.0.36',
-                sessionDatabase: 'testdb',
+                sessionDatabase: TEST_DATABASE,
               },
             ]
           : [],
@@ -1226,7 +1258,7 @@ describe('registerCloseHandler', () => {
     let sessionWrites = 0
     overrideSessionCommands({
       set_setting: (args) => {
-        if (args?.key === 'session.state') sessionWrites += 1
+        if (args?.key === SESSION_STATE_KEY) sessionWrites += 1
         return null
       },
     })
@@ -1246,28 +1278,33 @@ describe('registerCloseHandler', () => {
   it('auto-saves the current session every 5 minutes', async () => {
     vi.useFakeTimers()
 
-    let saveCount = 0
+    const savedTabLabels: string[] = []
     overrideSessionCommands({
       set_setting: (args) => {
-        if (args?.key === 'session.state') saveCount++
+        if (args?.key === SESSION_STATE_KEY) {
+          const parsed = JSON.parse(String(args.value)) as {
+            connections: Array<{ tabs: Array<{ label?: string }> }>
+          }
+          savedTabLabels.push(parsed.connections[0].tabs[0].label ?? '')
+        }
         return null
       },
     })
 
-    seedActiveSession('session-1')
-    useWorkspaceStore.getState().openQueryTab('session-1', 'Autosaved Query')
+    seedActiveSession(SESSION_ONE_ID)
+    useWorkspaceStore.getState().openQueryTab(SESSION_ONE_ID, 'Autosaved Query')
 
     await registerCloseHandler()
     await registerCloseHandler()
 
     await vi.advanceTimersByTimeAsync(SESSION_AUTOSAVE_INTERVAL_MS - 1)
-    expect(saveCount).toBe(0)
+    expect(savedTabLabels).toEqual([])
 
     await vi.advanceTimersByTimeAsync(1)
-    expect(saveCount).toBe(1)
+    expect(savedTabLabels).toEqual(['Autosaved Query'])
 
     await vi.advanceTimersByTimeAsync(SESSION_AUTOSAVE_INTERVAL_MS)
-    expect(saveCount).toBe(2)
+    expect(savedTabLabels).toEqual(['Autosaved Query', 'Autosaved Query'])
   })
 
   it('does not run the five-minute autosave while restoration is incomplete', async () => {
@@ -1275,7 +1312,7 @@ describe('registerCloseHandler', () => {
     let saveCount = 0
     overrideSessionCommands({
       set_setting: (args) => {
-        if (args?.key === 'session.state') saveCount += 1
+        if (args?.key === SESSION_STATE_KEY) saveCount += 1
         return null
       },
     })
@@ -1306,13 +1343,13 @@ describe('registerCloseHandler', () => {
 
     overrideSessionCommands({
       set_setting: (args) => {
-        if (args?.key === 'session.state') saveCount++
+        if (args?.key === SESSION_STATE_KEY) saveCount++
         return null
       },
     })
 
-    seedActiveSession('session-1')
-    useWorkspaceStore.getState().openQueryTab('session-1', 'Close Save Query')
+    seedActiveSession(SESSION_ONE_ID)
+    useWorkspaceStore.getState().openQueryTab(SESSION_ONE_ID, 'Close Save Query')
     ensureMockTauriInternals()
 
     await registerCloseHandler()
@@ -1327,9 +1364,9 @@ describe('registerCloseHandler', () => {
       closeHandler
     await invokeCloseHandler({ preventDefault: preventDefault })
 
-    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(preventDefault).toHaveBeenCalledExactlyOnceWith()
     expect(saveCount).toBe(1)
-    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(destroy).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('does not destroy the window when close-time session save fails', async () => {
@@ -1350,7 +1387,7 @@ describe('registerCloseHandler', () => {
 
     overrideSessionCommands({
       set_setting: (args) => {
-        if (args?.key === 'session.state') throw new Error('Disk full')
+        if (args?.key === SESSION_STATE_KEY) throw new Error('Disk full')
         return null
       },
     })
@@ -1395,7 +1432,7 @@ describe('registerCloseHandler', () => {
 
     overrideSessionCommands({
       set_setting: (args) => {
-        if (args?.key !== 'session.state') return null
+        if (args?.key !== SESSION_STATE_KEY) return null
         saveCount++
         savedStates.push(
           JSON.parse(String(args.value)) as {
@@ -1441,23 +1478,24 @@ describe('registerCloseHandler', () => {
 
     await closePromise
 
-    expect(saveCount).toBe(2)
-    expect(savedStates[0].connections[0].tabs[0].sql).toBe('SELECT 1')
-    expect(savedStates[1].connections[0].tabs[0].sql).toBe('SELECT 2')
-    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(savedStates.map((state) => state.connections[0].tabs[0].sql)).toEqual([
+      'SELECT 1',
+      'SELECT 2',
+    ])
+    expect(destroy).toHaveBeenCalledExactlyOnceWith()
   })
 })
 
 describe('useSessionRestoreStore — saveSession with schema-info tabs', () => {
   it('serializes schema-info tabs correctly', async () => {
     const capture = captureSavedSession()
-    seedActiveSession('session-1', { name: 'Test' })
+    seedActiveSession(SESSION_ONE_ID, { name: 'Test' })
 
     useWorkspaceStore.getState().openTab({
       type: 'schema-info',
       label: 'testdb.users',
-      connectionId: 'session-1',
-      databaseName: 'testdb',
+      connectionId: SESSION_ONE_ID,
+      databaseName: TEST_DATABASE,
       objectName: 'users',
       objectType: 'table',
     })
@@ -1465,11 +1503,14 @@ describe('useSessionRestoreStore — saveSession with schema-info tabs', () => {
     await useSessionRestoreStore.getState().saveSession()
 
     const parsed = JSON.parse(capture.read()!)
-    expect(parsed.connections[0].tabs).toHaveLength(1)
-    expect(parsed.connections[0].tabs[0].type).toBe('schema-info')
-    expect(parsed.connections[0].tabs[0].databaseName).toBe('testdb')
-    expect(parsed.connections[0].tabs[0].objectName).toBe('users')
-    expect(parsed.connections[0].tabs[0].objectType).toBe('table')
+    expect(parsed.connections[0].tabs).toEqual([
+      expect.objectContaining({
+        type: 'schema-info',
+        databaseName: TEST_DATABASE,
+        objectName: 'users',
+        objectType: 'table',
+      }),
+    ])
   })
 })
 
@@ -1607,7 +1648,7 @@ describe('useSessionRestoreStore — pre-close hooks', () => {
 
     overrideSessionCommands({
       set_setting: (args) => {
-        if (args?.key === 'session.state') calls.push('save')
+        if (args?.key === SESSION_STATE_KEY) calls.push('save')
         return null
       },
     })
@@ -1626,7 +1667,7 @@ describe('useSessionRestoreStore — pre-close hooks', () => {
     await invokeCloseHandler({ preventDefault: vi.fn() })
 
     expect(calls).toEqual(['save', 'hook', 'destroy'])
-    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(destroy).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('still destroys the window when a pre-close hook throws', async () => {
@@ -1658,7 +1699,7 @@ describe('useSessionRestoreStore — pre-close hooks', () => {
       closeHandler
     await invokeCloseHandler({ preventDefault: vi.fn() })
 
-    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(destroy).toHaveBeenCalledExactlyOnceWith()
   })
 })
 
@@ -1666,15 +1707,15 @@ describe('useSessionRestoreStore — runtime stack recency', () => {
   it('does not seed stack recency from restore order', async () => {
     resetSettingsStore(
       settingsWith({
-        'session.restore': 'true',
-        'results.tableTabsInBottomPanel': 'false',
+        [SESSION_RESTORE_KEY]: 'true',
+        [TABLE_TABS_IN_BOTTOM_PANEL_KEY]: 'false',
       })
     )
 
     const state = savedSessionState(
       [
         {
-          profileId: 'profile-1',
+          profileId: PROFILE_ONE_ID,
           activeTabIndex: 1,
           tabs: [
             { type: 'query-editor', tabId: 'saved-query-1', sql: 'SELECT 1', label: 'Query 1' },
@@ -1707,8 +1748,8 @@ describe('useSessionRestoreStore — runtime stack recency', () => {
   it('resets stack recency again when restore fails', async () => {
     resetSettingsStore(
       settingsWith({
-        'session.restore': 'true',
-        'results.tableTabsInBottomPanel': 'false',
+        [SESSION_RESTORE_KEY]: 'true',
+        [TABLE_TABS_IN_BOTTOM_PANEL_KEY]: 'false',
       })
     )
 
@@ -1724,7 +1765,7 @@ describe('useSessionRestoreStore — runtime stack recency', () => {
     const state = savedSessionState(
       [
         {
-          profileId: 'profile-1',
+          profileId: PROFILE_ONE_ID,
           activeTabIndex: 0,
           tabs: [{ type: 'query-editor', tabId: 'saved-query-1', sql: 'SELECT 1', label: 'Q1' }],
         },
@@ -1736,7 +1777,7 @@ describe('useSessionRestoreStore — runtime stack recency', () => {
 
     expect(useWorkspaceStore.getState().stackRecencyByConnection).toEqual({})
     expect(useSessionRestoreStore.getState().restoreError).toBe('load failed')
-    expect(fetchSavedConnections).toHaveBeenCalledTimes(1)
-    expect(resetStackRecencySpy).toHaveBeenCalledTimes(2)
+    expect(fetchSavedConnections).toHaveBeenCalledExactlyOnceWith()
+    expect(resetStackRecencySpy.mock.calls).toEqual([[], []])
   })
 })

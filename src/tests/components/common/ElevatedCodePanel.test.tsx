@@ -41,7 +41,9 @@ describe('ElevatedCodePanel', () => {
 
     const root = screen.getByTestId('code-panel')
     expect(root.querySelector('pre code')?.textContent).toContain('SELECT 1')
-    expect(root.querySelectorAll('span')).toHaveLength(1)
+    expect(Array.from(root.querySelectorAll('span')).map((element) => element.textContent)).toEqual(
+      ['SELECT 1']
+    )
   })
 
   it('omits actions wrapper when headerActions is absent', () => {

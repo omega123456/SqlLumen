@@ -14,7 +14,7 @@ import { checkboxIn } from '../../helpers/dom-test-utils'
 async function waitForSettingsHydrated() {
   await waitFor(() => {
     const state = useSettingsStore.getState()
-    expect(Object.keys(state.settings).length).toBeGreaterThan(0)
+    expect(state.settings).toEqual(SETTINGS_DEFAULTS)
     expect(state.isLoading).toBe(false)
   })
 }
@@ -123,7 +123,7 @@ describe('SettingsDialog', () => {
       expect(useSettingsStore.getState().validationErrors['results.maxRows']).toBeDefined()
     )
     expect(onClose).not.toHaveBeenCalled()
-    expect(ipc.payloads('set_setting')).toHaveLength(0)
+    expect(ipc.payloads('set_setting')).toEqual([])
   })
 
   it('Cancel calls onClose when not dirty', async () => {
@@ -136,7 +136,7 @@ describe('SettingsDialog', () => {
     })
 
     await user.click(screen.getByTestId('settings-cancel'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('Cancel shows confirm dialog when dirty', async () => {
@@ -179,7 +179,7 @@ describe('SettingsDialog', () => {
 
     // Confirm discard
     await user.click(screen.getByTestId('confirm-confirm-button'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
     expect(useSettingsStore.getState().isDirty).toBe(false)
   })
 
@@ -275,9 +275,9 @@ describe('SettingsDialog', () => {
     await user.click(screen.getByTestId('settings-save'))
 
     await waitFor(() => {
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onClose).toHaveBeenCalledExactlyOnceWith()
     })
-    expect(restartPeriodicCheck).toHaveBeenCalledTimes(1)
+    expect(restartPeriodicCheck).toHaveBeenCalledExactlyOnceWith()
     expect(loadShortcutsSpy).toHaveBeenCalledWith('{"run":"Ctrl+Enter"}')
   })
 })

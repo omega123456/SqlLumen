@@ -26,6 +26,8 @@ import { ipc } from '../../ipc-mock'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
 import { DEFAULT_APP_INFO } from '../../helpers/shared-ipc-fixtures'
 
+const TWO_ACTIVE_CONNECTIONS = 2
+
 const mockCheckForUpdate = vi.fn<(manual: boolean) => Promise<void>>()
 const mockDownloadAndInstall = vi.fn<() => Promise<void>>()
 const mockRestartApp = vi.fn<() => Promise<void>>()
@@ -262,7 +264,7 @@ describe('UpdatesSettings', () => {
 
     await user.click(screen.getByTestId('confirm-confirm-button'))
     await waitFor(() => {
-      expect(mockDownloadAndInstall).toHaveBeenCalledTimes(1)
+      expect(mockDownloadAndInstall).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
@@ -274,7 +276,7 @@ describe('UpdatesSettings', () => {
     await user.click(screen.getByTestId('updates-download-button'))
 
     expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
-    expect(mockDownloadAndInstall).toHaveBeenCalledTimes(1)
+    expect(mockDownloadAndInstall).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('shows restart confirmation before restarting on Windows when active work exists', async () => {
@@ -291,7 +293,7 @@ describe('UpdatesSettings', () => {
 
     await user.click(screen.getByTestId('confirm-confirm-button'))
     await waitFor(() => {
-      expect(mockRestartApp).toHaveBeenCalledTimes(1)
+      expect(mockRestartApp).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
@@ -303,7 +305,7 @@ describe('UpdatesSettings', () => {
     await user.click(await screen.findByTestId('updates-restart-button'))
 
     expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
-    expect(mockRestartApp).toHaveBeenCalledTimes(1)
+    expect(mockRestartApp).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('linux ready-to-finish restart button does not relaunch', async () => {
@@ -330,7 +332,9 @@ describe('UpdatesSettings', () => {
   it('lists running queries and unsaved workspace work in the confirmation dialog', async () => {
     const user = userEvent.setup()
     useUpdateStore.setState(makeAvailableUpdate())
-    useConnectionStore.setState({ activeConnections: makeActiveConnections(2) })
+    useConnectionStore.setState({
+      activeConnections: makeActiveConnections(TWO_ACTIVE_CONNECTIONS),
+    })
     useQueryStore.setState({
       tabs: {
         'query-1': makeTabState({
@@ -409,7 +413,7 @@ describe('UpdatesSettings', () => {
               },
             },
           },
-          { connectionId: 'conn-1', database: 'db', table: 'users', isView: false }
+          { connectionId: TEST_CONNECTION_ID, database: 'db', table: 'users', isView: false }
         ),
       },
     })
@@ -417,7 +421,7 @@ describe('UpdatesSettings', () => {
     useTableDesignerStore.setState({
       tabs: {
         'designer-tab': {
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           databaseName: 'db',
           objectName: 'orders',
           mode: 'alter',
@@ -453,7 +457,7 @@ describe('UpdatesSettings', () => {
     useObjectEditorStore.setState({
       tabs: {
         'object-tab': {
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           database: 'db',
           objectName: 'v_users',
           objectType: 'view',

@@ -14,24 +14,51 @@ use sqllumen_lib::mysql::schema_queries::{
     query_all_views_batch,
 };
 
+#[cfg(not(coverage))]
+fn sorted_keys<V>(map: &std::collections::HashMap<String, V>) -> Vec<&str> {
+    let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    keys
+}
+
 // ── FK batch: multiple databases ────────────────────────────────────────────
+
+#[cfg(not(coverage))]
+fn fk_columns() -> Vec<crate::common::mock_mysql_server::MockColumnDef> {
+    vec![
+        text_column("TABLE_SCHEMA"),
+        text_column("TABLE_NAME"),
+        text_column("CONSTRAINT_NAME"),
+        text_column("COLUMN_NAME"),
+        text_column("REFERENCED_TABLE_SCHEMA"),
+        text_column("REFERENCED_TABLE_NAME"),
+        text_column("REFERENCED_COLUMN_NAME"),
+        text_column("DELETE_RULE"),
+        text_column("UPDATE_RULE"),
+    ]
+}
+
+#[cfg(not(coverage))]
+fn fk_summaries<'items>(
+    map: &'items std::collections::HashMap<
+        String,
+        Vec<sqllumen_lib::mysql::schema_queries::ForeignKeyInfo>,
+    >,
+    key: &str,
+) -> Vec<(&'items str, &'items str)> {
+    map.get(key)
+        .expect("expected FK entry")
+        .iter()
+        .map(|item| (item.name.as_str(), item.on_delete.as_str()))
+        .collect()
+}
 
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn fk_batch_multiple_databases() {
     let steps = vec![MockQueryStep::with_rows(
         "SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE kcu JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA = rc.CONSTRAINT_SCHEMA WHERE kcu.TABLE_SCHEMA IN (?, ?) AND kcu.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION",
-        vec![
-            text_column("TABLE_SCHEMA"),
-            text_column("TABLE_NAME"),
-            text_column("CONSTRAINT_NAME"),
-            text_column("COLUMN_NAME"),
-            text_column("REFERENCED_TABLE_SCHEMA"),
-            text_column("REFERENCED_TABLE_NAME"),
-            text_column("REFERENCED_COLUMN_NAME"),
-            text_column("DELETE_RULE"),
-            text_column("UPDATE_RULE"),
-        ],
+        fk_columns(),
         vec![
             vec![
                 MockCell::Bytes(b"app"),
@@ -66,19 +93,15 @@ async fn fk_batch_multiple_databases() {
         .await
         .expect("batch FK should succeed");
 
-    assert_eq!(result.len(), 2);
-
-    let app_orders = result.get("app.orders").expect("app.orders key");
-    assert_eq!(app_orders.len(), 1);
-    assert_eq!(app_orders[0].name, "fk_orders_user");
-    assert_eq!(app_orders[0].on_delete, "CASCADE");
-
-    let analytics_events = result
-        .get("analytics.events")
-        .expect("analytics.events key");
-    assert_eq!(analytics_events.len(), 1);
-    assert_eq!(analytics_events[0].name, "fk_events_user");
-    assert_eq!(analytics_events[0].on_delete, "SET NULL");
+    assert_eq!(sorted_keys(&result), vec!["analytics.events", "app.orders"]);
+    assert_eq!(
+        fk_summaries(&result, "app.orders"),
+        vec![("fk_orders_user", "CASCADE")]
+    );
+    assert_eq!(
+        fk_summaries(&result, "analytics.events"),
+        vec![("fk_events_user", "SET NULL")]
+    );
 }
 
 // ── FK batch: single database ───────────────────────────────────────────────
@@ -120,7 +143,7 @@ async fn fk_batch_single_database() {
         .await
         .expect("single-db FK batch should succeed");
 
-    assert_eq!(result.len(), 1);
+    assert_eq!(sorted_keys(&result), vec!["mydb.posts"]);
     let posts = result.get("mydb.posts").expect("mydb.posts key");
     assert_eq!(posts[0].referenced_table, "authors");
 }
@@ -238,11 +261,16 @@ async fn index_batch_multiple_databases() {
         .await
         .expect("batch index should succeed");
 
-    assert_eq!(result.len(), 2);
+    assert_eq!(sorted_keys(&result), vec!["analytics.events", "app.users"]);
 
     let app_users = result.get("app.users").expect("app.users key");
-    assert_eq!(app_users.len(), 2);
-    assert_eq!(app_users[0].name, "PRIMARY");
+    assert_eq!(
+        app_users
+            .iter()
+            .map(|index| index.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["PRIMARY", "idx_composite"]
+    );
     assert!(app_users[0].is_unique);
     assert_eq!(app_users[0].columns, vec!["id"]);
     // Composite index
@@ -253,8 +281,13 @@ async fn index_batch_multiple_databases() {
     let analytics_events = result
         .get("analytics.events")
         .expect("analytics.events key");
-    assert_eq!(analytics_events.len(), 1);
-    assert_eq!(analytics_events[0].name, "PRIMARY");
+    assert_eq!(
+        analytics_events
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["PRIMARY"]
+    );
 }
 
 // ── Index batch: single database ────────────────────────────────────────────
@@ -292,7 +325,7 @@ async fn index_batch_single_database() {
         .await
         .expect("single-db index batch should succeed");
 
-    assert_eq!(result.len(), 1);
+    assert_eq!(sorted_keys(&result), vec!["mydb.posts"]);
     let posts = result.get("mydb.posts").expect("mydb.posts key");
     assert_eq!(posts[0].name, "PRIMARY");
 }

@@ -43,7 +43,7 @@ describe('useConnectionFormActions', () => {
     await act(() => hook.result.current.save())
     expect(hook.result.current.editor.errors.name).toBe('Connection name is required')
     expect(onInvalidSections).toHaveBeenCalledWith(['server', 'signIn', 'behaviour'])
-    expect(ipc.calls('save_connection')).toHaveLength(0)
+    expect(ipc.calls('save_connection')).toEqual([])
   })
 
   it('saves a new connection and remembers its id', async () => {
@@ -56,10 +56,13 @@ describe('useConnectionFormActions', () => {
   })
 
   it('updates an existing connection', async () => {
-    const hook = renderFormActions({ editingConnection: makeSavedConnection() })
+    const editingConnection = makeSavedConnection()
+    const hook = renderFormActions({ editingConnection: editingConnection })
     await waitFor(() => expect(hook.result.current.editor.formData.host).toBe('127.0.0.1'))
     await act(() => hook.result.current.save())
-    expect(ipc.calls('update_connection')).toHaveLength(1)
+    expect(ipc.payloads('update_connection')).toEqual([
+      expect.objectContaining({ id: editingConnection.id }),
+    ])
     expect(hook.result.current.editor.hasSavedPassword).toBe(true)
   })
 
@@ -91,7 +94,7 @@ describe('useConnectionFormActions', () => {
     const hook = renderFormActions()
     fillRequiredFields(hook)
     await act(() => hook.result.current.connect())
-    expect(ipc.calls('open_connection')).toHaveLength(0)
+    expect(ipc.calls('open_connection')).toEqual([])
     expect(hook.result.current.editor.testResult?.errorMessage).toBe('disk full')
   })
 

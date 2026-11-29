@@ -5,6 +5,7 @@ import SqlImportDialog from '../../../components/dialogs/SqlImportDialog'
 import type { ImportJobProgress } from '../../../lib/sql-dump-commands'
 import { ipc, expectToast } from '../../ipc-mock'
 import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 // ---------------------------------------------------------------------------
 // Test data
@@ -97,7 +98,7 @@ afterEach(() => {
 
 describe('SqlImportDialog', () => {
   const defaultProps = {
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     filePath: '/path/to/dump.sql',
     onClose: vi.fn(),
   }
@@ -147,15 +148,15 @@ describe('SqlImportDialog', () => {
     await user.click(screen.getByTestId('import-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.calls('start_sql_import')
-      expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
-      const input = args.input as Record<string, unknown>
-      expect(input).toMatchObject({
-        connectionId: 'conn-1',
-        filePath: '/path/to/dump.sql',
-        stopOnError: true,
-      })
+      expect(ipc.calls('start_sql_import')).toEqual([
+        {
+          input: expect.objectContaining({
+            connectionId: TEST_CONNECTION_ID,
+            filePath: '/path/to/dump.sql',
+            stopOnError: true,
+          }),
+        },
+      ])
     })
   })
 
@@ -167,11 +168,9 @@ describe('SqlImportDialog', () => {
     await user.click(screen.getByTestId('import-submit-button'))
 
     await waitFor(() => {
-      const calls = ipc.calls('start_sql_import')
-      expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
-      const input = args.input as Record<string, unknown>
-      expect(input).toMatchObject({ stopOnError: false })
+      expect(ipc.calls('start_sql_import')).toEqual([
+        { input: expect.objectContaining({ stopOnError: false }) },
+      ])
     })
   })
 
@@ -208,11 +207,8 @@ describe('SqlImportDialog', () => {
 
     await user.click(screen.getByTestId('import-submit-button'))
 
-    // Wait for get_import_progress to be called — this only happens after start_sql_import
-    // has resolved and setJobId('job-1') committed to state, so at this point jobId is
-    // guaranteed to be set in the component's handleCancel closure.
     await waitFor(() => {
-      expect(ipc.calls('get_import_progress')).toHaveLength(1)
+      expect(ipc.calls('get_import_progress')).toEqual([{ jobId: 'job-1' }])
     })
     await waitFor(() => {
       expect(screen.getByTestId('import-cancel-button')).toBeInTheDocument()
@@ -221,10 +217,7 @@ describe('SqlImportDialog', () => {
     await user.click(screen.getByTestId('import-cancel-button'))
 
     await waitFor(() => {
-      const calls = ipc.calls('cancel_import')
-      expect(calls).toHaveLength(1)
-      const args = calls[0] as Record<string, unknown>
-      expect(args.jobId).toBe('job-1')
+      expect(ipc.calls('cancel_import')).toEqual([{ jobId: 'job-1' }])
     })
   })
 
@@ -312,7 +305,7 @@ describe('SqlImportDialog', () => {
     render(<SqlImportDialog {...defaultProps} onClose={onClose} />)
 
     await user.click(screen.getByTestId('import-close-button'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('close X button is disabled while importing', async () => {
@@ -333,7 +326,7 @@ describe('SqlImportDialog', () => {
     render(<SqlImportDialog {...defaultProps} onClose={onClose} />)
 
     await user.click(screen.getByTestId('import-dismiss-button'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('done button calls onClose when terminal', async () => {
@@ -349,7 +342,7 @@ describe('SqlImportDialog', () => {
     })
 
     await user.click(screen.getByTestId('import-done-button'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('disables stop-on-error checkbox while importing', async () => {

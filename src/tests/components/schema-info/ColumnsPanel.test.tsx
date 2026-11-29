@@ -22,7 +22,11 @@ describe('ColumnsPanel', () => {
 
     const { container } = render(<ColumnsPanel columns={columns} />)
 
-    expect(container.querySelectorAll('[data-variant="bordered"]')).toHaveLength(1)
+    expect(
+      Array.from(container.querySelectorAll('[data-variant="bordered"]')).map((element) =>
+        element.getAttribute('data-variant')
+      )
+    ).toEqual(['bordered'])
   })
 
   it('renders correct column count', () => {
@@ -36,8 +40,11 @@ describe('ColumnsPanel', () => {
 
     expect(screen.getByTestId('columns-panel')).toBeInTheDocument()
     const rows = screen.getAllByRole('row')
-    // 1 header row + 3 data rows
-    expect(rows).toHaveLength(4)
+    expect(rows.slice(1).map((row) => row.querySelector('td')?.textContent)).toEqual([
+      'id',
+      'name',
+      'email',
+    ])
   })
 
   it('shows the PRI, MUL and UNI key badges', () => {

@@ -17,6 +17,7 @@ import {
   listOpenConnectionSessions,
 } from '../../lib/connection-commands'
 import type { ConnectionFormData } from '../../types/connection'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -116,25 +117,28 @@ describe('connection profile commands', () => {
     expect(await listConnections()).toEqual(connections)
     expect(await createConnectionGroup('Production')).toBe('group-uuid-123')
     expect(await listConnectionGroups()).toEqual(groups)
-    expect(await openConnection('conn-1')).toEqual({ sessionId: 'sess-1', serverVersion: '8.0.35' })
-    expect(await getConnectionStatus('conn-1')).toBe('connected')
+    expect(await openConnection(TEST_CONNECTION_ID)).toEqual({
+      sessionId: 'sess-1',
+      serverVersion: '8.0.35',
+    })
+    expect(await getConnectionStatus(TEST_CONNECTION_ID)).toBe('connected')
     await deleteConnection('abc')
     await updateConnectionGroup({ id: 'grp-1', name: 'New name', color: '#3366ff' })
     await deleteConnectionGroup('grp-1')
-    await closeConnection('conn-1')
+    await closeConnection(TEST_CONNECTION_ID)
 
     expect(ipc.calls('get_connection')).toEqual([{ id: 'abc' }])
     expect(ipc.calls('create_connection_group')).toEqual([{ name: 'Production' }])
     expect(ipc.calls('open_connection')).toEqual([
-      { payload: { profileId: 'conn-1', password: null } },
+      { payload: { profileId: TEST_CONNECTION_ID, password: null } },
     ])
-    expect(ipc.calls('get_connection_status')).toEqual([{ connectionId: 'conn-1' }])
+    expect(ipc.calls('get_connection_status')).toEqual([{ connectionId: TEST_CONNECTION_ID }])
     expect(ipc.calls('delete_connection')).toEqual([{ id: 'abc' }])
     expect(ipc.payloads('update_connection_group')).toEqual([
       { id: 'grp-1', name: 'New name', color: '#3366ff' },
     ])
     expect(ipc.calls('delete_connection_group')).toEqual([{ id: 'grp-1' }])
-    expect(ipc.calls('close_connection')).toEqual([{ connectionId: 'conn-1' }])
+    expect(ipc.calls('close_connection')).toEqual([{ connectionId: TEST_CONNECTION_ID }])
   })
 
   it('returns an empty list and a null status from the default fixtures and unknown connections', async () => {

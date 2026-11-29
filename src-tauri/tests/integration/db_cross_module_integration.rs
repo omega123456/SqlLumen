@@ -1,6 +1,7 @@
 //! Cross-table / error-path DB behavior that spans repositories.
 
 use crate::common;
+use crate::common::mock_session::MOCK_HOST;
 use sqllumen_lib::db::ssl_mode::SslMode;
 
 use sqllumen_lib::db::connection_groups;
@@ -71,7 +72,7 @@ fn test_connection_reports_missing_rows_for_update_and_delete() {
     let conn = common::test_db();
     let update = UpdateConnectionData {
         name: "Updated".to_string(),
-        host: "127.0.0.1".to_string(),
+        host: MOCK_HOST.to_string(),
         port: 3307,
         username: "admin".to_string(),
         default_database: None,

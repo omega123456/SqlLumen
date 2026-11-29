@@ -4,6 +4,15 @@ import userEvent from '@testing-library/user-event'
 import { GlobalContextMenu } from '../../../components/common/GlobalContextMenu'
 import { domRect, selectTextRange, stubClipboard } from '../../helpers/dom-test-utils'
 
+const CONTEXT_MENU_POINT = { clientX: 1, clientY: 2 }
+const NARROW_VIEWPORT_WIDTH_PX = 320
+const NARROW_VIEWPORT_HEIGHT_PX = 240
+const HELLO_SELECTION_END = 5
+const INSERT_CARET_OFFSET = 2
+const LINE_SELECTION_END = 4
+const CUT_SELECTION_END = 2
+const COPY_SELECTION_END = 4
+
 describe('GlobalContextMenu', () => {
   beforeEach(() => {
     stubClipboard({
@@ -63,7 +72,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(screen.getByTestId('field'), CONTEXT_MENU_POINT)
     expect(screen.getByTestId('global-context-menu')).toBeInTheDocument()
 
     fireEvent.keyDown(document, { key: 'Escape' })
@@ -79,7 +88,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(screen.getByTestId('field'), CONTEXT_MENU_POINT)
     expect(screen.getByTestId('global-context-menu')).toBeInTheDocument()
 
     fireEvent.mouseDown(screen.getByTestId('outside'))
@@ -87,8 +96,12 @@ describe('GlobalContextMenu', () => {
   })
 
   it('clamps menu position to the viewport', () => {
-    const innerWidth = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(320)
-    const innerHeight = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(240)
+    const innerWidth = vi
+      .spyOn(window, 'innerWidth', 'get')
+      .mockReturnValue(NARROW_VIEWPORT_WIDTH_PX)
+    const innerHeight = vi
+      .spyOn(window, 'innerHeight', 'get')
+      .mockReturnValue(NARROW_VIEWPORT_HEIGHT_PX)
 
     const rectSpy = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
@@ -128,9 +141,9 @@ describe('GlobalContextMenu', () => {
     )
 
     const input = screen.getByTestId<HTMLInputElement>('field')
-    selectTextRange(input, 0, 5)
+    selectTextRange(input, 0, HELLO_SELECTION_END)
 
-    fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(input, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-copy'))
 
     await waitFor(() => {
@@ -147,7 +160,7 @@ describe('GlobalContextMenu', () => {
       </div>
     )
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 1, clientY: 2, bubbles: true })
+    fireEvent.contextMenu(screen.getByTestId('field'), { ...CONTEXT_MENU_POINT, bubbles: true })
 
     expect(onParent).not.toHaveBeenCalled()
     expect(screen.queryByTestId('global-context-menu')).not.toBeInTheDocument()
@@ -165,9 +178,9 @@ describe('GlobalContextMenu', () => {
     )
 
     const input = screen.getByTestId<HTMLInputElement>('field')
-    selectTextRange(input, 0, 5)
+    selectTextRange(input, 0, HELLO_SELECTION_END)
 
-    fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(input, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-cut'))
 
     await waitFor(() => {
@@ -189,9 +202,9 @@ describe('GlobalContextMenu', () => {
     )
 
     const input = screen.getByTestId<HTMLInputElement>('field')
-    input.setSelectionRange(2, 2)
+    input.setSelectionRange(INSERT_CARET_OFFSET, INSERT_CARET_OFFSET)
 
-    fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(input, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-paste'))
 
     await waitFor(() => {
@@ -210,7 +223,7 @@ describe('GlobalContextMenu', () => {
     const input = screen.getByTestId<HTMLInputElement>('field')
     input.setSelectionRange(0, 1)
 
-    fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(input, CONTEXT_MENU_POINT)
 
     expect(screen.getByTestId('global-context-cut')).toBeDisabled()
     expect(screen.getByTestId('global-context-paste')).toBeDisabled()
@@ -229,9 +242,9 @@ describe('GlobalContextMenu', () => {
     )
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('field')
-    textarea.setSelectionRange(0, 4)
+    textarea.setSelectionRange(0, LINE_SELECTION_END)
 
-    fireEvent.contextMenu(textarea, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(textarea, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-copy'))
 
     await waitFor(() => {
@@ -249,16 +262,16 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const ce = screen.getByTestId('ce')
-    const textNode = ce.firstChild as Text
+    const editable = screen.getByTestId('ce')
+    const textNode = editable.firstChild as Text
     const range = document.createRange()
     range.setStart(textNode, 0)
-    range.setEnd(textNode, 5)
-    const sel = window.getSelection()!
-    sel.removeAllRanges()
-    sel.addRange(range)
+    range.setEnd(textNode, HELLO_SELECTION_END)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
 
-    fireEvent.contextMenu(ce, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(editable, CONTEXT_MENU_POINT)
 
     expect(screen.getByTestId('global-context-cut')).not.toBeDisabled()
     expect(screen.getByTestId('global-context-copy')).not.toBeDisabled()
@@ -283,16 +296,16 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const ce = screen.getByTestId('ce')
-    const textNode = ce.firstChild as Text
+    const editable = screen.getByTestId('ce')
+    const textNode = editable.firstChild as Text
     const range = document.createRange()
     range.setStart(textNode, 0)
-    range.setEnd(textNode, 2)
-    const sel = window.getSelection()!
-    sel.removeAllRanges()
-    sel.addRange(range)
+    range.setEnd(textNode, CUT_SELECTION_END)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
 
-    fireEvent.contextMenu(ce, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(editable, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-cut'))
 
     await waitFor(() => {
@@ -318,16 +331,16 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const ce = screen.getByTestId('ce')
-    const textNode = ce.firstChild as Text
+    const editable = screen.getByTestId('ce')
+    const textNode = editable.firstChild as Text
     const range = document.createRange()
     range.setStart(textNode, 1)
-    range.setEnd(textNode, 4)
-    const sel = window.getSelection()!
-    sel.removeAllRanges()
-    sel.addRange(range)
+    range.setEnd(textNode, COPY_SELECTION_END)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
 
-    fireEvent.contextMenu(ce, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(editable, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-copy'))
 
     await waitFor(() => {
@@ -353,23 +366,22 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    const ce = screen.getByTestId('ce')
-    const textNode = ce.firstChild as Text
+    const editable = screen.getByTestId('ce')
+    const textNode = editable.firstChild as Text
     const range = document.createRange()
     range.setStart(textNode, 1)
     range.setEnd(textNode, 1)
-    const sel = window.getSelection()!
-    sel.removeAllRanges()
-    sel.addRange(range)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
 
-    fireEvent.contextMenu(ce, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(editable, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-paste'))
 
     await waitFor(() => {
-      // Fallback inserts relative to the current range; exact sibling order can vary by DOM.
-      expect(ce.textContent).toContain('INS')
-      expect(ce.textContent).toContain('a')
-      expect(ce.textContent).toContain('b')
+      expect(editable.textContent).toContain('INS')
+      expect(editable.textContent).toContain('a')
+      expect(editable.textContent).toContain('b')
     })
   })
 
@@ -389,9 +401,9 @@ describe('GlobalContextMenu', () => {
     )
 
     const input = screen.getByTestId<HTMLInputElement>('field')
-    selectTextRange(input, 0, 5)
+    selectTextRange(input, 0, HELLO_SELECTION_END)
 
-    fireEvent.contextMenu(input, { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(input, CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('global-context-copy'))
 
     await waitFor(() => {
@@ -407,7 +419,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 1, clientY: 2 })
+    fireEvent.contextMenu(screen.getByTestId('field'), CONTEXT_MENU_POINT)
     const menu = screen.getByTestId('global-context-menu')
 
     const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true })

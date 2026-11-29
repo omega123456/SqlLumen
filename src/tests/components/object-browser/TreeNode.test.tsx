@@ -5,10 +5,11 @@ import { TreeNode } from '../../../components/object-browser/TreeNode'
 import { useSchemaStore, makeNodeId } from '../../../stores/schema-store'
 import type { TreeNode as TreeNodeType } from '../../../types/schema'
 import { connectionStateWith } from '../../helpers/schema-tree-fixtures'
+import { TEST_DATABASE } from '../../helpers/test-constants'
 
 function makeTreeNode(overrides: Partial<TreeNodeType> = {}): TreeNodeType {
   return {
-    id: makeNodeId('table', 'testdb', 'users'),
+    id: makeNodeId('table', TEST_DATABASE, 'users'),
     label: 'users',
     type: 'table',
     parentId: null,
@@ -67,7 +68,7 @@ describe('TreeNode', () => {
   })
 
   it('does not render chevron for column nodes (hasChildren=false)', () => {
-    const colId = makeNodeId('column', 'testdb', 'users.id')
+    const colId = makeNodeId('column', TEST_DATABASE, 'users.id')
     const colNode: TreeNodeType = {
       id: colId,
       label: 'id',
@@ -126,8 +127,8 @@ describe('TreeNode', () => {
   it('clicking a database row expands it', async () => {
     const user = userEvent.setup()
     const node: TreeNodeType = {
-      id: makeNodeId('database', 'testdb', 'testdb'),
-      label: 'testdb',
+      id: makeNodeId('database', TEST_DATABASE, TEST_DATABASE),
+      label: TEST_DATABASE,
       type: 'database',
       parentId: null,
       hasChildren: true,
@@ -181,7 +182,7 @@ describe('TreeNode', () => {
     async (nodeType, hasChildren) => {
       const user = userEvent.setup()
       const node = makeTreeNode({
-        id: makeNodeId(nodeType, 'testdb', `sample_${nodeType}`),
+        id: makeNodeId(nodeType, TEST_DATABASE, `sample_${nodeType}`),
         label: `sample_${nodeType}`,
         type: nodeType,
         hasChildren: hasChildren,
@@ -201,8 +202,7 @@ describe('TreeNode', () => {
 
       await user.click(screen.getByRole('treeitem'))
 
-      expect(onActivate).toHaveBeenCalledTimes(1)
-      expect(onActivate).toHaveBeenCalledWith(node.id)
+      expect(onActivate).toHaveBeenCalledExactlyOnceWith(node.id)
       expect(toggleExpand).not.toHaveBeenCalled()
     }
   )
@@ -221,11 +221,11 @@ describe('TreeNode', () => {
   })
 
   it('shows children when expanded', () => {
-    const parentId = makeNodeId('database', 'testdb', 'testdb')
-    const childId = makeNodeId('category', 'testdb', 'table')
+    const parentId = makeNodeId('database', TEST_DATABASE, TEST_DATABASE)
+    const childId = makeNodeId('category', TEST_DATABASE, 'table')
     const parentNode: TreeNodeType = {
       id: parentId,
-      label: 'testdb',
+      label: TEST_DATABASE,
       type: 'database',
       parentId: null,
       hasChildren: true,
@@ -282,8 +282,8 @@ describe('TreeNode', () => {
   it('keyboard Enter calls toggleExpand for nodes with children', async () => {
     const user = userEvent.setup()
     const node: TreeNodeType = {
-      id: makeNodeId('database', 'testdb', 'testdb'),
-      label: 'testdb',
+      id: makeNodeId('database', TEST_DATABASE, TEST_DATABASE),
+      label: TEST_DATABASE,
       type: 'database',
       parentId: null,
       hasChildren: true,
@@ -329,8 +329,7 @@ describe('TreeNode', () => {
     await user.keyboard('{Enter}')
 
     expect(selectNode).toHaveBeenCalledWith(node.id, CONN_ID)
-    expect(onActivate).toHaveBeenCalledTimes(1)
-    expect(onActivate).toHaveBeenCalledWith(node.id)
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith(node.id)
     expect(toggleExpand).not.toHaveBeenCalled()
   })
 
@@ -375,7 +374,7 @@ describe('TreeNode', () => {
   })
 
   it('renders column type annotation for column nodes', () => {
-    const colId = makeNodeId('column', 'testdb', 'users.id')
+    const colId = makeNodeId('column', TEST_DATABASE, 'users.id')
     const colNode: TreeNodeType = {
       id: colId,
       label: 'id',
@@ -427,7 +426,7 @@ describe('TreeNode', () => {
   it('double-click calls onActivate with node ID for non-table nodes', async () => {
     const user = userEvent.setup()
     const node = makeTreeNode({
-      id: makeNodeId('view', 'testdb', 'active_users'),
+      id: makeNodeId('view', TEST_DATABASE, 'active_users'),
       label: 'active_users',
       type: 'view',
       hasChildren: false,
@@ -452,7 +451,7 @@ describe('TreeNode', () => {
     async (nodeType) => {
       const user = userEvent.setup()
       const node = makeTreeNode({
-        id: makeNodeId(nodeType, 'testdb', `sample_${nodeType}`),
+        id: makeNodeId(nodeType, TEST_DATABASE, `sample_${nodeType}`),
         label: `sample_${nodeType}`,
         type: nodeType,
         hasChildren: false,
@@ -469,8 +468,7 @@ describe('TreeNode', () => {
 
       await user.dblClick(screen.getByRole('treeitem'))
 
-      expect(onActivate).toHaveBeenCalledTimes(1)
-      expect(onActivate).toHaveBeenCalledWith(node.id)
+      expect(onActivate).toHaveBeenCalledExactlyOnceWith(node.id)
     }
   )
 
@@ -479,7 +477,7 @@ describe('TreeNode', () => {
     async (nodeType) => {
       const user = userEvent.setup()
       const node = makeTreeNode({
-        id: makeNodeId(nodeType, 'testdb', `sample_${nodeType}`),
+        id: makeNodeId(nodeType, TEST_DATABASE, `sample_${nodeType}`),
         label: `sample_${nodeType}`,
         type: nodeType,
         hasChildren: false,
@@ -503,8 +501,7 @@ describe('TreeNode', () => {
       await user.keyboard('{Enter}')
 
       expect(selectNode).toHaveBeenCalledWith(node.id, CONN_ID)
-      expect(onActivate).toHaveBeenCalledTimes(1)
-      expect(onActivate).toHaveBeenCalledWith(node.id)
+      expect(onActivate).toHaveBeenCalledExactlyOnceWith(node.id)
       expect(toggleExpand).not.toHaveBeenCalled()
     }
   )
@@ -524,20 +521,19 @@ describe('TreeNode', () => {
     const treeItem = screen.getByRole('treeitem')
     await user.dblClick(treeItem)
 
-    expect(onActivate).toHaveBeenCalledTimes(1)
-    expect(onActivate).toHaveBeenCalledWith(node.id)
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith(node.id)
   })
 
   it('keyboard ArrowDown focuses the next visible tree item', async () => {
     const user = userEvent.setup()
     const firstNode = makeTreeNode({
-      id: makeNodeId('table', 'testdb', 'users'),
+      id: makeNodeId('table', TEST_DATABASE, 'users'),
       label: 'users',
       hasChildren: false,
       isLoaded: true,
     })
     const secondNode = makeTreeNode({
-      id: makeNodeId('view', 'testdb', 'active_users'),
+      id: makeNodeId('view', TEST_DATABASE, 'active_users'),
       label: 'active_users',
       type: 'view',
       hasChildren: false,
@@ -563,13 +559,13 @@ describe('TreeNode', () => {
   it('keyboard ArrowUp focuses the previous visible tree item', async () => {
     const user = userEvent.setup()
     const firstNode = makeTreeNode({
-      id: makeNodeId('table', 'testdb', 'users'),
+      id: makeNodeId('table', TEST_DATABASE, 'users'),
       label: 'users',
       hasChildren: false,
       isLoaded: true,
     })
     const secondNode = makeTreeNode({
-      id: makeNodeId('view', 'testdb', 'active_users'),
+      id: makeNodeId('view', TEST_DATABASE, 'active_users'),
       label: 'active_users',
       type: 'view',
       hasChildren: false,
@@ -593,10 +589,10 @@ describe('TreeNode', () => {
   })
 
   describe('pinned database row', () => {
-    const dbId = makeNodeId('database', 'testdb', 'testdb')
+    const dbId = makeNodeId('database', TEST_DATABASE, TEST_DATABASE)
     const dbNode: TreeNodeType = {
       id: dbId,
-      label: 'testdb',
+      label: TEST_DATABASE,
       type: 'database',
       parentId: null,
       hasChildren: true,
@@ -619,11 +615,11 @@ describe('TreeNode', () => {
       const section = sticky.parentElement
       expect(section).toHaveAttribute('data-database-section', dbId)
       expect(section).toHaveAttribute('role', 'none')
-      expect(screen.getByText('testdb')).toHaveAttribute('title', 'testdb')
+      expect(screen.getByText(TEST_DATABASE)).toHaveAttribute('title', TEST_DATABASE)
     })
 
     it('does not wrap nested rows', () => {
-      const tableId = makeNodeId('table', 'testdb', 'users')
+      const tableId = makeNodeId('table', TEST_DATABASE, 'users')
       setNodes({ [tableId]: makeTreeNode({ id: tableId, parentId: dbId }) })
 
       render(
@@ -673,8 +669,7 @@ describe('TreeNode', () => {
       await user.click(screen.getByRole('treeitem'))
       await user.click(screen.getByTestId('tree-node-chevron'))
 
-      expect(onRevealPinned).toHaveBeenCalledTimes(2)
-      expect(onRevealPinned).toHaveBeenCalledWith(dbId)
+      expect(onRevealPinned.mock.calls).toEqual([[dbId], [dbId]])
       expect(selectNode).not.toHaveBeenCalled()
       expect(toggleExpand).not.toHaveBeenCalled()
       expect(onSelect).not.toHaveBeenCalled()
@@ -682,7 +677,7 @@ describe('TreeNode', () => {
 
     it('ignores double-click activation while pinned', async () => {
       const user = userEvent.setup()
-      const triggerId = makeNodeId('trigger', 'testdb', 'trg_audit')
+      const triggerId = makeNodeId('trigger', TEST_DATABASE, 'trg_audit')
       setNodes({
         [triggerId]: {
           id: triggerId,
@@ -737,7 +732,7 @@ describe('selection scroll', () => {
     })
 
     it('scrolls a node into view when it becomes selected', () => {
-      const nodeId = makeNodeId('view', 'testdb', 'active_users')
+      const nodeId = makeNodeId('view', TEST_DATABASE, 'active_users')
       const nodes: Record<string, TreeNodeType> = {
         [nodeId]: {
           id: nodeId,
@@ -776,7 +771,7 @@ describe('selection scroll', () => {
     })
 
     it('scrolls a node into view when it mounts already selected', () => {
-      const nodeId = makeNodeId('table', 'testdb', 'users')
+      const nodeId = makeNodeId('table', TEST_DATABASE, 'users')
       const nodes: Record<string, TreeNodeType> = {
         [nodeId]: {
           id: nodeId,
@@ -799,8 +794,7 @@ describe('selection scroll', () => {
         </div>
       )
 
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
-      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
     })
   })
 })

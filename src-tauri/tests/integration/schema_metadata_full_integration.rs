@@ -58,8 +58,13 @@ mod coverage_stubs {
         assert_eq!(metadata.databases, vec!["stub_db".to_string()]);
 
         let tables = metadata.tables.get("stub_db").expect("stub_db tables");
-        assert_eq!(tables.len(), 1);
-        assert_eq!(tables[0].name, "stub_table");
+        assert_eq!(
+            tables
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["stub_table"]
+        );
         assert_eq!(tables[0].engine, "InnoDB");
         assert_eq!(tables[0].charset, "utf8mb4");
         assert_eq!(tables[0].row_count, 0);
@@ -69,13 +74,23 @@ mod coverage_stubs {
             .columns
             .get("stub_db.stub_table")
             .expect("stub table columns");
-        assert_eq!(columns.len(), 1);
-        assert_eq!(columns[0].name, "id");
+        assert_eq!(
+            columns
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["id"]
+        );
         assert_eq!(columns[0].data_type, "INT");
 
         let routines = metadata.routines.get("stub_db").expect("stub_db routines");
-        assert_eq!(routines.len(), 1);
-        assert_eq!(routines[0].name, "stub_proc");
+        assert_eq!(
+            routines
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["stub_proc"]
+        );
         assert_eq!(routines[0].routine_type, "PROCEDURE");
     }
 
@@ -163,18 +178,33 @@ mod coverage_stubs {
         assert!(metadata.indexes.is_empty());
 
         let tables = metadata.tables.get("stub_db").expect("stub_db tables");
-        assert_eq!(tables.len(), 1);
-        assert_eq!(tables[0].name, "stub_table");
+        assert_eq!(
+            tables
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["stub_table"]
+        );
 
         let columns = metadata
             .columns
             .get("stub_db.stub_table")
             .expect("stub table columns");
-        assert_eq!(columns.len(), 1);
-        assert_eq!(columns[0].name, "id");
+        assert_eq!(
+            columns
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["id"]
+        );
 
         let routines = metadata.routines.get("stub_db").expect("stub_db routines");
-        assert_eq!(routines.len(), 1);
-        assert_eq!(routines[0].name, "stub_proc");
+        assert_eq!(
+            routines
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["stub_proc"]
+        );
     }
 }

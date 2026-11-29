@@ -9,9 +9,11 @@ describe('isTerminalJobStatus', () => {
   })
 })
 
+const TOTAL_WORK_ITEMS = 10
+
 describe('progressPercent', () => {
   it('treats a missing done count as zero', () => {
-    expect(progressPercent(null, 10)).toBe(0)
+    expect(progressPercent(null, TOTAL_WORK_ITEMS)).toBe(0)
   })
 })
 

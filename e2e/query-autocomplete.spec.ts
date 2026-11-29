@@ -3,6 +3,8 @@ import {
   APP_READY_MS,
   connectToSample,
   deleteWindowGlobal,
+  POLL_INTERVALS_MS,
+  SAMPLE_DATABASE,
   setWindowGlobal,
   waitForApp,
 } from './helpers'
@@ -15,6 +17,7 @@ import {
 } from './query-editor-helpers'
 
 const EXPECTED_SUGGESTION_ROW_DISPLAY = 'block'
+const TEXT_CONTENT_READ_TIMEOUT_MS = 100
 
 function trackSqlParserConsoleErrors(page: Page) {
   const errors: string[] = []
@@ -92,10 +95,14 @@ async function waitForActiveResultValue(page: Page, expectedValue: string) {
   await activePanel(page).getByTestId('view-mode-text').click()
   const firstRow = activePanel(page).getByTestId('text-view-row').first()
   await expect
-    .poll(async () => ((await firstRow.textContent({ timeout: 100 })) ?? '').trim(), {
-      timeout: 5_000,
-      intervals: [100, 200, 300],
-    })
+    .poll(
+      async () =>
+        ((await firstRow.textContent({ timeout: TEXT_CONTENT_READ_TIMEOUT_MS })) ?? '').trim(),
+      {
+        timeout: APP_READY_MS,
+        intervals: POLL_INTERVALS_MS,
+      }
+    )
     .toBe(expectedValue)
 }
 
@@ -267,9 +274,9 @@ test.describe('Monaco SQL autocomplete', () => {
 
     await typeQuery(page, 'SELECT * FROM ')
 
-    const suggestWidget = await openAutocomplete(page, 'ecommerce_db')
+    const suggestWidget = await openAutocomplete(page, SAMPLE_DATABASE)
     expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('ecommerce_db')
+    await expect(suggestWidget).toContainText(SAMPLE_DATABASE)
     await expect(suggestWidget).toContainText('analytics_db')
     await expect(suggestWidget).not.toContainText('users')
     await expect(suggestWidget).not.toContainText('orders')
@@ -284,7 +291,7 @@ test.describe('Monaco SQL autocomplete', () => {
 
     await typeQuery(page, 'SELECT * FROM ')
 
-    const suggestWidget = await openAutocomplete(page, 'ecommerce_db')
+    const suggestWidget = await openAutocomplete(page, SAMPLE_DATABASE)
     expectAutocomplete(suggestWidget)
 
     const optionLabels = await suggestWidget
@@ -293,7 +300,7 @@ test.describe('Monaco SQL autocomplete', () => {
         rows.map((row) => row.getAttribute('aria-label') ?? row.textContent ?? '')
       )
 
-    const databaseNames = ['ecommerce_db', 'analytics_db', 'staging_db']
+    const databaseNames = [SAMPLE_DATABASE, 'analytics_db', 'staging_db']
     const keywordNames = ['SELECT', 'FROM', 'WHERE', 'ORDER', 'GROUP', 'LIMIT']
 
     const firstDatabaseIndex = optionLabels.findIndex((label) =>
@@ -313,7 +320,7 @@ test.describe('Monaco SQL autocomplete', () => {
   }) => {
     await waitForApp(page)
     await connectToSample(page)
-    await selectDatabaseInObjectBrowser(page, 'ecommerce_db')
+    await selectDatabaseInObjectBrowser(page, SAMPLE_DATABASE)
     await page.getByTestId('new-query-tab-button').click()
     await expect(activePanel(page).getByTestId('query-editor-tab')).toBeAttached({
       timeout: APP_READY_MS,
@@ -405,9 +412,9 @@ test.describe('Monaco SQL autocomplete', () => {
 
     await typeQuery(page, 'SELECT * FROM ')
 
-    const suggestWidget = await openAutocomplete(page, 'ecommerce_db')
+    const suggestWidget = await openAutocomplete(page, SAMPLE_DATABASE)
     expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('ecommerce_db')
+    await expect(suggestWidget).toContainText(SAMPLE_DATABASE)
     await expect(suggestWidget).toContainText('analytics_db')
     await expect(suggestWidget).toContainText('staging_db')
     await expect(suggestWidget).not.toContainText('users')
@@ -479,7 +486,7 @@ test.describe('Monaco SQL autocomplete', () => {
 
     const suggestWidget = await openAutocomplete(page, 'sp_get_orders')
     expectAutocomplete(suggestWidget)
-    await expect(suggestWidget).toContainText('ecommerce_db')
+    await expect(suggestWidget).toContainText(SAMPLE_DATABASE)
     await expect(suggestWidget).toContainText('analytics_db')
     await expect(suggestWidget).toContainText('staging_db')
     await expect(suggestWidget).toContainText('sp_get_orders')
@@ -562,7 +569,7 @@ test.describe('Monaco SQL autocomplete', () => {
     const suggestWidget = await openAutocomplete(page, 'FROM')
     expectAutocomplete(suggestWidget)
     await expect(suggestWidget).not.toContainText('email')
-    await expect(suggestWidget).not.toContainText('ecommerce_db')
+    await expect(suggestWidget).not.toContainText(SAMPLE_DATABASE)
   })
 
   // This test runs last: it injects malformed metadata + attaches a console listener,

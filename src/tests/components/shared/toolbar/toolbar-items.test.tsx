@@ -104,6 +104,9 @@ describe('ViewModeGroup', () => {
 // PaginationGroup
 // ---------------------------------------------------------------------------
 
+const SELECTED_PAGE_SIZE = 500
+const SUBMITTED_PAGE_NUMBER = 12
+
 describe('PaginationGroup', () => {
   it('renders page size select with all options', async () => {
     const user = userEvent.setup()
@@ -257,7 +260,7 @@ describe('PaginationGroup', () => {
 
     await user.click(screen.getByTestId('page-size-select'))
     await user.click(screen.getByRole('option', { name: '500' }))
-    expect(onPageSizeChange).toHaveBeenCalledWith(500)
+    expect(onPageSizeChange).toHaveBeenCalledWith(SELECTED_PAGE_SIZE)
   })
 
   it('renders the page size dropdown as a small combo', async () => {
@@ -341,7 +344,7 @@ describe('PaginationGroup', () => {
     await user.clear(input)
     await user.type(input, '12{Enter}')
 
-    expect(onPageSubmit).toHaveBeenCalledWith(12)
+    expect(onPageSubmit).toHaveBeenCalledWith(SUBMITTED_PAGE_NUMBER)
   })
 
   it('submits page 1 for invalid unknown-total input', async () => {

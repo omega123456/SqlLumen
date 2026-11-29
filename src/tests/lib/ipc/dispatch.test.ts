@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 
 import { ipc } from '../../ipc-mock'
 import { invokeArgumentCommand, invokeCommand } from '../../../lib/ipc/dispatch'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 describe('invokeCommand', () => {
   it('wraps the request in a payload and returns the response', async () => {
@@ -9,12 +10,12 @@ describe('invokeCommand', () => {
 
     const response = await invokeCommand({
       command: 'list_schema_objects',
-      payload: { connectionId: 'conn-1', database: 'mydb', objectType: 'table' },
+      payload: { connectionId: TEST_CONNECTION_ID, database: 'mydb', objectType: 'table' },
     })
 
     expect(response).toEqual(['users', 'orders'])
     expect(ipc.calls('list_schema_objects')).toEqual([
-      { payload: { connectionId: 'conn-1', database: 'mydb', objectType: 'table' } },
+      { payload: { connectionId: TEST_CONNECTION_ID, database: 'mydb', objectType: 'table' } },
     ])
   })
 
@@ -26,7 +27,7 @@ describe('invokeCommand', () => {
     await expect(
       invokeCommand({
         command: 'list_schema_objects',
-        payload: { connectionId: 'conn-1', database: 'mydb', objectType: 'bad' },
+        payload: { connectionId: TEST_CONNECTION_ID, database: 'mydb', objectType: 'bad' },
       })
     ).rejects.toThrow('Unknown type')
   })
@@ -38,11 +39,11 @@ describe('invokeArgumentCommand', () => {
 
     const response = await invokeArgumentCommand({
       command: 'list_databases',
-      argument: { connectionId: 'conn-1' },
+      argument: { connectionId: TEST_CONNECTION_ID },
     })
 
     expect(response).toEqual(['db1', 'db2'])
-    expect(ipc.calls('list_databases')).toEqual([{ connectionId: 'conn-1' }])
+    expect(ipc.calls('list_databases')).toEqual([{ connectionId: TEST_CONNECTION_ID }])
   })
 
   it('propagates the error thrown by the backend command', async () => {
@@ -51,7 +52,10 @@ describe('invokeArgumentCommand', () => {
     })
 
     await expect(
-      invokeArgumentCommand({ command: 'list_databases', argument: { connectionId: 'conn-1' } })
+      invokeArgumentCommand({
+        command: 'list_databases',
+        argument: { connectionId: TEST_CONNECTION_ID },
+      })
     ).rejects.toThrow('Not connected')
   })
 })

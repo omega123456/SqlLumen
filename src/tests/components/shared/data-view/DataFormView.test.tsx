@@ -27,6 +27,33 @@ import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
 import { stubClipboard } from '../../../helpers/dom-test-utils'
 import { useTableDataViewSource } from '../../../../components/table-data/table-data-tab/table-data-view-source'
 import { useTableDataStore } from '../../../../stores/table-data-store'
+import {
+  ALL_COLUMNS_EDITABLE,
+  CLONE_DRAFT_ROW_INDEX,
+  EMAIL_COLUMN_INDEX,
+  FAR_ROW_INDEX,
+  FAR_ROW_WINDOW,
+  FAR_VIEW_ROW_COUNT,
+  FORM_COLUMNS,
+  FORM_ROWS,
+  FORM_ROW_COUNT,
+  FOURTH_ROW_INDEX,
+  JOINED_COLUMN_BINDINGS,
+  JOINED_ROWS,
+  NAME_AND_EMAIL_EDITABLE,
+  NUMERIC_NAME,
+  NUMERIC_NAME_ROWS,
+  OTHER_SAVED_BASE_INDEX,
+  PAGED_PAGE_SIZE,
+  PAGED_ROWS,
+  SECOND_PAGE,
+  TEMPORAL_COLUMN_BINDINGS,
+  TEMPORAL_EDITABLE_COLUMNS,
+  THIRD_ROW_INDEX,
+  UNFETCHABLE_ROW_INDEX,
+  USERS_COLUMN_BINDINGS,
+} from './DataFormView.fixtures'
+import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../../helpers/test-constants'
 
 interface FormFixtureProps {
   columns: ColumnMeta[]
@@ -66,26 +93,15 @@ function renderForm(element: React.ReactElement<FormFixtureProps>) {
 const mockClipboardWriteText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue()
 stubClipboard({ writeText: mockClipboardWriteText })
 
-const columns: ColumnMeta[] = [
-  { name: 'id', dataType: 'INT' },
-  { name: 'name', dataType: 'VARCHAR' },
-  { name: 'email', dataType: 'VARCHAR' },
-]
-
-const rows: unknown[][] = [
-  [1, 'Alice', 'alice@example.com'],
-  [2, 'Bob', null],
-  [3, 'Charlie', 'charlie@example.com'],
-  [4, 'Dave', 'dave@example.com'],
-  [5, null, 'eve@example.com'],
-]
+const columns = FORM_COLUMNS
+const rows = FORM_ROWS
 
 const defaultProps = {
   columns: columns,
   rows: rows,
   selectedRowIndex: 0 as number | null,
-  totalRows: 5,
-  tabId: 'tab-1',
+  totalRows: FORM_ROW_COUNT,
+  tabId: TEST_TAB_ID,
 }
 
 /** Helper to build a complete tab state for the query store. */
@@ -96,7 +112,7 @@ function buildTabState(overrides: MakeTabStateOverrides = {}) {
         status: 'success' as const,
         view: {
           mode: 'form' as const,
-          slot: { columns: columns, totalRows: 5, queryId: 'q1' },
+          slot: { columns: columns, totalRows: FORM_ROW_COUNT, queryId: 'q1' },
           selection: { rowIndex: 0 },
         },
         rows: rows,
@@ -114,14 +130,16 @@ beforeEach(() => {
   stubClipboard({ writeText: mockClipboardWriteText })
   useQueryStore.setState({
     tabs: {
-      'tab-1': buildTabState(),
+      [TEST_TAB_ID]: buildTabState(),
     },
   })
 })
 
 describe('DataFormView', () => {
   it('shows the record label and values of the selected row, with NULL as text and the first row as fallback', () => {
-    const selectedRow = renderForm(<ResultFormView {...defaultProps} selectedRowIndex={2} />)
+    const selectedRow = renderForm(
+      <ResultFormView {...defaultProps} selectedRowIndex={THIRD_ROW_INDEX} />
+    )
     expect(screen.getByTestId('result-form-view')).toBeInTheDocument()
     expect(screen.getByTestId('form-record-label')).toHaveTextContent(/^Record 3 of 5$/)
     expect(screen.getByTestId('form-input-id')).toHaveTextContent('3')
@@ -140,17 +158,19 @@ describe('DataFormView', () => {
   })
 
   it('navigates with labelled buttons and disables Next on the last record', () => {
-    const middleRecord = renderForm(<ResultFormView {...defaultProps} selectedRowIndex={2} />)
+    const middleRecord = renderForm(
+      <ResultFormView {...defaultProps} selectedRowIndex={THIRD_ROW_INDEX} />
+    )
     expect(screen.getByLabelText('Previous record')).not.toBeDisabled()
     expect(screen.getByLabelText('Next record')).not.toBeDisabled()
 
     fireEvent.click(screen.getByTestId('btn-form-previous'))
     expect(dataViewResult().selection.rowIndex).toBe(1)
     fireEvent.click(screen.getByTestId('btn-form-next'))
-    expect(dataViewResult().selection.rowIndex).toBe(2)
+    expect(dataViewResult().selection.rowIndex).toBe(THIRD_ROW_INDEX)
     middleRecord.unmount()
 
-    renderForm(<ResultFormView {...defaultProps} selectedRowIndex={4} />)
+    renderForm(<ResultFormView {...defaultProps} selectedRowIndex={FORM_ROW_COUNT - 1} />)
     expect(screen.getByTestId('btn-form-next')).toBeDisabled()
   })
 
@@ -178,11 +198,7 @@ const editTableColumns: TableDataColumnMeta[] = [
 ]
 
 // Only 'name' (col 1) and 'email' (col 2) are editable; 'id' (col 0) is not
-const editableColumnMap = new Map<number, boolean>([
-  [0, false],
-  [1, true],
-  [2, true],
-])
+const editableColumnMap = NAME_AND_EMAIL_EDITABLE
 
 const baseEditState: RowEditState = {
   rowKey: { id: 1 },
@@ -196,11 +212,7 @@ function buildEditProps(overrides: Record<string, unknown> = {}) {
   return {
     editMode: 'users' as string | null,
     editableColumnMap: editableColumnMap,
-    editColumnBindings: new Map<number, string>([
-      [0, 'id'],
-      [1, 'name'],
-      [2, 'email'],
-    ]),
+    editColumnBindings: USERS_COLUMN_BINDINGS,
     editState: baseEditState as RowEditState | null,
     editingRowIndex: 0 as number | null,
     editTableColumns: editTableColumns,
@@ -319,7 +331,7 @@ describe('DataFormView — Edit Mode', () => {
           editForeignKeys: [
             {
               columnName: 'email',
-              referencedDatabase: 'testdb',
+              referencedDatabase: TEST_DATABASE,
               referencedTable: 'users',
               referencedColumn: 'id',
               constraintName: 'fk_users_email',
@@ -353,16 +365,8 @@ describe('DataFormView — Edit Mode', () => {
         columns={aliasColumns}
         rows={aliasRows}
         {...buildEditProps({
-          editableColumnMap: new Map([
-            [0, true],
-            [1, true],
-            [2, true],
-          ]),
-          editColumnBindings: new Map([
-            [0, 'id'],
-            [1, 'name'],
-            [2, 'email'],
-          ]),
+          editableColumnMap: ALL_COLUMNS_EDITABLE,
+          editColumnBindings: USERS_COLUMN_BINDINGS,
           editState: aliasEditState,
         })}
       />
@@ -378,7 +382,7 @@ describe('DataFormView — Edit Mode', () => {
       { name: 'user_id', dataType: 'INT' },
       { name: 'name', dataType: 'VARCHAR' },
     ]
-    const joinedRows = [[100, 1, 'Alice']]
+    const joinedRows = JOINED_ROWS
     const joinedEditState: RowEditState = {
       rowKey: { id: 1 },
       originalValues: { id: 1, name: 'Alice' },
@@ -394,15 +398,8 @@ describe('DataFormView — Edit Mode', () => {
         rows={joinedRows}
         totalRows={1}
         {...buildEditProps({
-          editableColumnMap: new Map([
-            [0, false],
-            [1, true],
-            [2, true],
-          ]),
-          editColumnBindings: new Map([
-            [1, 'id'],
-            [2, 'name'],
-          ]),
+          editableColumnMap: NAME_AND_EMAIL_EDITABLE,
+          editColumnBindings: JOINED_COLUMN_BINDINGS,
           editState: joinedEditState,
         })}
       />
@@ -427,37 +424,46 @@ describe('DataFormView — Edit Mode', () => {
   it('fetches a row outside the loaded pages when navigating to it', async () => {
     ipc.overridePayload('fetch_result_window', (args) => ({
       offset: args?.offset,
-      rows: [[3500, 'Far', 'far@example.com']],
-      baseIndices: [3499],
-      viewRowCount: 4000,
-      viewVersion: 1,
+      ...FAR_ROW_WINDOW,
     }))
-    renderForm(<ResultFormView {...defaultProps} totalRows={4000} selectedRowIndex={3499} />)
+    renderForm(
+      <ResultFormView
+        {...defaultProps}
+        totalRows={FAR_VIEW_ROW_COUNT}
+        selectedRowIndex={FAR_ROW_INDEX}
+      />
+    )
     expect(await screen.findByTestId('form-record-label')).toHaveTextContent(
       /^Record 3,?500 of 4,?000$/
     )
     await waitFor(() => expect(screen.getByTestId('form-input-name')).toHaveTextContent('Far'))
-    expect(ipc.payloads('fetch_result_window')[0]).toMatchObject({ offset: 3499, limit: 1 })
+    expect(ipc.payloads('fetch_result_window')[0]).toMatchObject({
+      offset: FAR_ROW_INDEX,
+      limit: 1,
+    })
   })
 
   it('shows a saved edit of a fetched row outside the loaded pages', async () => {
     ipc.overridePayload('fetch_result_window', (args) => ({
       offset: args?.offset,
-      rows: [[3500, 'Far', 'far@example.com']],
-      baseIndices: [3499],
-      viewRowCount: 4000,
-      viewVersion: 1,
+      ...FAR_ROW_WINDOW,
     }))
-    renderForm(<ResultFormView {...defaultProps} totalRows={4000} selectedRowIndex={3499} />)
+    renderForm(
+      <ResultFormView
+        {...defaultProps}
+        totalRows={FAR_VIEW_ROW_COUNT}
+        selectedRowIndex={FAR_ROW_INDEX}
+      />
+    )
     await waitFor(() => expect(screen.getByTestId('form-input-name')).toHaveTextContent('Far'))
 
     // The store saved the row: base index 3499, column 1 changed.
     act(() => {
       applySavedRowValues({
-        tabId: 'tab-1',
+        tabId: TEST_TAB_ID,
         resultIndex: 0,
         queryId: 'q-grid',
-        baseIndex: 3499,
+        baseIndex: FAR_ROW_INDEX,
         updates: { 1: 'Farther' },
       })
     })
@@ -465,15 +471,25 @@ describe('DataFormView — Edit Mode', () => {
     // A save of another row leaves the shown row alone.
     act(() => {
       applySavedRowValues({
-        tabId: 'tab-1',
+        tabId: TEST_TAB_ID,
         resultIndex: 0,
         queryId: 'q-grid',
-        baseIndex: 12,
+        baseIndex: OTHER_SAVED_BASE_INDEX,
         updates: { 1: 'Other' },
       })
     })
     expect(screen.getByTestId('form-input-name')).toHaveTextContent('Farther')
-    expect(ipc.payloads('fetch_result_window')).toHaveLength(1)
+    expect(ipc.payloads('fetch_result_window')).toEqual([
+      {
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
+        resultIndex: 0,
+        queryId: 'q-grid',
+        viewVersion: 1,
+        offset: FAR_ROW_INDEX,
+        limit: 1,
+      },
+    ])
   })
 
   it('routes results_expired while fetching the row to the expired block', async () => {
@@ -481,10 +497,17 @@ describe('DataFormView — Edit Mode', () => {
       throw new Error('results_expired: gone')
     })
     renderForm(
-      <ResultFormView {...defaultProps} rows={[]} totalRows={4000} selectedRowIndex={3000} />
+      <ResultFormView
+        {...defaultProps}
+        rows={[]}
+        totalRows={FAR_VIEW_ROW_COUNT}
+        selectedRowIndex={UNFETCHABLE_ROW_INDEX}
+      />
     )
     await waitFor(() =>
-      expect(useQueryStore.getState().tabs['tab-1'].results[0].view.residency.isExpired).toBe(true)
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID].results[0].view.residency.isExpired).toBe(
+        true
+      )
     )
   })
 
@@ -493,9 +516,18 @@ describe('DataFormView — Edit Mode', () => {
       throw new Error('offline')
     })
     renderForm(
-      <ResultFormView {...defaultProps} rows={[]} totalRows={4000} selectedRowIndex={3000} />
+      <ResultFormView
+        {...defaultProps}
+        rows={[]}
+        totalRows={FAR_VIEW_ROW_COUNT}
+        selectedRowIndex={UNFETCHABLE_ROW_INDEX}
+      />
     )
-    await waitFor(() => expect(ipc.payloads('log_frontend').length).toBeGreaterThan(0))
+    await waitFor(() =>
+      expect(ipc.payloads('log_frontend')).toEqual([
+        { level: 'warn', message: '[data-form-view] could not load row 3001: offline' },
+      ])
+    )
   })
 
   it('shows the clone draft as a virtual row after the last view row', () => {
@@ -503,7 +535,7 @@ describe('DataFormView — Edit Mode', () => {
       <ResultFormView
         {...defaultProps}
         draftRow={[null, 'Clone', 'clone@example.com']}
-        selectedRowIndex={5}
+        selectedRowIndex={CLONE_DRAFT_ROW_INDEX}
       />
     )
     expect(screen.getByTestId('form-record-label')).toHaveTextContent(/^Record 6 of 6$/)
@@ -585,18 +617,33 @@ describe('DataFormView — Edit Mode', () => {
       modifiedColumns: new Set(['name']),
     }
     renderForm(
-      <ResultFormView {...defaultProps} selectedRowIndex={2} {...buildEditProps({ editState })} />
+      <ResultFormView
+        {...defaultProps}
+        selectedRowIndex={THIRD_ROW_INDEX}
+        {...buildEditProps({ editState })}
+      />
     )
     fireEvent.click(screen.getByTestId('btn-form-next'))
-    await waitFor(() => expect(dataViewResult().selection.rowIndex).toBe(3))
-    expect(ipc.calls('update_table_row')).toHaveLength(1)
+    await waitFor(() => expect(dataViewResult().selection.rowIndex).toBe(FOURTH_ROW_INDEX))
+    expect(ipc.payloads('update_table_row')).toEqual([
+      {
+        connectionId: TEST_CONNECTION_ID,
+        database: 'db',
+        table: 'users',
+        primaryKeyColumns: ['id'],
+        originalPrimaryKeyValues: { id: 1 },
+        updatedValues: { name: 'Modified' },
+      },
+    ])
   })
 
   it('discards unmodified edit state and navigates directly in edit mode', () => {
-    renderForm(<ResultFormView {...defaultProps} selectedRowIndex={2} {...buildEditProps()} />)
+    renderForm(
+      <ResultFormView {...defaultProps} selectedRowIndex={THIRD_ROW_INDEX} {...buildEditProps()} />
+    )
     fireEvent.click(screen.getByTestId('btn-form-next'))
     expect(dataViewResult().edit.state).toBeNull()
-    expect(dataViewResult().selection.rowIndex).toBe(3)
+    expect(dataViewResult().selection.rowIndex).toBe(FOURTH_ROW_INDEX)
   })
 
   it('stays on record when auto-save fails during navigation', async () => {
@@ -609,11 +656,15 @@ describe('DataFormView — Edit Mode', () => {
       modifiedColumns: new Set(['name']),
     }
     renderForm(
-      <ResultFormView {...defaultProps} selectedRowIndex={2} {...buildEditProps({ editState })} />
+      <ResultFormView
+        {...defaultProps}
+        selectedRowIndex={THIRD_ROW_INDEX}
+        {...buildEditProps({ editState })}
+      />
     )
     fireEvent.click(screen.getByTestId('btn-form-next'))
     await waitFor(() => expect(dataViewResult().edit.saveError).toBe('save failed'))
-    expect(dataViewResult().selection.rowIndex).toBe(2)
+    expect(dataViewResult().selection.rowIndex).toBe(THIRD_ROW_INDEX)
   })
 
   it('uses edit state values when actively editing the current row', () => {
@@ -632,7 +683,7 @@ describe('DataFormView — Edit Mode', () => {
   it('keeps the fallback row uncommitted to store selection while selectedRowIndex is null', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': buildTabState({
+        [TEST_TAB_ID]: buildTabState({
           view: { selection: { rowIndex: null } },
         }),
       },
@@ -648,7 +699,7 @@ describe('DataFormView — Edit Mode', () => {
 
     fireEvent.focus(screen.getByTestId('form-input-name'))
 
-    const result = useQueryStore.getState().tabs['tab-1']?.results[0]
+    const result = useQueryStore.getState().tabs[TEST_TAB_ID]?.results[0]
     expect(result?.view.selection.rowIndex).toBeNull()
     expect(screen.getByTestId('form-record-label')).toHaveTextContent(/^Record 1 of 5$/)
   })
@@ -656,7 +707,7 @@ describe('DataFormView — Edit Mode', () => {
   it('enum select onChange fires onUpdateCell with selected value', async () => {
     const user = userEvent.setup()
     const enumTableColumns: TableDataColumnMeta[] = [
-      ...editTableColumns.slice(0, 2),
+      ...editTableColumns.slice(0, EMAIL_COLUMN_INDEX),
       makeTableColumnMeta({
         name: 'email',
         dataType: 'ENUM',
@@ -671,13 +722,13 @@ describe('DataFormView — Edit Mode', () => {
     )
     await user.click(screen.getByTestId('form-input-email'))
     await user.click(screen.getByRole('option', { name: 'bob@example.com' }))
-    expect(editedCell(2)).toEqual('bob@example.com')
+    expect(editedCell(EMAIL_COLUMN_INDEX)).toEqual('bob@example.com')
   })
 
   it('enum select onChange sends null when NULL sentinel is selected', async () => {
     const user = userEvent.setup()
     const enumTableColumns: TableDataColumnMeta[] = [
-      ...editTableColumns.slice(0, 2),
+      ...editTableColumns.slice(0, EMAIL_COLUMN_INDEX),
       makeTableColumnMeta({
         name: 'email',
         dataType: 'ENUM',
@@ -692,12 +743,12 @@ describe('DataFormView — Edit Mode', () => {
     )
     await user.click(screen.getByTestId('form-input-email'))
     await user.click(screen.getByRole('option', { name: 'NULL' }))
-    expect(editedCell(2)).toEqual(null)
+    expect(editedCell(EMAIL_COLUMN_INDEX)).toEqual(null)
   })
 
   it('NULL toggle on enum column restores enum fallback value', () => {
     const enumTableColumns: TableDataColumnMeta[] = [
-      ...editTableColumns.slice(0, 2),
+      ...editTableColumns.slice(0, EMAIL_COLUMN_INDEX),
       makeTableColumnMeta({
         name: 'email',
         dataType: 'ENUM',
@@ -721,7 +772,7 @@ describe('DataFormView — Edit Mode', () => {
     // Toggle NULL off for email
     fireEvent.click(screen.getByTestId('btn-null-email'))
     // Should restore with first enum value
-    expect(editedCell(2)).toEqual('alice@example.com')
+    expect(editedCell(EMAIL_COLUMN_INDEX)).toEqual('alice@example.com')
   })
 
   it('handles object values in editable input', () => {
@@ -747,7 +798,7 @@ describe('DataFormView — Edit Mode', () => {
 
   it('handles numeric values in editable input', () => {
     // Row has number value in name column
-    const numRows: unknown[][] = [[1, 42, 'alice@example.com']]
+    const numRows = NUMERIC_NAME_ROWS
     renderForm(
       <ResultFormView
         {...defaultProps}
@@ -756,8 +807,8 @@ describe('DataFormView — Edit Mode', () => {
         {...buildEditProps({
           editState: {
             ...baseEditState,
-            originalValues: { name: 42, email: 'alice@example.com' },
-            currentValues: { name: 42, email: 'alice@example.com' },
+            originalValues: { name: NUMERIC_NAME, email: 'alice@example.com' },
+            currentValues: { name: NUMERIC_NAME, email: 'alice@example.com' },
           },
         })}
       />
@@ -793,12 +844,7 @@ const temporalTableColumns: TableDataColumnMeta[] = [
   makeTableColumnMeta({ name: 'login_time', dataType: 'TIME' }),
 ]
 
-const temporalEditableMap = new Map<number, boolean>([
-  [0, false],
-  [1, true],
-  [2, true],
-  [3, true],
-])
+const temporalEditableMap = TEMPORAL_EDITABLE_COLUMNS
 
 const temporalEditState: RowEditState = {
   rowKey: { id: 1 },
@@ -821,19 +867,14 @@ const temporalDefaultProps = {
   rows: temporalRows,
   selectedRowIndex: 0 as number | null,
   totalRows: 1,
-  tabId: 'tab-1',
+  tabId: TEST_TAB_ID,
 }
 
 function buildTemporalEditProps(overrides: Record<string, unknown> = {}) {
   return {
     editMode: 'testdb.events' as string | null,
     editableColumnMap: temporalEditableMap,
-    editColumnBindings: new Map<number, string>([
-      [0, 'id'],
-      [1, 'created_at'],
-      [2, 'birth_date'],
-      [3, 'login_time'],
-    ]),
+    editColumnBindings: TEMPORAL_COLUMN_BINDINGS,
     editState: temporalEditState as RowEditState | null,
     editingRowIndex: 0 as number | null,
     editTableColumns: temporalTableColumns,
@@ -845,7 +886,7 @@ describe('DataFormView — Temporal Fields', () => {
   beforeEach(() => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': buildTabState({
+        [TEST_TAB_ID]: buildTabState({
           view: { slot: { columns: temporalColumns, totalRows: 1 } },
           rows: temporalRows,
         }),
@@ -869,8 +910,9 @@ describe('DataFormView — Temporal Fields', () => {
   it('renders calendar button for DATETIME columns', () => {
     renderForm(<ResultFormView {...temporalDefaultProps} {...buildTemporalEditProps()} />)
     expect(screen.getByTestId('calendar-btn-created_at')).toBeInTheDocument()
-    // DATETIME and DATE both get "Open date picker" — verify at least one exists
-    expect(screen.getAllByLabelText('Open date picker')).toHaveLength(2)
+    expect(
+      screen.getAllByLabelText('Open date picker').map((button) => button.dataset.testid)
+    ).toEqual(['calendar-btn-created_at', 'calendar-btn-birth_date'])
   })
 
   it('renders clock button for TIME columns', () => {
@@ -966,12 +1008,9 @@ describe('DataFormView paging on the table route', () => {
       makeTableColumnMeta({ name: 'id', dataType: 'INT', isPrimaryKey: true }),
       makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
     ],
-    rows: [
-      [1, 'Alice'],
-      [2, 'Bob'],
-    ],
+    rows: PAGED_ROWS,
     primaryKey: { keyColumns: ['id'], hasAutoIncrement: false, isUniqueKeyFallback: false },
-    pageSize: 2,
+    pageSize: PAGED_PAGE_SIZE,
   }
 
   function PagedTableForm() {
@@ -1004,7 +1043,7 @@ describe('DataFormView paging on the table route', () => {
 
     await user.click(await screen.findByTestId('btn-form-next'))
 
-    await waitFor(() => expect(pagedView().page.currentPage).toBe(2))
+    await waitFor(() => expect(pagedView().page.currentPage).toBe(SECOND_PAGE))
     expect(pagedView().view.selection.rowIndex).toBe(0)
 
     await user.click(screen.getByTestId('btn-form-previous'))

@@ -1,4 +1,5 @@
 use crate::common;
+use crate::common::mock_session::{MOCK_HOST, REGISTERED_SERVER_VERSION, UNREACHABLE_MYSQL_PORT};
 use sqllumen_lib::mysql::pool::SslSettings;
 
 use sqllumen_lib::credentials;
@@ -9,8 +10,11 @@ use sqllumen_lib::mysql::registry::{
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 10;
+const DEFAULT_KEEPALIVE_INTERVAL_SECS: u64 = 60;
+
 const LIVE_POOL_SETTINGS: PoolSettings = PoolSettings {
-    connect_timeout: Duration::from_secs(10),
+    connect_timeout: Duration::from_secs(DEFAULT_CONNECT_TIMEOUT_SECS),
     max_connections: 1,
 };
 
@@ -26,15 +30,15 @@ fn live_pool(url: &str) -> BackgroundPool {
 fn dummy_params() -> StoredConnectionParams {
     StoredConnectionParams {
         profile_id: "profile-dummy".to_string(),
-        host: "127.0.0.1".to_string(),
-        port: 13306,
+        host: MOCK_HOST.to_string(),
+        port: UNREACHABLE_MYSQL_PORT,
         username: "dummy".to_string(),
         has_password: true,
         keychain_ref: Some("dummy".to_string()),
         default_database: None,
         ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 60,
+        connect_timeout_secs: DEFAULT_CONNECT_TIMEOUT_SECS,
+        keepalive_interval_secs: DEFAULT_KEEPALIVE_INTERVAL_SECS,
         session_password: None,
     }
 }
@@ -43,25 +47,28 @@ fn dummy_params() -> StoredConnectionParams {
 fn test_stored_connection_params_clone() {
     let params = dummy_params();
     let cloned = params.clone();
-    assert_eq!(cloned.host, "127.0.0.1");
-    assert_eq!(cloned.port, 13306);
+    assert_eq!(cloned.host, MOCK_HOST);
+    assert_eq!(cloned.port, UNREACHABLE_MYSQL_PORT);
     assert_eq!(cloned.username, "dummy");
     assert!(cloned.has_password);
-    assert_eq!(cloned.connect_timeout_secs, 10);
-    assert_eq!(cloned.keepalive_interval_secs, 60);
+    assert_eq!(cloned.connect_timeout_secs, DEFAULT_CONNECT_TIMEOUT_SECS);
+    assert_eq!(
+        cloned.keepalive_interval_secs,
+        DEFAULT_KEEPALIVE_INTERVAL_SECS
+    );
 }
 
 #[test]
 fn test_stored_connection_params_to_connection_params() {
     let stored = dummy_params();
     let conn = stored.to_connection_params("s3cret".to_string());
-    assert_eq!(conn.host, "127.0.0.1");
-    assert_eq!(conn.port, 13306);
+    assert_eq!(conn.host, MOCK_HOST);
+    assert_eq!(conn.port, UNREACHABLE_MYSQL_PORT);
     assert_eq!(conn.username, "dummy");
     assert_eq!(conn.password, "s3cret");
     assert_eq!(conn.default_database, None);
     assert_eq!(conn.ssl, SslSettings::default());
-    assert_eq!(conn.connect_timeout_secs, 10);
+    assert_eq!(conn.connect_timeout_secs, DEFAULT_CONNECT_TIMEOUT_SECS);
 }
 
 fn dummy_entry(id: &str) -> RegistryEntry {
@@ -70,7 +77,7 @@ fn dummy_entry(id: &str) -> RegistryEntry {
         session_id: id.to_string(),
         profile_id: "profile-dummy".to_string(),
         status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
+        server_version: REGISTERED_SERVER_VERSION.to_string(),
         cancellation_token: CancellationToken::new(),
         connection_params: dummy_params(),
         read_only: false,
@@ -252,12 +259,15 @@ async fn test_registry_get_connection_params() {
     let params = registry.get_connection_params("test-params");
     assert!(params.is_some());
     let params = params.unwrap();
-    assert_eq!(params.host, "127.0.0.1");
-    assert_eq!(params.port, 13306);
+    assert_eq!(params.host, MOCK_HOST);
+    assert_eq!(params.port, UNREACHABLE_MYSQL_PORT);
     assert_eq!(params.username, "dummy");
     assert!(params.has_password);
-    assert_eq!(params.connect_timeout_secs, 10);
-    assert_eq!(params.keepalive_interval_secs, 60);
+    assert_eq!(params.connect_timeout_secs, DEFAULT_CONNECT_TIMEOUT_SECS);
+    assert_eq!(
+        params.keepalive_interval_secs,
+        DEFAULT_KEEPALIVE_INTERVAL_SECS
+    );
 }
 
 #[tokio::test]
@@ -301,15 +311,35 @@ async fn test_registry_lists_sessions_in_runtime_id_order() {
     registry.insert("session-b".to_string(), second);
     registry.insert("session-a".to_string(), first);
 
-    let sessions = registry.list_sessions();
-    assert_eq!(sessions.len(), 2);
-    assert_eq!(sessions[0].session_id, "session-a");
-    assert_eq!(sessions[0].profile_id, "profile-a");
-    assert_eq!(sessions[0].status, ConnectionStatus::Disconnected);
-    assert_eq!(sessions[1].session_id, "session-b");
-    assert_eq!(sessions[1].profile_id, "profile-b");
-    assert_eq!(sessions[1].status, ConnectionStatus::Reconnecting);
-    assert_eq!(sessions[1].session_database.as_deref(), Some("analytics"));
+    let sessions: Vec<_> = registry
+        .list_sessions()
+        .into_iter()
+        .map(|session| {
+            (
+                session.session_id,
+                session.profile_id,
+                session.status,
+                session.session_database,
+            )
+        })
+        .collect();
+    assert_eq!(
+        sessions,
+        vec![
+            (
+                "session-a".to_string(),
+                "profile-a".to_string(),
+                ConnectionStatus::Disconnected,
+                None,
+            ),
+            (
+                "session-b".to_string(),
+                "profile-b".to_string(),
+                ConnectionStatus::Reconnecting,
+                Some("analytics".to_string()),
+            ),
+        ]
+    );
 }
 
 // --- Credential Tests (in-memory test backend; no OS keychain) ---
@@ -412,11 +442,7 @@ fn test_create_pool_with_live_mysql() {
     let (host_port, db) = rest.split_once('/').unwrap_or((rest, ""));
     let (host, port_str) = host_port.split_once(':').unwrap_or((host_port, "3306"));
     let port: u16 = port_str.parse().expect("should parse port");
-    let database = if db.is_empty() {
-        None
-    } else {
-        Some(db.to_string())
-    };
+    let database = (!db.is_empty()).then(|| db.to_string());
 
     let rt = tokio::runtime::Runtime::new().expect("should create tokio runtime");
     rt.block_on(async {
@@ -429,7 +455,7 @@ fn test_create_pool_with_live_mysql() {
             password: pass.to_string(),
             default_database: database,
             ssl: SslSettings::default(),
-            connect_timeout_secs: 10,
+            connect_timeout_secs: DEFAULT_CONNECT_TIMEOUT_SECS,
         };
 
         let pool = create_pool(&params).await.expect("should create pool");

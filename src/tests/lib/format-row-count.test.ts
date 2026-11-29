@@ -26,8 +26,10 @@ describe('formatRowCountParts as one line (wireframe 3)', () => {
   })
 })
 
+const LARGE_ROW_COUNT = 1_234_567
+
 describe('formatCount / formatRowRange', () => {
   it('formats numbers with locale separators', () => {
-    expect(formatCount(1234567)).toBe('1,234,567')
+    expect(formatCount(LARGE_ROW_COUNT)).toBe('1,234,567')
   })
 })

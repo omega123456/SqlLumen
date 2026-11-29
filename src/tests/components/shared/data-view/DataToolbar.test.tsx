@@ -22,6 +22,20 @@ import {
   type TablePageFixture,
 } from '../../../helpers/table-data-test-utils'
 import {
+  COPY_CHECKED_INDICES,
+  COPY_ROWS,
+  DELETABLE_CHECKED_INDICES,
+  DELETABLE_ROWS,
+  EXPECTED_WINDOWED_COPY_FETCH_LIMITS,
+  PAGED_TABLE_ROWS,
+} from './DataToolbar.fixtures'
+
+const REMAINING_ROWS_AFTER_SINGLE_DELETE = 2
+const LONG_RUNNING_VIEW_ROW_COUNT = 5000
+const LONG_RUNNING_CHECKED_COUNT = 4200
+const EXCEED_DELETE_LIMIT_COUNT = 100000
+const WINDOWED_COPY_ROW_COUNT = 3000
+import {
   makeEditTable,
   makePrimaryKey,
   makeTableColumnMeta,
@@ -32,8 +46,9 @@ import { insertDraftRow, updateCellValue } from '../../../../stores/data-view/ed
 import { setSelectedRow } from '../../../../stores/data-view/view-actions'
 import { updateView } from '../../../../stores/data-view/route-registry'
 import { expectToast, ipc } from '../../../ipc-mock'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
 
-const TOOLBAR_TAB_ID = 'tab-1'
+const TOOLBAR_TAB_ID = TEST_TAB_ID
 
 const CLOSED_FILTER: DataViewFilter = {
   isFilterDialogOpen: false,
@@ -76,7 +91,7 @@ beforeEach(() => {
 
 describe('DataToolbar', () => {
   const tabId = TOOLBAR_TAB_ID
-  const connectionId = 'conn-1'
+  const connectionId = TEST_CONNECTION_ID
 
   it('renders with data-testid="result-toolbar"', () => {
     setupTabState(tabId, {
@@ -156,12 +171,8 @@ describe('DataToolbar', () => {
           },
         },
       },
-      rows: [
-        [1, 'Ada'],
-        [2, 'Grace'],
-        [3, 'Linus, Jr.'],
-      ],
-      checkedRowIndices: [2, 0],
+      rows: COPY_ROWS,
+      checkedRowIndices: COPY_CHECKED_INDICES,
     })
     renderToolbar()
 
@@ -404,7 +415,7 @@ describe('DataToolbar', () => {
                 { name: 'id', dataType: 'INT' },
                 { name: 'name', dataType: 'VARCHAR' },
               ],
-              connectionId: 'conn-1',
+              connectionId: TEST_CONNECTION_ID,
             },
             selection: { rowIndex: 0 },
             editTarget: {
@@ -455,8 +466,7 @@ describe('DataToolbar', () => {
     fireEvent.click(screen.getByTestId('btn-clone-row'))
 
     const result = flat(tabId)
-    // The clone draft is a virtual row after the last view row.
-    expect(result.rows).toHaveLength(1)
+    expect(result.rows).toEqual([[1, 'Alice']])
     expect(result.view.edit.draftRow).not.toBeNull()
     expect(result.view.selection.rowIndex).toBe(1)
     expect(result.view.edit.rowIndex).toBe(1)
@@ -526,7 +536,7 @@ describe('DataToolbar', () => {
     await user.click(screen.getByTestId('btn-save'))
 
     expectToast('error', 'Invalid date value')
-    expect(ipc.payloads('update_table_row')).toHaveLength(0)
+    expect(ipc.payloads('update_table_row')).toEqual([])
     expect(flat(tabId).view.selection.rowIndex).toBe(0)
     expect(flat(tabId).view.edit.state?.currentValues.created_at).toBe('not-a-date')
   })
@@ -561,13 +571,9 @@ describe('DataToolbar', () => {
                 ]),
               },
             },
-            rows: [
-              [1, 'a'],
-              [2, 'b'],
-              [3, 'c'],
-            ],
+            rows: DELETABLE_ROWS,
             lastExecutedSql: null,
-            checkedRowIndices: [0, 2],
+            checkedRowIndices: DELETABLE_CHECKED_INDICES,
           },
           overrides
         )
@@ -613,7 +619,9 @@ describe('DataToolbar', () => {
       expect(screen.getByText('Delete this row from users?')).toBeInTheDocument()
       fireEvent.click(screen.getByTestId('confirm-confirm-button'))
 
-      await waitFor(() => expect(flat(tabId).view.slot.totalRows).toBe(2))
+      await waitFor(() =>
+        expect(flat(tabId).view.slot.totalRows).toBe(REMAINING_ROWS_AFTER_SINGLE_DELETE)
+      )
       const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
       expect(calls.map((call) => call.primaryKeyValues)).toEqual([{ id: 2 }])
     })
@@ -631,9 +639,8 @@ describe('DataToolbar', () => {
       setupDeletableTab()
       renderToolbar()
 
-      // First click only opens the confirmation dialog — no delete yet.
       fireEvent.click(screen.getByTestId('btn-delete-row'))
-      expect(ipc.payloads('delete_table_row')).toHaveLength(0)
+      expect(ipc.payloads('delete_table_row')).toEqual([])
       expect(screen.getByRole('heading', { name: 'Delete rows' })).toBeInTheDocument()
       expect(screen.getByText('Delete 2 rows from users?')).toBeInTheDocument()
       expect(screen.getByText('This action cannot be undone.')).toBeInTheDocument()
@@ -644,8 +651,10 @@ describe('DataToolbar', () => {
       await waitFor(() => expect(flat(tabId).view.slot.totalRows).toBe(1))
       const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
       expect(calls.map((call) => call.primaryKeyValues)).toEqual([{ id: 1 }, { id: 3 }])
-      expect(ipc.payloads('remove_result_rows')[0]).toMatchObject({ baseIndices: [0, 2] })
-      expect(ipc.payloads('execute_query')).toHaveLength(0)
+      expect(ipc.payloads('remove_result_rows')[0]).toMatchObject({
+        baseIndices: DELETABLE_CHECKED_INDICES,
+      })
+      expect(ipc.payloads('execute_query')).toEqual([])
       expect(flat(tabId).view.checked.ranges).toEqual([])
     })
 
@@ -660,7 +669,10 @@ describe('DataToolbar', () => {
 
     it('adds the long-running warning between 1,001 and 10,000 rows (wireframe 7)', () => {
       setupDeletableTab({
-        view: { slot: { viewRowCount: 5000 }, checked: { ranges: [[0, 4200]] } },
+        view: {
+          slot: { viewRowCount: LONG_RUNNING_VIEW_ROW_COUNT },
+          checked: { ranges: [[0, LONG_RUNNING_CHECKED_COUNT]] },
+        },
       })
       renderToolbar()
       expect(screen.getByTestId('btn-delete-row')).toHaveAccessibleName('Delete 4,200 rows')
@@ -679,11 +691,13 @@ describe('DataToolbar', () => {
     it('blocks more than 10,000 rows with a single OK and deletes nothing (wireframe 7)', async () => {
       ipc.override('delete_table_row', () => undefined)
       setupDeletableTab({
-        view: { slot: { viewRowCount: 100000 }, checked: { ranges: [[0, 100000]] } },
+        view: {
+          slot: { viewRowCount: EXCEED_DELETE_LIMIT_COUNT },
+          checked: { ranges: [[0, EXCEED_DELETE_LIMIT_COUNT]] },
+        },
       })
       renderToolbar()
       const deleteButton = screen.getByTestId('btn-delete-row')
-      // Stays enabled so keyboard users can reach the explanation.
       expect(deleteButton).toBeEnabled()
       fireEvent.click(deleteButton)
 
@@ -702,8 +716,8 @@ describe('DataToolbar', () => {
 
       fireEvent.click(ok)
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(ipc.payloads('delete_table_row')).toHaveLength(0)
-      expect(ipc.payloads('fetch_result_window')).toHaveLength(0)
+      expect(ipc.payloads('delete_table_row')).toEqual([])
+      expect(ipc.payloads('fetch_result_window')).toEqual([])
     })
 
     it('does not delete when the confirmation is cancelled', async () => {
@@ -714,9 +728,9 @@ describe('DataToolbar', () => {
       fireEvent.click(screen.getByTestId('btn-delete-row'))
       fireEvent.click(screen.getByTestId('confirm-cancel-button'))
 
-      expect(ipc.payloads('delete_table_row')).toHaveLength(0)
-      expect(flat(tabId).rows).toHaveLength(3)
-      expect(ipc.payloads('remove_result_rows')).toHaveLength(0)
+      expect(ipc.payloads('delete_table_row')).toEqual([])
+      expect(flat(tabId).rows).toEqual(DELETABLE_ROWS)
+      expect(ipc.payloads('remove_result_rows')).toEqual([])
     })
   })
 
@@ -748,8 +762,12 @@ describe('DataToolbar', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: ID_INT_COLUMNS, viewRowCount: 3000, totalRows: 3000 },
-          checked: { ranges: [[0, 3000]] },
+          slot: {
+            columns: ID_INT_COLUMNS,
+            viewRowCount: WINDOWED_COPY_ROW_COUNT,
+            totalRows: WINDOWED_COPY_ROW_COUNT,
+          },
+          checked: { ranges: [[0, WINDOWED_COPY_ROW_COUNT]] },
         },
         rows: [[0]],
       })
@@ -761,7 +779,7 @@ describe('DataToolbar', () => {
           offset: offset,
           rows: windowRows,
           baseIndices: windowRows.map((row) => row[0]),
-          viewRowCount: 3000,
+          viewRowCount: WINDOWED_COPY_ROW_COUNT,
           viewVersion: 1,
         }
       })
@@ -769,11 +787,14 @@ describe('DataToolbar', () => {
       await user.click(screen.getByTestId('btn-copy-selected-rows'))
       await waitFor(() => expect(writeText).toHaveBeenCalled())
       const csv = writeText.mock.lastCall?.[0] as string
-      expect(csv.split('\r\n').filter(Boolean)).toHaveLength(3001)
+      expect(csv.split('\r\n').filter(Boolean)).toEqual([
+        'id',
+        ...Array.from({ length: WINDOWED_COPY_ROW_COUNT }, (_, rowIndex) => String(rowIndex)),
+      ])
       const limits = ipc
         .payloads<{ limit: number }>('fetch_result_window')
         .map((payload) => payload.limit)
-      expect(Math.max(...limits)).toBeLessThanOrEqual(2000)
+      expect(limits).toEqual(EXPECTED_WINDOWED_COPY_FETCH_LIMITS)
       writeText.mockRestore()
     })
 
@@ -782,8 +803,12 @@ describe('DataToolbar', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: ID_INT_COLUMNS, viewRowCount: 3000, totalRows: 3000 },
-          checked: { ranges: [[0, 3000]] },
+          slot: {
+            columns: ID_INT_COLUMNS,
+            viewRowCount: WINDOWED_COPY_ROW_COUNT,
+            totalRows: WINDOWED_COPY_ROW_COUNT,
+          },
+          checked: { ranges: [[0, WINDOWED_COPY_ROW_COUNT]] },
         },
         rows: [],
       })
@@ -800,8 +825,12 @@ describe('DataToolbar', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: ID_INT_COLUMNS, viewRowCount: 3000, totalRows: 3000 },
-          checked: { ranges: [[0, 3000]] },
+          slot: {
+            columns: ID_INT_COLUMNS,
+            viewRowCount: WINDOWED_COPY_ROW_COUNT,
+            totalRows: WINDOWED_COPY_ROW_COUNT,
+          },
+          checked: { ranges: [[0, WINDOWED_COPY_ROW_COUNT]] },
         },
         rows: [],
       })
@@ -837,10 +866,7 @@ describe('DataToolbar paging on the table route', () => {
       makeTableColumnMeta({ name: 'id', dataType: 'INT', isPrimaryKey: true }),
       makeTableColumnMeta({ name: 'name', dataType: 'VARCHAR' }),
     ],
-    rows: [
-      [1, 'Alice'],
-      [2, 'Bob'],
-    ],
+    rows: PAGED_TABLE_ROWS,
     primaryKey: { keyColumns: ['id'], hasAutoIncrement: false, isUniqueKeyFallback: false },
     pageSize: FULL_PAGE_SIZE,
   }
@@ -918,14 +944,14 @@ describe('DataToolbar paging on the table route', () => {
     await user.click(screen.getByRole('option', { name: '500' }))
     await waitFor(() => expect(lastRequestedPage()).toMatchObject({ page: 1, pageSize: 500 }))
 
-    const requestCountBeforeEdit = ipc.payloads('fetch_table_page').length
+    const requestsBeforeEdit = [...ipc.payloads('fetch_table_page')]
     act(() => {
       insertDraftRow(PAGED_REF)
       updateCellValue(PAGED_REF, 1, 'Draft')
     })
     await user.click(screen.getByTestId('pagination-next'))
 
-    expect(ipc.payloads('fetch_table_page')).toHaveLength(requestCountBeforeEdit)
+    expect(ipc.payloads('fetch_table_page')).toEqual(requestsBeforeEdit)
     expect(
       useTableDataStore.getState().tabs[PAGED_TAB_ID]?.view.prompts.pendingNavigation
     ).not.toBeNull()

@@ -8,6 +8,7 @@ import {
   subscribeToTabActivated,
   subscribeToTabDeactivated,
 } from '../../lib/workspace-tab-activity-events'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../helpers/test-constants'
 
 describe('workspace-tab-activity-events', () => {
   it('dispatches deactivated and activated events with tab detail', () => {
@@ -17,19 +18,15 @@ describe('workspace-tab-activity-events', () => {
     document.addEventListener(WORKSPACE_TAB_ACTIVATED_EVENT, activatedListener)
     document.addEventListener(WORKSPACE_TAB_DEACTIVATED_EVENT, deactivatedListener)
 
-    dispatchWorkspaceTabActivated('tab-1', 'conn-1')
-    dispatchWorkspaceTabDeactivated('tab-1', 'conn-1')
+    dispatchWorkspaceTabActivated(TEST_TAB_ID, TEST_CONNECTION_ID)
+    dispatchWorkspaceTabDeactivated(TEST_TAB_ID, TEST_CONNECTION_ID)
 
-    expect(activatedListener).toHaveBeenCalledTimes(1)
-    expect(deactivatedListener).toHaveBeenCalledTimes(1)
-    expect((activatedListener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({
-      tabId: 'tab-1',
-      connectionId: 'conn-1',
-    })
-    expect((deactivatedListener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({
-      tabId: 'tab-1',
-      connectionId: 'conn-1',
-    })
+    expect(activatedListener.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([
+      { tabId: TEST_TAB_ID, connectionId: TEST_CONNECTION_ID },
+    ])
+    expect(deactivatedListener.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([
+      { tabId: TEST_TAB_ID, connectionId: TEST_CONNECTION_ID },
+    ])
 
     document.removeEventListener(WORKSPACE_TAB_ACTIVATED_EVENT, activatedListener)
     document.removeEventListener(WORKSPACE_TAB_DEACTIVATED_EVENT, deactivatedListener)
@@ -39,25 +36,25 @@ describe('workspace-tab-activity-events', () => {
     const onActivated = vi.fn()
     const onDeactivated = vi.fn()
 
-    const unsubscribeActivated = subscribeToTabActivated('tab-1', onActivated)
-    const unsubscribeDeactivated = subscribeToTabDeactivated('tab-1', onDeactivated)
+    const unsubscribeActivated = subscribeToTabActivated(TEST_TAB_ID, onActivated)
+    const unsubscribeDeactivated = subscribeToTabDeactivated(TEST_TAB_ID, onDeactivated)
 
-    dispatchWorkspaceTabActivated('tab-2', 'conn-1')
-    dispatchWorkspaceTabDeactivated('tab-2', 'conn-1')
+    dispatchWorkspaceTabActivated('tab-2', TEST_CONNECTION_ID)
+    dispatchWorkspaceTabDeactivated('tab-2', TEST_CONNECTION_ID)
     expect(onActivated).not.toHaveBeenCalled()
     expect(onDeactivated).not.toHaveBeenCalled()
 
-    dispatchWorkspaceTabActivated('tab-1', 'conn-2')
-    dispatchWorkspaceTabDeactivated('tab-1', 'conn-2')
-    expect(onActivated).toHaveBeenCalledTimes(1)
-    expect(onDeactivated).toHaveBeenCalledTimes(1)
+    dispatchWorkspaceTabActivated(TEST_TAB_ID, 'conn-2')
+    dispatchWorkspaceTabDeactivated(TEST_TAB_ID, 'conn-2')
+    expect(onActivated).toHaveBeenCalledExactlyOnceWith()
+    expect(onDeactivated).toHaveBeenCalledExactlyOnceWith()
 
     unsubscribeActivated()
     unsubscribeDeactivated()
 
-    dispatchWorkspaceTabActivated('tab-1', 'conn-3')
-    dispatchWorkspaceTabDeactivated('tab-1', 'conn-3')
-    expect(onActivated).toHaveBeenCalledTimes(1)
-    expect(onDeactivated).toHaveBeenCalledTimes(1)
+    dispatchWorkspaceTabActivated(TEST_TAB_ID, 'conn-3')
+    dispatchWorkspaceTabDeactivated(TEST_TAB_ID, 'conn-3')
+    expect(onActivated).toHaveBeenCalledExactlyOnceWith()
+    expect(onDeactivated).toHaveBeenCalledExactlyOnceWith()
   })
 })

@@ -1,8 +1,13 @@
+import { secondsToMilliseconds } from 'date-fns'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LogViewer } from '../../../components/settings/LogViewer'
 import { ipc } from '../../ipc-mock'
+
+const AUTO_REFRESH_INTERVAL_SECONDS = 5
+const AUTO_REFRESH_INTERVAL_MS = secondsToMilliseconds(AUTO_REFRESH_INTERVAL_SECONDS)
+const FIRST_PAGE_REQUEST = { page: 1, level: 'all' }
 
 function expectedTimestamp(value: string): string {
   return new Intl.DateTimeFormat('en-US', {
@@ -108,14 +113,14 @@ describe('LogViewer', () => {
     render(<LogViewer />)
 
     await screen.findByText('auto')
-    expect(ipc.payloads('list_logs')).toHaveLength(1)
+    expect(ipc.payloads('list_logs')).toEqual([FIRST_PAGE_REQUEST])
 
     await act(async () => {
-      vi.advanceTimersByTime(5000)
+      vi.advanceTimersByTime(AUTO_REFRESH_INTERVAL_MS)
     })
 
     await waitFor(() => {
-      expect(ipc.payloads('list_logs')).toHaveLength(2)
+      expect(ipc.payloads('list_logs')).toEqual([FIRST_PAGE_REQUEST, FIRST_PAGE_REQUEST])
     })
 
     await user.click(screen.getByLabelText('Auto-refresh'))
@@ -124,10 +129,10 @@ describe('LogViewer', () => {
     )
 
     await act(async () => {
-      vi.advanceTimersByTime(5000)
+      vi.advanceTimersByTime(AUTO_REFRESH_INTERVAL_MS)
     })
 
-    expect(ipc.payloads('list_logs')).toHaveLength(2)
+    expect(ipc.payloads('list_logs')).toEqual([FIRST_PAGE_REQUEST, FIRST_PAGE_REQUEST])
   })
 
   it('renders an inline error state and logs failures', async () => {
@@ -193,7 +198,7 @@ describe('LogViewer', () => {
     await screen.findByText('Primary log fixture entry')
     await user.click(screen.getByTestId('log-viewer-export'))
 
-    expect(ipc.payloads('export_logs')).toHaveLength(0)
+    expect(ipc.payloads('export_logs')).toEqual([])
     expect(screen.getByTestId('log-export-dialog')).toBeInTheDocument()
   })
 })

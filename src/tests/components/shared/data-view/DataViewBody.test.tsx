@@ -38,7 +38,10 @@ import { useTableDataViewSource } from '../../../../components/table-data/table-
 import { loadTablePage, setupTestConnection } from '../../../helpers/table-data-test-utils'
 import type { SingleResultState } from '../../../../stores/query-store'
 
-const BODY_TAB_ID = 'tab-1'
+const BODY_TAB_ID = TEST_TAB_ID
+const SECOND_ROW_ID = 2
+const TWO_ROW_RANGE_END = 2
+const SAMPLE_GRID_ROW_COUNT = 3
 
 const NO_SLOTS = { editTarget: null, bands: null, exportDialog: null }
 
@@ -64,7 +67,7 @@ function setupBodyTab(overrides: MakeTabStateOverrides = {}) {
           mergedTabStateOverrides(
             {
               status: 'success',
-              connectionId: 'conn-1',
+              connectionId: TEST_CONNECTION_ID,
               view: {
                 slot: {
                   columns: [
@@ -76,7 +79,7 @@ function setupBodyTab(overrides: MakeTabStateOverrides = {}) {
               },
               rows: [
                 [1, 'Alice'],
-                [2, 'Bob'],
+                [SECOND_ROW_ID, 'Bob'],
               ],
             },
             overrides
@@ -129,7 +132,9 @@ describe('DataViewBody', () => {
     renderBody()
     const gridBeforeSwitch = screen.getByTestId('grid-view')
     act(() =>
-      useQueryStore.getState().setCheckedRanges(activeQuerySurfaceRef(BODY_TAB_ID), [[0, 2]])
+      useQueryStore
+        .getState()
+        .setCheckedRanges(activeQuerySurfaceRef(BODY_TAB_ID), [[0, TWO_ROW_RANGE_END]])
     )
 
     act(() => useQueryStore.getState().setViewMode(activeQuerySurfaceRef(BODY_TAB_ID), 'form'))
@@ -140,11 +145,11 @@ describe('DataViewBody', () => {
     expect(screen.getByTestId('grid-view')).toBe(gridBeforeSwitch)
     expect(gridBeforeSwitch).toBeVisible()
     expect(screen.queryByTestId('form-view')).not.toBeInTheDocument()
-    expect(viewOfBodyTab().checked.ranges).toEqual([[0, 2]])
+    expect(viewOfBodyTab().checked.ranges).toEqual([[0, TWO_ROW_RANGE_END]])
   })
 
   it('paint- and layout-contains a mounted grid view so it does not invalidate Monaco siblings', () => {
-    const gridPanelUtilities = panelClassNameFor('grid', 3).split(' ')
+    const gridPanelUtilities = panelClassNameFor('grid', SAMPLE_GRID_ROW_COUNT).split(' ')
 
     expect(gridPanelUtilities).toEqual(
       expect.arrayContaining(['contain-layout', 'contain-paint', 'contain-style', 'isolate'])
@@ -246,7 +251,7 @@ describe('DataViewBody', () => {
       useQueryStore.getState().requestNavigationAction(querySurfaceRef(BODY_TAB_ID, 0), navigate)
     })
     await user.click(screen.getByTestId('btn-discard-changes'))
-    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(navigate).toHaveBeenCalledExactlyOnceWith()
     expect(viewOfBodyTab().edit.state).toBeNull()
   })
 })
@@ -285,7 +290,7 @@ describe('filter button and dialog', () => {
         resultStatus: 'success',
         ...withRows([
           [1, 'Alice'],
-          [2, 'Bob'],
+          [SECOND_ROW_ID, 'Bob'],
         ]),
       })
     )
@@ -325,7 +330,7 @@ describe('filter button and dialog', () => {
 
       // filterModel should be cleared immediately
       await waitFor(() => {
-        const result = useQueryStore.getState().tabs['tab-1'].results[0]
+        const result = useQueryStore.getState().tabs[TEST_TAB_ID].results[0]
         expect(result.view.spec.filters).toEqual([])
       })
 
@@ -431,7 +436,7 @@ describe('DataViewBody on the table route', () => {
         ],
         rows: [
           [1, 'Alice'],
-          [2, 'Bob'],
+          [SECOND_ROW_ID, 'Bob'],
         ],
         primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
       })

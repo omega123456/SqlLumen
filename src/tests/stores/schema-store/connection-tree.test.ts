@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  SCHEMA_CATEGORIES,
   buildChildIndex,
   createDefaultConnectionState,
   treeResetKeepingView,
@@ -85,7 +86,10 @@ describe('connection tree transitions', () => {
   it('adds the category nodes under a database', () => {
     const tree = { ...createDefaultConnectionState(), nodes: { [SHOP_ID]: node(SHOP_ID, {}) } }
     const expanded = treeWithDatabaseCategories(tree, SHOP_ID)
-    expect(expanded.childIdsByParentId[SHOP_ID]).toHaveLength(6)
+    const categoryIds = SCHEMA_CATEGORIES.map((category) =>
+      makeNodeId('category', 'shop', category.type)
+    )
+    expect(expanded.childIdsByParentId[SHOP_ID]).toEqual(categoryIds.sort())
     expect(expanded.nodes[SHOP_ID].isLoaded).toBe(true)
   })
 

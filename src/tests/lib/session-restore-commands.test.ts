@@ -6,6 +6,9 @@ import { ipc } from '../ipc-mock'
 import { silenceConsole } from '../helpers/console-test-utils'
 import type { SessionState } from '../../lib/session-restore-commands'
 import { saveSessionState, loadSessionState } from '../../lib/session-restore-commands'
+import { TEST_TAB_ID } from '../helpers/test-constants'
+
+const SESSION_STATE_SETTING_KEY = 'session.state'
 
 let getSettingReturn: string | null = null
 
@@ -23,7 +26,7 @@ describe('saveSessionState', () => {
         {
           profileId: 'profile-1',
           activeTabIndex: 0,
-          tabs: [{ type: 'query-editor', tabId: 'tab-1', sql: 'SELECT 1', label: 'Query 1' }],
+          tabs: [{ type: 'query-editor', tabId: TEST_TAB_ID, sql: 'SELECT 1', label: 'Query 1' }],
         },
       ],
     }
@@ -31,13 +34,8 @@ describe('saveSessionState', () => {
     await saveSessionState(state)
 
     const args = ipc.payloadOf<{ key: string; value: string }>('set_setting')!
-    expect(args.key).toBe('session.state')
-    expect(args.value).not.toBeNull()
-    const parsed = JSON.parse(args.value)
-    expect(parsed.version).toBe(1)
-    expect(parsed.connections).toHaveLength(1)
-    expect(parsed.connections[0].profileId).toBe('profile-1')
-    expect(parsed.connections[0].tabs[0].sql).toBe('SELECT 1')
+    expect(args.key).toBe(SESSION_STATE_SETTING_KEY)
+    expect(JSON.parse(args.value)).toEqual(state)
   })
 
   it('serializes empty connections array', async () => {
@@ -45,9 +43,8 @@ describe('saveSessionState', () => {
     await saveSessionState(state)
 
     const args = ipc.payloadOf<{ key: string; value: string }>('set_setting')!
-    expect(args.key).toBe('session.state')
-    const parsed = JSON.parse(args.value)
-    expect(parsed.connections).toHaveLength(0)
+    expect(args.key).toBe(SESSION_STATE_SETTING_KEY)
+    expect(JSON.parse(args.value)).toEqual(state)
   })
 })
 
@@ -88,14 +85,7 @@ describe('loadSessionState', () => {
     getSettingReturn = JSON.stringify(state)
 
     const result = await loadSessionState()
-    expect(result).not.toBeNull()
-    expect(result!.version).toBe(1)
-    expect(result!.connections).toHaveLength(1)
-    expect(result!.connections[0].tabs[0].type).toBe('table-data')
-    expect(result!.connections[0].tabs[0]).toMatchObject({
-      parentQueryTabId: 'q1',
-      objectType: 'view',
-    })
+    expect(result).toEqual(state)
   })
 
   it('returns null for invalid JSON', async () => {

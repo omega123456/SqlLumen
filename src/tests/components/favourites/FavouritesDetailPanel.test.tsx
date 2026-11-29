@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { FavouritesDetailPanel } from '../../../components/favourites/FavouritesDetailPanel'
 import type { FavoriteEntry } from '../../../types/schema'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 function makeFavourite(overrides: Partial<FavoriteEntry> = {}): FavoriteEntry {
   return {
@@ -10,7 +11,7 @@ function makeFavourite(overrides: Partial<FavoriteEntry> = {}): FavoriteEntry {
     sqlText: 'SELECT * FROM orders',
     description: 'Gets all orders',
     category: 'shopdb',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     createdAt: '2025-06-15T10:00:00Z',
     updatedAt: '2025-06-15T10:00:00Z',
     ...overrides,

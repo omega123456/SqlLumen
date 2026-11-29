@@ -19,10 +19,14 @@ const tableColumns = [
   makeTableColumnMeta({ name: 'owner_id', dataType: 'int' }),
 ]
 
+const OWNER_COLUMN_INDEX = 2
+const TOTAL_COLUMN_INDEX = 3
+const PERSISTED_COLUMN_WIDTH_PX = 180
+
 const bindings = new Map([
   [0, 'id'],
   [1, 'created_at'],
-  [2, 'owner_id'],
+  [OWNER_COLUMN_INDEX, 'owner_id'],
 ])
 
 function renderDescriptors(editMode: string | null, metadata: DataColumnMetadata | null = null) {
@@ -46,14 +50,14 @@ function renderDescriptors(editMode: string | null, metadata: DataColumnMetadata
         editableColumns: new Map([
           [0, false],
           [1, true],
-          [2, true],
-          [3, false],
+          [OWNER_COLUMN_INDEX, true],
+          [TOTAL_COLUMN_INDEX, false],
         ]),
         foreignKeys: [makeForeignKeyColumn({ columnName: 'owner_id' })],
         bindings: editMode ? bindings : new Map(),
       },
       metadata: metadata,
-      columnWidths: { col_1: 180 },
+      columnWidths: { col_1: PERSISTED_COLUMN_WIDTH_PX },
     })
   ).result.current.descriptors
 }
@@ -80,28 +84,28 @@ describe('useDataColumnDescriptors', () => {
     const descriptors = renderDescriptors('orders')
 
     expect(descriptors[1].dataType).toBe('DATETIME')
-    expect(descriptors[1].width).toBe(180)
+    expect(descriptors[1].width).toBe(PERSISTED_COLUMN_WIDTH_PX)
     expect(descriptors[0].width).toBeUndefined()
   })
 
   it('attaches foreign keys only to bound columns', () => {
     const descriptors = renderDescriptors('orders')
 
-    expect(descriptors[2].foreignKey?.referencedTable).toBe('users')
-    expect(descriptors[3].foreignKey).toBeUndefined()
+    expect(descriptors[OWNER_COLUMN_INDEX].foreignKey?.referencedTable).toBe('users')
+    expect(descriptors[TOTAL_COLUMN_INDEX].foreignKey).toBeUndefined()
   })
 
   it('resolves key and foreign-key metadata from the source when nothing is editable', () => {
     const withoutMetadata = renderDescriptors(null)
     expect(withoutMetadata[0].isPrimaryKey).toBe(false)
-    expect(withoutMetadata[2].foreignKey).toBeUndefined()
+    expect(withoutMetadata[OWNER_COLUMN_INDEX].foreignKey).toBeUndefined()
 
     const descriptors = renderDescriptors(null, {
       tableColumns: tableColumns,
       foreignKeys: [makeForeignKeyColumn({ columnName: 'owner_id' })],
     })
     expect(descriptors[0].isPrimaryKey).toBe(true)
-    expect(descriptors[2].foreignKey?.referencedTable).toBe('users')
+    expect(descriptors[OWNER_COLUMN_INDEX].foreignKey?.referencedTable).toBe('users')
     expect(descriptors.map((descriptor) => descriptor.editable)).toEqual([
       false,
       false,

@@ -16,6 +16,11 @@ fn sample_columns() -> Vec<String> {
     vec!["id".to_string(), "name".to_string(), "email".to_string()]
 }
 
+fn expected_sample_json() -> serde_json::Value {
+    serde_json::from_str(include_str!("../fixtures/export/sample_rows.json"))
+        .expect("sample rows fixture is valid JSON")
+}
+
 fn sample_rows() -> Vec<Vec<serde_json::Value>> {
     vec![
         vec![
@@ -181,14 +186,7 @@ fn test_json_format() {
     let output = String::from_utf8(buf).unwrap();
 
     let parsed: serde_json::Value = serde_json::from_str(&output).expect("valid JSON");
-    let arr = parsed.as_array().expect("should be an array");
-    assert_eq!(arr.len(), 2);
-
-    assert_eq!(arr[0]["id"], serde_json::json!(1));
-    assert_eq!(arr[0]["name"], serde_json::json!("Alice"));
-    assert_eq!(arr[0]["email"], serde_json::json!("alice@example.com"));
-    assert_eq!(arr[1]["id"], serde_json::json!(2));
-    assert_eq!(arr[1]["name"], serde_json::json!("Bob"));
+    assert_eq!(parsed, expected_sample_json());
 }
 
 #[test]
@@ -837,8 +835,7 @@ fn test_export_with_data_json() {
 
     let content = std::fs::read_to_string(&path).expect("read file");
     let parsed: serde_json::Value = serde_json::from_str(&content).expect("valid json");
-    let arr = parsed.as_array().expect("should be array");
-    assert_eq!(arr.len(), 2);
+    assert_eq!(parsed, expected_sample_json());
 
     let _ = std::fs::remove_file(&path);
 }

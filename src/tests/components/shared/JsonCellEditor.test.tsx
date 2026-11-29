@@ -148,7 +148,10 @@ describe('JsonCellEditor', () => {
     renderEditor()
 
     expect(screen.getByTestId('json-monaco')).toHaveValue('{\n  "alpha": 1\n}')
-    expect(mockDefineTheme).toHaveBeenCalledTimes(2)
+    expect(mockDefineTheme.mock.calls.map(([themeName]) => themeName)).toEqual([
+      'precision-studio-dark',
+      'precision-studio-light',
+    ])
     expect(mockSetTheme).toHaveBeenCalledWith('precision-studio-light')
     expect(mockFocus).toHaveBeenCalled()
   })
@@ -167,7 +170,7 @@ describe('JsonCellEditor', () => {
       )
     })
     expect(props.updateCellValue).toHaveBeenCalledWith(
-      'tab-1',
+      TEST_TAB_ID,
       'payload',
       '{"alpha":1,"beta":{"ok":true}}'
     )
@@ -185,7 +188,7 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(props.onRowChange).toHaveBeenCalledWith({ payload: '{"alpha":1}' }, false)
     })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', '{"alpha":1}')
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', '{"alpha":1}')
     expect(props.onClose).toHaveBeenCalledWith(false, false)
   })
 
@@ -199,8 +202,8 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(props.onRowChange).toHaveBeenCalledWith({ payload: '{\n  "alpha": 2\n}' })
     })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', '{\n  "alpha": 2\n}')
-    expect(props.syncCellValue).toHaveBeenCalledWith('tab-1', {
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', '{\n  "alpha": 2\n}')
+    expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
       rowData: { payload: '{"alpha":1}' },
       column: 'payload',
       value: '{\n  "alpha": 2\n}',
@@ -226,7 +229,7 @@ describe('JsonCellEditor', () => {
           }}
           onClose={onClose}
           isNullable
-          tabId="tab-1"
+          tabId={TEST_TAB_ID}
           updateCellValue={updateCellValue}
           syncCellValue={syncCellValue}
         />
@@ -248,7 +251,7 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(onRowChange).toHaveBeenLastCalledWith({ payload: '{\n  "alpha": 2\n}' }, true)
     })
-    expect(updateCellValue).toHaveBeenLastCalledWith('tab-1', 'payload', '{\n  "alpha": 2\n}')
+    expect(updateCellValue).toHaveBeenLastCalledWith(TEST_TAB_ID, 'payload', '{\n  "alpha": 2\n}')
     expect(onClose).toHaveBeenCalledWith(true, false)
   })
 
@@ -261,7 +264,7 @@ describe('JsonCellEditor', () => {
     fireEvent.keyDown(screen.getByTestId('json-monaco'), { key: 'Enter' })
 
     expect(props.onRowChange).toHaveBeenCalledWith({ payload: '{\n  "alpha": 2\n}' })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', '{\n  "alpha": 2\n}')
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', '{\n  "alpha": 2\n}')
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
@@ -276,7 +279,7 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(props.onRowChange).toHaveBeenCalledWith({ payload: '{\n  "alpha": 2\n}' }, true)
     })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', '{\n  "alpha": 2\n}')
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', '{\n  "alpha": 2\n}')
     expect(props.onClose).toHaveBeenCalledWith(true, true)
   })
 
@@ -289,7 +292,7 @@ describe('JsonCellEditor', () => {
     fireEvent.keyDown(screen.getByTestId('json-monaco'), { key: 'Tab' })
 
     expect(props.onRowChange).toHaveBeenCalledWith({ payload: '{\n  "alpha": 2\n}' })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', '{\n  "alpha": 2\n}')
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', '{\n  "alpha": 2\n}')
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
@@ -301,7 +304,7 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(props.onRowChange).toHaveBeenCalledWith({ payload: null })
     })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', null)
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', null)
     expect(screen.getByTestId('json-cell-editor-surface')).toHaveTextContent('NULL')
 
     fireEvent.click(screen.getByRole('button', { name: 'NULL' }))
@@ -309,7 +312,11 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(props.onRowChange).toHaveBeenLastCalledWith({ payload: '{\n  "alpha": 1\n}' })
     })
-    expect(props.updateCellValue).toHaveBeenLastCalledWith('tab-1', 'payload', '{\n  "alpha": 1\n}')
+    expect(props.updateCellValue).toHaveBeenLastCalledWith(
+      TEST_TAB_ID,
+      'payload',
+      '{\n  "alpha": 1\n}'
+    )
   })
 
   it('does not close from Monaco blur before a NULL marker click can toggle the value', async () => {
@@ -323,7 +330,7 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(props.onRowChange).toHaveBeenCalledWith({ payload: null })
     })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', null)
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', null)
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
@@ -383,7 +390,7 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(props.onRowChange).toHaveBeenCalledWith({ payload: null })
     })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', null)
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', null)
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
@@ -398,7 +405,7 @@ describe('JsonCellEditor', () => {
     await waitFor(() => {
       expect(props.onRowChange).toHaveBeenCalledWith({ payload: '{}' })
     })
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'payload', '{}')
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'payload', '{}')
   })
 
   it('honors the typing activation seed for initial input', () => {

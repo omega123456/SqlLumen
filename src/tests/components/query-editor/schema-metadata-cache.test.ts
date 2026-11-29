@@ -22,6 +22,11 @@ import {
   onSchemaCacheChange,
   _clearAllCaches,
 } from '../../../components/query-editor/schema-metadata-cache'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+
+function namesOf(items: Array<{ name: string }>): string[] {
+  return items.map((item) => item.name)
+}
 
 /** Helper to build a full mock response with defaults for foreignKeys and indexes. */
 function mockMetadata(partial: Partial<SchemaMetadataFull>): SchemaMetadataFull {
@@ -62,7 +67,7 @@ describe('schema-metadata-cache', () => {
     const p2 = loadCache('conn-concurrent')
     const p3 = loadCache('conn-concurrent')
 
-    expect(mockFetchSchema()).toHaveBeenCalledTimes(1)
+    expect(mockFetchSchema()).toHaveBeenCalledExactlyOnceWith('conn-concurrent')
 
     resolvePromise!()
     await Promise.all([p1, p2, p3])
@@ -74,11 +79,11 @@ describe('schema-metadata-cache', () => {
   it('loadCache is a no-op if already ready', async () => {
     mockFetchSchema().mockResolvedValue(mockMetadata({}))
 
-    await loadCache('conn-1')
-    expect(getCache('conn-1').status).toBe('ready')
+    await loadCache(TEST_CONNECTION_ID)
+    expect(getCache(TEST_CONNECTION_ID).status).toBe('ready')
 
-    await loadCache('conn-1')
-    expect(mockFetchSchema()).toHaveBeenCalledTimes(1)
+    await loadCache(TEST_CONNECTION_ID)
+    expect(mockFetchSchema()).toHaveBeenCalledExactlyOnceWith(TEST_CONNECTION_ID)
   })
 
   it('filterDatabases returns prefix matches (case-insensitive)', async () => {
@@ -86,17 +91,17 @@ describe('schema-metadata-cache', () => {
       mockMetadata({ databases: ['app_db', 'analytics_db', 'test_db'] })
     )
 
-    await loadCache('conn-1')
+    await loadCache(TEST_CONNECTION_ID)
 
-    expect(filterDatabases('conn-1', 'a')).toEqual(['app_db', 'analytics_db'])
-    expect(filterDatabases('conn-1', 'A')).toEqual(['app_db', 'analytics_db'])
-    expect(filterDatabases('conn-1', 'test')).toEqual(['test_db'])
-    expect(filterDatabases('conn-1', 'z')).toEqual([])
-    expect(filterDatabases('conn-1', '')).toEqual(['app_db', 'analytics_db', 'test_db'])
+    expect(filterDatabases(TEST_CONNECTION_ID, 'a')).toEqual(['app_db', 'analytics_db'])
+    expect(filterDatabases(TEST_CONNECTION_ID, 'A')).toEqual(['app_db', 'analytics_db'])
+    expect(filterDatabases(TEST_CONNECTION_ID, 'test')).toEqual(['test_db'])
+    expect(filterDatabases(TEST_CONNECTION_ID, 'z')).toEqual([])
+    expect(filterDatabases(TEST_CONNECTION_ID, '')).toEqual(['app_db', 'analytics_db', 'test_db'])
   })
 
   it('filterDatabases returns empty when cache is not ready', () => {
-    expect(filterDatabases('conn-1', '')).toEqual([])
+    expect(filterDatabases(TEST_CONNECTION_ID, '')).toEqual([])
   })
 
   it('filterTables returns tables for a given database with prefix', async () => {
@@ -124,16 +129,15 @@ describe('schema-metadata-cache', () => {
       })
     )
 
-    await loadCache('conn-1')
+    await loadCache(TEST_CONNECTION_ID)
 
-    expect(filterTables('conn-1', 'db1', 'u')).toHaveLength(1)
-    expect(filterTables('conn-1', 'db1', 'u')[0].name).toBe('users')
-    expect(filterTables('conn-1', 'db1', '')).toHaveLength(2)
-    expect(filterTables('conn-1', 'nonexistent', 'u')).toEqual([])
+    expect(namesOf(filterTables(TEST_CONNECTION_ID, 'db1', 'u'))).toEqual(['users'])
+    expect(namesOf(filterTables(TEST_CONNECTION_ID, 'db1', ''))).toEqual(['users', 'orders'])
+    expect(filterTables(TEST_CONNECTION_ID, 'nonexistent', 'u')).toEqual([])
   })
 
   it('filterTables returns empty when cache is not ready', () => {
-    expect(filterTables('conn-1', 'db1', '')).toEqual([])
+    expect(filterTables(TEST_CONNECTION_ID, 'db1', '')).toEqual([])
   })
 
   it('filterColumns returns columns for database.table', async () => {
@@ -161,23 +165,19 @@ describe('schema-metadata-cache', () => {
       })
     )
 
-    await loadCache('conn-1')
+    await loadCache(TEST_CONNECTION_ID)
 
+    const usersColumns = { connectionId: TEST_CONNECTION_ID, database: 'db1', table: 'users' }
+    expect(namesOf(filterColumns({ ...usersColumns, prefix: 'i' }))).toEqual(['id'])
+    expect(namesOf(filterColumns({ ...usersColumns, prefix: '' }))).toEqual(['id', 'email', 'name'])
+    expect(namesOf(filterColumns({ ...usersColumns, prefix: 'E' }))).toEqual(['email'])
     expect(
-      filterColumns({ connectionId: 'conn-1', database: 'db1', table: 'users', prefix: 'i' })
-    ).toHaveLength(1)
-    expect(
-      filterColumns({ connectionId: 'conn-1', database: 'db1', table: 'users', prefix: 'i' })[0]
-        .name
-    ).toBe('id')
-    expect(
-      filterColumns({ connectionId: 'conn-1', database: 'db1', table: 'users', prefix: '' })
-    ).toHaveLength(3)
-    expect(
-      filterColumns({ connectionId: 'conn-1', database: 'db1', table: 'users', prefix: 'E' })
-    ).toHaveLength(1) // case-insensitive
-    expect(
-      filterColumns({ connectionId: 'conn-1', database: 'db1', table: 'nonexistent', prefix: '' })
+      filterColumns({
+        connectionId: TEST_CONNECTION_ID,
+        database: 'db1',
+        table: 'nonexistent',
+        prefix: '',
+      })
     ).toEqual([])
   })
 
@@ -194,13 +194,15 @@ describe('schema-metadata-cache', () => {
       })
     )
 
-    await loadCache('conn-1')
+    await loadCache(TEST_CONNECTION_ID)
 
-    expect(filterRoutines('conn-1', 'db1', 'get')).toHaveLength(1)
-    expect(filterRoutines('conn-1', 'db1', 'get')[0].name).toBe('get_user_count')
-    expect(filterRoutines('conn-1', 'db1', '')).toHaveLength(2)
-    expect(filterRoutines('conn-1', 'db1', 'z')).toEqual([])
-    expect(filterRoutines('conn-1', 'nonexistent', '')).toEqual([])
+    expect(namesOf(filterRoutines(TEST_CONNECTION_ID, 'db1', 'get'))).toEqual(['get_user_count'])
+    expect(namesOf(filterRoutines(TEST_CONNECTION_ID, 'db1', ''))).toEqual([
+      'get_user_count',
+      'process_orders',
+    ])
+    expect(filterRoutines(TEST_CONNECTION_ID, 'db1', 'z')).toEqual([])
+    expect(filterRoutines(TEST_CONNECTION_ID, 'nonexistent', '')).toEqual([])
   })
 
   it('invalidateCache during in-flight load discards stale data', async () => {
@@ -443,8 +445,7 @@ describe('schema-metadata-cache', () => {
       // After refresh, fresh data replaces stale
       expect(getCache('conn-bg').status).toBe('ready')
       expect(getCache('conn-bg').databases).toEqual(['fresh_db'])
-      expect(getCache('conn-bg').tables['fresh_db']).toHaveLength(1)
-      expect(getCache('conn-bg').tables['fresh_db'][0].name).toBe('new_table')
+      expect(namesOf(getCache('conn-bg').tables['fresh_db'])).toEqual(['new_table'])
     })
 
     it('preserves existing cache when fetch fails (throws to caller)', async () => {
@@ -627,7 +628,7 @@ describe('schema-metadata-cache', () => {
         statuses.push(`${connectionId}:${getCache(connectionId).status}`)
       )
 
-      await loadCache('conn-1')
+      await loadCache(TEST_CONNECTION_ID)
 
       expect(statuses).toEqual(['conn-1:loading', 'conn-1:ready'])
       unsubscribe()
@@ -638,10 +639,10 @@ describe('schema-metadata-cache', () => {
       const listener = vi.fn()
       const unsubscribe = onSchemaCacheChange(listener)
 
-      await loadCache('conn-1')
+      await loadCache(TEST_CONNECTION_ID)
 
-      expect(listener).toHaveBeenCalledTimes(2)
-      expect(getCache('conn-1').status).toBe('error')
+      expect(listener.mock.calls).toEqual([[TEST_CONNECTION_ID], [TEST_CONNECTION_ID]])
+      expect(getCache(TEST_CONNECTION_ID).status).toBe('error')
       unsubscribe()
     })
   })

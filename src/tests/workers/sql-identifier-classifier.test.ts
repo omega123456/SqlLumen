@@ -27,9 +27,10 @@ function wordsOf(sql: string, statement: SqlStatementIdentifiers): IdentifierWor
 }
 
 function onlyStatement(sql: string): SqlStatementIdentifiers {
-  const statements = classify(sql)
-  expect(statements).toHaveLength(1)
-  return statements[0]
+  const [statement, ...extraStatements] = classify(sql)
+  expect(statement).toBeDefined()
+  expect(extraStatements).toEqual([])
+  return statement
 }
 
 describe('classifySqlIdentifiers', () => {
@@ -70,12 +71,14 @@ describe('classifySqlIdentifiers', () => {
   })
 
   it('does not require tables dropped with IF EXISTS to exist', () => {
-    const [dropTable, dropView, plainDrop] = classify(
-      'DROP TABLE IF EXISTS a, b; DROP VIEW IF EXISTS v; DROP TABLE c'
-    )
+    const sql = 'DROP TABLE IF EXISTS a, b; DROP VIEW IF EXISTS v; DROP TABLE c'
+    const [dropTable, dropView, plainDrop] = classify(sql)
 
     expect(dropTable.tables).toEqual([])
-    expect(dropTable.identifiers).toHaveLength(2)
+    expect(wordsOf(sql, dropTable)).toEqual([
+      { kind: 'table', text: 'a' },
+      { kind: 'table', text: 'b' },
+    ])
     expect(dropView.tables).toEqual([])
     expect(plainDrop.tables.map((table) => table.table.name)).toEqual(['c'])
   })

@@ -2,12 +2,13 @@ import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { ForeignKeysPanel } from '../../../components/schema-info/ForeignKeysPanel'
 import type { ForeignKeyInfo } from '../../../types/schema'
+import { TEST_DATABASE } from '../../helpers/test-constants'
 
 function makeFk(overrides: Partial<ForeignKeyInfo> = {}): ForeignKeyInfo {
   return {
     name: 'fk_order_user',
     columnName: 'user_id',
-    referencedDatabase: 'testdb',
+    referencedDatabase: TEST_DATABASE,
     referencedTable: 'users',
     referencedColumn: 'id',
     onDelete: 'CASCADE',
@@ -27,10 +28,10 @@ describe('ForeignKeysPanel', () => {
 
     expect(screen.getByTestId('foreign-keys-panel')).toBeInTheDocument()
     const rows = screen.getAllByRole('row')
-    // 1 header + 2 data rows
-    expect(rows).toHaveLength(3)
-    expect(screen.getByText('fk_order_user')).toBeInTheDocument()
-    expect(screen.getByText('fk_order_product')).toBeInTheDocument()
+    expect(rows.slice(1).map((row) => row.querySelector('td')?.textContent)).toEqual([
+      'fk_order_user',
+      'fk_order_product',
+    ])
   })
 
   it('shows empty state when no FKs', () => {

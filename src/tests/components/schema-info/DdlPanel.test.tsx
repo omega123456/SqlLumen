@@ -102,15 +102,14 @@ describe('DdlPanel', () => {
   it('DDL is rendered as React elements (not innerHTML)', () => {
     const { container } = render(<DdlPanel ddl="CREATE TABLE `t` (`id` int)" objectType="view" />)
 
-    // Verify no dangerouslySetInnerHTML — check that there are span children in the code element
-    const codeEl = container.querySelector('code')
-    expect(codeEl).toBeTruthy()
-    const spans = codeEl!.querySelectorAll('span')
-    expect(spans.length).toBeGreaterThan(0)
+    const codeElement = container.querySelector('code')
+    expect(codeElement).toBeTruthy()
+    const spans = Array.from(codeElement!.querySelectorAll('span'))
+    expect(codeElement?.textContent).toBe('CREATE TABLE `t` (`id` int)')
+    expect(spans.map((span) => span.textContent)).toEqual(['CREATE', 'TABLE', '`t`', '`id`', 'int'])
 
-    // Ensure no elements have __html attribute pattern (sign of dangerouslySetInnerHTML)
-    const allElements = container.querySelectorAll('[dangerouslySetInnerHTML]')
-    expect(allElements).toHaveLength(0)
+    const rawHtmlElements = Array.from(container.querySelectorAll('[dangerouslySetInnerHTML]'))
+    expect(rawHtmlElements).toEqual([])
   })
 
   it('keywords are wrapped in keyword token spans', () => {
@@ -171,15 +170,12 @@ describe('DdlPanel', () => {
   it('no dangerouslySetInnerHTML used', () => {
     const { container } = render(<DdlPanel ddl="SELECT * FROM `t`" objectType="view" />)
 
-    // Check the rendered HTML does not contain data-reactroot innerHTML markers
-    // Instead, verify that code element has proper React child spans
-    const codeEl = container.querySelector('code')
-    expect(codeEl).toBeTruthy()
-    expect(codeEl!.children.length).toBeGreaterThan(0)
-    // All children should be span elements
-    for (const child of Array.from(codeEl!.children)) {
-      expect(child.tagName).toBe('SPAN')
-    }
+    const codeElement = container.querySelector('code')
+    expect(codeElement).toBeTruthy()
+    const children = Array.from(codeElement!.children)
+    expect(codeElement?.textContent).toBe('SELECT * FROM `t`')
+    expect(children.map((child) => child.textContent)).toEqual(['SELECT', 'FROM', '`t`'])
+    expect(children.every((child) => child.tagName === 'SPAN')).toBe(true)
   })
 
   it('does not duplicate column list on DDL tab (use Columns sub-tab)', () => {

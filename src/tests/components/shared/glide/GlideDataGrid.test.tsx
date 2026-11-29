@@ -16,6 +16,11 @@ import {
   removeGlidePortal,
 } from '../../../helpers/glide-grid-harness'
 
+const NARROW_EDITOR_WIDTH = 58
+const WIDE_EDITOR_WIDTH = 200
+const EXACT_EDITOR_WIDTH = 180
+const LAYER_REFRESH_DELAY_MS = 100
+
 // DataEditor from @glideapps/glide-data-grid is a sealed ESM export that cannot be replaced
 // via Object.defineProperty or assignment. Tests here use real DataEditor with canvas polyfill
 // (provided by jest-canvas-mock in setup.ts) and verify observable behavior through the host
@@ -296,13 +301,13 @@ describe('GlideDataGrid', () => {
   })
 
   it('constrains Glide overlay width from the requested editor width', async () => {
-    const overlay = await openOverlayRequestingWidth(58)
+    const overlay = await openOverlayRequestingWidth(NARROW_EDITOR_WIDTH)
 
     await waitFor(() => {
-      expect(overlay.style.width).toBe('58px')
+      expect(overlay.style.width).toBe(`${NARROW_EDITOR_WIDTH}px`)
     })
-    expect(overlay.style.maxWidth).toBe('58px')
-    expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe('58px')
+    expect(overlay.style.maxWidth).toBe(`${NARROW_EDITOR_WIDTH}px`)
+    expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe(`${NARROW_EDITOR_WIDTH}px`)
     expect(overlay.style.overflow).toBe('hidden')
   })
 
@@ -326,23 +331,23 @@ describe('GlideDataGrid', () => {
   })
 
   it('uses the exact requested overlay width for wider editors', async () => {
-    const overlay = await openOverlayRequestingWidth(200)
+    const overlay = await openOverlayRequestingWidth(WIDE_EDITOR_WIDTH)
 
     await waitFor(() => {
-      expect(overlay.style.width).toBe('200px')
+      expect(overlay.style.width).toBe(`${WIDE_EDITOR_WIDTH}px`)
     })
-    expect(overlay.style.maxWidth).toBe('200px')
-    expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe('200px')
+    expect(overlay.style.maxWidth).toBe(`${WIDE_EDITOR_WIDTH}px`)
+    expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe(`${WIDE_EDITOR_WIDTH}px`)
   })
 
   it('supports zero-extra-width editors by honoring their exact requested width', async () => {
-    const overlay = await openOverlayRequestingWidth(180)
+    const overlay = await openOverlayRequestingWidth(EXACT_EDITOR_WIDTH)
 
     await waitFor(() => {
-      expect(overlay.style.width).toBe('180px')
+      expect(overlay.style.width).toBe(`${EXACT_EDITOR_WIDTH}px`)
     })
-    expect(overlay.style.maxWidth).toBe('180px')
-    expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe('180px')
+    expect(overlay.style.maxWidth).toBe(`${EXACT_EDITOR_WIDTH}px`)
+    expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe(`${EXACT_EDITOR_WIDTH}px`)
   })
 
   it('passes getCellContent through to be callable', () => {
@@ -398,7 +403,7 @@ describe('GlideDataGrid', () => {
       }
       expectPromoted(false)
 
-      act(() => vi.advanceTimersByTime(100))
+      act(() => vi.advanceTimersByTime(LAYER_REFRESH_DELAY_MS))
       expectPromoted(true)
       act(() => vi.advanceTimersToNextFrame())
       act(() => vi.advanceTimersToNextFrame())
@@ -406,7 +411,7 @@ describe('GlideDataGrid', () => {
 
       mockSize = { width: 500, height: 300 }
       rerender(grid())
-      act(() => vi.advanceTimersByTime(100))
+      act(() => vi.advanceTimersByTime(LAYER_REFRESH_DELAY_MS))
       expectPromoted(true)
     } finally {
       vi.useRealTimers()

@@ -8,34 +8,39 @@ import {
   invalidateSchemaIndex,
   listIndexedTables,
 } from '../../lib/schema-index-commands'
+import { TEST_DATABASE } from '../helpers/test-constants'
+
+const EXPECTED_SEARCH_RESULTS = [
+  {
+    chunkId: 1,
+    chunkKey: 'db.users:table',
+    dbName: 'db',
+    tableName: 'users',
+    chunkType: 'table',
+    ddlText: 'CREATE TABLE users (...)',
+    refDbName: null,
+    refTableName: null,
+    score: 0.95,
+  },
+]
+
+const EXPECTED_INDEXED_TABLES = [
+  {
+    dbName: TEST_DATABASE,
+    tableName: 'users',
+    chunkType: 'table',
+    embeddedAt: '2025-01-01T00:00:00Z',
+    modelId: 'text-embedding-3-small',
+  },
+]
 
 beforeEach(() => {
   ipc.override('build_schema_index', () => undefined)
   ipc.override('force_rebuild_schema_index', () => undefined)
-  ipc.override('semantic_search', () => [
-    {
-      chunkId: 1,
-      chunkKey: 'db.users:table',
-      dbName: 'db',
-      tableName: 'users',
-      chunkType: 'table',
-      ddlText: 'CREATE TABLE users (...)',
-      refDbName: null,
-      refTableName: null,
-      score: 0.95,
-    },
-  ])
+  ipc.override('semantic_search', () => EXPECTED_SEARCH_RESULTS)
   ipc.override('get_index_status', () => ({ status: 'ready' }))
   ipc.override('invalidate_schema_index', () => undefined)
-  ipc.override('list_indexed_tables', () => [
-    {
-      dbName: 'testdb',
-      tableName: 'users',
-      chunkType: 'table',
-      embeddedAt: '2025-01-01T00:00:00Z',
-      modelId: 'text-embedding-3-small',
-    },
-  ])
+  ipc.override('list_indexed_tables', () => EXPECTED_INDEXED_TABLES)
 })
 
 describe('schema-index-commands', () => {
@@ -51,9 +56,7 @@ describe('schema-index-commands', () => {
       expect(ipc.payloads('semantic_search')).toEqual([
         { sessionId: 'session-1', queries: ['query1', 'query2'], hints: null },
       ])
-      expect(results).toHaveLength(1)
-      expect(results[0].chunkKey).toBe('db.users:table')
-      expect(results[0].score).toBe(0.95)
+      expect(results).toEqual(EXPECTED_SEARCH_RESULTS)
 
       const status = await getIndexStatus('session-1')
       expect(ipc.calls('get_index_status')).toEqual([{ sessionId: 'session-1' }])
@@ -66,10 +69,7 @@ describe('schema-index-commands', () => {
 
       const tables = await listIndexedTables('session-1')
       expect(ipc.calls('list_indexed_tables')).toEqual([{ sessionId: 'session-1' }])
-      expect(tables).toHaveLength(1)
-      expect(tables[0].dbName).toBe('testdb')
-      expect(tables[0].tableName).toBe('users')
-      expect(tables[0].modelId).toBe('text-embedding-3-small')
+      expect(tables).toEqual(EXPECTED_INDEXED_TABLES)
     })
   })
 })

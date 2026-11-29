@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DdlPreviewTab } from '../../../components/table-designer/DdlPreviewTab'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
 let writeClipboardTextSpy: ReturnType<typeof vi.spyOn>
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
   return {
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     databaseName: 'app_db',
     objectName: 'users',
     mode: 'alter',
@@ -44,14 +45,14 @@ function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesi
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
   useTableDesignerStore.setState({
     tabs: {
-      'tab-1': makeTabState(overrides),
+      [TEST_TAB_ID]: makeTabState(overrides),
     },
   })
 }
 
 describe('DdlPreviewTab', () => {
   beforeEach(() => {
-    useTableDesignerStore.getState().cleanupTab('tab-1')
+    useTableDesignerStore.getState().cleanupTab(TEST_TAB_ID)
     useTableDesignerStore.setState({ tabs: {} })
     writeClipboardTextSpy = vi
       .spyOn(navigator.clipboard, 'writeText')
@@ -60,28 +61,28 @@ describe('DdlPreviewTab', () => {
 
   it('renders DDL string from store', () => {
     seedStore()
-    render(<DdlPreviewTab tabId="tab-1" />)
+    render(<DdlPreviewTab tabId={TEST_TAB_ID} />)
 
     expect(screen.getByTestId('ddl-preview-code')).toHaveTextContent('CREATE TABLE `users`')
   })
 
   it('shows Generating state when isDdlLoading is true', () => {
     seedStore({ isDdlLoading: true })
-    render(<DdlPreviewTab tabId="tab-1" />)
+    render(<DdlPreviewTab tabId={TEST_TAB_ID} />)
 
     expect(screen.getByTestId('ddl-preview-loading')).toHaveTextContent('Generating...')
   })
 
   it('shows error message when ddlError is set', () => {
     seedStore({ ddlError: 'Failed to generate DDL' })
-    render(<DdlPreviewTab tabId="tab-1" />)
+    render(<DdlPreviewTab tabId={TEST_TAB_ID} />)
 
     expect(screen.getByTestId('ddl-preview-error')).toHaveTextContent('Failed to generate DDL')
   })
 
   it('Copy button writes ddl to clipboard', async () => {
     seedStore()
-    render(<DdlPreviewTab tabId="tab-1" />)
+    render(<DdlPreviewTab tabId={TEST_TAB_ID} />)
 
     const copyButton = screen.getByTestId('ddl-preview-copy')
     expect(copyButton).toBeEnabled()
@@ -95,7 +96,7 @@ describe('DdlPreviewTab', () => {
 
   it('applies syntax highlighting — keywords are tagged as keyword tokens', () => {
     seedStore()
-    render(<DdlPreviewTab tabId="tab-1" />)
+    render(<DdlPreviewTab tabId={TEST_TAB_ID} />)
 
     const createKeyword = screen.getByText('CREATE')
     expect(createKeyword).toHaveAttribute('data-token', 'keyword')
@@ -103,7 +104,7 @@ describe('DdlPreviewTab', () => {
 
   it('applies syntax highlighting — identifiers are tagged as identifier tokens', () => {
     seedStore()
-    render(<DdlPreviewTab tabId="tab-1" />)
+    render(<DdlPreviewTab tabId={TEST_TAB_ID} />)
 
     const identifier = screen.getAllByText('`users`')[0]
     expect(identifier).toHaveAttribute('data-token', 'identifier')

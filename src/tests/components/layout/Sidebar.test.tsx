@@ -5,6 +5,7 @@ import { Sidebar } from '../../../components/layout/Sidebar'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useSchemaStore } from '../../../stores/schema-store'
 import { makeActiveConnection, resetConnectionStore } from '../../helpers/connection-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 beforeEach(() => {
   resetConnectionStore()
@@ -24,8 +25,8 @@ describe('Sidebar', () => {
 
   it('renders ObjectBrowser when connected', () => {
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection() },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection() },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<Sidebar />)
@@ -36,9 +37,9 @@ describe('Sidebar', () => {
   it('shows ObjectBrowser when connection is disconnected (preserves context)', () => {
     useConnectionStore.setState({
       activeConnections: {
-        'conn-1': makeActiveConnection({ status: 'disconnected' }),
+        [TEST_CONNECTION_ID]: makeActiveConnection({ status: 'disconnected' }),
       },
-      activeTabId: 'conn-1',
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<Sidebar />)
@@ -48,8 +49,8 @@ describe('Sidebar', () => {
   it('switches from favourites back to the tree when a reveal is requested', async () => {
     const user = userEvent.setup()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection() },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection() },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<Sidebar />)
@@ -58,7 +59,7 @@ describe('Sidebar', () => {
     expect(screen.queryByTestId('filter-input')).not.toBeInTheDocument()
 
     act(() => {
-      useSchemaStore.getState().requestReveal('conn-1', 'table:x:y')
+      useSchemaStore.getState().requestReveal(TEST_CONNECTION_ID, 'table:x:y')
     })
 
     expect(await screen.findByTestId('filter-input')).toBeInTheDocument()
@@ -71,8 +72,8 @@ describe('Sidebar', () => {
   it('keeps favourites open when a reveal is requested for another connection', async () => {
     const user = userEvent.setup()
     useConnectionStore.setState({
-      activeConnections: { 'conn-1': makeActiveConnection() },
-      activeTabId: 'conn-1',
+      activeConnections: { [TEST_CONNECTION_ID]: makeActiveConnection() },
+      activeTabId: TEST_CONNECTION_ID,
     })
 
     render(<Sidebar />)

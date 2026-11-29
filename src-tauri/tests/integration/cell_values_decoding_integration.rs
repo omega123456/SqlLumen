@@ -689,6 +689,16 @@ mod accessors {
         DecodedRow::new(columns, values.to_vec())
     }
 
+    fn expected_metadata_cells() -> Vec<CellValue> {
+        vec![
+            CellValue::Text("users".to_string()),
+            CellValue::Bytes(b"people".to_vec()),
+            CellValue::Null,
+            CellValue::Signed(-5),
+            CellValue::Unsigned(u64::MAX),
+        ]
+    }
+
     #[test]
     fn text_accessors_read_by_index_and_name_and_tolerate_varbinary() {
         let row = metadata_row();
@@ -697,7 +707,7 @@ mod accessors {
         assert_eq!(row.required_text("TABLE_COMMENT"), Ok("people".to_string()));
         assert_eq!(row.optional_text("ENGINE"), Ok(None));
         assert_eq!(row.optional_text(3), Ok(Some("-5".to_string())));
-        assert_eq!(row.cells().len(), 5);
+        assert_eq!(row.cells(), expected_metadata_cells());
     }
 
     #[test]
@@ -760,7 +770,21 @@ mod accessors {
     #[test]
     fn column_metadata_is_exposed_by_index() {
         let row = metadata_row();
-        assert_eq!(row.columns().len(), 5);
+        let column_names: Vec<_> = row
+            .columns()
+            .iter()
+            .map(|column| column.name_str().into_owned())
+            .collect();
+        assert_eq!(
+            column_names,
+            vec![
+                "TABLE_NAME",
+                "TABLE_COMMENT",
+                "ENGINE",
+                "TABLE_ROWS",
+                "DATA_LENGTH",
+            ]
+        );
         assert_eq!(row.column_name(2), "ENGINE");
         assert_eq!(row.column_name(99), "");
     }
@@ -805,8 +829,7 @@ mod accessors {
     #[test]
     fn into_cells_hands_over_every_decoded_cell() {
         let cells = metadata_row().into_cells();
-        assert_eq!(cells.len(), 5);
-        assert_eq!(cells[0], CellValue::Text("users".to_string()));
+        assert_eq!(cells, expected_metadata_cells());
     }
 
     #[test]

@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { ThinkingBlock } from '../../../components/ai-panel/ThinkingBlock'
 import { silenceConsole } from '../../helpers/console-test-utils'
 
+const STREAMING_SCROLL_HEIGHT_PX = 480
+
 beforeEach(() => {
   silenceConsole()
   vi.clearAllMocks()
@@ -53,19 +55,19 @@ describe('ThinkingBlock', () => {
 
   it('auto-scrolls to the bottom while streaming new reasoning text', async () => {
     const { rerender } = render(<ThinkingBlock content="step 1" isStreaming={true} />)
-    const contentEl = screen.getByTestId('thinking-block-content')
+    const contentElement = screen.getByTestId('thinking-block-content')
 
-    Object.defineProperty(contentEl, 'scrollHeight', {
+    Object.defineProperty(contentElement, 'scrollHeight', {
       configurable: true,
-      value: 480,
+      value: STREAMING_SCROLL_HEIGHT_PX,
     })
 
-    contentEl.scrollTop = 0
+    contentElement.scrollTop = 0
 
     rerender(<ThinkingBlock content="step 1\nstep 2" isStreaming={true} />)
 
     await waitFor(() => {
-      expect(contentEl.scrollTop).toBe(480)
+      expect(contentElement.scrollTop).toBe(STREAMING_SCROLL_HEIGHT_PX)
     })
   })
 

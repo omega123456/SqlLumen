@@ -101,8 +101,7 @@ mod against_the_fake_server {
     use crate::common::mock_mysql_server::{
         MockCell, MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
     };
-    use crate::common::mock_session::integer_column;
-    use crate::common::mock_session::mock_pool;
+    use crate::common::mock_session::{integer_column, mock_connection_input, mock_pool};
     use mysql_async::prelude::Protocol;
     use opensrv_mysql::ErrorKind;
     use sqllumen_lib::mysql::cell_values::DecodedRow;
@@ -111,7 +110,6 @@ mod against_the_fake_server {
         LoggedRowStream, execute, execute_pooled, fetch_all, fetch_all_pooled, fetch_first,
         fetch_first_pooled, query_multi_result, stream_bound, stream_text,
     };
-    use sqllumen_lib::mysql::pool::{ConnectionParams, SslSettings};
     use std::time::Duration;
 
     const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
@@ -156,20 +154,8 @@ mod against_the_fake_server {
         }
     }
 
-    fn params(port: u16) -> ConnectionParams {
-        ConnectionParams {
-            host: "127.0.0.1".to_string(),
-            port,
-            username: "root".to_string(),
-            password: String::new(),
-            default_database: None,
-            ssl: SslSettings::default(),
-            connect_timeout_secs: 1,
-        }
-    }
-
     async fn connect(server: &MockMySqlServer) -> mysql_async::Conn {
-        let opts = mysql_opts(&params(server.port)).expect("options should build");
+        let opts = mysql_opts(&mock_connection_input(server.port)).expect("options should build");
         connect_within_timeout(opts, CONNECT_TIMEOUT)
             .await
             .expect("should connect to the fake server")
@@ -323,7 +309,12 @@ mod against_the_fake_server {
         let mut rows = stream_text(&mut conn, STREAMED)
             .await
             .expect("stream should start");
-        assert_eq!(rows.columns().len(), 1);
+        let column_names: Vec<_> = rows
+            .columns()
+            .iter()
+            .map(|column| column.name_str().into_owned())
+            .collect();
+        assert_eq!(column_names, vec!["n"]);
         let numbers = streamed_numbers(&mut rows).await;
         assert_eq!(rows.rows_read(), 3);
         assert_eq!(rows.finish(), 3);

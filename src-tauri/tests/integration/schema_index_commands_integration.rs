@@ -275,14 +275,22 @@ async fn list_indexed_tables_returns_chunks() {
         storage::insert_chunk(&conn, &chunk).unwrap();
     }
 
-    let result = list_indexed_tables_impl(&state, "sess-chunks".to_string());
-    assert!(result.is_ok());
-    let tables = result.unwrap();
-    assert_eq!(tables.len(), 1);
-    assert_eq!(tables[0].db_name, "mydb");
-    assert_eq!(tables[0].table_name, "users");
-    assert_eq!(tables[0].chunk_type, "table");
-    assert_eq!(tables[0].model_id, "nomic-embed-text");
+    let tables = list_indexed_tables_impl(&state, "sess-chunks".to_string()).expect("list tables");
+    let projected: Vec<_> = tables
+        .iter()
+        .map(|table| {
+            (
+                table.db_name.as_str(),
+                table.table_name.as_str(),
+                table.chunk_type.as_str(),
+                table.model_id.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        projected,
+        vec![("mydb", "users", "table", "nomic-embed-text")]
+    );
 }
 
 #[test]
@@ -799,9 +807,12 @@ fn force_rebuild_deletes_all_chunks_and_vectors() {
         };
         storage::insert_chunk(&conn, &chunk).unwrap();
 
-        // Verify chunk exists before wipe
         let chunks = storage::list_chunks(&conn, profile_id).unwrap();
-        assert_eq!(chunks.len(), 1, "Chunk should exist before force wipe");
+        let chunk_keys: Vec<_> = chunks
+            .iter()
+            .map(|entry| entry.chunk_key.as_str())
+            .collect();
+        assert_eq!(chunk_keys, vec!["table:mydb.users"]);
 
         // Wipe — this is the same call force_rebuild_schema_index_impl makes
         storage::delete_all_chunks(&conn, profile_id).unwrap();
@@ -1434,22 +1445,13 @@ async fn list_indexed_tables_returns_fk_chunks_too() {
         storage::insert_chunk(&conn, &fk_chunk).unwrap();
     }
 
-    let result = list_indexed_tables_impl(&state, "sess-list-fk".to_string());
-    assert!(result.is_ok());
-    let tables = result.unwrap();
-    assert_eq!(tables.len(), 2);
-
-    let table_entry = tables
+    let tables = list_indexed_tables_impl(&state, "sess-list-fk".to_string()).expect("list tables");
+    let mut projected: Vec<_> = tables
         .iter()
-        .find(|table| table.chunk_type == "table")
-        .unwrap();
-    assert_eq!(table_entry.table_name, "users");
-
-    let fk_entry = tables
-        .iter()
-        .find(|table| table.chunk_type == "fk")
-        .unwrap();
-    assert_eq!(fk_entry.table_name, "orders");
+        .map(|table| (table.chunk_type.as_str(), table.table_name.as_str()))
+        .collect();
+    projected.sort_unstable();
+    assert_eq!(projected, vec![("fk", "orders"), ("table", "users")]);
 }
 
 // ── get_index_status with Building meta status ──────────────────────────

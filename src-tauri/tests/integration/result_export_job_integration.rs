@@ -520,8 +520,7 @@ fn a_completed_export_renames_the_temp_file_onto_the_target() {
     assert_eq!(progress.rows_written, total as u64);
     let contents = std::fs::read_to_string(&target).expect("target");
     assert_eq!(progress.bytes_written, contents.len() as u64);
-    assert!(contents.starts_with("n\n0\n1\n"));
-    assert_eq!(contents.lines().count(), total + 1);
+    assert_eq!(contents, common::expected_n_csv(total));
     assert!(progress.completed_at.is_some());
     assert!(progress.error.is_none());
     assert!(!prepared.temp_path.exists());

@@ -9,6 +9,9 @@ import { ResultPanel } from '../../../components/query-editor/ResultPanel'
 import * as DataGridViewModule from '../../../components/shared/data-view/DataGridView'
 import type { DataViewSource } from '../../../components/shared/data-view/data-view-source'
 
+const SAMPLE_ROW_COUNT = 2
+const BOB_USER_ID = 2
+
 describe('edit callback stability (focus-loss regression)', () => {
   const capturedSourcesByRender: DataViewSource[] = []
 
@@ -39,7 +42,7 @@ describe('edit callback stability (focus-loss regression)', () => {
                   { name: 'id', dataType: 'INT' },
                   { name: 'name', dataType: 'VARCHAR' },
                 ],
-                totalRows: 2,
+                totalRows: SAMPLE_ROW_COUNT,
                 queryId: 'q1',
                 connectionId: TEST_CONNECTION_ID,
               },
@@ -87,7 +90,7 @@ describe('edit callback stability (focus-loss regression)', () => {
             },
             rows: [
               [1, 'Alice'],
-              [2, 'Bob'],
+              [BOB_USER_ID, 'Bob'],
             ],
             lastExecutedSql: 'SELECT id, name FROM users',
           }),

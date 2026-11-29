@@ -59,7 +59,7 @@ describe('useJobProgressPolling', () => {
     expect(onProgress).toHaveBeenCalledWith({ status: 'running' })
 
     await advancePollInterval()
-    expect(fetchProgress).toHaveBeenCalledTimes(2)
+    expect(fetchProgress.mock.calls).toEqual([['job-1'], ['job-1']])
     expect(onFinished).not.toHaveBeenCalled()
   })
 
@@ -71,7 +71,7 @@ describe('useJobProgressPolling', () => {
     expect(onFinished).toHaveBeenCalledWith({ status: 'completed' })
 
     await advancePollInterval()
-    expect(fetchProgress).toHaveBeenCalledTimes(1)
+    expect(fetchProgress).toHaveBeenCalledExactlyOnceWith('job-2')
   })
 
   it('logs a failed poll and keeps polling', async () => {
@@ -87,7 +87,7 @@ describe('useJobProgressPolling', () => {
     })
 
     await advancePollInterval()
-    expect(fetchProgress).toHaveBeenCalledTimes(2)
+    expect(fetchProgress.mock.calls).toEqual([['job-3'], ['job-3']])
   })
 
   it('waits for the pending request before polling again', async () => {
@@ -102,13 +102,13 @@ describe('useJobProgressPolling', () => {
 
     await advancePollInterval()
     await advancePollInterval()
-    expect(fetchProgress).toHaveBeenCalledTimes(1)
+    expect(fetchProgress).toHaveBeenCalledExactlyOnceWith('job-5')
 
     await act(async () => resolvePending({ status: 'completed' }))
     await advancePollInterval()
 
-    expect(fetchProgress).toHaveBeenCalledTimes(1)
-    expect(onFinished).toHaveBeenCalledTimes(1)
+    expect(fetchProgress).toHaveBeenCalledExactlyOnceWith('job-5')
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith({ status: 'completed' })
   })
 
   it('ignores a response that arrives after unmount', async () => {
@@ -136,6 +136,6 @@ describe('useJobProgressPolling', () => {
     unmount()
     await advancePollInterval()
 
-    expect(fetchProgress).toHaveBeenCalledTimes(1)
+    expect(fetchProgress).toHaveBeenCalledExactlyOnceWith('job-4')
   })
 })

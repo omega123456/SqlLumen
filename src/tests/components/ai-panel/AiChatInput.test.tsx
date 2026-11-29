@@ -11,8 +11,11 @@ import { useConnectionStore } from '../../../stores/connection-store'
 import { ipc } from '../../ipc-mock'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
-/** Convenience: panel-open tab state for AiChatInput tests. */
+const WRAPPED_PLACEHOLDER_SCROLL_HEIGHT_PX = 140
+const SINGLE_ROW_TEXTAREA_HEIGHT = '32px'
+
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
 }
@@ -29,19 +32,19 @@ beforeEach(() => {
     })
   )
 
-  useAiStore.setState({ tabs: { 'tab-1': emptyTabState() } })
+  useAiStore.setState({ tabs: { [TEST_TAB_ID]: emptyTabState() } })
   useConnectionStore.setState({ activeConnections: {} })
 })
 
 describe('AiChatInput', () => {
   it('renders with data-testid="ai-chat-input"', () => {
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
   })
 
   it('renders an editable textarea', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea).toBeInTheDocument()
@@ -59,16 +62,16 @@ describe('AiChatInput', () => {
     Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
       configurable: true,
       get: () => {
-        return 140
+        return WRAPPED_PLACEHOLDER_SCROLL_HEIGHT_PX
       },
     })
 
     try {
-      render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+      render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       await waitFor(() => {
         const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-        expect(textarea.style.height).toBe('32px')
+        expect(textarea.style.height).toBe(SINGLE_ROW_TEXTAREA_HEIGHT)
       })
     } finally {
       if (originalScrollHeight) {
@@ -78,7 +81,7 @@ describe('AiChatInput', () => {
   })
 
   it('shows send button during idle', () => {
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-send-button')).toBeInTheDocument()
     expect(screen.queryByTestId('ai-stop-button')).not.toBeInTheDocument()
   })
@@ -86,11 +89,11 @@ describe('AiChatInput', () => {
   it('shows stop button during generation', () => {
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
+        [TEST_TAB_ID]: emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
       },
     })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-stop-button')).toBeInTheDocument()
     expect(screen.queryByTestId('ai-send-button')).not.toBeInTheDocument()
   })
@@ -98,11 +101,11 @@ describe('AiChatInput', () => {
   it('textarea is disabled during generation', () => {
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
+        [TEST_TAB_ID]: emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
       },
     })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-chat-textarea')).toBeDisabled()
   })
 
@@ -112,7 +115,7 @@ describe('AiChatInput', () => {
     const originalSendMessage = useAiStore.getState().sendMessage
     useAiStore.setState({ sendMessage: sendMessageSpy })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
 
@@ -128,8 +131,8 @@ describe('AiChatInput', () => {
     // Now press Enter — should send
     await user.keyboard('{Enter}')
 
-    expect(sendMessageSpy).toHaveBeenCalledWith('tab-1', {
-      connectionId: 'conn-1',
+    expect(sendMessageSpy).toHaveBeenCalledWith(TEST_TAB_ID, {
+      connectionId: TEST_CONNECTION_ID,
       message: expect.stringContaining('line 1'),
       settings: {},
     })
@@ -139,13 +142,13 @@ describe('AiChatInput', () => {
   })
 
   it('send button is disabled when textarea is empty', () => {
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-send-button')).toBeDisabled()
   })
 
   it('send button is enabled when textarea has content', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, 'Test query')
@@ -161,14 +164,14 @@ describe('AiChatInput', () => {
     const originalSendMessage = useAiStore.getState().sendMessage
     useAiStore.setState({ sendMessage: sendMessageSpy })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, 'SELECT * FROM users')
     await user.click(screen.getByTestId('ai-send-button'))
 
-    expect(sendMessageSpy).toHaveBeenCalledWith('tab-1', {
-      connectionId: 'conn-1',
+    expect(sendMessageSpy).toHaveBeenCalledWith(TEST_TAB_ID, {
+      connectionId: TEST_CONNECTION_ID,
       message: 'SELECT * FROM users',
       settings: {},
     })
@@ -184,14 +187,14 @@ describe('AiChatInput', () => {
 
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
+        [TEST_TAB_ID]: emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
       },
     })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     await user.click(screen.getByTestId('ai-stop-button'))
 
-    expect(cancelStreamSpy).toHaveBeenCalledWith('tab-1')
+    expect(cancelStreamSpy).toHaveBeenCalledWith(TEST_TAB_ID)
 
     useAiStore.setState({ cancelStream: originalCancelStream })
   })
@@ -199,7 +202,7 @@ describe('AiChatInput', () => {
   it('shows disabled placeholder when AI is not enabled', () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'false' }))
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea.placeholder).toContain('AI is disabled')
   })
@@ -207,7 +210,7 @@ describe('AiChatInput', () => {
   it('shows configure placeholder when endpoint/model missing', () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '', 'ai.model': '' }))
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea.placeholder).toContain('Configure AI endpoint')
   })
@@ -218,7 +221,7 @@ describe('AiChatInput', () => {
     const originalSendMessage = useAiStore.getState().sendMessage
     useAiStore.setState({ sendMessage: sendMessageSpy })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, 'Test message')
@@ -237,7 +240,7 @@ describe('AiChatInput', () => {
     const originalSendMessage = useAiStore.getState().sendMessage
     useAiStore.setState({ sendMessage: sendMessageSpy })
 
-    render(<AiChatInput tabId="tab-1" connectionId={null} />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={null} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, 'Test message')
@@ -251,7 +254,7 @@ describe('AiChatInput', () => {
   it('shows context chip when attachedContext exists', () => {
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({
+        [TEST_TAB_ID]: emptyTabState({
           attachedContext: {
             sql: 'SELECT * FROM users WHERE active = 1',
             range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 40 },
@@ -260,12 +263,12 @@ describe('AiChatInput', () => {
       },
     })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-context-chip')).toBeInTheDocument()
   })
 
   it('does not show context chip when no attachedContext', () => {
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.queryByTestId('ai-context-chip')).not.toBeInTheDocument()
   })
 
@@ -274,7 +277,7 @@ describe('AiChatInput', () => {
       'SELECT column1, column2, column3, column4, column5, column6 FROM very_long_table_name WHERE active = 1'
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({
+        [TEST_TAB_ID]: emptyTabState({
           attachedContext: {
             sql: longSql,
             range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 100 },
@@ -283,7 +286,7 @@ describe('AiChatInput', () => {
       },
     })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     const chip = screen.getByTestId('ai-context-chip')
     // Should truncate with "..."
     expect(chip.textContent).toContain('...')
@@ -297,7 +300,7 @@ describe('AiChatInput', () => {
 
     useAiStore.setState({
       tabs: {
-        'tab-1': emptyTabState({
+        [TEST_TAB_ID]: emptyTabState({
           attachedContext: {
             sql: 'SELECT 1',
             range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 10 },
@@ -306,16 +309,18 @@ describe('AiChatInput', () => {
       },
     })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     await user.click(screen.getByTestId('ai-context-chip-remove'))
 
-    expect(clearSpy).toHaveBeenCalledWith('tab-1')
+    expect(clearSpy).toHaveBeenCalledWith(TEST_TAB_ID)
 
     useAiStore.setState({ clearAttachedContext: original })
   })
 
   it('fills textarea from suggestionText prop', async () => {
-    const { rerender } = render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    const { rerender } = render(
+      <AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />
+    )
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea.value).toBe('')
@@ -323,8 +328,8 @@ describe('AiChatInput', () => {
     const onConsumed = vi.fn()
     rerender(
       <AiChatInput
-        tabId="tab-1"
-        connectionId="conn-1"
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
         suggestionText="Explain this query"
         onSuggestionConsumed={onConsumed}
       />
@@ -341,7 +346,7 @@ describe('AiChatInput', () => {
 
   it('typing "/" shows the slash command dropdown', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, '/')
@@ -353,7 +358,7 @@ describe('AiChatInput', () => {
 
   it('typing "/rem" filters to /remember', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, '/rem')
@@ -366,7 +371,7 @@ describe('AiChatInput', () => {
 
   it('ArrowDown highlights first item in dropdown', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, '/')
@@ -384,7 +389,7 @@ describe('AiChatInput', () => {
 
   it('Enter with highlighted item selects command (fills input)', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/')
@@ -403,7 +408,7 @@ describe('AiChatInput', () => {
 
   it('Escape dismisses dropdown but keeps "/" in input', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/')
@@ -421,7 +426,13 @@ describe('AiChatInput', () => {
 
   it('dismisses slash command dropdown when its workspace tab deactivates', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" workspaceTabId="workspace-tab-1" />)
+    render(
+      <AiChatInput
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        workspaceTabId="workspace-tab-1"
+      />
+    )
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/')
@@ -430,7 +441,7 @@ describe('AiChatInput', () => {
     })
 
     act(() => {
-      dispatchWorkspaceTabDeactivated('workspace-tab-1', 'conn-1')
+      dispatchWorkspaceTabDeactivated('workspace-tab-1', TEST_CONNECTION_ID)
     })
 
     await waitFor(() => {
@@ -441,7 +452,13 @@ describe('AiChatInput', () => {
 
   it('keeps slash command dropdown open when another workspace tab deactivates', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" workspaceTabId="workspace-tab-1" />)
+    render(
+      <AiChatInput
+        tabId={TEST_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        workspaceTabId="workspace-tab-1"
+      />
+    )
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, '/')
@@ -450,7 +467,7 @@ describe('AiChatInput', () => {
     })
 
     act(() => {
-      dispatchWorkspaceTabDeactivated('workspace-tab-2', 'conn-1')
+      dispatchWorkspaceTabDeactivated('workspace-tab-2', TEST_CONNECTION_ID)
     })
 
     expect(screen.getByTestId('slash-command-dropdown')).toBeInTheDocument()
@@ -466,14 +483,14 @@ describe('AiChatInput', () => {
     const originalExecute = slashCommandsModule.SLASH_COMMANDS[0].execute
     slashCommandsModule.SLASH_COMMANDS[0].execute = executeSpy
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/remember orders_v2 holds data')
     await user.keyboard('{Enter}')
 
     await waitFor(() => {
-      expect(executeSpy).toHaveBeenCalledWith('orders_v2 holds data', 'conn-1')
+      expect(executeSpy).toHaveBeenCalledWith('orders_v2 holds data', TEST_CONNECTION_ID)
     })
     expect(sendMessageSpy).not.toHaveBeenCalled()
 
@@ -487,14 +504,14 @@ describe('AiChatInput', () => {
     const originalSendMessage = useAiStore.getState().sendMessage
     useAiStore.setState({ sendMessage: sendMessageSpy })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, 'SELECT * FROM users')
     await user.keyboard('{Enter}')
 
-    expect(sendMessageSpy).toHaveBeenCalledWith('tab-1', {
-      connectionId: 'conn-1',
+    expect(sendMessageSpy).toHaveBeenCalledWith(TEST_TAB_ID, {
+      connectionId: TEST_CONNECTION_ID,
       message: 'SELECT * FROM users',
       settings: {},
     })
@@ -504,7 +521,7 @@ describe('AiChatInput', () => {
 
   it('dropdown does not appear for "/" typed mid-sentence', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, 'hello /remember')
@@ -518,7 +535,7 @@ describe('AiChatInput', () => {
     const originalSendMessage = useAiStore.getState().sendMessage
     useAiStore.setState({ sendMessage: sendMessageSpy })
 
-    render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, '/remember')
@@ -541,7 +558,7 @@ describe('AiChatInput', () => {
       act(() => {
         useConnectionStore.setState({
           activeConnections: {
-            'conn-1': {
+            [TEST_CONNECTION_ID]: {
               // Only `profile.groupId` is consulted by AiChatInput.
               profile: { id: 'profile-1', groupId: groupId },
             },
@@ -565,7 +582,7 @@ describe('AiChatInput', () => {
       const saveSpy = vi.fn().mockResolvedValue({
         id: 1,
         scope: 'connection',
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         groupId: null,
         content: 'x',
         createdAt: 0,
@@ -573,7 +590,7 @@ describe('AiChatInput', () => {
       })
       ipc.overridePayload('save_memory', saveSpy)
 
-      render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+      render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const textarea = screen.getByTestId('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')
@@ -590,7 +607,7 @@ describe('AiChatInput', () => {
       setRememberScope('ask')
       setActiveConnectionGroup(null)
 
-      render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+      render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const textarea = screen.getByTestId('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')
@@ -609,7 +626,7 @@ describe('AiChatInput', () => {
       setRememberScope('ask')
       setActiveConnectionGroup('group-9')
 
-      render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+      render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const textarea = screen.getByTestId('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')
@@ -635,7 +652,7 @@ describe('AiChatInput', () => {
       })
       ipc.overridePayload('save_memory', saveSpy)
 
-      render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+      render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')
@@ -649,7 +666,11 @@ describe('AiChatInput', () => {
 
       await waitFor(() => {
         expect(saveSpy).toHaveBeenCalledWith(
-          expect.objectContaining({ sessionId: 'conn-1', content: 'use UTC', scope: 'global' }),
+          expect.objectContaining({
+            sessionId: TEST_CONNECTION_ID,
+            content: 'use UTC',
+            scope: 'global',
+          }),
           'save_memory'
         )
       })
@@ -664,7 +685,7 @@ describe('AiChatInput', () => {
       setRememberScope('ask')
       setActiveConnectionGroup(null)
 
-      render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+      render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')
@@ -689,7 +710,7 @@ describe('AiChatInput', () => {
       const saveSpy = vi.fn().mockResolvedValue({
         id: 1,
         scope: 'connection',
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         groupId: null,
         content: 'use UTC',
         createdAt: 0,
@@ -697,7 +718,7 @@ describe('AiChatInput', () => {
       })
       ipc.overridePayload('save_memory', saveSpy)
 
-      render(<AiChatInput tabId="tab-1" connectionId="conn-1" />)
+      render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
       const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
       await user.type(textarea, '/remember use UTC')

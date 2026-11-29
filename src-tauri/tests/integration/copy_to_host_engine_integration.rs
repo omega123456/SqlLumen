@@ -423,7 +423,8 @@ fn test_render_row_matches_value_literals() {
         byte_len: len,
     } = render_row(&row);
     assert_eq!(tuple, "(7, 'ab', NULL)");
-    assert_eq!(len, tuple.len());
+    let expected_byte_len = "(7, 'ab', NULL)".len();
+    assert_eq!(len, expected_byte_len);
     // The per-cell building is the shared sql_dump helper.
     assert_eq!(value_to_literal(&SqlDumpValue::Int(7)), "7");
     assert_eq!(value_byte_len(&SqlDumpValue::QuotedString("ab".into())), 4);
@@ -457,9 +458,6 @@ fn test_plan_batches_respects_row_cap() {
     let rows: Vec<RenderedRow> = (0..2500).map(|_| rendered("(1)", 3)).collect();
     let batches = plan_batches(&rows, batch_limits(usize::MAX, COPY_BATCH_ROW_CAP), 20);
     assert_eq!(batches, vec![0..1000, 1000..2000, 2000..2500]);
-    for batch in &batches {
-        assert!(batch.len() <= COPY_BATCH_ROW_CAP);
-    }
 }
 
 #[test]

@@ -5,13 +5,19 @@ import {
   connectToSample,
   overrideFixture,
   readActiveTabId,
+  SAMPLE_DATABASE,
   visibleBoxShadow,
   waitForApp,
 } from './helpers'
 
+const MANY_TABLE_COUNT = 60
+const TABLE_NUMBER_PAD_WIDTH = 3
+const SCROLL_PAST_HEADER_PX = 600
+const SUBPIXEL_ROUNDING_TOLERANCE_PX = 0.5
+
 const MANY_TABLES = Array.from(
-  { length: 60 },
-  (_, index) => `table_${String(index + 1).padStart(3, '0')}`
+  { length: MANY_TABLE_COUNT },
+  (_, index) => `table_${String(index + 1).padStart(TABLE_NUMBER_PAD_WIDTH, '0')}`
 )
 
 /** Serve a long table list through the fixture registry so the tree scrolls. */
@@ -35,7 +41,7 @@ function treeScroller(page: Page): Locator {
 function ecommerceStickyRow(page: Page): Locator {
   return objectBrowser(page)
     .locator('[data-database-section]')
-    .filter({ has: page.getByText('ecommerce_db', { exact: true }) })
+    .filter({ has: page.getByText(SAMPLE_DATABASE, { exact: true }) })
     .locator('[data-testid^="tree-node-sticky-"]')
 }
 
@@ -44,7 +50,7 @@ function treeRow(page: Page, label: string): Locator {
 }
 
 async function expandEcommerceTables(page: Page): Promise<void> {
-  await objectBrowser(page).getByText('ecommerce_db', { exact: true }).click()
+  await objectBrowser(page).getByText(SAMPLE_DATABASE, { exact: true }).click()
   await objectBrowser(page).getByText('Tables', { exact: true }).first().click()
   await expect(treeRow(page, 'table_060')).toBeAttached({ timeout: APP_READY_MS })
 }
@@ -58,15 +64,15 @@ test.describe('object browser pinned database row and reveal', () => {
 
   test('pins the database row while scrolling and reveals it on click', async ({ page }) => {
     await expandEcommerceTables(page)
-    await expect(page.getByTestId('connection-active-database')).toContainText('ecommerce_db')
+    await expect(page.getByTestId('connection-active-database')).toContainText(SAMPLE_DATABASE)
 
     const scroller = treeScroller(page)
     const sticky = ecommerceStickyRow(page)
     await expect(sticky).not.toHaveAttribute('data-pinned', 'true')
 
-    await scroller.evaluate((el) => {
-      el.scrollTop = 600
-    })
+    await scroller.evaluate((scrollerElement, scrollTopPx) => {
+      scrollerElement.scrollTop = scrollTopPx
+    }, SCROLL_PAST_HEADER_PX)
     await expect(sticky).toHaveAttribute('data-pinned', 'true')
 
     const scrollerBox = await scroller.boundingBox()
@@ -91,9 +97,8 @@ test.describe('object browser pinned database row and reveal', () => {
     const scroller = treeScroller(page)
     const row = treeRow(page, 'table_045')
 
-    // Context menu
-    await scroller.evaluate((el) => {
-      el.scrollTop = 0
+    await scroller.evaluate((scrollerElement) => {
+      scrollerElement.scrollTop = 0
     })
     await expect(row).not.toBeInViewport()
     await activeWorkspaceTabMembers(page)
@@ -106,17 +111,15 @@ test.describe('object browser pinned database row and reveal', () => {
     await expect(row).toBeFocused({ timeout: APP_READY_MS })
     await expect(row).toBeInViewport()
     await expect(row).toHaveAttribute('aria-selected', 'true')
-    // The revealed row sits below the pinned database row, not under it
     const sticky = ecommerceStickyRow(page)
     const rowBox = await row.boundingBox()
     const stickyBox = await sticky.boundingBox()
-    expect((rowBox?.y ?? 0) + 0.5).toBeGreaterThanOrEqual(
+    expect((rowBox?.y ?? 0) + SUBPIXEL_ROUNDING_TOLERANCE_PX).toBeGreaterThanOrEqual(
       (stickyBox?.y ?? 0) + (stickyBox?.height ?? 0)
     )
 
-    // Keyboard shortcut from the workspace tab
-    await scroller.evaluate((el) => {
-      el.scrollTop = 0
+    await scroller.evaluate((scrollerElement) => {
+      scrollerElement.scrollTop = 0
     })
     await expect(row).not.toBeInViewport()
     await activeWorkspaceTabMembers(page).getByTestId(`workspace-tab-${tabId}`).focus()

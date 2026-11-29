@@ -9,6 +9,8 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+const LONG_MESSAGE_WORD_COUNT = 100
+
 const makeMessage = (overrides: Partial<AiMessage> = {}): AiMessage => ({
   id: 'msg-1',
   role: 'user',
@@ -107,7 +109,7 @@ describe('AiMessageBubble', () => {
   })
 
   it('renders long user messages with word wrap', () => {
-    const longText = 'word '.repeat(100).trim()
+    const longText = 'word '.repeat(LONG_MESSAGE_WORD_COUNT).trim()
     render(<AiMessageBubble message={makeMessage({ role: 'user', content: longText })} />)
     expect(screen.getByTestId('ai-message-user')).toHaveTextContent(longText)
   })

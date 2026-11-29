@@ -8,13 +8,14 @@ import {
   getRoutineParameters,
   getRoutineParametersWithReturnType,
 } from '../../lib/object-editor-commands'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 describe('getObjectBody', () => {
   it('calls invoke with the correct command and args', async () => {
     ipc.override('get_object_body', () => 'CREATE VIEW ...')
 
     const result = await getObjectBody({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'app_db',
       objectName: 'my_view',
       objectType: 'view',
@@ -22,7 +23,7 @@ describe('getObjectBody', () => {
 
     expect(ipc.payloads('get_object_body')).toEqual([
       {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'app_db',
         objectName: 'my_view',
         objectType: 'view',
@@ -43,7 +44,7 @@ describe('saveObject', () => {
     ipc.override('save_object', () => response)
 
     const result = await saveObject({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'app_db',
       objectName: 'my_proc',
       objectType: 'procedure',
@@ -54,7 +55,7 @@ describe('saveObject', () => {
     expect(ipc.calls('save_object')).toEqual([
       {
         request: {
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           database: 'app_db',
           objectName: 'my_proc',
           objectType: 'procedure',
@@ -70,7 +71,7 @@ describe('saveObject', () => {
 describe('dropObject', () => {
   it('calls invoke with the correct command and args', async () => {
     const result = await dropObject({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'app_db',
       objectName: 'my_trigger',
       objectType: 'trigger',
@@ -78,7 +79,7 @@ describe('dropObject', () => {
 
     expect(ipc.payloads('drop_object')).toEqual([
       {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'app_db',
         objectName: 'my_trigger',
         objectType: 'trigger',
@@ -97,7 +98,7 @@ describe('getRoutineParameters', () => {
     ipc.override('get_routine_parameters', () => params)
 
     const result = await getRoutineParameters({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'app_db',
       routineName: 'my_proc',
       routineType: 'procedure',
@@ -105,7 +106,7 @@ describe('getRoutineParameters', () => {
 
     expect(ipc.payloads('get_routine_parameters')).toEqual([
       {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'app_db',
         routineName: 'my_proc',
         routineType: 'procedure',
@@ -116,7 +117,7 @@ describe('getRoutineParameters', () => {
 
   it('works with function routine type', async () => {
     await getRoutineParameters({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'db',
       routineName: 'my_func',
       routineType: 'function',
@@ -124,7 +125,7 @@ describe('getRoutineParameters', () => {
 
     expect(ipc.payloads('get_routine_parameters')).toEqual([
       {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'db',
         routineName: 'my_func',
         routineType: 'function',
@@ -142,7 +143,7 @@ describe('getRoutineParametersWithReturnType', () => {
     ipc.override('get_routine_parameters_with_return_type', () => params)
 
     const result = await getRoutineParametersWithReturnType({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'app_db',
       routineName: 'my_func',
       routineType: 'FUNCTION',
@@ -150,7 +151,7 @@ describe('getRoutineParametersWithReturnType', () => {
 
     expect(ipc.payloads('get_routine_parameters_with_return_type')).toEqual([
       {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'app_db',
         routineName: 'my_func',
         routineType: 'FUNCTION',

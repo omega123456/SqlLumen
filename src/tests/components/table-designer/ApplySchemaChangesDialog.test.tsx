@@ -5,13 +5,14 @@ import { ApplySchemaChangesDialog } from '../../../components/table-designer/App
 import { useToastStore } from '../../../stores/toast-store'
 import { expectToast, ipc } from '../../ipc-mock'
 import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 describe('ApplySchemaChangesDialog', () => {
   const defaultProps = {
     isOpen: true,
     ddl: 'ALTER TABLE `users` ADD COLUMN `nickname` VARCHAR(64);',
     warnings: [] as string[],
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     database: 'app_db',
     schemaMode: 'alter' as const,
     tableLabel: 'app_db.users',
@@ -46,7 +47,7 @@ describe('ApplySchemaChangesDialog', () => {
     const onCancel = vi.fn()
     render(<ApplySchemaChangesDialog {...defaultProps} onCancel={onCancel} />)
     await user.click(screen.getByTestId('apply-schema-cancel'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('Execute Changes button calls applyTableDdl and onSuccess on success', async () => {
@@ -58,13 +59,13 @@ describe('ApplySchemaChangesDialog', () => {
 
     await waitFor(() => {
       expect(ipc.payloads('apply_table_ddl')).toContainEqual({
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'app_db',
         ddl: 'ALTER TABLE `users` ADD COLUMN `nickname` VARCHAR(64);',
       })
     })
     await expectToast('success', 'Table updated')
-    expect(onSuccess).toHaveBeenCalledTimes(1)
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('shows Table created success toast when schemaMode is create', async () => {

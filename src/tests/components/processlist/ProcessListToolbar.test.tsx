@@ -8,6 +8,9 @@ import { makeActiveConnection, makeSavedConnection } from '../../helpers/connect
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { ipc, expectToast } from '../../ipc-mock'
 
+const PRIMARY_PROCESS_ID = 10
+const SECONDARY_PROCESS_ID = 11
+
 beforeEach(() => {
   ipc.override('kill_queries', () => [])
 
@@ -25,7 +28,7 @@ beforeEach(() => {
   act(() => {
     useProcessListStore.setState({
       rowsByConnection: {
-        'conn-1': [
+        [TEST_CONNECTION_ID]: [
           {
             id: 10,
             user: 'root',
@@ -38,9 +41,9 @@ beforeEach(() => {
           },
         ],
       },
-      lastRefreshedAtByConnection: { 'conn-1': Date.now() },
+      lastRefreshedAtByConnection: { [TEST_CONNECTION_ID]: Date.now() },
       selectedIdsByConnection: {},
-      refreshIntervalMsByConnection: { 'conn-1': 5000 },
+      refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 5000 },
       excludeIdleConnectionsByConnection: {},
       isConfirmDialogOpenByConnection: {},
       isSummaryDialogOpenByConnection: {},
@@ -56,27 +59,45 @@ beforeEach(() => {
 
 describe('ProcessListToolbar', () => {
   it('renders refresh button and kill button', () => {
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
     expect(screen.getByTestId('processlist-refresh-button')).toBeInTheDocument()
     expect(screen.getByTestId('processlist-kill-button')).toBeInTheDocument()
   })
 
   it('shows process count via StatusArea', () => {
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
     expect(screen.getByTestId('status-area')).toBeInTheDocument()
     expect(screen.getByText('1 row')).toBeInTheDocument()
   })
 
   it('shows read-only badge when connection is read-only', () => {
     const conn = makeActiveConnection({
-      id: 'conn-1',
+      id: TEST_CONNECTION_ID,
       profile: makeSavedConnection({ readOnly: true }),
     })
     act(() => {
-      useConnectionStore.setState({ activeConnections: { 'conn-1': conn } })
+      useConnectionStore.setState({ activeConnections: { [TEST_CONNECTION_ID]: conn } })
     })
 
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     expect(screen.getByTestId('processlist-readonly-badge')).toBeInTheDocument()
     expect(screen.getByText(/READ-ONLY/)).toBeInTheDocument()
@@ -85,64 +106,112 @@ describe('ProcessListToolbar', () => {
   it('calls onRefresh when refresh button is clicked', async () => {
     const onRefresh = vi.fn()
     const user = userEvent.setup()
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={onRefresh} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={onRefresh}
+      />
+    )
     await user.click(screen.getByTestId('processlist-refresh-button'))
-    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(onRefresh).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('disables kill button when no rows are selected', () => {
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
     expect(screen.getByTestId('processlist-kill-button')).toBeDisabled()
   })
 
   it('enables kill button when rows are selected', () => {
     act(() => {
       useProcessListStore.setState({
-        selectedIdsByConnection: { 'conn-1': new Set([10]) },
+        selectedIdsByConnection: { [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID]) },
       })
     })
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
     expect(screen.getByTestId('processlist-kill-button')).not.toBeDisabled()
   })
 
   it('enables kill button when a row is selected on a read-only connection', () => {
     const conn = makeActiveConnection({
-      id: 'conn-1',
+      id: TEST_CONNECTION_ID,
       profile: makeSavedConnection({ readOnly: true }),
     })
     act(() => {
-      useConnectionStore.setState({ activeConnections: { 'conn-1': conn } })
+      useConnectionStore.setState({ activeConnections: { [TEST_CONNECTION_ID]: conn } })
       useProcessListStore.setState({
-        selectedIdsByConnection: { 'conn-1': new Set([10]) },
+        selectedIdsByConnection: { [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID]) },
       })
     })
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
     expect(screen.getByTestId('processlist-kill-button')).not.toBeDisabled()
   })
 
   it('shows Kill N when N processes are selected', () => {
     act(() => {
       useProcessListStore.setState({
-        selectedIdsByConnection: { 'conn-1': new Set([10]) },
+        selectedIdsByConnection: { [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID]) },
       })
     })
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
     expect(screen.getByTestId('processlist-kill-button')).toHaveTextContent('Kill 1 Query')
   })
 
   it('renders interval dropdown', () => {
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
     expect(screen.getByTestId('processlist-interval-dropdown')).toBeInTheDocument()
   })
 
   it('defaults the filter dropdown to exclude idle', () => {
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     expect(screen.getByTestId('processlist-filter-dropdown')).toHaveTextContent('Exclude idle')
   })
 
   it('sizes the toolbar dropdown triggers to their content', () => {
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     for (const testId of ['processlist-filter-dropdown', 'processlist-interval-dropdown']) {
       const trigger = screen.getByTestId(testId)
@@ -154,12 +223,20 @@ describe('ProcessListToolbar', () => {
   it('updates the filter dropdown state when show all is selected', async () => {
     const user = userEvent.setup()
 
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     await user.click(screen.getByTestId('processlist-filter-dropdown'))
     await user.click(screen.getByTestId('processlist-filter-dropdown-option-show-all'))
 
-    expect(useProcessListStore.getState().excludeIdleConnectionsByConnection['conn-1']).toBe(false)
+    expect(
+      useProcessListStore.getState().excludeIdleConnectionsByConnection[TEST_CONNECTION_ID]
+    ).toBe(false)
     expect(screen.getByTestId('processlist-filter-dropdown')).toHaveTextContent('Show all')
   })
 
@@ -167,7 +244,7 @@ describe('ProcessListToolbar', () => {
     act(() => {
       useProcessListStore.setState({
         rowsByConnection: {
-          'conn-1': [
+          [TEST_CONNECTION_ID]: [
             {
               id: 10,
               user: 'root',
@@ -193,7 +270,13 @@ describe('ProcessListToolbar', () => {
       })
     })
 
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     expect(screen.getByText('1 row')).toBeInTheDocument()
   })
@@ -201,11 +284,17 @@ describe('ProcessListToolbar', () => {
   it('opens confirm dialog and shows truncated SQL on kill click', async () => {
     act(() => {
       useProcessListStore.setState({
-        selectedIdsByConnection: { 'conn-1': new Set([10]) },
-        isConfirmDialogOpenByConnection: { 'conn-1': true },
+        selectedIdsByConnection: { [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID]) },
+        isConfirmDialogOpenByConnection: { [TEST_CONNECTION_ID]: true },
       })
     })
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
     // The confirm dialog should be open and show the process ID with truncated SQL
     expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
     expect(screen.getByText(/ID 10/)).toBeInTheDocument()
@@ -215,8 +304,8 @@ describe('ProcessListToolbar', () => {
   it('handles kill error with toast and logging', async () => {
     act(() => {
       useProcessListStore.setState({
-        selectedIdsByConnection: { 'conn-1': new Set([10]) },
-        isConfirmDialogOpenByConnection: { 'conn-1': true },
+        selectedIdsByConnection: { [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID]) },
+        isConfirmDialogOpenByConnection: { [TEST_CONNECTION_ID]: true },
       })
     })
 
@@ -228,7 +317,13 @@ describe('ProcessListToolbar', () => {
       })
     })
 
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     // Click the Kill button in the confirm dialog
     const confirmBtn = screen.getByRole('button', { name: 'Kill' })
@@ -236,7 +331,9 @@ describe('ProcessListToolbar', () => {
 
     // Should close the confirm dialog after error
     await vi.waitFor(() => {
-      expect(useProcessListStore.getState().isConfirmDialogOpenByConnection['conn-1']).toBeFalsy()
+      expect(
+        useProcessListStore.getState().isConfirmDialogOpenByConnection[TEST_CONNECTION_ID]
+      ).toBeFalsy()
     })
 
     await vi.waitFor(async () => {
@@ -252,14 +349,20 @@ describe('ProcessListToolbar', () => {
   it('shows success toast and summary dialog after successful kill and clears selection on dismiss', async () => {
     act(() => {
       useProcessListStore.setState({
-        selectedIdsByConnection: { 'conn-1': new Set([10]) },
-        isConfirmDialogOpenByConnection: { 'conn-1': true },
+        selectedIdsByConnection: { [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID]) },
+        isConfirmDialogOpenByConnection: { [TEST_CONNECTION_ID]: true },
       })
     })
 
     ipc.override('kill_queries', () => [{ id: 10, success: true, error: null }])
 
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     // Click the Kill button in the confirm dialog
     const confirmBtn = screen.getByRole('button', { name: 'Kill' })
@@ -279,7 +382,7 @@ describe('ProcessListToolbar', () => {
 
     // Selection should be cleared
     await vi.waitFor(() => {
-      const selected = useProcessListStore.getState().selectedIdsByConnection['conn-1']
+      const selected = useProcessListStore.getState().selectedIdsByConnection[TEST_CONNECTION_ID]
       expect(selected?.size ?? 0).toBe(0)
     })
   })
@@ -287,14 +390,20 @@ describe('ProcessListToolbar', () => {
   it('shows warning toast when kill returns failures', async () => {
     act(() => {
       useProcessListStore.setState({
-        selectedIdsByConnection: { 'conn-1': new Set([10]) },
-        isConfirmDialogOpenByConnection: { 'conn-1': true },
+        selectedIdsByConnection: { [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID]) },
+        isConfirmDialogOpenByConnection: { [TEST_CONNECTION_ID]: true },
       })
     })
 
     ipc.override('kill_queries', () => [{ id: 10, success: false, error: 'Access denied' }])
 
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     await userEvent.click(screen.getByRole('button', { name: 'Kill' }))
 
@@ -307,7 +416,7 @@ describe('ProcessListToolbar', () => {
     act(() => {
       useProcessListStore.setState({
         rowsByConnection: {
-          'conn-1': [
+          [TEST_CONNECTION_ID]: [
             {
               id: 10,
               user: 'root',
@@ -330,8 +439,10 @@ describe('ProcessListToolbar', () => {
             },
           ],
         },
-        selectedIdsByConnection: { 'conn-1': new Set([10, 11]) },
-        isConfirmDialogOpenByConnection: { 'conn-1': true },
+        selectedIdsByConnection: {
+          [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID, SECONDARY_PROCESS_ID]),
+        },
+        isConfirmDialogOpenByConnection: { [TEST_CONNECTION_ID]: true },
       })
     })
 
@@ -340,7 +451,13 @@ describe('ProcessListToolbar', () => {
       { id: 11, success: false, error: 'Permission denied' },
     ])
 
-    render(<ProcessListToolbar connectionId="conn-1" sessionId="conn-1" onRefresh={vi.fn()} />)
+    render(
+      <ProcessListToolbar
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        onRefresh={vi.fn()}
+      />
+    )
 
     await userEvent.click(screen.getByRole('button', { name: 'Kill' }))
 

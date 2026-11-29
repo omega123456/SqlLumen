@@ -24,6 +24,14 @@ const FAILING_ONLY_SCRIPT: &str = "INSERT INTO broken VALUES (2);\n";
 const IMPORT_SCRIPT: &str =
     "INSERT INTO t VALUES (1);\nINSERT INTO broken VALUES (2);\nINSERT INTO t VALUES (3);\n";
 
+fn failed_statements(progress: &ImportJobProgress) -> Vec<(usize, &str)> {
+    progress
+        .errors
+        .iter()
+        .map(|error| (error.statement_index, error.sql_preview.as_str()))
+        .collect()
+}
+
 fn import_steps() -> Vec<MockQueryStep> {
     vec![
         MockQueryStep::ok_affected("INSERT INTO t VALUES (1)", 1),
@@ -153,11 +161,9 @@ async fn a_held_connection_import_stops_at_the_first_failing_statement() {
 
     assert_eq!(progress.status, ImportJobStatus::Failed);
     assert_eq!(progress.statements_done, 1);
-    assert_eq!(progress.errors.len(), 1);
-    assert_eq!(progress.errors[0].statement_index, 0);
     assert_eq!(
-        progress.errors[0].sql_preview,
-        "INSERT INTO broken VALUES (2)"
+        failed_statements(&progress),
+        vec![(0, "INSERT INTO broken VALUES (2)")]
     );
 }
 
@@ -172,7 +178,10 @@ async fn a_held_connection_import_that_continues_past_errors_completes() {
 
     assert_eq!(progress.status, ImportJobStatus::Completed);
     assert_eq!(progress.statements_done, 1);
-    assert_eq!(progress.errors.len(), 1);
+    assert_eq!(
+        failed_statements(&progress),
+        vec![(0, "INSERT INTO broken VALUES (2)")]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -269,8 +278,10 @@ mod against_the_mock_server {
 
         assert_eq!(progress.status, ImportJobStatus::Completed);
         assert_eq!(progress.statements_done, 3);
-        assert_eq!(progress.errors.len(), 1);
-        assert_eq!(progress.errors[0].statement_index, 1);
+        assert_eq!(
+            failed_statements(&progress),
+            vec![(1, "INSERT INTO broken VALUES (2)")]
+        );
         assert!(progress.errors[0].error_message.contains("broken"));
     }
 
@@ -280,7 +291,10 @@ mod against_the_mock_server {
 
         assert_eq!(progress.status, ImportJobStatus::Failed);
         assert_eq!(progress.statements_done, 2);
-        assert_eq!(progress.errors.len(), 1);
+        assert_eq!(
+            failed_statements(&progress),
+            vec![(1, "INSERT INTO broken VALUES (2)")]
+        );
     }
 
     const TRANSFER_TIME_ZONE_SQL: &str = "SET time_zone='+00:00'";

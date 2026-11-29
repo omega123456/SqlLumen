@@ -12,12 +12,13 @@ import {
   searchMemories,
   reembedAllMemories,
 } from '../../lib/ai-memory-commands'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 function makeMemory(overrides: Partial<AiMemory> = {}): AiMemory {
   return {
     id: 1,
     scope: 'connection',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     groupId: null,
     content: 'test memory',
     createdAt: 1700000000,
@@ -80,9 +81,10 @@ describe('ai-memory-commands', () => {
   describe('listGlobalMemories', () => {
     it('invokes list_global_memories with no args', async () => {
       const result = await listGlobalMemories()
-      expect(ipc.calls('list_global_memories')).toHaveLength(1)
-      expect(result[0].scope).toBe('global')
-      expect(result[0].content).toBe('global note')
+      expect(ipc.calls('list_global_memories')).toEqual([{}])
+      expect(result).toEqual([
+        makeMemory({ id: 10, scope: 'global', connectionId: null, content: 'global note' }),
+      ])
     })
   })
 
@@ -97,8 +99,8 @@ describe('ai-memory-commands', () => {
 
   describe('listConnectionMemories', () => {
     it('invokes list_connection_memories with connectionId', async () => {
-      const result = await listConnectionMemories({ connectionId: 'conn-1' })
-      expect(ipc.calls('list_connection_memories')).toEqual([{ connectionId: 'conn-1' }])
+      const result = await listConnectionMemories({ connectionId: TEST_CONNECTION_ID })
+      expect(ipc.calls('list_connection_memories')).toEqual([{ connectionId: TEST_CONNECTION_ID }])
       expect(result[0].scope).toBe('connection')
       expect(result[0].content).toBe('connection note')
     })
@@ -117,10 +119,15 @@ describe('ai-memory-commands', () => {
         memoryId: 5,
         fromScope: 'connection',
         toScope: 'global',
-        fromConnectionId: 'conn-1',
+        fromConnectionId: TEST_CONNECTION_ID,
       })
       expect(ipc.payloads('move_memory')).toEqual([
-        { memoryId: 5, fromScope: 'connection', toScope: 'global', fromConnectionId: 'conn-1' },
+        {
+          memoryId: 5,
+          fromScope: 'connection',
+          toScope: 'global',
+          fromConnectionId: TEST_CONNECTION_ID,
+        },
       ])
       expect(result.scope).toBe('global')
     })
@@ -144,15 +151,14 @@ describe('ai-memory-commands', () => {
       expect(ipc.payloads('search_memories')).toEqual([
         { sessionId: 'session-1', query: 'test', limit: 5 },
       ])
-      expect(result).toHaveLength(1)
-      expect(result[0].content).toBe('search result')
+      expect(result).toEqual([makeMemory({ id: 2, content: 'search result' })])
     })
   })
 
   describe('reembedAllMemories', () => {
     it('invokes reembed_all_memories with no args', async () => {
       await reembedAllMemories()
-      expect(ipc.calls('reembed_all_memories')).toHaveLength(1)
+      expect(ipc.calls('reembed_all_memories')).toEqual([{}])
     })
   })
 })

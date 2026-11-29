@@ -6,6 +6,7 @@ import {
   RESULT_EXPORT_POLL_MS,
   activeQuerySurfaceRef,
   type ResultPatch,
+  type SingleResultState,
 } from '../../../stores/query-store'
 import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 import { useTableDataStore } from '../../../stores/table-data-store'
@@ -28,7 +29,7 @@ import {
   makeTableColumnMeta,
 } from '../../helpers/column-meta-fixtures'
 import { silenceConsole } from '../../helpers/console-test-utils'
-import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import { act, waitFor } from '@testing-library/react'
 import { useSettingsStore } from '../../../stores/settings-store'
 import type { FilterCondition } from '../../../types/schema'
@@ -41,8 +42,55 @@ import {
   registerQueryStoreSetup,
   resultWith,
 } from '../../helpers/query-store-fixtures'
+import { FIRST_WINDOW_ROWS } from '../../helpers/shared-ipc-fixtures'
+import {
+  ASCENDING_SORT_BASE_INDICES,
+  ASCENDING_SORT_WINDOW,
+  BASE_ORDER_WINDOW,
+  CACHE_TTL_ELAPSED_MS,
+  CANCELLED_ROWS_WRITTEN,
+  DEFAULT_QUERY_ROWS,
+  DEFAULT_QUERY_TOTAL_ROWS,
+  EXCEL_SHEET_LIMIT_ROWS_WRITTEN,
+  EXPORT_BYTES_PER_ROW,
+  EXPORT_COMPLETED_ROWS_WRITTEN,
+  EXPORT_POLL_ROWS_WRITTEN,
+  FAILED_ROWS_WRITTEN,
+  FRESH_EXECUTION_TIME_MS,
+  FRESH_TOTAL_TIME_MS,
+  INACTIVE_TAB_ROWS_WRITTEN,
+  LOWERED_ROW_LIMIT,
+  MEDIUM_ROW_LIMIT,
+  MULTI_QUERY_NAME_ROWS,
+  NAMES_RESULT_INDEX,
+  MULTI_QUERY_NAME_TOTAL_ROWS,
+  MULTI_QUERY_RESULT,
+  MULTI_QUERY_RESULT_SUMMARIES,
+  NEGATIVE_RESULT_INDEX,
+  NEWER_REPLACEMENT_ROWS,
+  OUT_OF_RANGE_RESULT_INDEX,
+  POLLS_AFTER_COMPLETION,
+  POLLS_WHILE_RUNNING,
+  RAISED_ROW_LIMIT,
+  REEXECUTED_PAGE_ROWS,
+  REEXECUTED_TOTAL_ROWS,
+  RERUN_ROWS_WRITTEN,
+  RESTORED_SECOND_RESULT_ROWS,
+  RETRIED_REEXECUTE_ROWS,
+  ROW_LIMIT_TOTAL_TIME_MS,
+  SECOND_RESULT_ROWS,
+  SMALL_ROW_LIMIT,
+  SORTABLE_CHECKED_RANGES,
+  SORT_PRESERVED_TOTAL_TIME_MS,
+  TWO_ID_ROWS,
+  UNSORTED_ID_ROWS,
+} from './store.fixtures'
 
 registerQueryStoreSetup()
+
+function resultSummary(result: SingleResultState) {
+  return { queryId: result.view.slot.queryId, resultStatus: result.resultStatus }
+}
 
 function registerQueryTab(connectionId: string, tabId: string): void {
   useWorkspaceStore.setState({
@@ -66,7 +114,7 @@ describe('useQueryStore — getTabState', () => {
     expect(state.wasCancelled).toBe(false)
 
     const unknownTab = flat('unknown')
-    expect(unknownTab.view.slot.columns).toHaveLength(0)
+    expect(unknownTab.view.slot.columns).toEqual([])
     expect(unknownTab.view.mode).toBe('grid')
     expect(unknownTab.view.spec.sort).toBeNull()
     expect(unknownTab.view.selection.rowIndex).toBeNull()
@@ -187,16 +235,16 @@ describe('useQueryStore — activeBottomPanelItem', () => {
 
 describe('useQueryStore — setContent', () => {
   it('updates content for tab', () => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
-    const state = useQueryStore.getState().getTabState('tab-1')
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.content).toBe('SELECT 1')
   })
 })
 
 describe('useQueryStore — setFilePath', () => {
   it('updates filePath for tab', () => {
-    useQueryStore.getState().setFilePath('tab-1', '/path/to/file.sql')
-    const state = useQueryStore.getState().getTabState('tab-1')
+    useQueryStore.getState().setFilePath(TEST_TAB_ID, '/path/to/file.sql')
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.filePath).toBe('/path/to/file.sql')
   })
 })
@@ -205,17 +253,17 @@ describe('useQueryStore — executeQuery', () => {
   it('sets running status then success', async () => {
     useQueryStore
       .getState()
-      .setActiveBottomPanelItem('tab-1', { type: 'table-data', tabId: 'table-tab-1' })
+      .setActiveBottomPanelItem(TEST_TAB_ID, { type: 'table-data', tabId: 'table-tab-1' })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT 1')
-    const state = useQueryStore.getState().getTabState('tab-1')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT 1')
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.tabStatus).toBe('success')
     expect(state.activeBottomPanelItem).toEqual({ type: 'result' })
-    const result = flat('tab-1')
+    const result = flat(TEST_TAB_ID)
     expect(result.view.slot.queryId).toBe('q-mock')
-    expect(result.view.slot.totalRows).toBe(3)
-    expect(result.view.slot.columns).toHaveLength(1)
-    expect(result.rows).toEqual([[1], [2], [3]])
+    expect(result.view.slot.totalRows).toBe(DEFAULT_QUERY_TOTAL_ROWS)
+    expect(result.view.slot.columns).toEqual(ID_INT_COLUMNS)
+    expect(result.rows).toEqual(DEFAULT_QUERY_ROWS)
     expect(result.lastExecutedSql).toBe('SELECT 1')
   })
 
@@ -223,7 +271,9 @@ describe('useQueryStore — executeQuery', () => {
     ipc.override('execute_query', () => {
       throw new Error('Query failed: table not found')
     })
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-error', 'SELECT * FROM bad_table')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, 'tab-error', 'SELECT * FROM bad_table')
     const state = useQueryStore.getState().getTabState('tab-error')
     expect(state.tabStatus).toBe('error')
     expect(flat('tab-error').errorMessage).toContain('table not found')
@@ -239,7 +289,7 @@ describe('useQueryStore — executeQuery', () => {
       },
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-reset', 'SELECT 1')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, 'tab-reset', 'SELECT 1')
     const result = flat('tab-reset')
     expect(result.view.spec.sort).toBeNull()
     expect(result.view.selection.rowIndex).toBeNull()
@@ -260,7 +310,9 @@ describe('useQueryStore — executeQuery', () => {
       evict_results: () => null,
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-bool', 'SELECT is_active FROM flags')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, 'tab-bool', 'SELECT is_active FROM flags')
 
     expect(flat('tab-bool').rows).toEqual([[1, 0, 'flagged']])
   })
@@ -280,7 +332,9 @@ describe('useQueryStore — executeQuery', () => {
       evict_results: () => null,
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-tinyint-bytes', 'SELECT flags')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, 'tab-tinyint-bytes', 'SELECT flags')
 
     expect(flat('tab-tinyint-bytes').rows).toEqual([[1, 0, 'flagged']])
   })
@@ -302,7 +356,9 @@ describe('useQueryStore — executeQuery', () => {
       evict_results: () => null,
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-null-analyze', 'SELECT id FROM t')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, 'tab-null-analyze', 'SELECT id FROM t')
 
     await vi.waitFor(() => {
       expect(flat('tab-null-analyze').isAnalyzingQuery).toBe(false)
@@ -312,7 +368,7 @@ describe('useQueryStore — executeQuery', () => {
     const analyzeErrors = errSpy.mock.calls.filter(
       (call) => typeof call[0] === 'string' && call[0].includes('analyze_query_for_edit')
     )
-    expect(analyzeErrors).toHaveLength(0)
+    expect(analyzeErrors).toEqual([])
   })
 
   it('returns early without executing when tab is already running', async () => {
@@ -347,7 +403,7 @@ describe('useQueryStore — executeQuery', () => {
       },
     }))
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-guard', 'SELECT 1')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, 'tab-guard', 'SELECT 1')
 
     // Should not have called the IPC
     expect(executeCallCount).toBe(0)
@@ -371,9 +427,11 @@ describe('useQueryStore — executeQuery', () => {
       evict_results: () => null,
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-1', 'SELECT * FROM users LIMIT 100')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM users LIMIT 100')
 
-    expect(flat('tab-1').rows).toHaveLength(returnedRowCount)
+    expect(flat(TEST_TAB_ID).rows).toEqual(allRows)
   })
 })
 
@@ -420,12 +478,12 @@ describe('useQueryStore — multi-result execution', () => {
 
     await useQueryStore
       .getState()
-      .executeMultiQuery('conn-1', 'tab-multi', ['SELECT 1', 'SELECT 2'])
+      .executeMultiQuery(TEST_CONNECTION_ID, 'tab-multi', ['SELECT 1', 'SELECT 2'])
 
     const state = useQueryStore.getState().getTabState('tab-multi')
     expect(state.tabStatus).toBe('success')
     expect(state.activeBottomPanelItem).toEqual({ type: 'result' })
-    expect(state.results).toHaveLength(2)
+    expect(state.results.map((result) => result.view.slot.queryId)).toEqual(['multi-1', 'multi-2'])
   })
 })
 
@@ -433,39 +491,39 @@ describe('useQueryStore — multi-result execution', () => {
 
 describe('useQueryStore — cleanupTab', () => {
   it('removes tab state', () => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
-    useQueryStore.getState().cleanupTab('conn-1', 'tab-1')
-    expect(useQueryStore.getState().tabs['tab-1']).toBeUndefined()
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
+    useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, TEST_TAB_ID)
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]).toBeUndefined()
   })
 })
 
 describe('useQueryStore — cleanupConnection', () => {
   it('removes all specified tab states', () => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
     useQueryStore.getState().setContent('tab-2', 'SELECT 2')
-    useQueryStore.getState().cleanupConnection('conn-1', ['tab-1', 'tab-2'])
-    expect(useQueryStore.getState().tabs['tab-1']).toBeUndefined()
+    useQueryStore.getState().cleanupConnection(TEST_CONNECTION_ID, [TEST_TAB_ID, 'tab-2'])
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]).toBeUndefined()
     expect(useQueryStore.getState().tabs['tab-2']).toBeUndefined()
   })
 })
 
 describe('useQueryStore — setCursorPosition', () => {
   it('sets cursor position for a tab', () => {
-    useQueryStore.getState().setCursorPosition('tab-1', { lineNumber: 5, column: 10 })
-    const state = useQueryStore.getState().getTabState('tab-1')
+    useQueryStore.getState().setCursorPosition(TEST_TAB_ID, { lineNumber: 5, column: 10 })
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.cursorPosition).toEqual({ lineNumber: 5, column: 10 })
   })
 
   it('updates cursor position for an existing tab', () => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
-    useQueryStore.getState().setCursorPosition('tab-1', { lineNumber: 1, column: 1 })
-    expect(useQueryStore.getState().tabs['tab-1']?.cursorPosition).toEqual({
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
+    useQueryStore.getState().setCursorPosition(TEST_TAB_ID, { lineNumber: 1, column: 1 })
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.cursorPosition).toEqual({
       lineNumber: 1,
       column: 1,
     })
 
-    useQueryStore.getState().setCursorPosition('tab-1', { lineNumber: 3, column: 5 })
-    expect(useQueryStore.getState().tabs['tab-1']?.cursorPosition).toEqual({
+    useQueryStore.getState().setCursorPosition(TEST_TAB_ID, { lineNumber: 3, column: 5 })
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.cursorPosition).toEqual({
       lineNumber: 3,
       column: 5,
     })
@@ -485,13 +543,15 @@ describe('useQueryStore — stale query guard', () => {
     })
 
     useQueryStore.getState().setContent('tab-stale', 'SELECT 1')
-    const promise = useQueryStore.getState().executeQuery('conn-1', 'tab-stale', 'SELECT 1')
+    const promise = useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, 'tab-stale', 'SELECT 1')
 
     // Tab is in running state
     expect(useQueryStore.getState().tabs['tab-stale']?.tabStatus).toBe('running')
 
     // Simulate tab close
-    useQueryStore.getState().cleanupTab('conn-1', 'tab-stale')
+    useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, 'tab-stale')
     expect(useQueryStore.getState().tabs['tab-stale']).toBeUndefined()
 
     // Resolve the query
@@ -522,10 +582,12 @@ describe('useQueryStore — stale query guard', () => {
     })
 
     useQueryStore.getState().setContent('tab-stale2', 'SELECT bad')
-    const promise = useQueryStore.getState().executeQuery('conn-1', 'tab-stale2', 'SELECT bad')
+    const promise = useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, 'tab-stale2', 'SELECT bad')
 
     // Simulate tab close
-    useQueryStore.getState().cleanupTab('conn-1', 'tab-stale2')
+    useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, 'tab-stale2')
 
     // Reject the query
     rejectQuery!(new Error('Query failed'))
@@ -538,14 +600,14 @@ describe('useQueryStore — stale query guard', () => {
 
 describe('useQueryStore — export dialog', () => {
   it('opens and closes the export dialog', () => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
-    patchResult('tab-1', {})
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
+    patchResult(TEST_TAB_ID, {})
 
-    useQueryStore.getState().openExportDialog(activeQuerySurfaceRef('tab-1'))
-    expect(flat('tab-1').view.prompts.isExportOpen).toBe(true)
+    useQueryStore.getState().openExportDialog(activeQuerySurfaceRef(TEST_TAB_ID))
+    expect(flat(TEST_TAB_ID).view.prompts.isExportOpen).toBe(true)
 
-    useQueryStore.getState().closeExportDialog(activeQuerySurfaceRef('tab-1'))
-    expect(flat('tab-1').view.prompts.isExportOpen).toBe(false)
+    useQueryStore.getState().closeExportDialog(activeQuerySurfaceRef(TEST_TAB_ID))
+    expect(flat(TEST_TAB_ID).view.prompts.isExportOpen).toBe(false)
   })
 })
 
@@ -557,7 +619,7 @@ describe('useQueryStore — sortResults', () => {
         ...prev.tabs,
         [tabId]: {
           ...prev.tabs[tabId],
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           tabStatus: 'success',
           results: [
             resultWith({
@@ -569,11 +631,11 @@ describe('useQueryStore — sortResults', () => {
                   totalRows: 3,
                   viewVersion: 1,
                 },
-                checked: { ranges: [[0, 2]], viewVersion: 1 },
+                checked: { ranges: SORTABLE_CHECKED_RANGES, viewVersion: 1 },
               },
               latestKnownViewVersion: 1,
               lastExecutedSql: 'SELECT id FROM t',
-              ...withRows([[3], [1], [2]]),
+              ...withRows(UNSORTED_ID_ROWS),
             }),
           ],
         },
@@ -582,53 +644,53 @@ describe('useQueryStore — sortResults', () => {
   }
 
   it('sorts through set_result_view and paints the sorted first window', async () => {
-    seedSortable('tab-1')
+    seedSortable(TEST_TAB_ID)
     ipc.override('set_result_view', () => ({
       viewVersion: 2,
       viewRowCount: 3,
       totalRows: 3,
-      firstWindow: { offset: 0, rows: [[1], [2], [3]], baseIndices: [1, 2, 0] },
+      firstWindow: ASCENDING_SORT_WINDOW,
     }))
 
     await useQueryStore
       .getState()
-      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: 'asc' })
+      .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'id', direction: 'asc' })
 
     expect(ipc.payloads('set_result_view')[0]).toMatchObject({
       queryId: 'q-sort',
       baseViewVersion: 1,
       viewSpec: { sort: { column: 'id', direction: 'asc' }, filters: [] },
     })
-    const result = flat('tab-1')
+    const result = flat(TEST_TAB_ID)
     expect(result.view.spec.sort).toEqual({ column: 'id', direction: 'asc' })
-    expect(result.rows).toEqual([[1], [2], [3]])
-    expect(baseIndicesOf('tab-1')).toEqual([1, 2, 0])
+    expect(result.rows).toEqual(DEFAULT_QUERY_ROWS)
+    expect(baseIndicesOf(TEST_TAB_ID)).toEqual(ASCENDING_SORT_BASE_INDICES)
     // Checked ranges belong to the old view and are cleared.
     expect(result.view.checked.ranges).toEqual([])
-    expect(ipc.calls('sort_results')).toHaveLength(0)
+    expect(ipc.calls('sort_results')).toEqual([])
   })
 
   it('clearing the sort restores base order in Rust with no execute command', async () => {
-    seedSortable('tab-1')
+    seedSortable(TEST_TAB_ID)
     ipc.override('set_result_view', () => ({
       viewVersion: 3,
       viewRowCount: 3,
       totalRows: 3,
-      firstWindow: { offset: 0, rows: [[3], [1], [2]], baseIndices: [0, 1, 2] },
+      firstWindow: BASE_ORDER_WINDOW,
     }))
 
     await useQueryStore
       .getState()
-      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: null })
+      .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'id', direction: null })
 
     expect(ipc.payloads('set_result_view')[0]).toMatchObject({
       viewSpec: { sort: null, filters: [] },
     })
-    expect(ipc.payloads('execute_query')).toHaveLength(0)
-    expect(ipc.payloads('reexecute_single_result')).toHaveLength(0)
-    const result = flat('tab-1')
+    expect(ipc.payloads('execute_query')).toEqual([])
+    expect(ipc.payloads('reexecute_single_result')).toEqual([])
+    const result = flat(TEST_TAB_ID)
     expect(result.view.spec.sort).toBeNull()
-    expect(result.rows).toEqual([[3], [1], [2]])
+    expect(result.rows).toEqual(UNSORTED_ID_ROWS)
   })
 
   it('normalizes tinyint boolean aliases in the sorted window', async () => {
@@ -638,7 +700,7 @@ describe('useQueryStore — sortResults', () => {
         ...prev.tabs,
         'tab-bool': {
           ...prev.tabs['tab-bool'],
-          connectionId: 'conn-1',
+          connectionId: TEST_CONNECTION_ID,
           results: [
             resultWith({
               resultStatus: 'success',
@@ -674,11 +736,11 @@ describe('useQueryStore — sortResults', () => {
     await useQueryStore
       .getState()
       .sortResults(activeQuerySurfaceRef('missing'), { column: 'id', direction: 'asc' })
-    expect(ipc.payloads('set_result_view')).toHaveLength(0)
+    expect(ipc.payloads('set_result_view')).toEqual([])
   })
 
   it('skips the state update if the tab was cleaned up during the sort', async () => {
-    seedSortable('tab-1')
+    seedSortable(TEST_TAB_ID)
     let release: (() => void) | undefined
     ipc.override(
       'set_result_view',
@@ -689,23 +751,23 @@ describe('useQueryStore — sortResults', () => {
               viewVersion: 2,
               viewRowCount: 3,
               totalRows: 3,
-              firstWindow: { offset: 0, rows: [[1], [2], [3]], baseIndices: [1, 2, 0] },
+              firstWindow: ASCENDING_SORT_WINDOW,
             })
         })
     )
     const sortPromise = useQueryStore
       .getState()
-      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: 'asc' })
-    useQueryStore.getState().cleanupTab('conn-1', 'tab-1')
+      .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'id', direction: 'asc' })
+    useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, TEST_TAB_ID)
     release?.()
     await sortPromise
-    expect(useQueryStore.getState().tabs['tab-1']).toBeUndefined()
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]).toBeUndefined()
   })
 
   function setupSortableTab(overrides: ResultPatch = {}) {
     useQueryStore.setState({
       tabs: {
-        'tab-1': makeTabState({
+        [TEST_TAB_ID]: makeTabState({
           content: 'CALL proc()',
           tabStatus: 'success',
           connectionId: TEST_CONNECTION_ID,
@@ -722,7 +784,7 @@ describe('useQueryStore — sortResults', () => {
                   spec: { sort: { column: 'id', direction: 'asc' as const } },
                 },
                 resultStatus: 'success',
-                ...withRows([[3], [1], [2]]),
+                ...withRows(UNSORTED_ID_ROWS),
                 lastExecutedSql: 'SELECT id FROM t',
               })
             ),
@@ -738,18 +800,18 @@ describe('useQueryStore — sortResults', () => {
       viewVersion: 2,
       viewRowCount: 3,
       totalRows: 3,
-      firstWindow: { offset: 0, rows: [[3], [1], [2]], baseIndices: [0, 1, 2] },
+      firstWindow: BASE_ORDER_WINDOW,
     }))
 
     await useQueryStore
       .getState()
-      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: null })
+      .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'id', direction: null })
 
-    const tab = useQueryStore.getState().tabs['tab-1']
+    const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tab.results[0].view.spec.sort).toBeNull()
-    expect(rowsOf('tab-1', 0)).toEqual([[3], [1], [2]])
-    expect(ipc.payloads('reexecute_single_result')).toHaveLength(0)
-    expect(ipc.payloads('execute_call_query')).toHaveLength(0)
+    expect(rowsOf(TEST_TAB_ID, 0)).toEqual(UNSORTED_ID_ROWS)
+    expect(ipc.payloads('reexecute_single_result')).toEqual([])
+    expect(ipc.payloads('execute_call_query')).toEqual([])
   })
 
   it('handles a sort IPC error by keeping the previous view and showing the band', async () => {
@@ -760,9 +822,9 @@ describe('useQueryStore — sortResults', () => {
 
     await useQueryStore
       .getState()
-      .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'id', direction: 'desc' })
+      .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'id', direction: 'desc' })
 
-    const result = useQueryStore.getState().tabs['tab-1'].results[0]
+    const result = useQueryStore.getState().tabs[TEST_TAB_ID].results[0]
     expect(result.view.spec.sort?.direction).toBe('asc')
     expect(result.view.spec.error).toBe('Sort failed')
   })
@@ -773,10 +835,10 @@ describe('useQueryStore — changeRowLimit', () => {
     const executeFn = vi.fn(() => ({
       queryId: 'q-new',
       columns: [{ name: 'id', dataType: 'INT' }],
-      totalRows: 100,
+      totalRows: REEXECUTED_TOTAL_ROWS,
       executionTimeMs: 5,
       affectedRows: 0,
-      firstWindow: firstWindowFor([[1], [2]]),
+      firstWindow: firstWindowFor(TWO_ID_ROWS),
       autoLimitApplied: false,
     }))
 
@@ -787,8 +849,8 @@ describe('useQueryStore — changeRowLimit', () => {
     })
 
     // Set up tab with lastExecutedSql
-    useQueryStore.getState().setContent('tab-1', 'SELECT id FROM t')
-    patchResult('tab-1', {
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT id FROM t')
+    patchResult(TEST_TAB_ID, {
       lastExecutedSql: 'SELECT id FROM t',
       resultStatus: 'success' as const,
       view: { slot: { queryId: 'q-old' }, selection: { rowIndex: 3 } },
@@ -796,20 +858,20 @@ describe('useQueryStore — changeRowLimit', () => {
     useQueryStore.setState((prev) => ({
       tabs: {
         ...prev.tabs,
-        'tab-1': {
-          ...prev.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...prev.tabs[TEST_TAB_ID],
           tabStatus: 'success' as const,
         },
       },
     }))
 
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 500)
-    const result = flat('tab-1')
+    await useQueryStore.getState().changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, RAISED_ROW_LIMIT)
+    const result = flat(TEST_TAB_ID)
     expect(result.resultStatus).toBe('success')
-    expect(result.rowLimit).toBe(500)
+    expect(result.rowLimit).toBe(RAISED_ROW_LIMIT)
     expect(result.view.slot.queryId).toBe('q-new')
-    expect(result.view.slot.totalRows).toBe(100)
-    expect(result.rows).toEqual([[1], [2]])
+    expect(result.view.slot.totalRows).toBe(REEXECUTED_TOTAL_ROWS)
+    expect(result.rows).toEqual(TWO_ID_ROWS)
 
     expect(result.view.spec.sort).toBeNull()
     expect(result.view.selection.rowIndex).toBeNull()
@@ -849,18 +911,20 @@ describe('useQueryStore — changeRowLimit', () => {
       },
     }))
 
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-bool-size', 250)
+    await useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, 'tab-bool-size', MEDIUM_ROW_LIMIT)
 
     const result = flat('tab-bool-size')
     expect(result.rows).toEqual([[0, 1, 'resized']])
-    expect(result.rowLimit).toBe(250)
+    expect(result.rowLimit).toBe(MEDIUM_ROW_LIMIT)
   })
 
   it('does nothing when no lastExecutedSql', async () => {
-    useQueryStore.getState().setContent('tab-1', '')
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 500)
+    useQueryStore.getState().setContent(TEST_TAB_ID, '')
+    await useQueryStore.getState().changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, RAISED_ROW_LIMIT)
     // Should not throw; status should remain unchanged
-    expect(useQueryStore.getState().getTabState('tab-1').tabStatus).toBe('idle')
+    expect(useQueryStore.getState().getTabState(TEST_TAB_ID).tabStatus).toBe('idle')
   })
 
   it('sets error status on IPC failure', async () => {
@@ -870,23 +934,23 @@ describe('useQueryStore — changeRowLimit', () => {
       return null
     })
 
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
-    patchResult('tab-1', {
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
+    patchResult(TEST_TAB_ID, {
       lastExecutedSql: 'SELECT 1',
       resultStatus: 'success' as const,
     })
     useQueryStore.setState((prev) => ({
       tabs: {
         ...prev.tabs,
-        'tab-1': {
-          ...prev.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...prev.tabs[TEST_TAB_ID],
           tabStatus: 'success' as const,
         },
       },
     }))
 
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 500)
-    const result = flat('tab-1')
+    await useQueryStore.getState().changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, RAISED_ROW_LIMIT)
+    const result = flat(TEST_TAB_ID)
     expect(result.resultStatus).toBe('error')
     expect(result.errorMessage).toContain('Query failed')
   })
@@ -918,10 +982,12 @@ describe('useQueryStore — changeRowLimit', () => {
       },
     }))
 
-    const promise = useQueryStore.getState().changeRowLimit('conn-1', 'tab-stale-ps', 500)
+    const promise = useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, 'tab-stale-ps', RAISED_ROW_LIMIT)
 
     // Simulate tab close mid-flight
-    useQueryStore.getState().cleanupTab('conn-1', 'tab-stale-ps')
+    useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, 'tab-stale-ps')
     expect(useQueryStore.getState().tabs['tab-stale-ps']).toBeUndefined()
 
     // Resolve the query
@@ -968,10 +1034,12 @@ describe('useQueryStore — changeRowLimit', () => {
       },
     }))
 
-    const promise = useQueryStore.getState().changeRowLimit('conn-1', 'tab-stale-ps2', 100)
+    const promise = useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, 'tab-stale-ps2', SMALL_ROW_LIMIT)
 
     // Simulate tab close mid-flight
-    useQueryStore.getState().cleanupTab('conn-1', 'tab-stale-ps2')
+    useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, 'tab-stale-ps2')
 
     // Reject the query
     rejectQuery!(new Error('Timeout'))
@@ -1004,7 +1072,9 @@ describe('useQueryStore — changeRowLimit', () => {
       },
     }))
 
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-ps-error-state', 250)
+    await useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, 'tab-ps-error-state', MEDIUM_ROW_LIMIT)
 
     const state = flat('tab-ps-error-state')
     expect(state.resultStatus).toBe('error')
@@ -1014,7 +1084,7 @@ describe('useQueryStore — changeRowLimit', () => {
   it('shows warning toast for non-reExecutable results', async () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': makeTabState({
+        [TEST_TAB_ID]: makeTabState({
           content: 'CALL proc()',
           tabStatus: 'success',
           connectionId: TEST_CONNECTION_ID,
@@ -1033,10 +1103,12 @@ describe('useQueryStore — changeRowLimit', () => {
       },
     })
 
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 50)
+    await useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, LOWERED_ROW_LIMIT)
 
     // Page size should NOT have changed (non-reExecutable)
-    const tab = useQueryStore.getState().tabs['tab-1']
+    const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tab.results[0].rowLimit).toBe(DEFAULT_RESULT_STATE.rowLimit)
   })
 })
@@ -1056,7 +1128,9 @@ describe('useQueryStore — executeQuery execution timing', () => {
 
     const beforeMs = Date.now()
     useQueryStore.getState().setContent('tab-timing', 'SELECT 1')
-    const promise = useQueryStore.getState().executeQuery('conn-1', 'tab-timing', 'SELECT 1')
+    const promise = useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, 'tab-timing', 'SELECT 1')
 
     // While running, executionStartedAt should be set
     const runningState = useQueryStore.getState().getTabState('tab-timing')
@@ -1089,7 +1163,7 @@ describe('useQueryStore — executeQuery execution timing', () => {
       throw new Error('Query failed')
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-err-timing', 'SELECT bad')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, 'tab-err-timing', 'SELECT bad')
     const state = useQueryStore.getState().getTabState('tab-err-timing')
     expect(state.tabStatus).toBe('error')
     expect(state.executionStartedAt).toBeNull()
@@ -1110,7 +1184,7 @@ describe('useQueryStore — executeQuery execution timing', () => {
       },
     }))
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-cancel-reset', 'SELECT 1')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, 'tab-cancel-reset', 'SELECT 1')
     const state = useQueryStore.getState().getTabState('tab-cancel-reset')
     expect(state.isCancelling).toBe(false)
     expect(state.wasCancelled).toBe(false)
@@ -1131,7 +1205,7 @@ describe('useQueryStore — executeQuery execution timing', () => {
     useQueryStore.getState().setContent('tab-cancelled', 'SELECT 1')
     const promise = useQueryStore
       .getState()
-      .executeQuery('conn-1', 'tab-cancelled', 'SELECT SLEEP(100)')
+      .executeQuery(TEST_CONNECTION_ID, 'tab-cancelled', 'SELECT SLEEP(100)')
 
     // Simulate setting wasCancelled while query is running
     useQueryStore.setState((prev) => ({
@@ -1187,7 +1261,9 @@ describe('useQueryStore — changeRowLimit execution timing', () => {
     }))
 
     const beforeMs = Date.now()
-    const promise = useQueryStore.getState().changeRowLimit('conn-1', 'tab-ps-timing', 500)
+    const promise = useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, 'tab-ps-timing', RAISED_ROW_LIMIT)
 
     // While running, executionStartedAt should be set
     const runningState = useQueryStore.getState().getTabState('tab-ps-timing')
@@ -1236,7 +1312,9 @@ describe('useQueryStore — changeRowLimit execution timing', () => {
       },
     }))
 
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-ps-err-timing', 500)
+    await useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, 'tab-ps-err-timing', RAISED_ROW_LIMIT)
 
     const state = useQueryStore.getState().getTabState('tab-ps-err-timing')
     expect(state.tabStatus).toBe('error')
@@ -1281,7 +1359,7 @@ describe('useQueryStore — cancelQuery', () => {
       },
     }))
 
-    await useQueryStore.getState().cancelQuery('conn-1', 'tab-cancel')
+    await useQueryStore.getState().cancelQuery(TEST_CONNECTION_ID, 'tab-cancel')
 
     const state = useQueryStore.getState().getTabState('tab-cancel')
     // isCancelling stays true after successful kill — button stays disabled
@@ -1310,7 +1388,7 @@ describe('useQueryStore — cancelQuery', () => {
       },
     }))
 
-    await useQueryStore.getState().cancelQuery('conn-1', 'tab-noop')
+    await useQueryStore.getState().cancelQuery(TEST_CONNECTION_ID, 'tab-noop')
 
     const state = useQueryStore.getState().getTabState('tab-noop')
     expect(state.isCancelling).toBe(false)
@@ -1318,7 +1396,7 @@ describe('useQueryStore — cancelQuery', () => {
 
     // No toast should be shown
     const toasts = useToastStore.getState().toasts
-    expect(toasts).toHaveLength(0)
+    expect(toasts).toEqual([])
   })
 
   it('resets flags and shows error toast on IPC error', async () => {
@@ -1339,7 +1417,7 @@ describe('useQueryStore — cancelQuery', () => {
       },
     }))
 
-    await useQueryStore.getState().cancelQuery('conn-1', 'tab-cancel-err')
+    await useQueryStore.getState().cancelQuery(TEST_CONNECTION_ID, 'tab-cancel-err')
 
     const state = useQueryStore.getState().getTabState('tab-cancel-err')
     expect(state.isCancelling).toBe(false)
@@ -1371,16 +1449,16 @@ describe('useQueryStore — cancelQuery', () => {
       },
     }))
 
-    await useQueryStore.getState().cancelQuery('conn-1', 'tab-dbl')
+    await useQueryStore.getState().cancelQuery(TEST_CONNECTION_ID, 'tab-dbl')
 
     // Should not have called the IPC
     expect(cancelCallCount).toBe(0)
   })
 
   it('does nothing when the tab does not exist', async () => {
-    await useQueryStore.getState().cancelQuery('conn-1', 'nonexistent')
+    await useQueryStore.getState().cancelQuery(TEST_CONNECTION_ID, 'nonexistent')
 
-    expect(ipc.payloads('cancel_query')).toHaveLength(0)
+    expect(ipc.payloads('cancel_query')).toEqual([])
   })
 
   it('does not create ghost tab state if tab was closed during cancel IPC', async () => {
@@ -1406,10 +1484,10 @@ describe('useQueryStore — cancelQuery', () => {
       },
     }))
 
-    const promise = useQueryStore.getState().cancelQuery('conn-1', 'tab-ghost')
+    const promise = useQueryStore.getState().cancelQuery(TEST_CONNECTION_ID, 'tab-ghost')
 
     // Simulate tab close while cancel IPC is in flight
-    useQueryStore.getState().cleanupTab('conn-1', 'tab-ghost')
+    useQueryStore.getState().cleanupTab(TEST_CONNECTION_ID, 'tab-ghost')
     expect(useQueryStore.getState().tabs['tab-ghost']).toBeUndefined()
 
     // Resolve the cancel IPC
@@ -1427,50 +1505,50 @@ describe('useQueryStore — cancelQuery', () => {
 
 describe('useQueryStore — setTabStatus', () => {
   beforeEach(() => {
-    useQueryStore.getState().setContent('tab-1', 'SELECT 1')
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
   })
 
   it('sets tabStatus to a standard ExecutionStatus', () => {
-    useQueryStore.getState().setTabStatus('tab-1', 'success')
-    const state = useQueryStore.getState().getTabState('tab-1')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'success')
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.tabStatus).toBe('success')
   })
 
   it('sets tabStatus to ai-pending and saves prevTabStatus', () => {
     // Start from idle (default)
-    expect(useQueryStore.getState().getTabState('tab-1').tabStatus).toBe('idle')
-    useQueryStore.getState().setTabStatus('tab-1', 'ai-pending')
-    const state = useQueryStore.getState().getTabState('tab-1')
+    expect(useQueryStore.getState().getTabState(TEST_TAB_ID).tabStatus).toBe('idle')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'ai-pending')
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.tabStatus).toBe('ai-pending')
     expect(state.prevTabStatus).toBe('idle')
   })
 
   it('preserves prevTabStatus when transitioning from success to ai-pending', () => {
-    useQueryStore.getState().setTabStatus('tab-1', 'success')
-    useQueryStore.getState().setTabStatus('tab-1', 'ai-pending')
-    const state = useQueryStore.getState().getTabState('tab-1')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'success')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'ai-pending')
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.tabStatus).toBe('ai-pending')
     expect(state.prevTabStatus).toBe('success')
   })
 
   it('does not overwrite prevTabStatus when moving between AI states', () => {
-    useQueryStore.getState().setTabStatus('tab-1', 'success')
-    useQueryStore.getState().setTabStatus('tab-1', 'ai-pending')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'success')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'ai-pending')
     // prevTabStatus should be 'success'
-    useQueryStore.getState().setTabStatus('tab-1', 'ai-reviewing')
-    const state = useQueryStore.getState().getTabState('tab-1')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'ai-reviewing')
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.tabStatus).toBe('ai-reviewing')
     // prevTabStatus should still be 'success' — not 'ai-pending'
     expect(state.prevTabStatus).toBe('success')
   })
 
   it('restores from ai-pending to prevTabStatus', () => {
-    useQueryStore.getState().setTabStatus('tab-1', 'success')
-    useQueryStore.getState().setTabStatus('tab-1', 'ai-pending')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'success')
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'ai-pending')
     // Now restore
-    const prev = useQueryStore.getState().getTabState('tab-1').prevTabStatus
-    useQueryStore.getState().setTabStatus('tab-1', prev)
-    const state = useQueryStore.getState().getTabState('tab-1')
+    const prev = useQueryStore.getState().getTabState(TEST_TAB_ID).prevTabStatus
+    useQueryStore.getState().setTabStatus(TEST_TAB_ID, prev)
+    const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
     expect(state.tabStatus).toBe('success')
   })
 })
@@ -1483,20 +1561,20 @@ describe('useQueryStore — totalTimeMs propagation', () => {
           queryId: 'q-total',
           columns: [{ name: 'id', dataType: 'INT' }],
           totalRows: 3,
-          executionTimeMs: 10,
-          totalTimeMs: 45,
+          executionTimeMs: FRESH_EXECUTION_TIME_MS,
+          totalTimeMs: FRESH_TOTAL_TIME_MS,
           affectedRows: 0,
-          firstWindow: firstWindowFor([[1], [2], [3]]),
+          firstWindow: firstWindowFor(DEFAULT_QUERY_ROWS),
           autoLimitApplied: false,
         }
       return null
     })
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-total', 'SELECT id FROM t')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, 'tab-total', 'SELECT id FROM t')
 
     const result = flat('tab-total')
-    expect(result.executionTimeMs).toBe(10)
-    expect(result.totalTimeMs).toBe(45)
+    expect(result.executionTimeMs).toBe(FRESH_EXECUTION_TIME_MS)
+    expect(result.totalTimeMs).toBe(FRESH_TOTAL_TIME_MS)
   })
 
   it('keeps totalTimeMs when clearing a sort (no re-execute)', async () => {
@@ -1507,7 +1585,7 @@ describe('useQueryStore — totalTimeMs propagation', () => {
         spec: { sort: { column: 'id', direction: 'asc' as const } },
       },
       lastExecutedSql: 'SELECT id FROM t',
-      totalTimeMs: 33,
+      totalTimeMs: SORT_PRESERVED_TOTAL_TIME_MS,
       resultStatus: 'success' as const,
     })
     ipc.override('set_result_view', () => ({
@@ -1521,8 +1599,8 @@ describe('useQueryStore — totalTimeMs propagation', () => {
       .getState()
       .sortResults(activeQuerySurfaceRef('tab-sort-total'), { column: 'id', direction: null })
 
-    expect(flat('tab-sort-total').totalTimeMs).toBe(33)
-    expect(ipc.payloads('execute_query')).toHaveLength(0)
+    expect(flat('tab-sort-total').totalTimeMs).toBe(SORT_PRESERVED_TOTAL_TIME_MS)
+    expect(ipc.payloads('execute_query')).toEqual([])
   })
 
   it('preserves totalTimeMs after changeRowLimit re-executes', async () => {
@@ -1533,9 +1611,9 @@ describe('useQueryStore — totalTimeMs propagation', () => {
           columns: [{ name: 'id', dataType: 'INT' }],
           totalRows: 100,
           executionTimeMs: 5,
-          totalTimeMs: 27,
+          totalTimeMs: ROW_LIMIT_TOTAL_TIME_MS,
           affectedRows: 0,
-          firstWindow: firstWindowFor([[1], [2]]),
+          firstWindow: firstWindowFor(TWO_ID_ROWS),
           autoLimitApplied: false,
         }
       if (cmd === 'evict_results') return null
@@ -1555,38 +1633,42 @@ describe('useQueryStore — totalTimeMs propagation', () => {
       },
     }))
 
-    await useQueryStore.getState().changeRowLimit('conn-1', 'tab-limit-total', 500)
+    await useQueryStore
+      .getState()
+      .changeRowLimit(TEST_CONNECTION_ID, 'tab-limit-total', RAISED_ROW_LIMIT)
 
-    expect(flat('tab-limit-total').totalTimeMs).toBe(27)
+    expect(flat('tab-limit-total').totalTimeMs).toBe(ROW_LIMIT_TOTAL_TIME_MS)
   })
 })
 
 describe('useQueryStore — connection-aware async completion', () => {
   it('marks a completed result active when its connection is globally visible', async () => {
-    resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
-    registerQueryTab('conn-1', 'tab-visible')
+    resetWorkspaceStore({ visibleConnectionSessionId: TEST_CONNECTION_ID })
+    registerQueryTab(TEST_CONNECTION_ID, 'tab-visible')
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-visible', 'SELECT id FROM t')
+    await useQueryStore
+      .getState()
+      .executeQuery(TEST_CONNECTION_ID, 'tab-visible', 'SELECT id FROM t')
 
     const residency = flat('tab-visible').view.residency.rows
     expect(residency.isActive).toBe(true)
     expect(residency.inactiveSince).toBeNull()
-    expect(flat('tab-visible').rows).toEqual([[1], [2], [3]])
+    expect(flat('tab-visible').rows).toEqual(DEFAULT_QUERY_ROWS)
   })
 
   it('keeps a completed result resident-but-inactive when the connection is no longer visible', async () => {
     resetWorkspaceStore({ visibleConnectionSessionId: 'conn-other' })
     // The query tab belongs to conn-1, but conn-other is now globally visible.
-    registerQueryTab('conn-1', 'tab-bg')
+    registerQueryTab(TEST_CONNECTION_ID, 'tab-bg')
 
-    await useQueryStore.getState().executeQuery('conn-1', 'tab-bg', 'SELECT id FROM t')
+    await useQueryStore.getState().executeQuery(TEST_CONNECTION_ID, 'tab-bg', 'SELECT id FROM t')
 
     const residency = flat('tab-bg').view.residency.rows
     expect(residency.status).toBe('resident')
     expect(residency.isActive).toBe(false)
     expect(typeof residency.inactiveSince).toBe('number')
     // Rows remain resident for immediate reuse / TTL eligibility.
-    expect(flat('tab-bg').rows).toEqual([[1], [2], [3]])
+    expect(flat('tab-bg').rows).toEqual(DEFAULT_QUERY_ROWS)
   })
 })
 
@@ -1604,6 +1686,16 @@ describe('full export job', () => {
     filePath: '/tmp/all.csv',
     includeHeaders: true,
   }
+  const TRUNCATED_EXPORT_START_PAYLOAD = {
+    connectionId: CONN,
+    tabId: TAB,
+    resultIndex: 0,
+    queryId: 'q-truncated',
+    format: 'csv',
+    filePath: '/tmp/all.csv',
+    includeHeaders: true,
+    tableName: null,
+  }
 
   type Progress = {
     status: 'running' | 'completed' | 'cancelled' | 'failed'
@@ -1618,7 +1710,7 @@ describe('full export job', () => {
   const running = (rowsWritten: number): Progress => ({
     status: 'running',
     rowsWritten: rowsWritten,
-    bytesWritten: rowsWritten * 10,
+    bytesWritten: rowsWritten * EXPORT_BYTES_PER_ROW,
     elapsedMs: 1_000,
     stoppedAtSheetLimit: false,
     error: null,
@@ -1673,24 +1765,15 @@ describe('full export job', () => {
     seedTruncatedTab()
     await startAndFirstPoll()
 
-    expect(ipc.payloads('start_result_export')[0]).toEqual({
-      connectionId: CONN,
-      tabId: TAB,
-      resultIndex: 0,
-      queryId: 'q-truncated',
-      format: 'csv',
-      filePath: '/tmp/all.csv',
-      includeHeaders: true,
-      tableName: null,
-    })
+    expect(ipc.payloads('start_result_export')).toEqual([TRUNCATED_EXPORT_START_PAYLOAD])
     expect(job()).toMatchObject({ jobId: 'job-1', status: 'running', queryId: 'q-truncated' })
     expect(job()?.progress?.rowsWritten).toBe(0)
 
-    progress = running(1_500)
+    progress = running(EXPORT_POLL_ROWS_WRITTEN)
     await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS)
-    expect(job()?.progress?.rowsWritten).toBe(1_500)
+    expect(job()?.progress?.rowsWritten).toBe(EXPORT_POLL_ROWS_WRITTEN)
 
-    progress = { ...running(250_000), status: 'completed' }
+    progress = { ...running(EXPORT_COMPLETED_ROWS_WRITTEN), status: 'completed' }
     await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS)
     expect(job()).toBeUndefined()
     expect(flat(TAB).view.prompts.isExportOpen).toBe(false)
@@ -1699,14 +1782,14 @@ describe('full export job', () => {
 
     // Polling stopped.
     const calls = progressCalls()
-    await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * 3)
+    await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * POLLS_AFTER_COMPLETION)
     expect(progressCalls()).toBe(calls)
   })
 
   it('mentions the Excel sheet limit and a failed database restore', async () => {
     seedTruncatedTab()
     progress = {
-      ...running(1_048_575),
+      ...running(EXCEL_SHEET_LIMIT_ROWS_WRITTEN),
       status: 'completed',
       stoppedAtSheetLimit: true,
       error: "The session couldn't switch back to database 'crm': denied",
@@ -1724,13 +1807,13 @@ describe('full export job', () => {
     useQueryStore.getState().closeExportDialog(activeQuerySurfaceRef(TAB))
 
     const calls = progressCalls()
-    await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * 2)
+    await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * POLLS_WHILE_RUNNING)
     expect(progressCalls()).toBeGreaterThan(calls)
-    expect(ipc.calls('cancel_result_export')).toHaveLength(0)
+    expect(ipc.calls('cancel_result_export')).toEqual([])
     expect(job()?.status).toBe('running')
 
     // Completion while the tab is inactive still shows the toast.
-    progress = { ...running(42), status: 'completed' }
+    progress = { ...running(INACTIVE_TAB_ROWS_WRITTEN), status: 'completed' }
     await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS)
     await expectToast('success', '42 rows saved to /tmp/all.csv')
     expect(job()).toBeUndefined()
@@ -1745,7 +1828,7 @@ describe('full export job', () => {
     expect(ipc.calls('cancel_result_export')).toEqual([{ jobId: 'job-1' }])
     expect(job()).toBeUndefined()
     const calls = progressCalls()
-    await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * 2)
+    await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * POLLS_WHILE_RUNNING)
     expect(progressCalls()).toBe(calls)
   })
 
@@ -1756,9 +1839,9 @@ describe('full export job', () => {
     useQueryStore.getState().cleanupConnection(CONN, [TAB])
     expect(job()).toBeUndefined()
     const calls = progressCalls()
-    await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * 2)
+    await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * POLLS_WHILE_RUNNING)
     expect(progressCalls()).toBe(calls)
-    expect(ipc.calls('cancel_result_export')).toHaveLength(0)
+    expect(ipc.calls('cancel_result_export')).toEqual([])
   })
 
   it('survives a re-run in the same tab and still shows its completion toast', async () => {
@@ -1769,14 +1852,18 @@ describe('full export job', () => {
     expect(flat(TAB).view.slot.queryId).toBe('q-mock')
     expect(job()).toMatchObject({ jobId: 'job-1', status: 'running', queryId: 'q-truncated' })
 
-    progress = { ...running(9), status: 'completed' }
+    progress = { ...running(RERUN_ROWS_WRITTEN), status: 'completed' }
     await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS)
     await expectToast('success', '9 rows saved to /tmp/all.csv')
   })
 
   it('a failure shows showErrorToast and keeps the state while the dialog is open', async () => {
     seedTruncatedTab()
-    progress = { ...running(3), status: 'failed', error: 'Query failed: Deadlock found' }
+    progress = {
+      ...running(FAILED_ROWS_WRITTEN),
+      status: 'failed',
+      error: 'Query failed: Deadlock found',
+    }
     await startAndFirstPoll()
 
     await expectToast('error', 'Export failed')
@@ -1789,7 +1876,7 @@ describe('full export job', () => {
 
   it('a failure while the dialog is closed only toasts', async () => {
     seedTruncatedTab(TAB, false)
-    progress = { ...running(3), status: 'failed', error: null }
+    progress = { ...running(FAILED_ROWS_WRITTEN), status: 'failed', error: null }
     await startAndFirstPoll()
     await expectToast('error', 'The export stopped unexpectedly.')
     expect(job()).toBeUndefined()
@@ -1804,7 +1891,7 @@ describe('full export job', () => {
     expect(ipc.calls('cancel_result_export')).toEqual([{ jobId: 'job-1' }])
     expect(job()?.cancelRequested).toBe(true)
 
-    progress = { ...running(10), status: 'cancelled' }
+    progress = { ...running(CANCELLED_ROWS_WRITTEN), status: 'cancelled' }
     await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS)
     expect(job()).toMatchObject({ status: 'cancelled', cancelRequested: false })
   })
@@ -1832,7 +1919,7 @@ describe('full export job', () => {
     const started = useQueryStore.getState().startFullExport(TAB, REQUEST)
     await vi.advanceTimersByTimeAsync(0)
     await useQueryStore.getState().cancelFullExport(TAB)
-    expect(ipc.calls('cancel_result_export')).toHaveLength(0)
+    expect(ipc.calls('cancel_result_export')).toEqual([])
     expect(job()).toMatchObject({ status: 'running', jobId: null, cancelRequested: true })
     progress = { ...running(0), status: 'cancelled' }
     resolveStart('job-queued')
@@ -1853,7 +1940,10 @@ describe('full export job', () => {
     progress = running(0)
     ipc.override('start_result_export', () => 'job-1')
     await startAndFirstPoll()
-    expect(ipc.payloads('start_result_export')).toHaveLength(2)
+    expect(ipc.payloads('start_result_export')).toEqual([
+      TRUNCATED_EXPORT_START_PAYLOAD,
+      TRUNCATED_EXPORT_START_PAYLOAD,
+    ])
     expect(job()).toMatchObject({ jobId: 'job-1', status: 'running' })
   })
 
@@ -1872,7 +1962,7 @@ describe('full export job', () => {
     await started
     expect(job()).toMatchObject({ status: 'failed', error: 'Connection lost', jobId: null })
     await expectToast('error', 'Export failed')
-    expect(ipc.calls('cancel_result_export')).toHaveLength(0)
+    expect(ipc.calls('cancel_result_export')).toEqual([])
   })
 
   it('a start that fails after its tab closed is only logged', async () => {
@@ -1889,7 +1979,7 @@ describe('full export job', () => {
     rejectStart(new Error('Connection lost'))
     await started
     expect(job()).toBeUndefined()
-    expect(useToastStore.getState().toasts).toHaveLength(0)
+    expect(useToastStore.getState().toasts).toEqual([])
     expect(ipc.payloads('log_frontend')).toContainEqual({
       level: 'info',
       message: expect.stringContaining('start_result_export failed after its job was dropped'),
@@ -1951,7 +2041,7 @@ describe('full export job', () => {
     seedTruncatedTab()
     await startAndFirstPoll()
     await useQueryStore.getState().startFullExport(TAB, REQUEST)
-    expect(ipc.payloads('start_result_export')).toHaveLength(1)
+    expect(ipc.payloads('start_result_export')).toEqual([TRUNCATED_EXPORT_START_PAYLOAD])
   })
 })
 
@@ -1975,54 +2065,11 @@ describe('multi-result actions', () => {
     'sort_results',
   ] as const
 
-  // Shared mock setup
-  const multiQueryResult = {
-    results: [
-      {
-        queryId: 'mq1',
-        sourceSql: 'SELECT 1',
-        columns: [{ name: 'id', dataType: 'INT' }],
-        totalRows: 1,
-        executionTimeMs: 5,
-        affectedRows: 0,
-        firstWindow: firstWindowFor([[1]]),
-
-        autoLimitApplied: false,
-        error: null,
-        reExecutable: true,
-      },
-      {
-        queryId: 'mq2',
-        sourceSql: 'INSERT INTO t VALUES (1)',
-        columns: [],
-        totalRows: 0,
-        executionTimeMs: 3,
-        affectedRows: 1,
-        firstWindow: firstWindowFor([]),
-
-        autoLimitApplied: false,
-        error: null,
-        reExecutable: true,
-      },
-      {
-        queryId: 'mq3',
-        sourceSql: 'SELECT name FROM users',
-        columns: [{ name: 'name', dataType: 'VARCHAR' }],
-        totalRows: 2,
-        executionTimeMs: 10,
-        affectedRows: 0,
-        firstWindow: firstWindowFor([['Alice'], ['Bob']]),
-
-        autoLimitApplied: false,
-        error: null,
-        reExecutable: true,
-      },
-    ],
-  }
+  const multiQueryResult = MULTI_QUERY_RESULT
 
   beforeEach(() => {
     useQueryStore.setState({ tabs: {} })
-    resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
+    resetWorkspaceStore({ visibleConnectionSessionId: TEST_CONNECTION_ID })
     _resetToastTimeoutsForTests()
     overrideCommands({
       execute_multi_query: () => multiQueryResult,
@@ -2036,38 +2083,38 @@ describe('multi-result actions', () => {
     it('populates one result per statement with its own columns, rows and affected rows', async () => {
       useQueryStore
         .getState()
-        .setContent('tab-1', 'SELECT 1; INSERT INTO t; SELECT name FROM users')
+        .setContent(TEST_TAB_ID, 'SELECT 1; INSERT INTO t; SELECT name FROM users')
 
       await useQueryStore
         .getState()
-        .executeMultiQuery('conn-1', 'tab-1', [
+        .executeMultiQuery(TEST_CONNECTION_ID, TEST_TAB_ID, [
           'SELECT 1',
           'INSERT INTO t VALUES (1)',
           'SELECT name FROM users',
         ])
 
-      const tab = useQueryStore.getState().tabs['tab-1']
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(tab.tabStatus).toBe('success')
-      expect(tab.results).toHaveLength(3)
+      expect(tab.results.map(resultSummary)).toEqual(MULTI_QUERY_RESULT_SUMMARIES)
       expect(tab.activeResultIndex).toBe(0)
 
       const [selectResult, dmlResult, namesResult] = tab.results
       expect(selectResult.resultStatus).toBe('success')
       expect(selectResult.view.slot.columns).toEqual([{ name: 'id', dataType: 'INT' }])
-      expect(rowsOf('tab-1', 0)).toEqual([[1]])
+      expect(rowsOf(TEST_TAB_ID, 0)).toEqual([[1]])
       expect(selectResult.view.slot.queryId).toBe('mq1')
       expect(selectResult.lastExecutedSql).toBe('SELECT 1')
       expect(selectResult.reExecutable).toBe(true)
 
       expect(dmlResult.resultStatus).toBe('success')
       expect(dmlResult.view.slot.columns).toEqual([])
-      expect(rowsOf('tab-1', 1)).toEqual([])
+      expect(rowsOf(TEST_TAB_ID, 1)).toEqual([])
       expect(dmlResult.affectedRows).toBe(1)
 
       expect(namesResult.resultStatus).toBe('success')
       expect(namesResult.view.slot.columns).toEqual([{ name: 'name', dataType: 'VARCHAR' }])
-      expect(rowsOf('tab-1', 2)).toEqual([['Alice'], ['Bob']])
-      expect(namesResult.view.slot.totalRows).toBe(2)
+      expect(rowsOf(TEST_TAB_ID, NAMES_RESULT_INDEX)).toEqual(MULTI_QUERY_NAME_ROWS)
+      expect(namesResult.view.slot.totalRows).toBe(MULTI_QUERY_NAME_TOTAL_ROWS)
     })
 
     it('sets tab status to error on IPC failure', async () => {
@@ -2076,24 +2123,26 @@ describe('multi-result actions', () => {
         return null
       })
 
-      useQueryStore.getState().setContent('tab-1', 'SELECT 1; SELECT 2')
+      useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1; SELECT 2')
 
-      await useQueryStore.getState().executeMultiQuery('conn-1', 'tab-1', ['SELECT 1', 'SELECT 2'])
+      await useQueryStore
+        .getState()
+        .executeMultiQuery(TEST_CONNECTION_ID, TEST_TAB_ID, ['SELECT 1', 'SELECT 2'])
 
-      const tab = useQueryStore.getState().tabs['tab-1']
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(tab.tabStatus).toBe('error')
-      expect(tab.results).toHaveLength(1)
-      expect(tab.results[0].resultStatus).toBe('error')
-      expect(tab.results[0].errorMessage).toBe('Connection lost')
+      expect(tab.results).toEqual([
+        expect.objectContaining({ resultStatus: 'error', errorMessage: 'Connection lost' }),
+      ])
     })
 
     it('does not execute when tab is already running', async () => {
-      useQueryStore.getState().setContent('tab-1', 'SELECT 1')
+      useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
       // Set status to running manually
       useQueryStore.setState((prev) => ({
         tabs: {
           ...prev.tabs,
-          'tab-1': { ...prev.tabs['tab-1'], tabStatus: 'running' },
+          [TEST_TAB_ID]: { ...prev.tabs[TEST_TAB_ID], tabStatus: 'running' },
         },
       }))
 
@@ -2103,7 +2152,9 @@ describe('multi-result actions', () => {
         return multiQueryResult
       })
 
-      await useQueryStore.getState().executeMultiQuery('conn-1', 'tab-1', ['SELECT 1'])
+      await useQueryStore
+        .getState()
+        .executeMultiQuery(TEST_CONNECTION_ID, TEST_TAB_ID, ['SELECT 1'])
 
       expect(spy).not.toHaveBeenCalled()
     })
@@ -2111,13 +2162,15 @@ describe('multi-result actions', () => {
 
   describe('useQueryStore — executeCallQuery', () => {
     it('populates results from CALL statement', async () => {
-      useQueryStore.getState().setContent('tab-1', 'CALL my_proc()')
+      useQueryStore.getState().setContent(TEST_TAB_ID, 'CALL my_proc()')
 
-      await useQueryStore.getState().executeCallQuery('conn-1', 'tab-1', 'CALL my_proc()')
+      await useQueryStore
+        .getState()
+        .executeCallQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'CALL my_proc()')
 
-      const tab = useQueryStore.getState().tabs['tab-1']
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(tab.tabStatus).toBe('success')
-      expect(tab.results).toHaveLength(3)
+      expect(tab.results.map(resultSummary)).toEqual(MULTI_QUERY_RESULT_SUMMARIES)
       expect(tab.activeResultIndex).toBe(0)
     })
 
@@ -2127,11 +2180,13 @@ describe('multi-result actions', () => {
         return null
       })
 
-      useQueryStore.getState().setContent('tab-1', 'CALL my_proc()')
+      useQueryStore.getState().setContent(TEST_TAB_ID, 'CALL my_proc()')
 
-      await useQueryStore.getState().executeCallQuery('conn-1', 'tab-1', 'CALL my_proc()')
+      await useQueryStore
+        .getState()
+        .executeCallQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'CALL my_proc()')
 
-      const tab = useQueryStore.getState().tabs['tab-1']
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(tab.tabStatus).toBe('error')
       expect(tab.results[0].errorMessage).toBe('Proc not found')
     })
@@ -2141,7 +2196,7 @@ describe('multi-result actions', () => {
     function setupMultiResult() {
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             content: 'SELECT 1; SELECT 2',
             tabStatus: 'success',
             connectionId: TEST_CONNECTION_ID,
@@ -2172,10 +2227,10 @@ describe('multi-result actions', () => {
 
     it('switches the active result index and ignores out-of-bounds, negative and unknown tabs', () => {
       setupMultiResult()
-      const tabBefore = useQueryStore.getState().tabs['tab-1']
+      const tabBefore = useQueryStore.getState().tabs[TEST_TAB_ID]
       useQueryStore.setState({
         tabs: {
-          'tab-1': {
+          [TEST_TAB_ID]: {
             ...tabBefore,
             results: tabBefore.results.map((result) =>
               resultWith(
@@ -2189,26 +2244,26 @@ describe('multi-result actions', () => {
         },
       })
 
-      useQueryStore.getState().setActiveResultIndex('tab-1', 1)
-      expect(useQueryStore.getState().tabs['tab-1'].activeResultIndex).toBe(1)
-      expect(useQueryStore.getState().tabs['tab-1'].results[1].view.checked.ranges).toEqual([])
+      useQueryStore.getState().setActiveResultIndex(TEST_TAB_ID, 1)
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID].activeResultIndex).toBe(1)
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID].results[1].view.checked.ranges).toEqual([])
 
-      useQueryStore.getState().setActiveResultIndex('tab-1', 5)
-      useQueryStore.getState().setActiveResultIndex('tab-1', -1)
+      useQueryStore.getState().setActiveResultIndex(TEST_TAB_ID, OUT_OF_RANGE_RESULT_INDEX)
+      useQueryStore.getState().setActiveResultIndex(TEST_TAB_ID, NEGATIVE_RESULT_INDEX)
       useQueryStore.getState().setActiveResultIndex('nonexistent', 0)
 
-      expect(useQueryStore.getState().tabs['tab-1'].activeResultIndex).toBe(1)
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID].activeResultIndex).toBe(1)
       expect(useQueryStore.getState().tabs['nonexistent']).toBeUndefined()
     })
 
     it('flat() returns data for the active result', () => {
       setupMultiResult()
       // Initial: activeResultIndex=0
-      expect(flat('tab-1').view.slot.queryId).toBe('q1')
+      expect(flat(TEST_TAB_ID).view.slot.queryId).toBe('q1')
 
-      useQueryStore.getState().setActiveResultIndex('tab-1', 1)
-      expect(flat('tab-1').view.slot.queryId).toBe('q2')
-      expect(flat('tab-1').view.slot.columns).toEqual([{ name: 'name', dataType: 'VARCHAR' }])
+      useQueryStore.getState().setActiveResultIndex(TEST_TAB_ID, 1)
+      expect(flat(TEST_TAB_ID).view.slot.queryId).toBe('q2')
+      expect(flat(TEST_TAB_ID).view.slot.columns).toEqual([{ name: 'name', dataType: 'VARCHAR' }])
     })
 
     it('does not touch result residency when switching results on a hidden query tab', () => {
@@ -2216,20 +2271,30 @@ describe('multi-result actions', () => {
       resetWorkspaceStore()
       useWorkspaceStore.setState({
         tabsByConnection: {
-          'conn-1': [
-            { id: 'tab-1', type: 'query-editor', label: 'Query 1', connectionId: 'conn-1' },
-            { id: 'tab-2', type: 'query-editor', label: 'Query 2', connectionId: 'conn-1' },
+          [TEST_CONNECTION_ID]: [
+            {
+              id: TEST_TAB_ID,
+              type: 'query-editor',
+              label: 'Query 1',
+              connectionId: TEST_CONNECTION_ID,
+            },
+            {
+              id: 'tab-2',
+              type: 'query-editor',
+              label: 'Query 2',
+              connectionId: TEST_CONNECTION_ID,
+            },
           ],
         },
         activeTabByConnection: {
-          'conn-1': 'tab-2',
+          [TEST_CONNECTION_ID]: 'tab-2',
         },
       })
 
-      useQueryStore.getState().setActiveResultIndex('tab-1', 1)
+      useQueryStore.getState().setActiveResultIndex(TEST_TAB_ID, 1)
 
-      expect(useQueryStore.getState().tabs['tab-1'].activeResultIndex).toBe(1)
-      expect(ipc.payloads('touch_results')).toHaveLength(0)
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID].activeResultIndex).toBe(1)
+      expect(ipc.payloads('touch_results')).toEqual([])
     })
   })
 
@@ -2237,13 +2302,13 @@ describe('multi-result actions', () => {
     it('selecting a row and switching view mode only affect the active result', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             tabStatus: 'success',
             connectionId: TEST_CONNECTION_ID,
             results: [
               resultWith({
                 resultStatus: 'success',
-                ...withRows([[1], [2]]),
+                ...withRows(TWO_ID_ROWS),
                 view: {
                   mode: 'grid',
                   slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 2 },
@@ -2266,10 +2331,10 @@ describe('multi-result actions', () => {
         },
       })
 
-      useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef('tab-1'), 1)
-      useQueryStore.getState().setViewMode(activeQuerySurfaceRef('tab-1'), 'form')
+      useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 1)
+      useQueryStore.getState().setViewMode(activeQuerySurfaceRef(TEST_TAB_ID), 'form')
 
-      const tab = useQueryStore.getState().tabs['tab-1']
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(tab.results[0].view.selection.rowIndex).toBe(1)
       expect(tab.results[0].view.mode).toBe('form')
       expect(tab.results[1].view.selection.rowIndex).toBeNull()
@@ -2293,7 +2358,7 @@ describe('multi-result actions', () => {
       const { hasAnyUnsavedEdits } = await import('../../../stores/query-store')
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             tabStatus: 'success',
             connectionId: TEST_CONNECTION_ID,
             results: [
@@ -2304,7 +2369,7 @@ describe('multi-result actions', () => {
         },
       })
 
-      const tab = useQueryStore.getState().tabs['tab-1']
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(hasAnyUnsavedEdits(tab)).toBe(false)
     })
 
@@ -2312,7 +2377,7 @@ describe('multi-result actions', () => {
       const { hasAnyUnsavedEdits } = await import('../../../stores/query-store')
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             tabStatus: 'success',
             connectionId: TEST_CONNECTION_ID,
             results: [
@@ -2336,7 +2401,7 @@ describe('multi-result actions', () => {
         },
       })
 
-      const tab = useQueryStore.getState().tabs['tab-1']
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(hasAnyUnsavedEdits(tab)).toBe(true)
     })
 
@@ -2354,7 +2419,7 @@ describe('multi-result actions', () => {
     function setupMultiResultForAnalysis() {
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             content: 'SELECT 1; SELECT name FROM users',
             tabStatus: 'success',
             connectionId: TEST_CONNECTION_ID,
@@ -2397,8 +2462,8 @@ describe('multi-result actions', () => {
         return null
       })
 
-      useQueryStore.getState().setActiveResultIndex('tab-1', 1)
-      const tab = useQueryStore.getState().tabs['tab-1']
+      useQueryStore.getState().setActiveResultIndex(TEST_TAB_ID, 1)
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(tab.activeResultIndex).toBe(1)
 
       // Allow the fire-and-forget analysis to settle
@@ -2413,7 +2478,7 @@ describe('multi-result actions', () => {
       overrideNamedCommands(QUERY_STORE_MULTI_COMMANDS, (cmd) => {
         if (cmd === 'analyze_query_for_edit') {
           useQueryStore.setState((prev) => {
-            const tab = prev.tabs['tab-1']
+            const tab = prev.tabs[TEST_TAB_ID]
             if (!tab) return prev
             const nextResults = [...tab.results]
             nextResults[1] = resultWith(
@@ -2425,7 +2490,7 @@ describe('multi-result actions', () => {
             return {
               tabs: {
                 ...prev.tabs,
-                'tab-1': { ...tab, results: nextResults },
+                [TEST_TAB_ID]: { ...tab, results: nextResults },
               },
             }
           })
@@ -2434,19 +2499,21 @@ describe('multi-result actions', () => {
         return null
       })
 
-      useQueryStore.getState().setActiveResultIndex('tab-1', 1)
+      useQueryStore.getState().setActiveResultIndex(TEST_TAB_ID, 1)
 
       await Promise.resolve()
       await Promise.resolve()
 
-      expect(useQueryStore.getState().tabs['tab-1'].activeResultIndex).toBe(1)
-      expect(useQueryStore.getState().tabs['tab-1'].results[1].view.slot.queryId).toBe('q2-newer')
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID].activeResultIndex).toBe(1)
+      expect(useQueryStore.getState().tabs[TEST_TAB_ID].results[1].view.slot.queryId).toBe(
+        'q2-newer'
+      )
     })
 
     it('discards clean editState when switching result', () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             content: 'SELECT 1; SELECT 2',
             tabStatus: 'success',
             connectionId: TEST_CONNECTION_ID,
@@ -2484,8 +2551,8 @@ describe('multi-result actions', () => {
         },
       })
 
-      useQueryStore.getState().setActiveResultIndex('tab-1', 1)
-      const tab = useQueryStore.getState().tabs['tab-1']
+      useQueryStore.getState().setActiveResultIndex(TEST_TAB_ID, 1)
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(tab.activeResultIndex).toBe(1)
       // The clean editState should have been discarded
       expect(tab.results[0].view.edit.state).toBeNull()
@@ -2509,13 +2576,12 @@ describe('multi-result actions', () => {
 
   describe('useQueryStore — setViewMode edge cases', () => {
     it('creates a result with the new viewMode when tab has empty results', () => {
-      useQueryStore.getState().setContent('tab-1', '')
+      useQueryStore.getState().setContent(TEST_TAB_ID, '')
       // tab-1 now has results: []
-      useQueryStore.getState().setViewMode(activeQuerySurfaceRef('tab-1'), 'form')
+      useQueryStore.getState().setViewMode(activeQuerySurfaceRef(TEST_TAB_ID), 'form')
 
-      const tab = useQueryStore.getState().tabs['tab-1']
-      expect(tab.results).toHaveLength(1)
-      expect(tab.results[0].view.mode).toBe('form')
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
+      expect(tab.results.map((result) => result.view.mode)).toEqual(['form'])
     })
   })
 
@@ -2527,7 +2593,7 @@ describe('multi-result actions', () => {
     it('targets the active result index and leaves the other results untouched', async () => {
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             content: 'SELECT 1; SELECT 2',
             tabStatus: 'success',
             connectionId: TEST_CONNECTION_ID,
@@ -2564,13 +2630,13 @@ describe('multi-result actions', () => {
 
       await useQueryStore
         .getState()
-        .sortResults(activeQuerySurfaceRef('tab-1'), { column: 'name', direction: 'asc' })
+        .sortResults(activeQuerySurfaceRef(TEST_TAB_ID), { column: 'name', direction: 'asc' })
 
       expect(ipc.payloads('set_result_view')[0]).toMatchObject({ resultIndex: 1, queryId: 'q2' })
-      expect(rowsOf('tab-1', 1)).toEqual([['Alice'], ['Bob']])
-      expect(rowsOf('tab-1', 0)).toEqual([[1]])
+      expect(rowsOf(TEST_TAB_ID, 1)).toEqual([['Alice'], ['Bob']])
+      expect(rowsOf(TEST_TAB_ID, 0)).toEqual([[1]])
       expect(
-        useQueryStore.getState().tabs['tab-1'].results[0].view.spec.sort?.column ?? null
+        useQueryStore.getState().tabs[TEST_TAB_ID].results[0].view.spec.sort?.column ?? null
       ).toBeNull()
     })
   })
@@ -2583,7 +2649,7 @@ describe('multi-result actions', () => {
     function setupMultiResultForPageSize() {
       useQueryStore.setState({
         tabs: {
-          'tab-1': makeTabState({
+          [TEST_TAB_ID]: makeTabState({
             content: 'SELECT 1; SELECT 2',
             tabStatus: 'success',
             connectionId: TEST_CONNECTION_ID,
@@ -2624,12 +2690,12 @@ describe('multi-result actions', () => {
         if (cmd === 'reexecute_single_result') {
           // Simulate a newer query replacing the results while re-exec is in flight
           useQueryStore.setState((prev) => {
-            const tab = prev.tabs['tab-1']
+            const tab = prev.tabs[TEST_TAB_ID]
             if (!tab) return prev
             const newResults = [...tab.results]
             newResults[0] = resultWith(
               {
-                ...withRows([[777]]),
+                ...withRows(NEWER_REPLACEMENT_ROWS),
                 view: { slot: { queryId: 'q1-replaced-newer' } },
               },
               newResults[0]
@@ -2637,7 +2703,7 @@ describe('multi-result actions', () => {
             return {
               tabs: {
                 ...prev.tabs,
-                'tab-1': { ...tab, results: newResults },
+                [TEST_TAB_ID]: { ...tab, results: newResults },
               },
             }
           })
@@ -2648,7 +2714,7 @@ describe('multi-result actions', () => {
             totalRows: 1,
             executionTimeMs: 5,
             affectedRows: 0,
-            firstWindow: firstWindowFor([[42]]),
+            firstWindow: firstWindowFor(REEXECUTED_PAGE_ROWS),
 
             autoLimitApplied: false,
             error: null,
@@ -2658,11 +2724,13 @@ describe('multi-result actions', () => {
         return null
       })
 
-      await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 50)
+      await useQueryStore
+        .getState()
+        .changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, LOWERED_ROW_LIMIT)
 
       // The stale result should have been discarded
-      const tab = useQueryStore.getState().tabs['tab-1']
-      expect(rowsOf('tab-1', 0)).toEqual([[777]])
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
+      expect(rowsOf(TEST_TAB_ID, 0)).toEqual(NEWER_REPLACEMENT_ROWS)
       expect(tab.results[0].view.slot.queryId).toBe('q1-replaced-newer')
       expect(warnSpy).not.toHaveBeenCalled()
     })
@@ -2679,7 +2747,7 @@ describe('multi-result actions', () => {
             totalRows: 1,
             executionTimeMs: 5,
             affectedRows: 0,
-            firstWindow: firstWindowFor([[42]]),
+            firstWindow: firstWindowFor(REEXECUTED_PAGE_ROWS),
 
             autoLimitApplied: false,
             error: null,
@@ -2690,24 +2758,30 @@ describe('multi-result actions', () => {
         return null
       })
 
-      await useQueryStore.getState().changeRowLimit('conn-1', 'tab-1', 50)
+      await useQueryStore
+        .getState()
+        .changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, LOWERED_ROW_LIMIT)
 
       // The result should have been applied normally
-      const tab = useQueryStore.getState().tabs['tab-1']
-      expect(rowsOf('tab-1', 0)).toEqual([[42]])
+      const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
+      expect(rowsOf(TEST_TAB_ID, 0)).toEqual(REEXECUTED_PAGE_ROWS)
       expect(tab.results[0].view.slot.queryId).toBe('new-q1')
-      expect(tab.results[0].rowLimit).toBe(50)
+      expect(tab.results[0].rowLimit).toBe(LOWERED_ROW_LIMIT)
     })
   })
 
   describe('useQueryStore — multi-result connection-aware completion', () => {
     it('activates only the first result when the connection is globally visible', async () => {
-      resetWorkspaceStore({ visibleConnectionSessionId: 'conn-1' })
-      registerQueryTab('conn-1', 'tab-multi')
+      resetWorkspaceStore({ visibleConnectionSessionId: TEST_CONNECTION_ID })
+      registerQueryTab(TEST_CONNECTION_ID, 'tab-multi')
 
       await useQueryStore
         .getState()
-        .executeMultiQuery('conn-1', 'tab-multi', ['SELECT 1', 'INSERT INTO t', 'SELECT name'])
+        .executeMultiQuery(TEST_CONNECTION_ID, 'tab-multi', [
+          'SELECT 1',
+          'INSERT INTO t',
+          'SELECT name',
+        ])
 
       const results = useQueryStore.getState().tabs['tab-multi'].results
       expect(results[0].view.residency.rows.isActive).toBe(true)
@@ -2717,11 +2791,15 @@ describe('multi-result actions', () => {
 
     it('keeps every result inactive when the connection is no longer visible', async () => {
       resetWorkspaceStore({ visibleConnectionSessionId: 'conn-other' })
-      registerQueryTab('conn-1', 'tab-multi-bg')
+      registerQueryTab(TEST_CONNECTION_ID, 'tab-multi-bg')
 
       await useQueryStore
         .getState()
-        .executeMultiQuery('conn-1', 'tab-multi-bg', ['SELECT 1', 'INSERT INTO t', 'SELECT name'])
+        .executeMultiQuery(TEST_CONNECTION_ID, 'tab-multi-bg', [
+          'SELECT 1',
+          'INSERT INTO t',
+          'SELECT name',
+        ])
 
       const results = useQueryStore.getState().tabs['tab-multi-bg'].results
       expect(results.every((result) => result.view.residency.rows.isActive === false)).toBe(true)
@@ -2734,6 +2812,15 @@ describe('multi-result actions', () => {
 describe('expired results', () => {
   const TAB_ID = 'tab-expired-test'
   const CONN_ID = 'conn-expired-test'
+  const SECOND_RESULT_WINDOW_REQUEST = {
+    connectionId: CONN_ID,
+    tabId: TAB_ID,
+    queryId: 'q-test-2',
+    resultIndex: 1,
+    viewVersion: 0,
+    offset: 0,
+    limit: FIRST_WINDOW_ROWS,
+  }
   const FILTER_EQ_ID_2: FilterCondition[] = [{ column: 'id', operator: '==', value: '2' }]
   const TEST_EDIT_TABLE_COLUMNS = [
     makeTableColumnMeta({
@@ -2806,7 +2893,7 @@ describe('expired results', () => {
               resultWith({
                 resultStatus: 'success',
                 lastExecutedSql: 'SELECT * FROM orders',
-                ...withRows([[2]]),
+                ...withRows(SECOND_RESULT_ROWS),
                 view: {
                   slot: {
                     connectionId: CONN_ID,
@@ -2878,7 +2965,7 @@ describe('expired results', () => {
       })
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000)
+        await vi.advanceTimersByTimeAsync(CACHE_TTL_ELAPSED_MS)
       })
 
       const result = useQueryStore.getState().tabs[TAB_ID]?.results[0]
@@ -2921,7 +3008,7 @@ describe('expired results', () => {
       })
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000)
+        await vi.advanceTimersByTimeAsync(CACHE_TTL_ELAPSED_MS)
       })
 
       const result = useQueryStore.getState().tabs[TAB_ID]?.results[0]
@@ -2971,7 +3058,7 @@ describe('expired results', () => {
       // The Rust view still applies the filter: the refetched window is filtered.
       ipc.override('fetch_result_window', () => ({
         offset: 0,
-        rows: [[2]],
+        rows: SECOND_RESULT_ROWS,
         baseIndices: [1],
         viewRowCount: 1,
         viewVersion: 3,
@@ -2985,9 +3072,9 @@ describe('expired results', () => {
       expect(result?.view.residency.rows.status).toBe('resident')
       expect(result?.view.residency.rows.isActive).toBe(true)
       expect(result?.view.residency.evictedAt).toBeNull()
-      expect(rowsOf(TAB_ID)).toEqual([[2]])
+      expect(rowsOf(TAB_ID)).toEqual(SECOND_RESULT_ROWS)
       expect(result?.view.spec.filters).toEqual(FILTER_EQ_ID_2)
-      expect(ipc.payloads('touch_results')).toHaveLength(1)
+      expect(ipc.payloads('touch_results')).toEqual([{ connectionId: CONN_ID, tabId: TAB_ID }])
       expect(ipc.payloads('fetch_result_window')[0]).toMatchObject({
         connectionId: CONN_ID,
         tabId: TAB_ID,
@@ -2997,8 +3084,8 @@ describe('expired results', () => {
         offset: 0,
         limit: 1000,
       })
-      expect(ipc.payloads('execute_query')).toHaveLength(0)
-      expect(ipc.payloads('set_result_view')).toHaveLength(0)
+      expect(ipc.payloads('execute_query')).toEqual([])
+      expect(ipc.payloads('set_result_view')).toEqual([])
     })
 
     it('preserves the latest inactive visibility state when restore finishes after switching away', async () => {
@@ -3044,7 +3131,7 @@ describe('expired results', () => {
 
       const restorePromise = useQueryStore.getState().markResultSurfaceActive(TAB_ID, 1)
       await waitFor(() => {
-        expect(ipc.payloads('fetch_result_window')).toHaveLength(1)
+        expect(ipc.payloads('fetch_result_window')).toEqual([SECOND_RESULT_WINDOW_REQUEST])
       })
       act(() => {
         useQueryStore.getState().markResultSurfaceInactive(TAB_ID, 1)
@@ -3054,7 +3141,7 @@ describe('expired results', () => {
       }
       deferred.resolve({
         offset: 0,
-        rows: [[22]],
+        rows: RESTORED_SECOND_RESULT_ROWS,
         baseIndices: [0],
         viewRowCount: 1,
         viewVersion: 0,
@@ -3062,7 +3149,7 @@ describe('expired results', () => {
       await restorePromise
 
       const result = useQueryStore.getState().tabs[TAB_ID]?.results[1]
-      expect(rowsOf(TAB_ID, 1)).toEqual([[22]])
+      expect(rowsOf(TAB_ID, 1)).toEqual(RESTORED_SECOND_RESULT_ROWS)
       expect(result?.view.residency.rows).toEqual({
         status: 'resident',
         isActive: false,
@@ -3113,7 +3200,7 @@ describe('expired results', () => {
 
       const restorePromise = useQueryStore.getState().markResultSurfaceActive(TAB_ID, 1)
       await waitFor(() => {
-        expect(ipc.payloads('fetch_result_window')).toHaveLength(1)
+        expect(ipc.payloads('fetch_result_window')).toEqual([SECOND_RESULT_WINDOW_REQUEST])
       })
 
       act(() => {
@@ -3129,7 +3216,7 @@ describe('expired results', () => {
       }
       deferred.resolve({
         offset: 0,
-        rows: [[22]],
+        rows: RESTORED_SECOND_RESULT_ROWS,
         baseIndices: [0],
         viewRowCount: 1,
         viewVersion: 0,
@@ -3179,7 +3266,7 @@ describe('expired results', () => {
       const result = useQueryStore.getState().tabs[TAB_ID]?.results[0]
       expect(result?.view.residency.isExpired).toBe(true)
       expect(result?.view.residency.rows.status).toBe('evicted')
-      expect(ipc.payloads('fetch_result_window')).toHaveLength(0)
+      expect(ipc.payloads('fetch_result_window')).toEqual([])
     })
 
     it('resets restoring status back to evicted when restore fetch throws', async () => {
@@ -3274,7 +3361,7 @@ describe('expired results', () => {
       })
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000)
+        await vi.advanceTimersByTimeAsync(CACHE_TTL_ELAPSED_MS)
       })
 
       const result = useQueryStore.getState().tabs[TAB_ID]?.results[0]
@@ -3316,7 +3403,7 @@ describe('expired results', () => {
       ipc.override('touch_results', () => ({ status: 'available' }))
       ipc.override('fetch_result_window', () => ({
         offset: 0,
-        rows: [[22]],
+        rows: RESTORED_SECOND_RESULT_ROWS,
         baseIndices: [0],
         viewRowCount: 1,
         viewVersion: 0,
@@ -3332,7 +3419,7 @@ describe('expired results', () => {
 
       const tab = useQueryStore.getState().tabs[TAB_ID]
       expect(tab?.activeResultIndex).toBe(1)
-      expect(rowsOf(TAB_ID, 1)).toEqual([[22]])
+      expect(rowsOf(TAB_ID, 1)).toEqual(RESTORED_SECOND_RESULT_ROWS)
       expect(tab?.results[0]?.view.residency.rows.isActive).toBe(false)
       expect(tab?.results[1]?.view.residency.rows.isActive).toBe(true)
     })
@@ -3385,10 +3472,10 @@ describe('expired results', () => {
       })
 
       const tab = useQueryStore.getState().tabs[TAB_ID]
-      expect(executeQuerySpy).toHaveBeenCalledTimes(1)
-      expect(ipc.payloads('execute_query')[0]).toMatchObject({
-        sql: 'SELECT * FROM orders WHERE id = 9',
-      })
+      expect(executeQuerySpy).toHaveBeenCalledOnce()
+      expect(ipc.payloads('execute_query')).toEqual([
+        expect.objectContaining({ sql: 'SELECT * FROM orders WHERE id = 9' }),
+      ])
       expect(tab?.results[0]?.view.residency.isExpired).toBe(false)
     })
 
@@ -3426,7 +3513,7 @@ describe('expired results', () => {
         await useQueryStore.getState().retryExpiredResult(TAB_ID)
       })
 
-      expect(ipc.payloads('execute_query')).toHaveLength(0)
+      expect(ipc.payloads('execute_query')).toEqual([])
       expect(useQueryStore.getState().tabs[TAB_ID]?.results[0]?.view.residency.isExpired).toBe(true)
     })
 
@@ -3498,7 +3585,7 @@ describe('expired results', () => {
           sourceSql: 'SELECT * FROM users',
           reExecutable: true,
           columns: [{ name: 'id', dataType: 'INT' }],
-          firstWindow: firstWindowFor([[5]]),
+          firstWindow: firstWindowFor(RETRIED_REEXECUTE_ROWS),
           totalRows: 1,
           executionTimeMs: 3,
           affectedRows: 0,
@@ -3545,7 +3632,7 @@ describe('expired results', () => {
       })
 
       await act(async () => {
-        await useQueryStore.getState().changeRowLimit(CONN_ID, TAB_ID, 50)
+        await useQueryStore.getState().changeRowLimit(CONN_ID, TAB_ID, LOWERED_ROW_LIMIT)
       })
 
       expect(
@@ -3720,7 +3807,7 @@ describe('expired results', () => {
 
       // The background completion is on the normal inactive TTL lifecycle.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000)
+        await vi.advanceTimersByTimeAsync(CACHE_TTL_ELAPSED_MS)
       })
 
       const evicted = useQueryStore.getState().tabs[TAB_ID]?.results[0]

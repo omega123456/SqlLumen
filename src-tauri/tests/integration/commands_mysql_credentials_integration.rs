@@ -28,6 +28,7 @@ use sqllumen_lib::mysql::registry::{
     ConnectionRegistry, ConnectionStatus, RegistryEntry, StoredConnectionParams,
 };
 use sqllumen_lib::state::AppState;
+use std::path::PathBuf;
 #[cfg(coverage)]
 use std::process::Command;
 use std::sync::Mutex;
@@ -432,12 +433,12 @@ fn connection_group_impls_cover_success_and_missing_errors() {
     let state = common::test_app_state();
     let group_id =
         create_connection_group_impl(&state, "Production").expect("create group should succeed");
-    assert_eq!(
-        list_connection_groups_impl(&state)
-            .expect("list groups should succeed")
-            .len(),
-        1
-    );
+    let groups: Vec<_> = list_connection_groups_impl(&state)
+        .expect("list groups should succeed")
+        .into_iter()
+        .map(|group| (group.id, group.name))
+        .collect();
+    assert_eq!(groups, vec![(group_id.clone(), "Production".to_string())]);
     update_connection_group_impl(
         &state,
         &sqllumen_lib::commands::connection_groups::UpdateConnectionGroupRequest {
@@ -726,7 +727,10 @@ fn mysql_opts_apply_ssl_database_and_credentials() {
     assert_eq!(opts.pass(), Some("super-secret"));
     assert_eq!(opts.db_name(), Some("analytics"));
     let ssl_opts = opts.ssl_opts().expect("TLS is enabled");
-    assert_eq!(ssl_opts.root_certs().len(), 1);
+    assert_eq!(
+        ssl_opts.root_certs(),
+        &[PathBuf::from("C:/certs/ca.pem").into()]
+    );
     assert!(ssl_opts.client_identity().is_some());
 }
 
@@ -1196,7 +1200,7 @@ async fn open_connection_ipc_omits_password_for_passwordless_profiles() {
     assert_eq!(result.server_version, "Unknown");
     assert!(!result.session_id.is_empty());
     assert_eq!(opts.user(), Some("root"));
-    assert_eq!(opts.ip_or_hostname(), "127.0.0.1");
+    assert_eq!(opts.ip_or_hostname(), MOCK_HOST);
     assert_eq!(opts.tcp_port(), 3306);
 }
 
@@ -1259,7 +1263,7 @@ async fn open_connection_ipc_preserves_saved_password_after_blank_update() {
             "id": connection_id,
             "data": {
                 "name": "Saved DB",
-                "host": "127.0.0.1",
+                "host": MOCK_HOST,
                 "port": 3306,
                 "username": "root",
                 "password": null,
@@ -1325,7 +1329,7 @@ async fn update_connection_ipc_clear_password_clears_saved_password_state() {
             "id": connection_id,
             "data": {
                 "name": "Saved DB",
-                "host": "127.0.0.1",
+                "host": MOCK_HOST,
                 "port": 3306,
                 "username": "root",
                 "password": null,

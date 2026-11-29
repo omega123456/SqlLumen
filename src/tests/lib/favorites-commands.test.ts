@@ -6,6 +6,7 @@ import {
   updateFavorite,
   deleteFavorite,
 } from '../../lib/favorites-commands'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -18,7 +19,7 @@ beforeEach(() => {
 describe('createFavorite', () => {
   it('calls invoke with correct input', async () => {
     const input = {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       name: 'My query',
       sqlText: 'SELECT 1',
       description: 'test description',
@@ -27,11 +28,7 @@ describe('createFavorite', () => {
 
     const result = await createFavorite(input)
     expect(result).toBe(1)
-
-    const calls = ipc.calls('create_favorite')
-    expect(calls).toHaveLength(1)
-    const capturedArgs = calls[0] as Record<string, unknown>
-    expect(capturedArgs.input).toEqual(input)
+    expect(ipc.calls('create_favorite')).toEqual([{ input }])
   })
 })
 
@@ -44,7 +41,7 @@ describe('listFavorites', () => {
         sqlText: 'SELECT 1',
         description: null,
         category: null,
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         createdAt: '2025-01-01T00:00:00Z',
         updatedAt: '2025-01-01T00:00:00Z',
       },
@@ -52,13 +49,9 @@ describe('listFavorites', () => {
 
     ipc.override('list_favorites', () => mockResponse)
 
-    const result = await listFavorites('conn-1')
+    const result = await listFavorites(TEST_CONNECTION_ID)
     expect(result).toEqual(mockResponse)
-
-    const calls = ipc.calls('list_favorites')
-    expect(calls).toHaveLength(1)
-    const capturedArgs = calls[0] as Record<string, unknown>
-    expect(capturedArgs.connectionId).toBe('conn-1')
+    expect(ipc.calls('list_favorites')).toEqual([{ connectionId: TEST_CONNECTION_ID }])
   })
 })
 
@@ -73,12 +66,7 @@ describe('updateFavorite', () => {
 
     const result = await updateFavorite(1, input)
     expect(result).toBe(true)
-
-    const calls = ipc.payloads('update_favorite')
-    expect(calls).toHaveLength(1)
-    const capturedArgs = calls[0] as Record<string, unknown>
-    expect(capturedArgs.id).toBe(1)
-    expect(capturedArgs.input).toEqual(input)
+    expect(ipc.payloads('update_favorite')).toEqual([{ id: 1, input: input }])
   })
 })
 
@@ -86,10 +74,6 @@ describe('deleteFavorite', () => {
   it('calls invoke with correct id', async () => {
     const result = await deleteFavorite(1)
     expect(result).toBe(true)
-
-    const calls = ipc.calls('delete_favorite')
-    expect(calls).toHaveLength(1)
-    const capturedArgs = calls[0] as Record<string, unknown>
-    expect(capturedArgs.id).toBe(1)
+    expect(ipc.calls('delete_favorite')).toEqual([{ id: 1 }])
   })
 })

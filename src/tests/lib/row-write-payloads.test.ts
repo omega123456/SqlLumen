@@ -160,13 +160,15 @@ describe('projectSavedCellValue', () => {
   })
 })
 
+const SAMPLE_BIT_VALUE = 128
+
 describe('coerceValueForColumn', () => {
   it('turns numeric BIT strings into numbers and leaves every other value unchanged', () => {
-    expect(coerceValueForColumn('128', 'BIT')).toBe(128)
+    expect(coerceValueForColumn(String(SAMPLE_BIT_VALUE), 'BIT')).toBe(SAMPLE_BIT_VALUE)
     expect(coerceValueForColumn('0', 'bit')).toBe(0)
     expect(coerceValueForColumn(null, 'BIT')).toBeNull()
-    expect(coerceValueForColumn(128, 'BIT')).toBe(128)
-    expect(coerceValueForColumn('128', 'VARCHAR')).toBe('128')
+    expect(coerceValueForColumn(SAMPLE_BIT_VALUE, 'BIT')).toBe(SAMPLE_BIT_VALUE)
+    expect(coerceValueForColumn(String(SAMPLE_BIT_VALUE), 'VARCHAR')).toBe(String(SAMPLE_BIT_VALUE))
     expect(coerceValueForColumn(bytesEnvelope('AA=='), 'BIT')).toEqual(bytesEnvelope('AA=='))
   })
 })

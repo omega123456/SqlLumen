@@ -11,8 +11,16 @@ import type { PrimaryKeyInfo, TableDataColumnMeta } from '../../../../types/sche
 import { expectToast, ipc } from '../../../ipc-mock'
 import { loadTablePage, setupTestConnection } from '../../../helpers/table-data-test-utils'
 import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
+import {
+  BINARY_KEY_HEX,
+  COMPOSITE_REF_HEX,
+  COMPOSITE_TENANT_ID,
+  EXPECTED_BINARY_KEY_BYTES,
+  EXPECTED_COMPOSITE_REF_BYTES,
+} from './use-blob-viewer.expected'
 
-const TAB_ID = 'tab-1'
+const TAB_ID = TEST_TAB_ID
 const REF = tableSurfaceRef(TAB_ID)
 const EMPTY_ENVELOPE = { __sqllumen_blob__: true as const, kind: 'empty' as const }
 const PLACEHOLDER = '[BLOB - 4 B]'
@@ -116,7 +124,7 @@ describe('useBlobViewer on the table route', () => {
       await result.current.viewer.target?.content.loader?.()
     })
     expect(ipc.payloads('fetch_blob_value')).toContainEqual({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       database: 'mydb',
       table: 'users',
       column: 'payload',
@@ -162,19 +170,21 @@ describe('useBlobViewer on the table route', () => {
     await loadStoredBlobTable({
       columns: BINARY_KEY_COLUMNS,
       keyColumns: ['hash'],
-      row: ['0xABCDEF01', PLACEHOLDER],
+      row: [BINARY_KEY_HEX, PLACEHOLDER],
     })
     const { result } = renderTableBlobViewer()
-    act(() => result.current.viewer.openBlobViewer(gridRowOf(['0xABCDEF01', PLACEHOLDER]), 'col_1'))
+    act(() =>
+      result.current.viewer.openBlobViewer(gridRowOf([BINARY_KEY_HEX, PLACEHOLDER]), 'col_1')
+    )
     await act(async () => {
       await result.current.viewer.target?.content.loader?.()
     })
 
     const [binaryPair] = lastFetchKeyPairs()
     expect(binaryPair[0]).toBe('hash')
-    expect(bytesOfEnvelope(binaryPair[1])).toEqual([0xab, 0xcd, 0xef, 0x01])
+    expect(bytesOfEnvelope(binaryPair[1])).toEqual(EXPECTED_BINARY_KEY_BYTES)
 
-    const compositeRow = [7, '0x1234', PLACEHOLDER]
+    const compositeRow = [COMPOSITE_TENANT_ID, COMPOSITE_REF_HEX, PLACEHOLDER]
     await loadStoredBlobTable({
       columns: COMPOSITE_KEY_COLUMNS,
       keyColumns: ['tenant', 'ref'],
@@ -187,8 +197,8 @@ describe('useBlobViewer on the table route', () => {
 
     const compositePairs = lastFetchKeyPairs()
     expect(compositePairs.map((pair) => pair[0])).toEqual(['tenant', 'ref'])
-    expect(compositePairs[0][1]).toBe(7)
-    expect(bytesOfEnvelope(compositePairs[1][1])).toEqual([0x12, 0x34])
+    expect(compositePairs[0][1]).toBe(COMPOSITE_TENANT_ID)
+    expect(bytesOfEnvelope(compositePairs[1][1])).toEqual(EXPECTED_COMPOSITE_REF_BYTES)
   })
 
   it('shows an error and fetches nothing when the binary key cannot be converted', async () => {
@@ -203,7 +213,7 @@ describe('useBlobViewer on the table route', () => {
     act(() => result.current.viewer.openBlobViewer(gridRowOf(malformedRow), 'col_1'))
 
     expect(result.current.viewer.target).toBeNull()
-    expect(ipc.payloads('fetch_blob_value')).toHaveLength(0)
+    expect(ipc.payloads('fetch_blob_value')).toEqual([])
     await expectToast('error', 'Could not open BLOB viewer')
   })
 })

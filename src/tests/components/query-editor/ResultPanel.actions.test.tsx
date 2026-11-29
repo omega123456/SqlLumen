@@ -23,6 +23,13 @@ import * as ExportDialogModule from '../../../components/dialogs/ExportDialog'
 
 type ExportDialogProps = ComponentProps<typeof ExportDialogModule.default>
 
+const EXPORT_BYTES_WRITTEN = 1024
+const SAMPLE_ROW_COUNT = 2
+const ALICE_ROLE_ID = 5
+const BOB_USER_ID = 2
+const BOB_ROLE_ID = 6
+const DML_AFFECTED_ROWS = 3
+
 let capturedExportDialogProps: Partial<ExportDialogProps> = {}
 
 beforeEach(() => {
@@ -31,7 +38,7 @@ beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
 
   overrideQueryResultCommands({
-    export_results: () => ({ bytesWritten: 1024, rowsExported: 2 }),
+    export_results: () => ({ bytesWritten: EXPORT_BYTES_WRITTEN, rowsExported: SAMPLE_ROW_COUNT }),
   })
 
   vi.spyOn(ResultSubTabsModule, 'ResultSubTabs').mockImplementation(
@@ -81,14 +88,14 @@ function renderPanel(overrides: MakeTabStateOverrides = {}) {
                   { name: 'role_id', dataType: 'INT' },
                   { name: 'name', dataType: 'VARCHAR' },
                 ],
-                totalRows: 2,
+                totalRows: SAMPLE_ROW_COUNT,
                 queryId: 'q1',
               },
               selection: { rowIndex: 0 },
             },
             rows: [
-              [1, 5, 'Alice'],
-              [2, 6, 'Bob'],
+              [1, ALICE_ROLE_ID, 'Alice'],
+              [BOB_USER_ID, BOB_ROLE_ID, 'Bob'],
             ],
           },
           overrides
@@ -170,7 +177,7 @@ describe('ResultPanel actions and states', () => {
     renderPanel({
       view: { slot: { columns: [] } },
       rows: [],
-      affectedRows: 3,
+      affectedRows: DML_AFFECTED_ROWS,
     })
 
     expect(screen.getByTestId('dml-success')).toHaveTextContent('Query OK3 rows affected')
@@ -189,6 +196,6 @@ describe('ResultPanel actions and states', () => {
 
     await user.click(screen.getByTestId('export-dialog-close'))
 
-    expect(closeExportDialogSpy).toHaveBeenCalledWith(querySurfaceRef('tab-1', 0))
+    expect(closeExportDialogSpy).toHaveBeenCalledWith(querySurfaceRef(TEST_TAB_ID, 0))
   })
 })

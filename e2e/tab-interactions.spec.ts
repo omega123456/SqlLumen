@@ -16,6 +16,13 @@ import {
 } from './helpers'
 import { activePanel } from './query-editor-helpers'
 
+const SECOND_SESSION_ID = 'session-playwright-2'
+const TWO_CONNECTION_TABS = 2
+const EXPECTED_TAB_STRIP_HEIGHT_PX = 38
+const MAX_OVERFLOW_OPEN_ATTEMPTS = 12
+const NARROW_STRIP_VIEWPORT = { width: 585, height: 600 }
+const OVERFLOW_TEST_VIEWPORT = { width: 900, height: 720 }
+
 async function openQueryTab(page: Page) {
   await page.getByTestId('new-query-tab-button').click()
   return readActiveTabId(page)
@@ -68,8 +75,8 @@ async function openSecondConnectionSession(page: Page) {
     storeName: '__connectionStore__',
     mergeRecords: {
       activeConnections: {
-        'session-playwright-2': {
-          id: 'session-playwright-2',
+        [SECOND_SESSION_ID]: {
+          id: SECOND_SESSION_ID,
           profile: stagingProfile,
           status: 'connected',
           serverVersion: '8.0.33-mock',
@@ -77,11 +84,11 @@ async function openSecondConnectionSession(page: Page) {
       },
     },
     patch: {
-      activeConnectionOrder: [SAMPLE_SESSION_ID, 'session-playwright-2'],
+      activeConnectionOrder: [SAMPLE_SESSION_ID, SECOND_SESSION_ID],
     },
   })
 
-  await expect(page.getByTestId('connection-session-tab-session-playwright-2')).toBeVisible({
+  await expect(page.getByTestId(`connection-session-tab-${SECOND_SESSION_ID}`)).toBeVisible({
     timeout: APP_READY_MS,
   })
 }
@@ -160,7 +167,7 @@ test.describe('Tab interactions', () => {
     await openSecondConnectionSession(page)
 
     const firstTab = page.getByTestId(`connection-session-tab-${SAMPLE_SESSION_ID}`)
-    const secondTab = page.getByTestId('connection-session-tab-session-playwright-2')
+    const secondTab = page.getByTestId(`connection-session-tab-${SECOND_SESSION_ID}`)
     await expect(firstTab).toBeVisible({ timeout: APP_READY_MS })
     await expect(secondTab).toBeVisible({ timeout: APP_READY_MS })
 
@@ -171,21 +178,21 @@ test.describe('Tab interactions', () => {
     const orderedNames = await page
       .locator('[data-testid="connection-tab-bar"] [data-testid^="connection-session-tab-"]')
       .allTextContents()
-    expect(orderedNames.slice(0, 2)).toEqual(['Staging MySQL', 'Sample MySQL'])
+    expect(orderedNames.slice(0, TWO_CONNECTION_TABS)).toEqual(['Staging MySQL', 'Sample MySQL'])
 
     await secondTab.click({ button: 'right' })
     await page.getByTestId('tab-context-menu-item-move-end').click()
     const movedEndNames = await page
       .locator('[data-testid="connection-tab-bar"] [data-testid^="connection-session-tab-"]')
       .allTextContents()
-    expect(movedEndNames.slice(0, 2)).toEqual(['Sample MySQL', 'Staging MySQL'])
+    expect(movedEndNames.slice(0, TWO_CONNECTION_TABS)).toEqual(['Sample MySQL', 'Staging MySQL'])
 
     await secondTab.click({ button: 'right' })
     await page.getByTestId('tab-context-menu-item-move-start').click()
     const movedStartNames = await page
       .locator('[data-testid="connection-tab-bar"] [data-testid^="connection-session-tab-"]')
       .allTextContents()
-    expect(movedStartNames.slice(0, 2)).toEqual(['Staging MySQL', 'Sample MySQL'])
+    expect(movedStartNames.slice(0, TWO_CONNECTION_TABS)).toEqual(['Staging MySQL', 'Sample MySQL'])
   })
 
   test('switches tab groups from the picker and marks the selected tab with accent text', async ({
@@ -242,7 +249,7 @@ test.describe('Tab interactions', () => {
   test('end chip scrolls past a selected tab wider than the strip minus the start chip', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 585, height: 600 })
+    await page.setViewportSize(NARROW_STRIP_VIEWPORT)
     await connectToSample(page)
     // The long tab fits the strip but not the strip minus the 52px start chip, so
     // scrollIntoView('nearest') alone would leave it in place. 585px leaves the strip about 370px
@@ -273,28 +280,30 @@ test.describe('Tab interactions', () => {
     await connectToSample(page)
     await openQueryTab(page)
     const strip = activeWorkspaceTabMembers(page)
-    const stripHeight = () => strip.evaluate((el: HTMLElement) => el.offsetHeight)
+    const stripHeight = () => strip.evaluate((element: HTMLElement) => element.offsetHeight)
     const startChip = strip.getByTestId('tab-strip-scroll-start')
     const endChip = strip.getByTestId('tab-strip-scroll-end')
 
-    expect(await stripHeight()).toBe(38)
+    expect(await stripHeight()).toBe(EXPECTED_TAB_STRIP_HEIGHT_PX)
     await expect(endChip).toHaveCount(0)
 
-    await page.setViewportSize({ width: 900, height: 720 })
+    await page.setViewportSize(OVERFLOW_TEST_VIEWPORT)
     for (
       let attempt = 0;
-      attempt < 12 && (await strip.getAttribute('data-overflowing')) !== 'true';
+      attempt < MAX_OVERFLOW_OPEN_ATTEMPTS &&
+      (await strip.getAttribute('data-overflowing')) !== 'true';
       attempt++
     ) {
       await openQueryTab(page)
     }
 
     await expect(strip).toHaveAttribute('data-overflowing', 'true')
-    // The strip keeps its height: no scrollbar row growing the one-row tab area or covering the body.
-    expect(await stripHeight()).toBe(38)
+    expect(await stripHeight()).toBe(EXPECTED_TAB_STRIP_HEIGHT_PX)
     const workspace = activeConnectionWorkspace(page)
     const tabRow = workspace.getByTestId('workspace-tabs')
-    expect(await tabRow.evaluate((el: HTMLElement) => el.offsetHeight)).toBe(38)
+    expect(await tabRow.evaluate((element: HTMLElement) => element.offsetHeight)).toBe(
+      EXPECTED_TAB_STRIP_HEIGHT_PX
+    )
     const stripBox = (await strip.boundingBox())!
     expect(stripBox.y + stripBox.height).toBeLessThanOrEqual(
       (await workspace.getByTestId('workspace-body').boundingBox())!.y

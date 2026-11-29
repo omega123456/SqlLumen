@@ -47,7 +47,8 @@ fn test_list_connections_impl_returns_all() {
     save_connection_impl(&state, input2).expect("should save 2");
 
     let list = list_connections_impl(&state).expect("should list");
-    assert_eq!(list.len(), 2);
+    let names: Vec<&str> = list.iter().map(|record| record.name.as_str()).collect();
+    assert_eq!(names, vec!["Second DB", "Test DB"]);
 }
 
 #[test]

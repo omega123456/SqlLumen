@@ -69,10 +69,21 @@ async fn listing_groups_tables_and_views_by_database() {
         logs.contents().contains(EXPORTABLE_OBJECTS_QUERY),
         "the listing query goes through the logged_query helpers"
     );
-    assert_eq!(databases.len(), 2);
-    assert_eq!(databases[0].name, "app");
-    assert_eq!(databases[0].tables.len(), 2);
-    assert_eq!(databases[0].tables[0].name, "orders");
+    assert_eq!(
+        databases
+            .iter()
+            .map(|database| database.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["app", "empty_db"]
+    );
+    assert_eq!(
+        databases[0]
+            .tables
+            .iter()
+            .map(|table| table.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["orders", "order_totals"]
+    );
     assert_eq!(databases[0].tables[0].object_type, DumpObjectType::Table);
     assert_eq!(databases[0].tables[0].estimated_rows, 7);
     assert_eq!(databases[0].tables[1].object_type, DumpObjectType::View);

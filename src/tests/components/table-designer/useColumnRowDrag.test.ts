@@ -3,6 +3,8 @@ import type { PointerEvent } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { useColumnRowDrag } from '../../../components/table-designer/useColumnRowDrag'
 
+const THIRD_ROW_INDEX = 2
+
 const ROW_HEIGHT_PX = 30
 
 function makeRow(): HTMLTableRowElement {
@@ -42,8 +44,8 @@ function renderDrag() {
 describe('useColumnRowDrag', () => {
   it('selects the clicked row when no drag happened', () => {
     const { hook, onSelect } = renderDrag()
-    act(() => hook.result.current.handlers.onRowClick(2))
-    expect(onSelect).toHaveBeenCalledWith(2)
+    act(() => hook.result.current.handlers.onRowClick(THIRD_ROW_INDEX))
+    expect(onSelect).toHaveBeenCalledWith(THIRD_ROW_INDEX)
   })
 
   it('reorders after a drag past the threshold and swallows the closing click', () => {

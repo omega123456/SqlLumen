@@ -2,9 +2,10 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { WorkspaceTabPanel } from '../../../components/layout/WorkspaceTabPanel'
 import type { WorkspaceTab } from '../../../types/schema'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 
 const baseTab = {
-  id: 'tab-1',
+  id: TEST_TAB_ID,
   label: 'Tab 1',
   connectionId: 'connection-1',
 }

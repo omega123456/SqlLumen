@@ -6,10 +6,17 @@ import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { ipc } from '../../ipc-mock'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
 import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+
+function foreignKeyNames() {
+  return useTableDesignerStore
+    .getState()
+    .tabs[TEST_TAB_ID]?.currentSchema.foreignKeys.map((foreignKey) => foreignKey.name)
+}
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
   return {
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     databaseName: 'app_db',
     objectName: 'users',
     mode: 'alter',
@@ -125,14 +132,14 @@ function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesi
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
   useTableDesignerStore.setState({
     tabs: {
-      'tab-1': makeTabState(overrides),
+      [TEST_TAB_ID]: makeTabState(overrides),
     },
   })
 }
 
 describe('ForeignKeyEditor', () => {
   beforeEach(() => {
-    useTableDesignerStore.getState().cleanupTab('tab-1')
+    useTableDesignerStore.getState().cleanupTab(TEST_TAB_ID)
     useTableDesignerStore.setState({ tabs: {} })
     ipc.override('list_databases', () => ['app_db', 'audit_db'])
     ipc.override('list_schema_objects', () => ['roles', 'teams'])
@@ -183,7 +190,7 @@ describe('ForeignKeyEditor', () => {
 
   it('renders FKs from store', async () => {
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     expect(await screen.findByDisplayValue('fk_users_role')).toBeInTheDocument()
     expect(screen.getByText('fk_users_team_membership')).toBeInTheDocument()
@@ -192,32 +199,28 @@ describe('ForeignKeyEditor', () => {
   it('Add FK button calls store.addForeignKey', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('foreign-key-editor-add'))
 
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.foreignKeys).toHaveLength(
-      3
-    )
+    expect(foreignKeyNames()).toEqual(['fk_users_role', 'fk_users_team_membership', ''])
   })
 
   it('Delete button calls store.deleteForeignKey', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await user.click(await screen.findByTestId('fk-delete-0'))
 
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.foreignKeys).toHaveLength(
-      1
-    )
+    expect(foreignKeyNames()).toEqual(['fk_users_team_membership'])
     expect(screen.queryByDisplayValue('fk_users_role')).not.toBeInTheDocument()
   })
 
   it('source column dropdown lists current designer columns', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await user.click(await screen.findByTestId('fk-source-column-0'))
     const labels = screen.getAllByRole('option').map((option) => option.getAttribute('aria-label'))
@@ -226,7 +229,7 @@ describe('ForeignKeyEditor', () => {
 
   it('composite FK row is shown as read-only', async () => {
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await screen.findByDisplayValue('fk_users_role')
 
@@ -236,7 +239,7 @@ describe('ForeignKeyEditor', () => {
 
   it('composite FK row shows warning badge', async () => {
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     expect(await screen.findByTestId('fk-composite-badge-1')).toHaveTextContent(
       'Multi-column — view only'
@@ -245,7 +248,7 @@ describe('ForeignKeyEditor', () => {
 
   it('composite FK row has no delete button', async () => {
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await screen.findByDisplayValue('fk_users_role')
 
@@ -254,7 +257,7 @@ describe('ForeignKeyEditor', () => {
 
   it('regular FK row shows editable inputs', async () => {
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     expect(await screen.findByTestId('fk-name-0')).toBeInTheDocument()
     expect(screen.getByTestId('fk-source-column-0')).toBeInTheDocument()
@@ -266,14 +269,12 @@ describe('ForeignKeyEditor', () => {
   it('Delete Selected button deletes the selected regular FK and stays disabled for composite rows', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await user.click(await screen.findByTestId('fk-row-0'))
     await user.click(screen.getByTestId('foreign-key-editor-delete-selected'))
 
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.foreignKeys).toHaveLength(
-      1
-    )
+    expect(foreignKeyNames()).toEqual(['fk_users_team_membership'])
 
     await user.click(screen.getByTestId('fk-row-0'))
     expect(screen.getByTestId('foreign-key-editor-delete-selected')).toBeDisabled()
@@ -282,14 +283,14 @@ describe('ForeignKeyEditor', () => {
   it('changing referenced table clears referenced column and updates store', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     const tableSelect = await screen.findByTestId('fk-referenced-table-0')
     await user.click(tableSelect)
     await user.click(screen.getByRole('option', { name: 'teams' }))
 
     expect(
-      useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.foreignKeys[0]
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.foreignKeys[0]
     ).toMatchObject({
       referencedDatabase: 'app_db',
       referencedTable: 'teams',
@@ -309,13 +310,13 @@ describe('ForeignKeyEditor', () => {
     })
 
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await user.click(await screen.findByTestId('fk-referenced-database-0'))
     await user.click(screen.getByRole('option', { name: 'audit_db' }))
 
     expect(
-      useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.foreignKeys[0]
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.foreignKeys[0]
     ).toMatchObject({
       referencedDatabase: 'audit_db',
       referencedTable: '',
@@ -324,7 +325,7 @@ describe('ForeignKeyEditor', () => {
 
     await waitFor(() => {
       expect(ipc.payloads('list_schema_objects')).toContainEqual({
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'audit_db',
         objectType: 'table',
       })
@@ -337,7 +338,7 @@ describe('ForeignKeyEditor', () => {
   it('ON DELETE and ON UPDATE dropdowns update store', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await user.click(await screen.findByTestId('fk-on-delete-0'))
     await user.click(screen.getByRole('option', { name: 'SET NULL' }))
@@ -345,7 +346,7 @@ describe('ForeignKeyEditor', () => {
     await user.click(screen.getByRole('option', { name: 'CASCADE' }))
 
     expect(
-      useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.foreignKeys[0]
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.foreignKeys[0]
     ).toMatchObject({
       onDelete: 'SET NULL',
       onUpdate: 'CASCADE',
@@ -354,11 +355,11 @@ describe('ForeignKeyEditor', () => {
 
   it('loads referenced columns for selected table', async () => {
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await waitFor(() => {
       expect(ipc.payloads('list_columns')).toContainEqual({
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'app_db',
         table: 'roles',
       })
@@ -398,11 +399,11 @@ describe('ForeignKeyEditor', () => {
         ],
       },
     })
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await waitFor(() => {
       expect(ipc.payloads('list_columns')).toContainEqual({
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'audit_db',
         table: 'audit_roles',
       })
@@ -417,7 +418,7 @@ describe('ForeignKeyEditor', () => {
     const user = userEvent.setup()
     ipc.override('list_columns', () => [])
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     const referencedColumnInput =
       await screen.findByTestId<HTMLInputElement>('fk-referenced-column-0')
@@ -427,7 +428,8 @@ describe('ForeignKeyEditor', () => {
     await user.type(referencedColumnInput, 'custom_id')
 
     expect(
-      useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.foreignKeys[0]?.referencedColumn
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.foreignKeys[0]
+        ?.referencedColumn
     ).toBe('custom_id')
   })
 
@@ -438,14 +440,16 @@ describe('ForeignKeyEditor', () => {
       throw new Error('tables failed')
     })
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await waitFor(() => {
       expect(errorSpy).not.toHaveBeenCalled()
     })
 
     await user.click(await screen.findByTestId('fk-referenced-table-0'))
-    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Select table',
+    ])
     expect(screen.getByRole('option')).toHaveAccessibleName('Select table')
   })
 
@@ -455,7 +459,7 @@ describe('ForeignKeyEditor', () => {
       throw new Error('columns failed')
     })
     seedStore()
-    render(<ForeignKeyEditor tabId="tab-1" />)
+    render(<ForeignKeyEditor tabId={TEST_TAB_ID} />)
 
     await waitFor(() => {
       expect(errorSpy).not.toHaveBeenCalled()

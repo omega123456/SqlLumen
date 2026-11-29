@@ -5,15 +5,22 @@ import { GeneralSettings } from '../../../components/settings/GeneralSettings'
 import { useSettingsStore } from '../../../stores/settings-store'
 import { currentTheme } from '../../../lib/theme-tokens'
 import { useThemeStore } from '../../../stores/theme-store'
-import { useZoomStore, ZOOM_LEVELS } from '../../../stores/zoom-store'
+import { useZoomStore } from '../../../stores/zoom-store'
 import { checkboxIn } from '../../helpers/dom-test-utils'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
+
+const DEFAULT_CONNECTION_TIMEOUT_SECONDS = 10
+const DEFAULT_KEEPALIVE_SECONDS = 60
+const PENDING_CONNECTION_TIMEOUT_SECONDS = 25
+const PENDING_KEEPALIVE_SECONDS = 120
+const DEFAULT_ZOOM_LEVEL = 100
+const SELECTED_ZOOM_LEVEL = 125
 
 describe('GeneralSettings', () => {
   beforeEach(() => {
     resetSettingsStore()
     useThemeStore.setState({ theme: 'system', resolvedTheme: 'light', _previewSnapshot: null })
-    useZoomStore.setState({ zoomLevel: 100, previewSnapshot: null })
+    useZoomStore.setState({ zoomLevel: DEFAULT_ZOOM_LEVEL, previewSnapshot: null })
     document.documentElement.classList.remove('dark')
   })
 
@@ -23,8 +30,10 @@ describe('GeneralSettings', () => {
     expect(screen.getByTestId('settings-general')).toBeInTheDocument()
     expect(screen.getByTestId('settings-theme-dropdown')).toHaveTextContent('System')
     expect(checkboxIn('settings-session-restore')).toBeChecked()
-    expect(screen.getByTestId('settings-connection-timeout')).toHaveValue(10)
-    expect(screen.getByTestId('settings-keepalive')).toHaveValue(60)
+    expect(screen.getByTestId('settings-connection-timeout')).toHaveValue(
+      DEFAULT_CONNECTION_TIMEOUT_SECONDS
+    )
+    expect(screen.getByTestId('settings-keepalive')).toHaveValue(DEFAULT_KEEPALIVE_SECONDS)
   })
 
   it('uses pending values when present', () => {
@@ -32,8 +41,8 @@ describe('GeneralSettings', () => {
       pendingChanges: {
         theme: 'dark',
         'session.restore': 'false',
-        'connection.defaultTimeout': '25',
-        'connection.defaultKeepalive': '120',
+        'connection.defaultTimeout': String(PENDING_CONNECTION_TIMEOUT_SECONDS),
+        'connection.defaultKeepalive': String(PENDING_KEEPALIVE_SECONDS),
       },
       isDirty: true,
     })
@@ -42,8 +51,10 @@ describe('GeneralSettings', () => {
 
     expect(screen.getByTestId('settings-theme-dropdown')).toHaveTextContent('Dark')
     expect(checkboxIn('settings-session-restore')).not.toBeChecked()
-    expect(screen.getByTestId('settings-connection-timeout')).toHaveValue(25)
-    expect(screen.getByTestId('settings-keepalive')).toHaveValue(120)
+    expect(screen.getByTestId('settings-connection-timeout')).toHaveValue(
+      PENDING_CONNECTION_TIMEOUT_SECONDS
+    )
+    expect(screen.getByTestId('settings-keepalive')).toHaveValue(PENDING_KEEPALIVE_SECONDS)
   })
 
   it('updates theme pending state and previews the selected theme', async () => {
@@ -99,10 +110,9 @@ describe('GeneralSettings', () => {
       '175%',
       '200%',
     ]
-    for (const label of expectedLabels) {
-      expect(screen.getByRole('option', { name: label })).toBeInTheDocument()
-    }
-    expect(screen.getAllByRole('option')).toHaveLength(ZOOM_LEVELS.length)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(
+      expectedLabels
+    )
   })
 
   it('changing zoom calls setPendingChange and previewZoom', async () => {
@@ -113,8 +123,8 @@ describe('GeneralSettings', () => {
     await user.click(screen.getByTestId('settings-zoom-dropdown-option-125'))
 
     expect(useSettingsStore.getState().pendingChanges['appearance.zoom']).toBe('125')
-    expect(useZoomStore.getState().zoomLevel).toBe(125)
-    expect(useZoomStore.getState().previewSnapshot).toBe(100)
+    expect(useZoomStore.getState().zoomLevel).toBe(SELECTED_ZOOM_LEVEL)
+    expect(useZoomStore.getState().previewSnapshot).toBe(DEFAULT_ZOOM_LEVEL)
   })
 
   it('renders snapshot frequency and keep dropdowns with current values', () => {

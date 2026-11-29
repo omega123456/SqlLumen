@@ -53,9 +53,8 @@ fn test_list_groups_returns_all_sorted() {
     insert_group(&conn, "Alpha").expect("should insert");
 
     let list = list_groups(&conn).expect("should list");
-    assert_eq!(list.len(), 2);
-    assert_eq!(list[0].name, "Alpha");
-    assert_eq!(list[1].name, "Beta");
+    let names: Vec<&str> = list.iter().map(|group| group.name.as_str()).collect();
+    assert_eq!(names, vec!["Alpha", "Beta"]);
 }
 
 #[test]
@@ -200,11 +199,15 @@ fn test_delete_group_cascades_group_memories_and_vec_table() {
         )
         .unwrap();
     assert_eq!(vec_exists, 0, "group vec table should be dropped");
+    let preserved =
+        storage::list_memories_scoped(&conn, MemoryScope::Group, Some(&other_id)).unwrap();
+    let preserved_contents: Vec<&str> = preserved
+        .iter()
+        .map(|memory| memory.content.as_str())
+        .collect();
     assert_eq!(
-        storage::list_memories_scoped(&conn, MemoryScope::Group, Some(&other_id))
-            .unwrap()
-            .len(),
-        1,
+        preserved_contents,
+        vec!["Keep"],
         "other group memories must be preserved"
     );
 }

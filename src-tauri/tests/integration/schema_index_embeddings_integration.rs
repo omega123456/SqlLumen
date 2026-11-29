@@ -49,17 +49,13 @@ async fn embed_texts_returns_vectors() {
     )
     .await;
 
-    assert!(result.is_ok(), "should succeed: {:?}", result);
-    let embeddings = result.unwrap();
-    assert_eq!(embeddings.len(), 2);
-    assert_eq!(embeddings[0], vec![0.1, 0.2, 0.3]);
-    assert_eq!(embeddings[1], vec![0.4, 0.5, 0.6]);
+    let embeddings = result.expect("embed_texts should succeed");
+    assert_eq!(embeddings, vec![vec![0.1, 0.2, 0.3], vec![0.4, 0.5, 0.6]]);
 }
 
 #[tokio::test]
 async fn embed_texts_empty_input_returns_empty() {
     let client = test_client();
-    // No server needed for empty input
     let result = embed_texts(
         &client,
         sqllumen_lib::schema_index::embeddings::EmbeddingModel {
@@ -72,8 +68,10 @@ async fn embed_texts_empty_input_returns_empty() {
         },
     )
     .await;
-    assert!(result.is_ok());
-    assert_eq!(result.unwrap().len(), 0);
+    assert_eq!(
+        result.expect("empty input succeeds"),
+        Vec::<Vec<f32>>::new()
+    );
 }
 
 // ── embed_texts — URL normalisation ───────────────────────────────────────

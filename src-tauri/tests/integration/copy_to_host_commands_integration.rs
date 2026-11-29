@@ -65,9 +65,13 @@ fn test_build_copyable_tables_clamps_negative_rows_and_skips_empty_names() {
         (String::new(), "BASE TABLE".to_string(), 3),
     ];
     let tables = build_copyable_tables(&rows);
-    assert_eq!(tables.len(), 1);
-    assert_eq!(tables[0].name, "t");
-    assert_eq!(tables[0].estimated_rows, 0);
+    assert_eq!(
+        tables,
+        vec![CopyableTable {
+            name: "t".to_string(),
+            estimated_rows: 0,
+        }]
+    );
 }
 
 // ── Pure shaping helpers: routines ────────────────────────────────────────
@@ -251,8 +255,9 @@ fn test_app_state_exposes_copy_jobs_map() {
 
 #[test]
 fn test_normalize_host_trims_and_lowercases() {
+    const LOOPBACK_IPV4: &str = "127.0.0.1";
     assert_eq!(normalize_host("  Db.Example.COM "), "db.example.com");
-    assert_eq!(normalize_host("127.0.0.1"), "127.0.0.1");
+    assert_eq!(normalize_host(LOOPBACK_IPV4), LOOPBACK_IPV4);
 }
 
 #[test]
@@ -523,14 +528,16 @@ async fn test_start_copy_allows_data_only_non_table_selection() {
     params.options.copy_structure = false;
     params.options.copy_data = true;
 
-    let result = start_copy_to_host_impl(&state, params);
-    assert!(
-        result.is_ok(),
-        "data-only non-table selections should be accepted"
-    );
+    let job_id = start_copy_to_host_impl(&state, params)
+        .expect("data-only non-table selections should be accepted");
 
     let jobs = state.copy_jobs.read().expect("copy_jobs lock");
-    assert_eq!(jobs.len(), 1, "accepted copy must register a job");
+    let registered_ids: Vec<&str> = jobs.keys().map(String::as_str).collect();
+    assert_eq!(
+        registered_ids,
+        vec![job_id.as_str()],
+        "accepted copy must register a job"
+    );
 }
 
 #[tokio::test]

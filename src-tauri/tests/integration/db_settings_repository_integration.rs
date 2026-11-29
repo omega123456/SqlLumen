@@ -42,9 +42,12 @@ fn test_get_all_settings_returns_all_settings() {
     settings::set_setting(&conn, "sidebar_width", "250").expect("should set sidebar_width");
 
     let all = settings::get_all_settings(&conn).expect("should get all");
-    assert_eq!(all.len(), 2);
-    assert_eq!(all.get("theme"), Some(&"dark".to_string()));
-    assert_eq!(all.get("sidebar_width"), Some(&"250".to_string()));
+    let expected: std::collections::HashMap<String, String> =
+        [("theme", "dark"), ("sidebar_width", "250")]
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+    assert_eq!(all, expected);
 }
 
 #[test]
@@ -54,6 +57,9 @@ fn test_get_all_settings_after_upsert() {
     settings::set_setting(&conn, "theme", "dark").expect("should upsert");
 
     let all = settings::get_all_settings(&conn).expect("should get all");
-    assert_eq!(all.len(), 1);
-    assert_eq!(all.get("theme"), Some(&"dark".to_string()));
+    let expected: std::collections::HashMap<String, String> =
+        [("theme".to_string(), "dark".to_string())]
+            .into_iter()
+            .collect();
+    assert_eq!(all, expected);
 }

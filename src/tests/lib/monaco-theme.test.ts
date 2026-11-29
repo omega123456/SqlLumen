@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { getMonacoThemeName, registerMonacoThemes } from '../../lib/monaco-theme'
+import { getMonacoThemeName, MONACO_THEMES, registerMonacoThemes } from '../../lib/monaco-theme'
 
 describe('getMonacoThemeName', () => {
   it('returns dark theme for dark preference', () => {
@@ -17,6 +17,9 @@ describe('registerMonacoThemes', () => {
     const instance = mockMonaco as unknown as typeof import('monaco-editor')
     registerMonacoThemes(instance)
     registerMonacoThemes(instance)
-    expect(mockMonaco.editor.defineTheme).toHaveBeenCalledTimes(2)
+    expect(mockMonaco.editor.defineTheme.mock.calls).toEqual([
+      ['precision-studio-dark', MONACO_THEMES['precision-studio-dark']],
+      ['precision-studio-light', MONACO_THEMES['precision-studio-light']],
+    ])
   })
 })

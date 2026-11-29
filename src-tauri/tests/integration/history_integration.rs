@@ -14,6 +14,26 @@ use sqllumen_lib::commands::history::{
 use sqllumen_lib::db::history::{self, NewHistoryEntry};
 use sqllumen_lib::timestamps::{days_before, stored_timestamp};
 
+const SAMPLE_PAGE_SIZE: i64 = 10;
+
+fn sample_sql(count: usize) -> Vec<String> {
+    let mut statements: Vec<String> = (0..count)
+        .map(|index| format!("SELECT {index} FROM t"))
+        .collect();
+    statements.sort();
+    statements
+}
+
+fn sorted_sql(page: &history::HistoryPage) -> Vec<String> {
+    let mut statements: Vec<String> = page
+        .entries
+        .iter()
+        .map(|entry| entry.sql_text.clone())
+        .collect();
+    statements.sort();
+    statements
+}
+
 fn insert_sample_entries(state: &sqllumen_lib::state::AppState, connection_id: &str, count: usize) {
     let conn = state.db.lock().expect("db lock");
     for index in 0..count {
@@ -39,13 +59,13 @@ fn test_list_history_empty() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "p1".to_string(),
             page: 1,
-            page_size: 10,
+            page_size: SAMPLE_PAGE_SIZE,
             search: None,
             since: None,
         },
     )
     .expect("should list");
-    assert_eq!(page.entries.len(), 0);
+    assert!(page.entries.is_empty());
     assert_eq!(page.total, 0);
 }
 
@@ -58,13 +78,13 @@ fn test_list_history_with_entries() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "p1".to_string(),
             page: 1,
-            page_size: 10,
+            page_size: SAMPLE_PAGE_SIZE,
             search: None,
             since: None,
         },
     )
     .expect("should list");
-    assert_eq!(page.entries.len(), 5);
+    assert_eq!(sorted_sql(&page), sample_sql(5));
     assert_eq!(page.total, 5);
 }
 
@@ -77,13 +97,13 @@ fn test_list_history_pagination() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "p1".to_string(),
             page: 1,
-            page_size: 10,
+            page_size: SAMPLE_PAGE_SIZE,
             search: None,
             since: None,
         },
     )
     .expect("page 1");
-    assert_eq!(page1.entries.len(), 10);
+    let first_page_sql = sql_texts(&page1);
     assert_eq!(page1.total, 15);
 
     let page2 = list_history_impl(
@@ -91,14 +111,20 @@ fn test_list_history_pagination() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "p1".to_string(),
             page: 2,
-            page_size: 10,
+            page_size: SAMPLE_PAGE_SIZE,
             search: None,
             since: None,
         },
     )
     .expect("page 2");
-    assert_eq!(page2.entries.len(), 5);
     assert_eq!(page2.total, 15);
+
+    let everything = list_all_p1_entries(&state, None);
+    let all_sql = sql_texts(&everything);
+    assert_eq!(sorted_sql(&everything), sample_sql(15));
+    let (expected_first_page, expected_second_page) = all_sql.split_at(SAMPLE_PAGE_SIZE as usize);
+    assert_eq!(first_page_sql, expected_first_page);
+    assert_eq!(sql_texts(&page2), expected_second_page);
 }
 
 #[test]
@@ -132,8 +158,10 @@ fn test_list_history_search() {
         },
     )
     .expect("search");
-    assert_eq!(page.entries.len(), 1);
-    assert!(page.entries[0].sql_text.contains("special_table"));
+    assert_eq!(
+        sql_texts(&page),
+        vec!["INSERT INTO special_table VALUES (42)"]
+    );
 }
 
 #[test]
@@ -272,7 +300,7 @@ fn test_list_history_unknown_session_id_falls_back_to_raw_id() {
     )
     .expect("should list");
     assert_eq!(page.total, 3);
-    assert_eq!(page.entries.len(), 3);
+    assert_eq!(sorted_sql(&page), sample_sql(3));
 }
 
 #[test]
@@ -357,13 +385,13 @@ fn test_list_history_page_zero_clamps_to_one() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "p1".to_string(),
             page: 0,
-            page_size: 10,
+            page_size: SAMPLE_PAGE_SIZE,
             search: None,
             since: None,
         },
     )
     .expect("page 0 should work");
-    assert_eq!(page.entries.len(), 5);
+    assert_eq!(sorted_sql(&page), sample_sql(5));
     assert_eq!(page.page, 1);
 }
 
@@ -398,7 +426,7 @@ fn test_list_history_error_entry_fields() {
         },
     )
     .expect("list");
-    assert_eq!(page.entries.len(), 1);
+    assert_eq!(sql_texts(&page), vec!["DROP TABLE oops"]);
     let entry = &page.entries[0];
     assert!(!entry.success);
     assert_eq!(entry.error_message.as_deref(), Some("Table does not exist"));
@@ -423,7 +451,7 @@ fn test_list_history_search_no_matches() {
         },
     )
     .expect("search");
-    assert_eq!(page.entries.len(), 0);
+    assert!(page.entries.is_empty());
     assert_eq!(page.total, 0);
 }
 
@@ -486,7 +514,16 @@ fn test_list_history_since_filters_total_and_entries() {
     )
     .expect("all");
     assert_eq!(all.total, 5);
-    assert_eq!(all.entries.len(), 5);
+    assert_eq!(
+        sql_texts(&all),
+        vec![
+            "SELECT recent_a",
+            "SELECT recent_b",
+            "SELECT old_c",
+            "SELECT old_b",
+            "SELECT old_a",
+        ]
+    );
 
     // With a cutoff in mid-May, both `total` and `entries` reflect only the
     // two recent entries — the count is scoped to the time window.
@@ -502,12 +539,9 @@ fn test_list_history_since_filters_total_and_entries() {
     )
     .expect("recent");
     assert_eq!(recent.total, 2, "total must be scoped to the time window");
-    assert_eq!(recent.entries.len(), 2);
-    assert!(
-        recent
-            .entries
-            .iter()
-            .all(|entry| entry.sql_text.contains("recent"))
+    assert_eq!(
+        sql_texts(&recent),
+        vec!["SELECT recent_a", "SELECT recent_b"]
     );
 }
 
@@ -531,8 +565,7 @@ fn test_list_history_since_combined_with_search() {
     )
     .expect("search + since");
     assert_eq!(page.total, 1);
-    assert_eq!(page.entries.len(), 1);
-    assert!(page.entries[0].sql_text.contains("orders"));
+    assert_eq!(sql_texts(&page), vec!["SELECT * FROM orders"]);
 }
 
 #[test]
@@ -567,7 +600,10 @@ fn test_list_history_since_paginates_within_window() {
         page1.total, 5,
         "total counts only entries within the window"
     );
-    assert_eq!(page1.entries.len(), 2);
+    assert_eq!(
+        sql_texts(&page1),
+        vec!["SELECT recent_4", "SELECT recent_3"]
+    );
 
     // Page 3 (offset 4) yields the final recent entry; the old one is excluded.
     let page3 = list_history_impl(
@@ -582,8 +618,7 @@ fn test_list_history_since_paginates_within_window() {
     )
     .expect("page 3");
     assert_eq!(page3.total, 5);
-    assert_eq!(page3.entries.len(), 1);
-    assert!(page3.entries[0].sql_text.contains("recent"));
+    assert_eq!(sql_texts(&page3), vec!["SELECT recent_0"]);
 }
 
 #[test]
@@ -596,7 +631,7 @@ fn test_list_history_returns_error_when_db_lock_is_poisoned() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "p1".to_string(),
             page: 1,
-            page_size: 10,
+            page_size: SAMPLE_PAGE_SIZE,
             search: None,
             since: None,
         },
@@ -683,7 +718,7 @@ fn test_list_history_impl_error_when_table_missing() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "p1".to_string(),
             page: 1,
-            page_size: 10,
+            page_size: SAMPLE_PAGE_SIZE,
             search: None,
             since: None,
         },
@@ -786,12 +821,15 @@ fn test_history_page_deserialize_from_json() {
     });
 
     let page: HistoryPage = serde_json::from_value(json).expect("should deserialize HistoryPage");
-    assert_eq!(page.entries.len(), 1);
     assert_eq!(page.total, 100);
     assert_eq!(page.page, 1);
     assert_eq!(page.page_size, 25);
-    assert_eq!(page.entries[0].id, 1);
-    assert_eq!(page.entries[0].sql_text, "SELECT 1");
+    let ids_and_sql: Vec<(i64, &str)> = page
+        .entries
+        .iter()
+        .map(|entry| (entry.id, entry.sql_text.as_str()))
+        .collect();
+    assert_eq!(ids_and_sql, vec![(1, "SELECT 1")]);
 }
 
 const CHRONO_WHOLE_SECOND_PRECISION: u8 = 0;
@@ -875,7 +913,7 @@ fn test_history_since_rejects_unparseable_cutoff() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "p1".to_string(),
             page: 1,
-            page_size: 10,
+            page_size: SAMPLE_PAGE_SIZE,
             search: None,
             since: Some("yesterday".to_string()),
         },

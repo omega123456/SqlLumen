@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useGlideGridTheme, useGlideSkeletonColor } from '../../hooks/use-glide-grid-theme'
 import { applyResolvedTheme } from '../../lib/theme-tokens'
 
+const DEFAULT_LINE_HEIGHT_PX = 28
+const DEFAULT_CELL_HORIZONTAL_PADDING_PX = 10
+const DEFAULT_CELL_VERTICAL_PADDING_PX = 4
+const DEFAULT_ROUNDING_RADIUS_PX = 4
+const CUSTOM_ROUNDING_RADIUS_PX = 6
+
 const LIGHT_TOKENS: Record<string, string> = {
   '--color-light-primary': '#0067c0',
   '--color-light-on-primary': '#ffffff',
@@ -55,25 +61,25 @@ describe('useGlideGridTheme', () => {
     expect(result.current.bgCell).toBe('#ffffff')
     expect(result.current.bgHeader).toBe('#f9f9f9')
     expect(result.current.bgCellMedium).toBe('transparent')
-    expect(result.current.lineHeight).toBe(28)
-    expect(result.current.cellHorizontalPadding).toBe(10)
-    expect(result.current.cellVerticalPadding).toBe(4)
+    expect(result.current.lineHeight).toBe(DEFAULT_LINE_HEIGHT_PX)
+    expect(result.current.cellHorizontalPadding).toBe(DEFAULT_CELL_HORIZONTAL_PADDING_PX)
+    expect(result.current.cellVerticalPadding).toBe(DEFAULT_CELL_VERTICAL_PADDING_PX)
   })
 
   it('uses the control radius for rounded selection rings', () => {
-    setVars({ ...LIGHT_TOKENS, '--radius-control': '6px' })
+    setVars({ ...LIGHT_TOKENS, '--radius-control': `${CUSTOM_ROUNDING_RADIUS_PX}px` })
     const { result } = renderHook(() => useGlideGridTheme())
-    expect(result.current.roundingRadius).toBe(6)
+    expect(result.current.roundingRadius).toBe(CUSTOM_ROUNDING_RADIUS_PX)
   })
 
   it('falls back to a 4px radius and Fluent grid metrics when tokens are missing', () => {
     const { result } = renderHook(() => useGlideGridTheme())
-    expect(result.current.roundingRadius).toBe(4)
-    expect(result.current.cellHorizontalPadding).toBe(10)
-    expect(result.current.cellVerticalPadding).toBe(4)
+    expect(result.current.roundingRadius).toBe(DEFAULT_ROUNDING_RADIUS_PX)
+    expect(result.current.cellHorizontalPadding).toBe(DEFAULT_CELL_HORIZONTAL_PADDING_PX)
+    expect(result.current.cellVerticalPadding).toBe(DEFAULT_CELL_VERTICAL_PADDING_PX)
     expect(result.current.headerFontStyle).toBe('600 12px')
     expect(result.current.baseFontStyle).toBe('13px')
-    expect(result.current.lineHeight).toBe(28)
+    expect(result.current.lineHeight).toBe(DEFAULT_LINE_HEIGHT_PX)
   })
 
   it('draws all grid lines with the divider token', () => {

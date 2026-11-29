@@ -4,12 +4,16 @@ import userEvent from '@testing-library/user-event'
 import { HistoryTable } from '../../../components/history/HistoryTable'
 import { useHistoryStore } from '../../../stores/history-store'
 import type { HistoryEntry } from '../../../types/schema'
+import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
+
+const CLICKED_ENTRY_ID = 42
+const KEYBOARD_SELECTED_ENTRY_ID = 5
 
 function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   return {
     id: 1,
-    connectionId: 'conn-1',
-    databaseName: 'testdb',
+    connectionId: TEST_CONNECTION_ID,
+    databaseName: TEST_DATABASE,
     sqlText: 'SELECT * FROM users',
     timestamp: '2025-06-15T10:30:00Z',
     durationMs: 42,
@@ -49,7 +53,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -66,7 +70,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -77,7 +81,7 @@ describe('HistoryTable', () => {
   it('clicking a row calls onSelectEntry', async () => {
     const user = userEvent.setup()
     const onSelectEntry = vi.fn()
-    const entries = [makeHistoryEntry({ id: 42 })]
+    const entries = [makeHistoryEntry({ id: CLICKED_ENTRY_ID })]
 
     render(
       <HistoryTable
@@ -85,12 +89,12 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={onSelectEntry}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
-    await user.click(screen.getByTestId('history-table-row-42'))
-    expect(onSelectEntry).toHaveBeenCalledWith(42)
+    await user.click(screen.getByTestId(`history-table-row-${CLICKED_ENTRY_ID}`))
+    expect(onSelectEntry).toHaveBeenCalledWith(CLICKED_ENTRY_ID)
   })
 
   it('selected row has correct aria-selected state', () => {
@@ -102,7 +106,7 @@ describe('HistoryTable', () => {
         selectedEntryId={1}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -123,7 +127,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -139,7 +143,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -151,7 +155,7 @@ describe('HistoryTable', () => {
     const loadMoreSpy = vi.fn()
     // Only 1 of 100 in-range rows loaded, so "load more" is offered.
     useHistoryStore.setState({
-      totalByConnection: { 'conn-1': 100 },
+      totalByConnection: { [TEST_CONNECTION_ID]: 100 },
       loadMore: loadMoreSpy,
     })
 
@@ -163,20 +167,20 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
     const loadMoreBtn = screen.getByTestId('history-load-more')
     expect(loadMoreBtn).toHaveTextContent('Load more results')
     await user.click(loadMoreBtn)
-    expect(loadMoreSpy).toHaveBeenCalledWith('conn-1')
+    expect(loadMoreSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID)
   })
 
   it('does not show "Load more results" when all in-range rows are loaded', () => {
     // entries.length === total → nothing more to load within the time window.
     useHistoryStore.setState({
-      totalByConnection: { 'conn-1': 1 },
+      totalByConnection: { [TEST_CONNECTION_ID]: 1 },
     })
 
     const entries = [makeHistoryEntry({ id: 1 })]
@@ -187,7 +191,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -196,8 +200,8 @@ describe('HistoryTable', () => {
 
   it('disables the load-more button and shows a label while appending', () => {
     useHistoryStore.setState({
-      totalByConnection: { 'conn-1': 100 },
-      isLoadingMoreByConnection: { 'conn-1': true },
+      totalByConnection: { [TEST_CONNECTION_ID]: 100 },
+      isLoadingMoreByConnection: { [TEST_CONNECTION_ID]: true },
     })
 
     const entries = [makeHistoryEntry({ id: 1 })]
@@ -208,7 +212,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -232,7 +236,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -248,7 +252,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -266,7 +270,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={onOpenInEditor}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -285,7 +289,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={onOpenInEditor}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -296,7 +300,7 @@ describe('HistoryTable', () => {
   it('pressing Enter on a row calls onSelectEntry', async () => {
     const user = userEvent.setup()
     const onSelectEntry = vi.fn()
-    const entries = [makeHistoryEntry({ id: 5 })]
+    const entries = [makeHistoryEntry({ id: KEYBOARD_SELECTED_ENTRY_ID })]
 
     render(
       <HistoryTable
@@ -304,14 +308,14 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={onSelectEntry}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
-    const row = screen.getByTestId('history-table-row-5')
+    const row = screen.getByTestId(`history-table-row-${KEYBOARD_SELECTED_ENTRY_ID}`)
     row.focus()
     await user.keyboard('{Enter}')
-    expect(onSelectEntry).toHaveBeenCalledWith(5)
+    expect(onSelectEntry).toHaveBeenCalledWith(KEYBOARD_SELECTED_ENTRY_ID)
   })
 
   it('typing in the search box calls setSearch for the connection', async () => {
@@ -325,16 +329,16 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
     await user.type(screen.getByTestId('history-search'), 'x')
-    expect(setSearch).toHaveBeenCalledWith('conn-1', 'x')
+    expect(setSearch).toHaveBeenCalledWith(TEST_CONNECTION_ID, 'x')
   })
 
   it('shows a no-match message when a search filters everything out', () => {
-    useHistoryStore.setState({ searchByConnection: { 'conn-1': 'orders' } })
+    useHistoryStore.setState({ searchByConnection: { [TEST_CONNECTION_ID]: 'orders' } })
 
     render(
       <HistoryTable
@@ -342,7 +346,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
@@ -361,12 +365,12 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 
     await user.click(screen.getByTestId('history-clear'))
-    expect(clearAll).toHaveBeenCalledWith('conn-1')
+    expect(clearAll).toHaveBeenCalledWith(TEST_CONNECTION_ID)
   })
 
   it('shows a success or failure status per row', () => {
@@ -376,7 +380,7 @@ describe('HistoryTable', () => {
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}
-        connectionId="conn-1"
+        connectionId={TEST_CONNECTION_ID}
       />
     )
 

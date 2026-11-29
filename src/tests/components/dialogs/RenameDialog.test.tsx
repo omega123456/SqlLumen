@@ -81,7 +81,7 @@ describe('RenameDialog', () => {
     render(<RenameDialog {...defaultProps} onCancel={onCancel} />)
 
     await user.click(screen.getByTestId('rename-cancel-button'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
   })
 
   it('has data-testid="rename-dialog"', () => {

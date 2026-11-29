@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { useImportDialogStore } from '../../stores/import-dialog-store'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 beforeEach(() => {
   useImportDialogStore.setState({ request: null })
@@ -11,17 +12,17 @@ describe('import-dialog-store', () => {
   })
 
   it('openImportDialog sets request with connectionId and filePath', () => {
-    useImportDialogStore.getState().openImportDialog('conn-1', '/tmp/import.sql')
+    useImportDialogStore.getState().openImportDialog(TEST_CONNECTION_ID, '/tmp/import.sql')
 
     const state = useImportDialogStore.getState()
     expect(state.request).toEqual({
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       filePath: '/tmp/import.sql',
     })
   })
 
   it('closeImportDialog clears the request', () => {
-    useImportDialogStore.getState().openImportDialog('conn-1', '/tmp/import.sql')
+    useImportDialogStore.getState().openImportDialog(TEST_CONNECTION_ID, '/tmp/import.sql')
     expect(useImportDialogStore.getState().request).not.toBeNull()
 
     useImportDialogStore.getState().closeImportDialog()

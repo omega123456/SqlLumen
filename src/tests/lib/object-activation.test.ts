@@ -16,7 +16,7 @@ import type { WorkspaceTab } from '../../types/schema'
 import { expectToast, ipc } from '../ipc-mock'
 import { makeActiveConnection, makeSavedConnection } from '../helpers/connection-test-utils'
 import { connectionStateWith } from '../helpers/schema-tree-fixtures'
-import { TEST_CONNECTION_ID } from '../helpers/test-constants'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../helpers/test-constants'
 
 const CONNECTION_ID = TEST_CONNECTION_ID
 const DATABASE = 'app_db'
@@ -180,8 +180,10 @@ describe('object-activation', () => {
     })
 
     expect(loadDatabases).toHaveBeenCalledWith(CONNECTION_ID)
-    expect(loadChildren).toHaveBeenNthCalledWith(1, CONNECTION_ID, databaseNodeId)
-    expect(loadChildren).toHaveBeenNthCalledWith(2, CONNECTION_ID, categoryNodeId)
+    expect(loadChildren.mock.calls).toEqual([
+      [CONNECTION_ID, databaseNodeId],
+      [CONNECTION_ID, categoryNodeId],
+    ])
     expect(ensurePathExpanded).toHaveBeenCalledWith(CONNECTION_ID, objectNodeId)
     expect(selectNode).toHaveBeenCalledWith(objectNodeId, CONNECTION_ID)
   })
@@ -319,7 +321,7 @@ describe('object-activation', () => {
   })
 
   describe('reveal from a workspace tab', () => {
-    const base = { id: 'tab-1', label: 'x', connectionId: CONNECTION_ID }
+    const base = { id: TEST_TAB_ID, label: 'x', connectionId: CONNECTION_ID }
     const tabs: Record<string, WorkspaceTab> = {
       tableData: {
         ...base,

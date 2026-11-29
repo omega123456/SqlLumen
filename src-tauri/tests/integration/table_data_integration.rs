@@ -96,6 +96,7 @@ mod type_aware_filter_integration {
         MockCell, MockColumnDef, MockDateTimeValue, MockMySqlServer, MockQueryStep,
     };
     use crate::common::mock_session::text_column;
+    use crate::common::multi_result_fixtures::shared_row_list;
     use crate::common::table_page_steps::{
         auto_increment_id_row, info_schema_columns_step, primary_key_step,
     };
@@ -215,7 +216,10 @@ mod type_aware_filter_integration {
         )
         .expect("type-aware timestamp notBlank filter should succeed");
 
-        assert_eq!(response.rows.len(), 1);
+        assert_eq!(
+            *response.rows,
+            shared_row_list(vec![vec![json!(1), json!("2024-01-01 00:00:00")]])
+        );
 
         set_test_pool_factory(None);
     }
@@ -258,14 +262,13 @@ mod type_aware_filter_integration {
         )
         .expect("fetch_table_data IPC should succeed");
 
-        assert_eq!(response.rows.len(), 1);
         assert_eq!(
-            response.rows[0][1],
-            serde_json::json!("2024-01-01 00:00:00")
-        );
-        assert_eq!(
-            response.rows[0][2],
-            serde_json::json!("2024-01-02 03:04:05")
+            *response.rows,
+            shared_row_list(vec![vec![
+                json!(1),
+                json!("2024-01-01 00:00:00"),
+                json!("2024-01-02 03:04:05"),
+            ]])
         );
 
         set_test_pool_factory(None);
@@ -428,11 +431,12 @@ mod type_aware_filter_integration {
         )
         .expect("fetch_table_data IPC should succeed");
 
-        assert_eq!(response.rows.len(), 2);
-        assert_eq!(response.rows[0][1], serde_json::json!(1));
         assert_eq!(
-            response.rows[1][1],
-            serde_json::json!(TINYINT_ONE_VALUE_ABOVE_ONE)
+            *response.rows,
+            shared_row_list(vec![
+                vec![json!(1), json!(1)],
+                vec![json!(2), json!(TINYINT_ONE_VALUE_ABOVE_ONE)],
+            ])
         );
 
         set_test_pool_factory(None);
@@ -450,6 +454,7 @@ mod fetch_cancellation_integration {
         MockCell, MockColumnDef, MockMySqlServer, MockQueryStep, MockScript,
     };
     use crate::common::mock_session::text_column;
+    use crate::common::multi_result_fixtures::shared_row_list;
     use crate::common::table_page_steps::{
         auto_increment_id_row, info_schema_columns_step, nullable_column_row, primary_key_step,
     };
@@ -517,9 +522,10 @@ mod fetch_cancellation_integration {
 
         pool.disconnect().await.expect("pool disconnects");
 
-        assert_eq!(result.rows.len(), 1);
-        assert_eq!(result.rows[0][0], serde_json::json!(1));
-        assert_eq!(result.rows[0][1], serde_json::json!("alice"));
+        assert_eq!(
+            *result.rows,
+            shared_row_list(vec![vec![serde_json::json!(1), serde_json::json!("alice")]])
+        );
 
         // The running-query entry registered during the data query must be
         // removed once the fetch completes (no leak that would shadow a later
@@ -2039,8 +2045,7 @@ fn translate_filter_model_like() {
     let clause = translate_filter_model(&conditions);
     assert!(clause.sql.contains("LIKE ?"));
     assert!(clause.sql.contains("`name`"));
-    assert_eq!(clause.params.len(), 1);
-    assert_eq!(clause.params[0], serde_json::json!("%alice%"));
+    assert_eq!(clause.params, vec![serde_json::json!("%alice%")]);
 }
 
 #[test]
@@ -2066,8 +2071,7 @@ fn translate_filter_model_equals() {
 
     let clause = translate_filter_model(&conditions);
     assert!(clause.sql.contains("`status` = ?"));
-    assert_eq!(clause.params.len(), 1);
-    assert_eq!(clause.params[0], serde_json::json!("active"));
+    assert_eq!(clause.params, vec![serde_json::json!("active")]);
 }
 
 #[test]
@@ -2080,8 +2084,7 @@ fn translate_filter_model_not_equals() {
 
     let clause = translate_filter_model(&conditions);
     assert!(clause.sql.contains("`status` != ?"));
-    assert_eq!(clause.params.len(), 1);
-    assert_eq!(clause.params[0], serde_json::json!("inactive"));
+    assert_eq!(clause.params, vec![serde_json::json!("inactive")]);
 }
 
 #[test]
@@ -2205,9 +2208,10 @@ fn translate_filter_model_in_range_two_conditions() {
     let clause = translate_filter_model(&conditions);
     assert!(clause.sql.contains("`price` >= ?"));
     assert!(clause.sql.contains("`price` <= ?"));
-    assert_eq!(clause.params.len(), 2);
-    assert_eq!(clause.params[0], serde_json::json!("10"));
-    assert_eq!(clause.params[1], serde_json::json!("100"));
+    assert_eq!(
+        clause.params,
+        vec![serde_json::json!("10"), serde_json::json!("100")]
+    );
 }
 
 #[test]
@@ -2230,11 +2234,10 @@ fn translate_filter_model_multiple_columns() {
     assert!(clause.sql.contains(" AND "));
     assert!(clause.sql.contains("`name` LIKE ?"));
     assert!(clause.sql.contains("`age` > ?"));
-    assert_eq!(clause.params.len(), 2);
-
-    // Conditions are processed in order (name before age)
-    assert_eq!(clause.params[0], serde_json::json!("%alice%"));
-    assert_eq!(clause.params[1], serde_json::json!("25"));
+    assert_eq!(
+        clause.params,
+        vec![serde_json::json!("%alice%"), serde_json::json!("25")]
+    );
 }
 
 #[test]
@@ -2381,8 +2384,7 @@ fn translate_filter_model_with_columns_not_equals() {
 
     let clause = translate_filter_model_with_columns(&conditions, &columns);
     assert!(clause.sql.contains("`name` != ?"));
-    assert_eq!(clause.params.len(), 1);
-    assert_eq!(clause.params[0], serde_json::json!("Alice"));
+    assert_eq!(clause.params, vec![serde_json::json!("Alice")]);
 }
 
 #[test]

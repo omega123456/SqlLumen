@@ -13,6 +13,7 @@ import { silenceConsole } from '../helpers/console-test-utils'
 import { resetSettingsStore } from '../helpers/settings-test-utils'
 import { resetWorkspaceStore } from '../helpers/workspace-test-utils'
 import { useQueryStore } from '../../stores/query-store'
+import { TEST_CONNECTION_ID, TEST_DATABASE } from '../helpers/test-constants'
 
 const mockGetAllSettings = vi.fn<() => Record<string, string>>(() => ({}))
 const mockSetSetting = vi.fn<(key: string, value: string) => null>(() => null)
@@ -170,9 +171,10 @@ describe('useSettingsStore', () => {
 
       await useSettingsStore.getState().save()
 
-      expect(mockSetSetting).toHaveBeenCalledTimes(2)
-      expect(mockSetSetting).toHaveBeenCalledWith('theme', 'dark')
-      expect(mockSetSetting).toHaveBeenCalledWith('editor.fontSize', '18')
+      expect(mockSetSetting.mock.calls).toEqual([
+        ['theme', 'dark'],
+        ['editor.fontSize', '18'],
+      ])
 
       const state = useSettingsStore.getState()
       expect(state.pendingChanges).toEqual({})
@@ -209,28 +211,28 @@ describe('useSettingsStore', () => {
         isDirty: true,
       })
 
-      const queryTabId = useWorkspaceStore.getState().openQueryTab('conn-1')
+      const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
       useWorkspaceStore.getState().openTab({
         type: 'table-data',
         label: 'users',
-        connectionId: 'conn-1',
-        databaseName: 'testdb',
+        connectionId: TEST_CONNECTION_ID,
+        databaseName: TEST_DATABASE,
         objectName: 'users',
         objectType: 'table',
       })
 
       const scopedTabBeforeSave = useWorkspaceStore
         .getState()
-        .tabsByConnection['conn-1']?.find((tab) => tab.type === 'table-data')
+        .tabsByConnection[TEST_CONNECTION_ID]?.find((tab) => tab.type === 'table-data')
       expect(scopedTabBeforeSave?.parentQueryTabId).toBe(queryTabId)
 
       await useSettingsStore.getState().save()
 
       const normalizedTableTab = useWorkspaceStore
         .getState()
-        .tabsByConnection['conn-1']?.find((tab) => tab.type === 'table-data')
+        .tabsByConnection[TEST_CONNECTION_ID]?.find((tab) => tab.type === 'table-data')
       expect(normalizedTableTab?.parentQueryTabId).toBeUndefined()
-      expect(useWorkspaceStore.getState().activeTabByConnection['conn-1']).toBe(
+      expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(
         normalizedTableTab?.id
       )
       expect(useQueryStore.getState().getTabState(queryTabId).activeBottomPanelItem).toEqual({

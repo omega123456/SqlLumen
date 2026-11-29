@@ -14,6 +14,7 @@ import type {
   ImportJobProgress,
   StartDumpInput,
 } from '../../lib/sql-dump-commands'
+import { TEST_CONNECTION_ID, TEST_DATABASE } from '../helpers/test-constants'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -23,7 +24,7 @@ describe('listExportableObjects', () => {
   it('calls invoke with correct command and returns databases', async () => {
     const mockResponse: ExportableDatabase[] = [
       {
-        name: 'testdb',
+        name: TEST_DATABASE,
         tables: [
           { name: 'users', objectType: 'table', estimatedRows: 100 },
           { name: 'orders', objectType: 'table', estimatedRows: 500 },
@@ -32,19 +33,18 @@ describe('listExportableObjects', () => {
     ]
     ipc.override('list_exportable_objects', () => mockResponse)
 
-    const result = await listExportableObjects('conn-1')
-    expect(ipc.calls('list_exportable_objects')).toEqual([{ connectionId: 'conn-1' }])
+    const result = await listExportableObjects(TEST_CONNECTION_ID)
+    expect(ipc.calls('list_exportable_objects')).toEqual([{ connectionId: TEST_CONNECTION_ID }])
     expect(result).toEqual(mockResponse)
-    expect(result[0].tables).toHaveLength(2)
   })
 })
 
 describe('startSqlDump', () => {
   it('calls invoke with correct command and selected-object entries', async () => {
     const input: StartDumpInput = {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
       filePath: '/tmp/dump.sql',
-      databases: ['testdb'],
+      databases: [TEST_DATABASE],
       tables: {
         testdb: [
           { name: 'users', objectType: 'table' },
@@ -65,11 +65,9 @@ describe('startSqlDump', () => {
     expect(ipc.calls('start_sql_dump')).toEqual([{ input }])
     expect(jobId).toBe('job-123')
 
-    // Verify each entry carries name and objectType
     const sentInput = (ipc.calls('start_sql_dump')[0] as Record<string, unknown>)
       .input as StartDumpInput
-    expect(sentInput.tables.testdb).toHaveLength(3)
-    expect(sentInput.tables.testdb[2]).toEqual({ name: 'user_stats', objectType: 'view' })
+    expect(sentInput.tables.testdb).toEqual(input.tables.testdb)
   })
 })
 
@@ -99,9 +97,11 @@ describe('startSqlImport', () => {
   it('calls invoke with correct command and parameters', async () => {
     ipc.override('start_sql_import', () => 'import-job-456')
 
-    const jobId = await startSqlImport('conn-1', '/tmp/import.sql', true)
+    const jobId = await startSqlImport(TEST_CONNECTION_ID, '/tmp/import.sql', true)
     expect(ipc.calls('start_sql_import')).toEqual([
-      { input: { connectionId: 'conn-1', filePath: '/tmp/import.sql', stopOnError: true } },
+      {
+        input: { connectionId: TEST_CONNECTION_ID, filePath: '/tmp/import.sql', stopOnError: true },
+      },
     ])
     expect(jobId).toBe('import-job-456')
   })

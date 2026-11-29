@@ -50,8 +50,10 @@ export interface ResidentTableTabSeedOptions {
   table?: TableDataSource
 }
 
+const DEFAULT_INACTIVE_SINCE_MS = 123
+
 function defaultInactiveSince(isActive: boolean): number | null {
-  return isActive ? null : 123
+  return isActive ? null : DEFAULT_INACTIVE_SINCE_MS
 }
 
 export function seedResidentTableTab(

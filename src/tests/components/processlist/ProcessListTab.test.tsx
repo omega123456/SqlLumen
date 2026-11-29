@@ -5,14 +5,17 @@ import ProcessListTab from '../../../components/processlist/ProcessListTab'
 import { useProcessListStore } from '../../../stores/processlist-store'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
-import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
+
+const PAST_DEFAULT_REFRESH_INTERVAL_MS = 2100
+const PAUSED_REFRESH_WAIT_MS = 2000
 
 const MOCK_ROWS = [
   {
     id: 1,
     user: 'root',
     host: 'localhost',
-    db: 'testdb',
+    db: TEST_DATABASE,
     command: 'Query',
     time: 5,
     state: 'executing',
@@ -41,8 +44,8 @@ function setupStore() {
     profile: makeSavedConnection({ id: 'profile-1' }),
   })
   useConnectionStore.setState({
-    activeConnections: { 'conn-1': conn },
-    activeTabId: 'conn-1',
+    activeConnections: { [TEST_CONNECTION_ID]: conn },
+    activeTabId: TEST_CONNECTION_ID,
   })
 }
 
@@ -54,19 +57,31 @@ describe('ProcessListTab', () => {
   })
 
   it('renders toolbar and grid', async () => {
-    render(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={true} />)
+    render(
+      <ProcessListTab
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        isActive={true}
+      />
+    )
     expect(screen.getByTestId('processlist-tab')).toBeInTheDocument()
     expect(screen.getByTestId('processlist-toolbar')).toBeInTheDocument()
     expect(screen.getByTestId('processlist-grid')).toBeInTheDocument()
     await waitFor(() => {
-      expect(useProcessListStore.getState().rowsByConnection['conn-1']).toHaveLength(2)
+      expect(useProcessListStore.getState().rowsByConnection[TEST_CONNECTION_ID]).toEqual(MOCK_ROWS)
     })
   })
 
   it('fetches on open even when the connection was fetched before', async () => {
-    render(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={true} />)
+    render(
+      <ProcessListTab
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        isActive={true}
+      />
+    )
     await waitFor(() => {
-      expect(useProcessListStore.getState().rowsByConnection['conn-1']).toHaveLength(2)
+      expect(useProcessListStore.getState().rowsByConnection[TEST_CONNECTION_ID]).toEqual(MOCK_ROWS)
     })
   })
 
@@ -74,23 +89,45 @@ describe('ProcessListTab', () => {
     const originalFetch = useProcessListStore.getState().fetchProcessList
     const fetchSpy = vi.fn()
     useProcessListStore.setState({
-      refreshIntervalMsByConnection: { 'conn-1': 60_000 },
-      rowsByConnection: { 'conn-1': MOCK_ROWS },
+      refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 60_000 },
+      rowsByConnection: { [TEST_CONNECTION_ID]: MOCK_ROWS },
       fetchProcessList: fetchSpy,
     })
 
     const { rerender, unmount } = render(
-      <ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={true} />
+      <ProcessListTab
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        isActive={true}
+      />
     )
     try {
-      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
+        TEST_CONNECTION_ID,
+        TEST_CONNECTION_ID,
+        false
+      )
 
-      rerender(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={false} />)
-      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      rerender(
+        <ProcessListTab
+          connectionId={TEST_CONNECTION_ID}
+          sessionId={TEST_CONNECTION_ID}
+          isActive={false}
+        />
+      )
+      expect(fetchSpy.mock.calls).toEqual([[TEST_CONNECTION_ID, TEST_CONNECTION_ID, false]])
 
-      rerender(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={true} />)
-      expect(fetchSpy).toHaveBeenCalledTimes(2)
-      expect(fetchSpy).toHaveBeenLastCalledWith('conn-1', 'conn-1', false)
+      rerender(
+        <ProcessListTab
+          connectionId={TEST_CONNECTION_ID}
+          sessionId={TEST_CONNECTION_ID}
+          isActive={true}
+        />
+      )
+      expect(fetchSpy.mock.calls).toEqual([
+        [TEST_CONNECTION_ID, TEST_CONNECTION_ID, false],
+        [TEST_CONNECTION_ID, TEST_CONNECTION_ID, false],
+      ])
     } finally {
       unmount()
       useProcessListStore.setState({ fetchProcessList: originalFetch })
@@ -99,47 +136,63 @@ describe('ProcessListTab', () => {
 
   it('fetches process list on first activation', async () => {
     useProcessListStore.setState({
-      hasFetchedByConnection: { 'conn-1': false },
+      hasFetchedByConnection: { [TEST_CONNECTION_ID]: false },
     })
-    render(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={true} />)
+    render(
+      <ProcessListTab
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        isActive={true}
+      />
+    )
     await waitFor(() => {
-      const rows = useProcessListStore.getState().rowsByConnection['conn-1']
-      expect(rows).toBeDefined()
-      expect(rows?.length).toBe(2)
+      expect(useProcessListStore.getState().rowsByConnection[TEST_CONNECTION_ID]).toEqual(MOCK_ROWS)
     })
   })
 
   it('does not fetch when not active', () => {
-    render(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={false} />)
-    expect(useProcessListStore.getState().rowsByConnection['conn-1']).toBeUndefined()
+    render(
+      <ProcessListTab
+        connectionId={TEST_CONNECTION_ID}
+        sessionId={TEST_CONNECTION_ID}
+        isActive={false}
+      />
+    )
+    expect(useProcessListStore.getState().rowsByConnection[TEST_CONNECTION_ID]).toBeUndefined()
   })
 
   it('sets up auto-refresh interval', async () => {
     vi.useFakeTimers()
     try {
       useProcessListStore.setState({
-        refreshIntervalMsByConnection: { 'conn-1': 2000 },
+        refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 2000 },
         // Pre-populate rows so we don't depend on async fetch
-        rowsByConnection: { 'conn-1': MOCK_ROWS },
-        lastRefreshedAtByConnection: { 'conn-1': Date.now() },
-        hasFetchedByConnection: { 'conn-1': false },
+        rowsByConnection: { [TEST_CONNECTION_ID]: MOCK_ROWS },
+        lastRefreshedAtByConnection: { [TEST_CONNECTION_ID]: Date.now() },
+        hasFetchedByConnection: { [TEST_CONNECTION_ID]: false },
       })
 
       const fetchSpy = vi.fn()
       useProcessListStore.setState({ fetchProcessList: fetchSpy })
 
-      render(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={true} />)
+      render(
+        <ProcessListTab
+          connectionId={TEST_CONNECTION_ID}
+          sessionId={TEST_CONNECTION_ID}
+          isActive={true}
+        />
+      )
 
       // Initial auto-initiated fetch
-      expect(fetchSpy).toHaveBeenCalledWith('conn-1', 'conn-1', false)
+      expect(fetchSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_CONNECTION_ID, false)
       fetchSpy.mockClear()
 
       // Advance past interval
       act(() => {
-        vi.advanceTimersByTime(2100)
+        vi.advanceTimersByTime(PAST_DEFAULT_REFRESH_INTERVAL_MS)
       })
 
-      expect(fetchSpy).toHaveBeenCalledWith('conn-1', 'conn-1', false)
+      expect(fetchSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_CONNECTION_ID, false)
     } finally {
       vi.useRealTimers()
     }
@@ -149,25 +202,33 @@ describe('ProcessListTab', () => {
     vi.useFakeTimers()
     try {
       useProcessListStore.setState({
-        refreshIntervalMsByConnection: { 'conn-1': 1000 },
-        isConfirmDialogOpenByConnection: { 'conn-1': true },
-        rowsByConnection: { 'conn-1': MOCK_ROWS },
-        lastRefreshedAtByConnection: { 'conn-1': Date.now() },
-        hasFetchedByConnection: { 'conn-1': false },
+        refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 1000 },
+        isConfirmDialogOpenByConnection: { [TEST_CONNECTION_ID]: true },
+        rowsByConnection: { [TEST_CONNECTION_ID]: MOCK_ROWS },
+        lastRefreshedAtByConnection: { [TEST_CONNECTION_ID]: Date.now() },
+        hasFetchedByConnection: { [TEST_CONNECTION_ID]: false },
       })
 
       const fetchSpy = vi.fn()
       useProcessListStore.setState({ fetchProcessList: fetchSpy })
 
-      render(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={true} />)
+      render(
+        <ProcessListTab
+          connectionId={TEST_CONNECTION_ID}
+          sessionId={TEST_CONNECTION_ID}
+          isActive={true}
+        />
+      )
 
-      // Initial manual fetch
-      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
+        TEST_CONNECTION_ID,
+        TEST_CONNECTION_ID,
+        false
+      )
       fetchSpy.mockClear()
 
-      // Advance past interval - should NOT auto-refresh
       act(() => {
-        vi.advanceTimersByTime(2000)
+        vi.advanceTimersByTime(PAUSED_REFRESH_WAIT_MS)
       })
 
       expect(fetchSpy).not.toHaveBeenCalled()
@@ -180,24 +241,30 @@ describe('ProcessListTab', () => {
     vi.useFakeTimers()
     try {
       useProcessListStore.setState({
-        rowsByConnection: { 'conn-1': MOCK_ROWS },
-        lastRefreshedAtByConnection: { 'conn-1': Date.now() },
-        hasFetchedByConnection: { 'conn-1': false },
+        rowsByConnection: { [TEST_CONNECTION_ID]: MOCK_ROWS },
+        lastRefreshedAtByConnection: { [TEST_CONNECTION_ID]: Date.now() },
+        hasFetchedByConnection: { [TEST_CONNECTION_ID]: false },
       })
 
       const fetchSpy = vi.fn()
       useProcessListStore.setState({ fetchProcessList: fetchSpy })
 
-      render(<ProcessListTab connectionId="conn-1" sessionId="conn-1" isActive={true} />)
+      render(
+        <ProcessListTab
+          connectionId={TEST_CONNECTION_ID}
+          sessionId={TEST_CONNECTION_ID}
+          isActive={true}
+        />
+      )
 
-      expect(fetchSpy).toHaveBeenCalledWith('conn-1', 'conn-1', false)
+      expect(fetchSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_CONNECTION_ID, false)
       fetchSpy.mockClear()
 
       act(() => {
-        vi.advanceTimersByTime(2100)
+        vi.advanceTimersByTime(PAST_DEFAULT_REFRESH_INTERVAL_MS)
       })
 
-      expect(fetchSpy).toHaveBeenCalledWith('conn-1', 'conn-1', false)
+      expect(fetchSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_CONNECTION_ID, false)
     } finally {
       vi.useRealTimers()
     }

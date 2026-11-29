@@ -167,6 +167,32 @@ fn full_metadata_triggers_step() -> MockQueryStep {
 }
 
 #[cfg(not(coverage))]
+fn view_names<'items>(
+    views: &'items std::collections::HashMap<String, Vec<ViewMeta>>,
+    db: &str,
+) -> Vec<&'items str> {
+    views
+        .get(db)
+        .expect("views entry")
+        .iter()
+        .map(|item| item.name.as_str())
+        .collect()
+}
+
+#[cfg(not(coverage))]
+fn trigger_names<'items>(
+    triggers: &'items std::collections::HashMap<String, Vec<TriggerMeta>>,
+    db: &str,
+) -> Vec<&'items str> {
+    triggers
+        .get(db)
+        .expect("triggers entry")
+        .iter()
+        .map(|item| item.name.as_str())
+        .collect()
+}
+
+#[cfg(not(coverage))]
 #[tokio::test]
 async fn fetch_schema_metadata_full_populates_views_and_triggers_by_database() {
     let steps = vec![
@@ -193,25 +219,19 @@ async fn fetch_schema_metadata_full_populates_views_and_triggers_by_database() {
         metadata.databases,
         vec!["app".to_string(), "analytics".to_string()]
     );
-
-    let app_views = metadata.views.get("app").expect("app views");
-    assert_eq!(app_views.len(), 1);
-    assert_eq!(app_views[0].name, "active_users");
-
-    let analytics_views = metadata.views.get("analytics").expect("analytics views");
-    assert_eq!(analytics_views.len(), 1);
-    assert_eq!(analytics_views[0].name, "daily_events");
-
-    let app_triggers = metadata.triggers.get("app").expect("app triggers");
-    assert_eq!(app_triggers.len(), 1);
-    assert_eq!(app_triggers[0].name, "before_users_insert");
-
-    let analytics_triggers = metadata
-        .triggers
-        .get("analytics")
-        .expect("analytics triggers");
-    assert_eq!(analytics_triggers.len(), 1);
-    assert_eq!(analytics_triggers[0].name, "after_events_insert");
+    assert_eq!(view_names(&metadata.views, "app"), vec!["active_users"]);
+    assert_eq!(
+        view_names(&metadata.views, "analytics"),
+        vec!["daily_events"]
+    );
+    assert_eq!(
+        trigger_names(&metadata.triggers, "app"),
+        vec!["before_users_insert"]
+    );
+    assert_eq!(
+        trigger_names(&metadata.triggers, "analytics"),
+        vec!["after_events_insert"]
+    );
 
     let json = serde_json::to_value(&metadata).expect("metadata should serialize");
     assert_eq!(json["views"]["app"][0]["name"], "active_users");

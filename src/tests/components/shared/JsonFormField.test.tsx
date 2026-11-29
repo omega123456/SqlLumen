@@ -147,14 +147,14 @@ describe('JsonFormField', () => {
     render(<Harness />)
 
     const editor = screen.getByTestId<HTMLTextAreaElement>('monaco-editor')
-    expect(mockMountCount).toHaveBeenCalledTimes(1)
+    expect(mockMountCount).toHaveBeenCalledExactlyOnceWith()
 
     fireEvent.change(editor, { target: { value: '{\n  "a": 12' } })
 
     await waitFor(() => {
       expect(editor).toHaveValue('{\n  "a": 12')
     })
-    expect(mockMountCount).toHaveBeenCalledTimes(1)
+    expect(mockMountCount).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('handles controlled parent echoes without triggering an update loop', async () => {
@@ -171,7 +171,7 @@ describe('JsonFormField', () => {
     await waitFor(() => {
       expect(screen.getByTestId('monaco-editor')).toHaveValue('{\n  "a": 3\n}')
     })
-    expect(mockMountCount).toHaveBeenCalledTimes(1)
+    expect(mockMountCount).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('flushes the latest edit before a parent save can read state', async () => {
@@ -203,7 +203,7 @@ describe('JsonFormField', () => {
     await waitFor(() => {
       expect(screen.getByTestId('monaco-editor')).toHaveValue('{\n  "b": 2\n}')
     })
-    expect(mockMountCount).toHaveBeenCalledTimes(1)
+    expect(mockMountCount).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('renders NULL text instead of Monaco in edit mode when the field is null', () => {

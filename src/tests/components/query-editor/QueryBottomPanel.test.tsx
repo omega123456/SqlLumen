@@ -15,13 +15,18 @@ import * as TableDataTabModule from '../../../components/table-data/TableDataTab
 type ResultPanelProps = ComponentProps<typeof ResultPanelModule.ResultPanel>
 type TableDataTabProps = ComponentProps<typeof TableDataTabModule.TableDataTab>
 
+const QUERY_TAB_ID = 'query-1'
+const USERS_TABLE_TAB_ID = 'table-1'
+const ORDERS_TABLE_TAB_ID = 'table-2'
+const SECOND_RESULT_VALUE = 2
+
 function scopedTableTab(id: string, tableName: string): TableDataTab {
   return tableTab(id, {
     label: tableName,
     connectionId: TEST_CONNECTION_ID,
     databaseName: 'app',
     objectName: tableName,
-    parentQueryTabId: 'query-1',
+    parentQueryTabId: QUERY_TAB_ID,
   })
 }
 
@@ -31,7 +36,7 @@ function seedQueryBottomPanel(options: {
 }) {
   useQueryStore.setState({
     tabs: {
-      'query-1': makeTabState({
+      [QUERY_TAB_ID]: makeTabState({
         connectionId: TEST_CONNECTION_ID,
         status: 'success',
         activeBottomPanelItem: options.activeBottomPanelItem,
@@ -40,7 +45,7 @@ function seedQueryBottomPanel(options: {
   })
   useWorkspaceStore.setState({
     tabsByConnection: { [TEST_CONNECTION_ID]: options.scopedTabs },
-    activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
+    activeTabByConnection: { [TEST_CONNECTION_ID]: QUERY_TAB_ID },
   })
 }
 
@@ -69,10 +74,10 @@ describe('QueryBottomPanel', () => {
   it('shows result content by default and hides scoped table panels', () => {
     seedQueryBottomPanel({
       activeBottomPanelItem: { type: 'result' },
-      scopedTabs: [scopedTableTab('table-1', 'users')],
+      scopedTabs: [scopedTableTab(USERS_TABLE_TAB_ID, 'users')],
     })
 
-    render(<QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
+    render(<QueryBottomPanel queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const resultTabPanel = screen.getByTestId('query-bottom-panel-results')
     expect(resultTabPanel).toHaveAttribute('id', 'result-tabpanel-query-1-0')
@@ -90,12 +95,15 @@ describe('QueryBottomPanel', () => {
 
   it('shows bottom-panel table content and resets to results when scoped tab disappears', async () => {
     seedQueryBottomPanel({
-      activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
-      scopedTabs: [scopedTableTab('table-1', 'users'), scopedTableTab('table-2', 'orders')],
+      activeBottomPanelItem: { type: 'table-data', tabId: USERS_TABLE_TAB_ID },
+      scopedTabs: [
+        scopedTableTab(USERS_TABLE_TAB_ID, 'users'),
+        scopedTableTab(ORDERS_TABLE_TAB_ID, 'orders'),
+      ],
     })
 
     const { rerender } = render(
-      <QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />
+      <QueryBottomPanel queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />
     )
 
     expect(screen.getByTestId('query-bottom-panel-results')).toHaveAttribute('hidden')
@@ -110,14 +118,14 @@ describe('QueryBottomPanel', () => {
     act(() => {
       useWorkspaceStore.setState({
         tabsByConnection: {
-          [TEST_CONNECTION_ID]: [scopedTableTab('table-2', 'orders')],
+          [TEST_CONNECTION_ID]: [scopedTableTab(ORDERS_TABLE_TAB_ID, 'orders')],
         },
       })
-      rerender(<QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
+      rerender(<QueryBottomPanel queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     })
 
     await waitFor(() => {
-      expect(useQueryStore.getState().tabs['query-1']?.activeBottomPanelItem).toEqual({
+      expect(useQueryStore.getState().tabs[QUERY_TAB_ID]?.activeBottomPanelItem).toEqual({
         type: 'result',
       })
     })
@@ -125,11 +133,14 @@ describe('QueryBottomPanel', () => {
 
   it('keeps inactive scoped table-data tabs mounted while the query tab is active', () => {
     seedQueryBottomPanel({
-      activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
-      scopedTabs: [scopedTableTab('table-1', 'users'), scopedTableTab('table-2', 'orders')],
+      activeBottomPanelItem: { type: 'table-data', tabId: USERS_TABLE_TAB_ID },
+      scopedTabs: [
+        scopedTableTab(USERS_TABLE_TAB_ID, 'users'),
+        scopedTableTab(ORDERS_TABLE_TAB_ID, 'orders'),
+      ],
     })
 
-    render(<QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
+    render(<QueryBottomPanel queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('query-bottom-panel-table-table-1')).not.toHaveAttribute('hidden')
     expect(screen.getByTestId('query-bottom-panel-table-table-1')).toBeVisible()
@@ -145,44 +156,53 @@ describe('QueryBottomPanel', () => {
   it('renders a real panel target for each result tab and only mounts the active result content', () => {
     useQueryStore.setState({
       tabs: {
-        'query-1': makeTabState({
+        [QUERY_TAB_ID]: makeTabState({
           connectionId: TEST_CONNECTION_ID,
           status: 'success',
           activeResultIndex: 1,
           activeBottomPanelItem: { type: 'result' },
           results: [
             { ...makeTabState({}).results[0] },
-            { ...makeTabState({}).results[0], ...withRows([[2]]) },
+            { ...makeTabState({}).results[0], ...withRows([[SECOND_RESULT_VALUE]]) },
           ],
         }),
       },
     })
     useWorkspaceStore.setState({
       tabsByConnection: { [TEST_CONNECTION_ID]: [] },
-      activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: QUERY_TAB_ID },
     })
 
-    render(<QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
+    render(<QueryBottomPanel queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     const resultPanels = screen.getAllByRole('tabpanel', { hidden: true })
-    expect(resultPanels).toHaveLength(2)
+    expect(resultPanels.map((panel) => panel.id)).toEqual([
+      'result-tabpanel-query-1-0',
+      'result-tabpanel-query-1-1',
+    ])
     const inactiveResultPanel = screen.getByTestId('query-bottom-panel-result-0')
     expect(inactiveResultPanel).toHaveAttribute('hidden')
     expect(inactiveResultPanel).not.toBeVisible()
     const activeResultPanel = screen.getByTestId('query-bottom-panel-results')
     expect(activeResultPanel).toHaveAttribute('id', 'result-tabpanel-query-1-1')
     expect(activeResultPanel).toBeVisible()
-    expect(screen.getAllByTestId('result-panel-mock')).toHaveLength(1)
+    expect(screen.getAllByTestId('result-panel-mock').map((panel) => panel.textContent)).toEqual([
+      'results:true',
+    ])
   })
 
   it('does not keep scoped table-data content mounted for inactive query tabs', () => {
     seedQueryBottomPanel({
-      activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
-      scopedTabs: [scopedTableTab('table-1', 'users')],
+      activeBottomPanelItem: { type: 'table-data', tabId: USERS_TABLE_TAB_ID },
+      scopedTabs: [scopedTableTab(USERS_TABLE_TAB_ID, 'users')],
     })
 
     render(
-      <QueryBottomPanel queryTabId="query-1" connectionId={TEST_CONNECTION_ID} isActive={false} />
+      <QueryBottomPanel
+        queryTabId={QUERY_TAB_ID}
+        connectionId={TEST_CONNECTION_ID}
+        isActive={false}
+      />
     )
 
     expect(screen.getByTestId('query-bottom-panel-table-table-1')).toHaveAttribute('hidden')

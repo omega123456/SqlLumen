@@ -77,7 +77,7 @@ describe('confirmNavigation', () => {
     await useQueryStore.getState().confirmNavigation(activeQuerySurfaceRef(TEST_TAB_ID), true)
 
     expect(action).not.toHaveBeenCalled()
-    expect(ipc.calls('update_table_row')).toHaveLength(0)
+    expect(ipc.calls('update_table_row')).toEqual([])
     expect(flat(TEST_TAB_ID).view.edit.state?.currentValues.name).toBe('not a date')
     await expectToast('error', 'Invalid date value')
   })

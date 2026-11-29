@@ -34,6 +34,9 @@ use sqllumen_lib::mysql::session::QUEUED_RUN_CANCELLED_MESSAGE;
 use sqllumen_lib::state::AppState;
 use tauri::Manager;
 
+const DEFAULT_ROW_LIMIT: usize = 1000;
+const SEED_ROW_LIMIT: usize = 25;
+
 fn build_query_commands_app() -> TestApp {
     build_app(
         common::test_app_state(),
@@ -171,7 +174,7 @@ async fn execute_query_via_mock(response: MockQueryResponse) -> ExecuteQueryResu
             "connectionId": session_id,
             "tabId": EDITOR_TAB,
             "sql": sql,
-            "rowLimit": 1000,
+            "rowLimit": DEFAULT_ROW_LIMIT,
         }),
     )
     .expect("execute_query IPC should succeed")
@@ -237,7 +240,7 @@ async fn reexecute_single_result_via_mock(
             "connectionId": session_id,
             "tabId": EDITOR_TAB,
             "statements": [sql],
-            "rowLimit": 25,
+            "rowLimit": SEED_ROW_LIMIT,
         }),
     )
     .expect("seed execute_multi_query IPC should succeed");
@@ -300,15 +303,14 @@ async fn execute_query_ipc_serializes_mysql_result_values_instead_of_nulls() {
         vec!["id", "type", "consumption", "created_at"]
     );
     assert_eq!(result.total_rows, 1);
-    assert_eq!(result.first_window.rows.len(), 1);
     assert_eq!(
-        result.first_window.rows[0],
-        vec![
+        result.first_window.rows,
+        vec![vec![
             serde_json::json!(1),
             serde_json::json!("electric"),
             serde_json::json!("0.38"),
             serde_json::json!("2023-10-01 00:00:00"),
-        ]
+        ]]
     );
 }
 
@@ -511,7 +513,7 @@ async fn execute_multi_query_ipc_uses_row_limit_and_serializes_rows_without_tota
     let statements = vec!["SELECT 1 AS id", "SELECT 2 AS id"];
     let steps = vec![
         MockQueryStep::with_rows(
-            "SELECT 1 AS id",
+            "SELECT 1 AS id LIMIT 321",
             vec![MockColumnDef::new(
                 "id",
                 ColumnType::MYSQL_TYPE_LONG,
@@ -520,7 +522,7 @@ async fn execute_multi_query_ipc_uses_row_limit_and_serializes_rows_without_tota
             vec![vec![MockCell::U32(1)]],
         ),
         MockQueryStep::with_rows(
-            "SELECT 2 AS id",
+            "SELECT 2 AS id LIMIT 321",
             vec![MockColumnDef::new(
                 "id",
                 ColumnType::MYSQL_TYPE_LONG,
@@ -533,7 +535,24 @@ async fn execute_multi_query_ipc_uses_row_limit_and_serializes_rows_without_tota
     let (result, request_body) = execute_multi_query_via_mock(steps, statements, 321).await;
 
     assert_eq!(request_body.get("rowLimit"), Some(&json!(321)));
-    assert_eq!(result.results.len(), 2);
+    let sql_and_rows: Vec<(&str, i64, &Vec<Vec<serde_json::Value>>)> = result
+        .results
+        .iter()
+        .map(|item| {
+            (
+                item.source_sql.as_str(),
+                item.total_rows,
+                &item.first_window.rows,
+            )
+        })
+        .collect();
+    assert_eq!(
+        sql_and_rows,
+        vec![
+            ("SELECT 1 AS id", 1, &vec![vec![json!(1)]]),
+            ("SELECT 2 AS id", 1, &vec![vec![json!(2)]]),
+        ]
+    );
     let serialized = serde_json::to_value(&result).expect("result should serialize");
     assert!(serialized.pointer("/results/0/firstWindow/rows").is_some());
     assert!(
@@ -575,7 +594,12 @@ async fn execute_call_query_ipc_uses_row_limit_and_serializes_rows_without_total
     let (result, request_body) = execute_call_query_via_mock(steps, sql, 654).await;
 
     assert_eq!(request_body.get("rowLimit"), Some(&json!(654)));
-    assert_eq!(result.results.len(), 1);
+    let result_rows: Vec<_> = result
+        .results
+        .iter()
+        .map(|item| item.first_window.rows.clone())
+        .collect();
+    assert_eq!(result_rows, vec![vec![vec![json!(1), json!("Alice")]]]);
     let serialized = serde_json::to_value(&result).expect("result should serialize");
     assert!(serialized.pointer("/results/0/firstWindow/rows").is_some());
     assert!(
@@ -650,7 +674,7 @@ async fn execute_query_ipc_runs_start_transaction_without_prepared_statement_pro
             "connectionId": session_id,
             "tabId": EDITOR_TAB,
             "sql": "START TRANSACTION",
-            "rowLimit": 1000,
+            "rowLimit": DEFAULT_ROW_LIMIT,
         }),
     )
     .expect("START TRANSACTION should fall back to the text protocol");
@@ -715,7 +739,7 @@ async fn query_editor_windows_share_one_session_per_connection() {
             "connectionId": conn_id,
             "tabId": "tab-3",
             "statements": ["SET @a = 1", "SET @b = @a"],
-            "rowLimit": 1000,
+            "rowLimit": DEFAULT_ROW_LIMIT,
         }),
     )
     .expect("execute_multi_query IPC should succeed");
@@ -784,7 +808,7 @@ fn try_run_single(
             "connectionId": run.connection_id,
             "tabId": run.tab_id,
             "sql": run.sql,
-            "rowLimit": 1000,
+            "rowLimit": DEFAULT_ROW_LIMIT,
         }),
     )
 }
@@ -1064,20 +1088,56 @@ async fn execute_multi_query_ipc_streams_nulls_blobs_and_non_utf8_bytes_row_by_r
         ],
     )];
 
-    let (result, _) = execute_multi_query_via_mock(steps, vec![sql], 1000).await;
+    let (result, _) = execute_multi_query_via_mock(steps, vec![sql], DEFAULT_ROW_LIMIT).await;
 
-    assert_eq!(result.results.len(), 1);
-    let item = &result.results[0];
-    assert_eq!(item.error, None);
-    assert_eq!(item.total_rows, 3);
+    let actual_items: Vec<_> = result
+        .results
+        .iter()
+        .map(|item| {
+            (
+                item.error.clone(),
+                item.total_rows,
+                item.first_window.rows.clone(),
+            )
+        })
+        .collect();
     assert_eq!(
-        item.first_window.rows,
-        vec![
-            vec![json!(1), json!("AAH/"), json!("plain")],
-            vec![json!(2), serde_json::Value::Null, serde_json::Value::Null],
-            vec![json!(3), json!(""), json!("bad\u{FFFD}\u{FFFD}utf8")],
-        ]
+        actual_items,
+        vec![(
+            None,
+            3,
+            vec![
+                vec![json!(1), json!("AAH/"), json!("plain")],
+                vec![json!(2), serde_json::Value::Null, serde_json::Value::Null],
+                vec![json!(3), json!(""), json!("bad\u{FFFD}\u{FFFD}utf8")],
+            ],
+        )]
     );
+}
+
+#[derive(Debug, PartialEq)]
+struct MultiQuerySetSummary<'items> {
+    error: Option<String>,
+    columns: Vec<&'items str>,
+    total_rows: i64,
+    rows: Vec<Vec<serde_json::Value>>,
+}
+
+fn summarize_multi_query_sets(result: &MultiQueryResultDto) -> Vec<MultiQuerySetSummary<'_>> {
+    result
+        .results
+        .iter()
+        .map(|item| MultiQuerySetSummary {
+            error: item.error.clone(),
+            columns: item
+                .columns
+                .iter()
+                .map(|column| column.name.as_str())
+                .collect(),
+            total_rows: item.total_rows,
+            rows: item.first_window.rows.clone(),
+        })
+        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1113,27 +1173,24 @@ async fn execute_call_query_ipc_drains_column_less_sets_and_streams_row_set() {
             "connectionId": session_id,
             "tabId": EDITOR_TAB,
             "sql": sql,
-            "rowLimit": 1000,
+            "rowLimit": DEFAULT_ROW_LIMIT,
         }),
     )
     .expect("execute_call_query IPC should succeed");
 
     assert_eq!(
-        result.results.len(),
-        1,
+        summarize_multi_query_sets(&result),
+        vec![MultiQuerySetSummary {
+            error: None,
+            columns: vec!["name"],
+            total_rows: 3,
+            rows: vec![
+                vec![json!("Alice")],
+                vec![serde_json::Value::Null],
+                vec![json!("Bob")],
+            ],
+        }],
         "column-less sets must be drained, not returned: {result:?}"
-    );
-    let users = &result.results[0];
-    assert_eq!(users.error, None);
-    assert_eq!(users.columns[0].name, "name");
-    assert_eq!(users.total_rows, 3);
-    assert_eq!(
-        users.first_window.rows,
-        vec![
-            vec![json!("Alice")],
-            vec![serde_json::Value::Null],
-            vec![json!("Bob")],
-        ]
     );
 }
 
@@ -1154,11 +1211,22 @@ async fn execute_multi_query_ipc_drains_dml_response_before_next_statement() {
         ),
     ];
 
-    let (result, _) = execute_multi_query_via_mock(steps, vec![update_sql, select_sql], 1000).await;
+    let (result, _) =
+        execute_multi_query_via_mock(steps, vec![update_sql, select_sql], DEFAULT_ROW_LIMIT).await;
 
-    assert_eq!(result.results.len(), 2);
-    assert_eq!(result.results[0].affected_rows, 4);
-    assert!(result.results[0].first_window.rows.is_empty());
-    assert_eq!(result.results[1].error, None);
-    assert_eq!(result.results[1].first_window.rows, vec![vec![json!(7)]]);
+    let actual_results: Vec<_> = result
+        .results
+        .iter()
+        .map(|item| {
+            (
+                item.error.clone(),
+                item.affected_rows,
+                item.first_window.rows.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual_results,
+        vec![(None, 4, Vec::new()), (None, 0, vec![vec![json!(7)]]),]
+    );
 }

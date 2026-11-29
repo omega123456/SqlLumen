@@ -575,9 +575,10 @@ mod against_mock_server {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_run_writes_every_row_past_the_ceiling_without_kill_or_auto_limit() {
+        const STREAMED_ROWS: usize = 20;
         let mock = open(MockScript {
             steps: vec![database_step(Some(b"shop"))],
-            stream_steps: vec![n_stream(BIG, 20)],
+            stream_steps: vec![n_stream(BIG, STREAMED_ROWS)],
             ..MockScript::default()
         })
         .await;
@@ -588,7 +589,7 @@ mod against_mock_server {
         let item = &result.results[0];
         assert!(item.truncated);
         assert_eq!(item.total_rows, CEILING as i64);
-        assert_eq!(item.exported_row_count, Some(20));
+        assert_eq!(item.exported_row_count, Some(STREAMED_ROWS));
         assert_eq!(item.applied_row_limit, None);
         assert_eq!(mock.server.kill_count(), 0);
         assert!(mock.server.text_queries().iter().any(|query| query == BIG));
@@ -598,21 +599,28 @@ mod against_mock_server {
             .get(&mock.connection_id, EDITOR_TAB)
             .into_entry()
             .expect("cached result");
-        assert_eq!(cached.value[0].rows.len(), CEILING);
+        let expected_cached_rows: Vec<_> = (0..CEILING)
+            .map(|index| vec![serde_json::json!(index)].into())
+            .collect();
+        assert_eq!(*cached.value[0].rows, expected_cached_rows);
         let summary = result.run_export.expect("run summary");
         assert_eq!(summary.outcome, RunOutcome::Complete);
         let folder = run_folder(&summary.run_file_path);
-        assert_eq!(line_count(folder.join("result-1.csv")), 21);
+        assert_eq!(
+            read(folder.join("result-1.csv")),
+            crate::common::expected_n_csv(STREAMED_ROWS)
+        );
         assert!(mock.state.editor_sessions.runs.is_empty());
         assert!(read(&summary.run_file_path).contains("## 1. SELECT: 20 rows"));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_oversized_call_set_is_written_in_full_to_a_numbered_file() {
+        const CALL_ROWS: usize = 12;
         let mock = open(MockScript {
             stream_steps: vec![MockStreamStep {
                 leading_ok_affected: vec![3],
-                ..n_stream("CALL fill_report()", 12)
+                ..n_stream("CALL fill_report()", CALL_ROWS)
             }],
             ..MockScript::default()
         })
@@ -621,12 +629,15 @@ mod against_mock_server {
 
         let result = run(&mock, &statements).await;
 
-        assert_eq!(result.results[0].exported_row_count, Some(12));
+        assert_eq!(result.results[0].exported_row_count, Some(CALL_ROWS));
         assert_eq!(result.results[0].total_rows, CEILING as i64);
         assert_eq!(mock.server.kill_count(), 0);
         let summary = result.run_export.expect("run summary");
         let folder = run_folder(&summary.run_file_path);
-        assert_eq!(line_count(folder.join("result-1-1.csv")), 13);
+        assert_eq!(
+            read(folder.join("result-1-1.csv")),
+            crate::common::expected_n_csv(CALL_ROWS)
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -716,7 +727,11 @@ mod against_mock_server {
         );
         let document = read(&summary.run_file_path);
         assert!(
-            document.contains(&format!("at 127.0.0.1:{} |", mock.server.port)),
+            document.contains(&format!(
+                "at {}:{} |",
+                crate::common::mock_session::MOCK_HOST,
+                mock.server.port
+            )),
             "{document}"
         );
         assert!(document.contains("| Database | shop |"), "{document}");

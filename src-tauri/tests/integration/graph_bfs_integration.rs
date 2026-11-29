@@ -18,6 +18,15 @@ struct SameDatabaseEdge<'a> {
     dst_tbl: &'a str,
 }
 
+fn tables_and_hops(nodes: &[sqllumen_lib::schema_index::graph::GraphNode]) -> Vec<(&str, u32)> {
+    let mut found: Vec<(&str, u32)> = nodes
+        .iter()
+        .map(|node| (node.table_name.as_str(), node.hop))
+        .collect();
+    found.sort_unstable();
+    found
+}
+
 fn insert_edge(conn: &Connection, link: SameDatabaseEdge<'_>) {
     let SameDatabaseEdge {
         connection_id,
@@ -92,8 +101,7 @@ fn bfs_3_table_chain_returns_hop_distances() {
     )
     .unwrap();
 
-    // Should find B at hop 1, C at hop 2
-    assert_eq!(nodes.len(), 2);
+    assert_eq!(tables_and_hops(&nodes), vec![("B", 1), ("C", 2)]);
 
     let node_b = nodes
         .iter()
@@ -154,9 +162,7 @@ fn bfs_respects_depth_limit() {
         },
     )
     .unwrap();
-    assert_eq!(nodes.len(), 1);
-    assert_eq!(nodes[0].table_name, "B");
-    assert_eq!(nodes[0].hop, 1);
+    assert_eq!(tables_and_hops(&nodes), vec![("B", 1)]);
 }
 
 #[test]
@@ -215,8 +221,7 @@ fn bfs_respects_edge_budget() {
         },
     )
     .unwrap();
-    // Should find at most 2 neighbors
-    assert!(nodes.len() <= 2);
+    assert_eq!(tables_and_hops(&nodes), vec![("C", 1)]);
 }
 
 #[test]
@@ -275,7 +280,7 @@ fn bfs_handles_cycles() {
         },
     )
     .unwrap();
-    assert_eq!(nodes.len(), 2); // B and C only (A is the seed)
+    assert_eq!(tables_and_hops(&nodes), vec![("B", 1), ("C", 1)]);
 }
 
 #[test]

@@ -65,7 +65,12 @@ fn list_memories_returns_all_for_connection() {
     storage::insert_memory(&conn, "conn-2", "Other").unwrap();
 
     let memories = storage::list_memories(&conn, DEFAULT_CONNECTION_ID).unwrap();
-    assert_eq!(memories.len(), 2);
+    let mut contents: Vec<&str> = memories
+        .iter()
+        .map(|memory| memory.content.as_str())
+        .collect();
+    contents.sort_unstable();
+    assert_eq!(contents, vec!["First", "Second"]);
 }
 
 #[test]
@@ -207,11 +212,10 @@ fn get_memory_texts_returns_id_content_pairs() {
     let id2 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Second").unwrap();
 
     let texts = storage::get_memory_texts(&conn, DEFAULT_CONNECTION_ID).unwrap();
-    assert_eq!(texts.len(), 2);
-    assert_eq!(texts[0].0, id1);
-    assert_eq!(texts[0].1, "First");
-    assert_eq!(texts[1].0, id2);
-    assert_eq!(texts[1].1, "Second");
+    assert_eq!(
+        texts,
+        vec![(id1, "First".to_string()), (id2, "Second".to_string())]
+    );
 }
 
 fn two_nearest_connection_memories(conn: &Connection, table: &str, query: &[f32]) -> Vec<AiMemory> {
@@ -288,11 +292,11 @@ fn knn_search_returns_nearest_vectors() {
     // Search for something close to emb1
     let query_emb = [1.0, 0.0, 0.0, 0.0];
     let results = two_nearest_connection_memories(&conn, &table, &query_emb);
-
-    assert_eq!(results.len(), 2);
-    // First result should be "Alpha" (exact match), second "Beta" (close)
-    assert_eq!(results[0].content, "Alpha");
-    assert_eq!(results[1].content, "Beta");
+    let contents: Vec<&str> = results
+        .iter()
+        .map(|memory| memory.content.as_str())
+        .collect();
+    assert_eq!(contents, vec!["Alpha", "Beta"]);
 }
 
 // ── vec_table_name ───────────────────────────────────────────────────────
@@ -363,7 +367,12 @@ fn list_memories_impl_returns_memories() {
         storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "World").unwrap();
     }
     let memories = list_connection_memories_impl(&state, DEFAULT_CONNECTION_ID).unwrap();
-    assert_eq!(memories.len(), 2);
+    let mut contents: Vec<&str> = memories
+        .iter()
+        .map(|memory| memory.content.as_str())
+        .collect();
+    contents.sort_unstable();
+    assert_eq!(contents, vec!["Hello", "World"]);
 }
 
 #[test]
@@ -416,12 +425,11 @@ fn embedding_to_bytes_produces_correct_output() {
 
     let embedding = vec![1.0f32, 2.0f32];
     let bytes = embedding_to_bytes(&embedding);
-    assert_eq!(bytes.len(), 8); // 2 * 4 bytes
-    // Verify first float
-    let f1 = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    assert!((f1 - 1.0).abs() < f32::EPSILON);
-    let f2 = f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    assert!((f2 - 2.0).abs() < f32::EPSILON);
+    let expected: Vec<u8> = embedding
+        .iter()
+        .flat_map(|component| component.to_le_bytes())
+        .collect();
+    assert_eq!(bytes, expected);
 }
 
 #[test]

@@ -5,6 +5,9 @@ import { useThemeStore } from '../../stores/theme-store'
 
 const ROW_HEIGHT_TOKEN = '--spacing-grid-row'
 const HEADER_HEIGHT_TOKEN = '--spacing-grid-header'
+const DEFAULT_ROW_HEIGHT_PX = 28
+const DEFAULT_HEADER_HEIGHT_PX = 32
+const UPDATED_ROW_HEIGHT_PX = 30
 
 function setVar(name: string, value: string) {
   document.documentElement.style.setProperty(name, value)
@@ -21,18 +24,21 @@ afterEach(() => {
 describe('useGridDimensions', () => {
   it('falls back to 28px rows and a 32px header when tokens are missing', () => {
     const { result } = renderHook(() => useGridDimensions())
-    expect(result.current).toEqual({ rowHeight: 28, headerHeight: 32 })
+    expect(result.current).toEqual({
+      rowHeight: DEFAULT_ROW_HEIGHT_PX,
+      headerHeight: DEFAULT_HEADER_HEIGHT_PX,
+    })
   })
 
   it('re-reads the tokens when the resolved theme changes', () => {
-    setVar(ROW_HEIGHT_TOKEN, '28px')
+    setVar(ROW_HEIGHT_TOKEN, `${DEFAULT_ROW_HEIGHT_PX}px`)
     const { result } = renderHook(() => useGridDimensions())
-    expect(result.current.rowHeight).toBe(28)
+    expect(result.current.rowHeight).toBe(DEFAULT_ROW_HEIGHT_PX)
 
-    setVar(ROW_HEIGHT_TOKEN, '30px')
+    setVar(ROW_HEIGHT_TOKEN, `${UPDATED_ROW_HEIGHT_PX}px`)
     act(() => {
       useThemeStore.setState({ resolvedTheme: 'dark' })
     })
-    expect(result.current.rowHeight).toBe(30)
+    expect(result.current.rowHeight).toBe(UPDATED_ROW_HEIGHT_PX)
   })
 })

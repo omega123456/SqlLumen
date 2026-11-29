@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { ToastViewport } from '../../../components/common/ToastViewport'
 import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 
+const DEFAULT_TOAST_DURATION_MS = 5000
+
 describe('ToastViewport', () => {
   beforeEach(() => {
     _resetToastTimeoutsForTests()
@@ -23,20 +25,20 @@ describe('ToastViewport', () => {
           variant: 'success',
           title: 'Done',
           message: 'ok',
-          durationMs: 5000,
+          durationMs: DEFAULT_TOAST_DURATION_MS,
         },
         {
           id: 'b',
           variant: 'error',
           title: 'Failed',
           message: 'bad',
-          durationMs: 5000,
+          durationMs: DEFAULT_TOAST_DURATION_MS,
         },
         {
           id: 'c',
           variant: 'warning',
           title: 'FYI',
-          durationMs: 5000,
+          durationMs: DEFAULT_TOAST_DURATION_MS,
         },
       ],
     })
@@ -44,20 +46,25 @@ describe('ToastViewport', () => {
     render(<ToastViewport />)
 
     const items = screen.getAllByTestId('toast-item')
-    expect(items).toHaveLength(3)
+    expect(
+      items.map((item) => ({
+        variant: item.getAttribute('data-toast-variant'),
+        role: item.getAttribute('role'),
+      }))
+    ).toEqual([
+      { variant: 'success', role: 'status' },
+      { variant: 'error', role: 'alert' },
+      { variant: 'warning', role: 'status' },
+    ])
 
-    const success = items.find((el) => el.getAttribute('data-toast-variant') === 'success')
-    const err = items.find((el) => el.getAttribute('data-toast-variant') === 'error')
-    const warn = items.find((el) => el.getAttribute('data-toast-variant') === 'warning')
+    const successToast = items[0]
+    const errorToast = items[1]
+    const warningToast = items[2]
 
-    expect(success).toHaveAttribute('role', 'status')
-    expect(err).toHaveAttribute('role', 'alert')
-    expect(warn).toHaveAttribute('role', 'status')
-
-    expect(within(success!).getByRole('heading', { level: 3 })).toHaveTextContent('Done')
-    expect(within(success!).getByText('ok')).toBeInTheDocument()
-    expect(within(err!).getByText('bad')).toBeInTheDocument()
-    expect(within(warn!).getByRole('heading', { level: 3 })).toHaveTextContent('FYI')
+    expect(within(successToast).getByRole('heading', { level: 3 })).toHaveTextContent('Done')
+    expect(within(successToast).getByText('ok')).toBeInTheDocument()
+    expect(within(errorToast).getByText('bad')).toBeInTheDocument()
+    expect(within(warningToast).getByRole('heading', { level: 3 })).toHaveTextContent('FYI')
   })
 
   it('dismiss button removes that toast', async () => {
@@ -68,7 +75,7 @@ describe('ToastViewport', () => {
           id: 'x',
           variant: 'warning',
           title: 'Close me',
-          durationMs: 5000,
+          durationMs: DEFAULT_TOAST_DURATION_MS,
         },
       ],
     })
@@ -77,7 +84,7 @@ describe('ToastViewport', () => {
 
     await user.click(screen.getByTestId('toast-dismiss'))
 
-    expect(useToastStore.getState().toasts).toHaveLength(0)
+    expect(useToastStore.getState().toasts).toEqual([])
     expect(screen.queryByTestId('toast-stack')).not.toBeInTheDocument()
   })
 })

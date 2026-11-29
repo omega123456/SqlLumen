@@ -44,7 +44,7 @@ describe('NullableCellEditor — store syncing', () => {
 
     fireEvent.change(input, { target: { value: 'Updated' } })
 
-    expect(props.updateCellValue).toHaveBeenCalledWith('tab-1', 'col_1', 'Updated')
+    expect(props.updateCellValue).toHaveBeenCalledWith(TEST_TAB_ID, 'col_1', 'Updated')
   })
 
   it('calls syncCellValue on the props when the user types', () => {
@@ -56,7 +56,7 @@ describe('NullableCellEditor — store syncing', () => {
 
     // syncCellValue must be called alongside updateCellValue so the
     // backing row data stays in sync (matching useCellEditor behaviour).
-    expect(props.syncCellValue).toHaveBeenCalledWith('tab-1', {
+    expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
       rowData: expect.any(Object),
       column: 'col_1',
       value: 'Updated',
@@ -80,7 +80,7 @@ describe('NullableCellEditor — store syncing', () => {
     const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
     fireEvent.click(nullBtn)
 
-    expect(props.syncCellValue).toHaveBeenCalledWith('tab-1', {
+    expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
       rowData: expect.any(Object),
       column: 'col_1',
       value: null,
@@ -139,7 +139,7 @@ describe('NullableCellEditor — store syncing', () => {
     fireEvent.click(nullBtn)
 
     // When toggling NULL off, the editor restores with empty string
-    expect(props.syncCellValue).toHaveBeenCalledWith('tab-1', {
+    expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
       rowData: expect.any(Object),
       column: 'col_1',
       value: '',
@@ -158,7 +158,7 @@ describe('NullableCellEditor — store syncing', () => {
     // Press Escape to restore
     fireEvent.keyDown(input, { key: 'Escape' })
 
-    expect(props.syncCellValue).toHaveBeenCalledWith('tab-1', {
+    expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
       rowData: expect.any(Object),
       column: 'col_1',
       value: 'original',
@@ -181,7 +181,7 @@ describe('NullableCellEditor — store syncing', () => {
 
     fireEvent.keyDown(input, { key: 'Escape' })
 
-    expect(props.syncCellValue).toHaveBeenCalledWith('tab-1', {
+    expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
       rowData: expect.any(Object),
       column: 'col_1',
       value: 'Original Value',
@@ -437,7 +437,7 @@ describe('EnumCellEditor — store syncing', () => {
     await user.click(combo)
     await user.click(screen.getByRole('option', { name: 'inactive' }))
 
-    expect(props.syncCellValue).toHaveBeenCalledWith('tab-1', {
+    expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
       rowData: expect.any(Object),
       column: 'col_2',
       value: 'inactive',
@@ -463,7 +463,7 @@ describe('EnumCellEditor — store syncing', () => {
     const nullBtn = document.querySelector('[data-null-toggle]') as HTMLButtonElement
     fireEvent.click(nullBtn)
 
-    expect(props.syncCellValue).toHaveBeenCalledWith('tab-1', {
+    expect(props.syncCellValue).toHaveBeenCalledWith(TEST_TAB_ID, {
       rowData: expect.any(Object),
       column: 'col_2',
       value: null,

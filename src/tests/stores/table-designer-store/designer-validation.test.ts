@@ -6,6 +6,8 @@ import {
 } from '../../../stores/table-designer-store/designer-validation'
 import type { TableDesignerColumnDef, TableDesignerIndexDef } from '../../../types/schema'
 
+const TOO_LONG_IDENTIFIER_LENGTH = 65
+
 function column(name: string): TableDesignerColumnDef {
   return {
     name: name,
@@ -28,7 +30,12 @@ describe('mergeColumnAndIndexValidationErrors', () => {
   it('replaces column and index errors and keeps unrelated ones', () => {
     const existingErrors = { 'columns.9.name': 'stale', tableName: 'Table name is required' }
     const errors = mergeColumnAndIndexValidationErrors(existingErrors, {
-      columns: [column(''), column('id'), column('ID'), column('x'.repeat(65))],
+      columns: [
+        column(''),
+        column('id'),
+        column('ID'),
+        column('x'.repeat(TOO_LONG_IDENTIFIER_LENGTH)),
+      ],
       indexes: [],
     })
     expect(errors).toEqual({

@@ -16,6 +16,74 @@ import { lastGridProps } from '../../../helpers/component-stub-utils'
 import { replaceModuleExport, stubClipboard } from '../../../helpers/dom-test-utils'
 import type { GridRowSource, RowRange } from '../../../../components/shared/glide/grid-row-source'
 import { useToastStore } from '../../../../stores/toast-store'
+import { DropdownCell, MultiSelectCell } from '@glideapps/glide-data-grid-cells'
+import {
+  AUTO_SIZED_COLUMN_WIDTH,
+  BOTH_CHECKED_ROW_INDICES,
+  CHECKED_SOURCE_ROW_COUNT,
+  ECHOED_USER_SCROLLED_REGION,
+  FIRST_THREE_ROWS_RANGE,
+  FIRST_THREE_ROW_INDICES,
+  FOREIGN_KEY_CELL_RECT,
+  FOREIGN_KEY_TEXT_CLIP_RECT_ARGS,
+  FULL_WINDOWED_RANGE,
+  HEADER_TITLE_TEXT_POSITION,
+  INITIAL_CHECKED_RANGES,
+  LAST_ROW_CLIPPED_PASTE,
+  LAST_ROW_INDEX,
+  LAST_ROW_SECOND_COLUMN_TARGET,
+  LIST_CELL_PASTED_VALUES,
+  LIST_CELL_PASTE_TARGET,
+  LOADED_RANGE_COVERING_VISIBLE,
+  LOADED_RANGE_OUTSIDE_VISIBLE,
+  LOADING_ROW_INDEX,
+  MULTI_CHUNK_ROW_COUNT,
+  OUT_OF_RANGE_PASTE_TARGET,
+  PIXEL_OFFSET_REGION,
+  PIXEL_OFFSET_TRANSLATE_X,
+  PIXEL_OFFSET_TRANSLATE_Y,
+  READ_ONLY_PASTE_TARGET,
+  REAPPLIED_SCROLL_CELL,
+  REPAINTED_VISIBLE_CELLS,
+  RESIZED_COLUMN_WIDTH,
+  RESTORED_ROW_REGION,
+  RESTORED_ROW_THIRD_COLUMN_REGION,
+  RESTORED_SCROLL_CELL,
+  RESTORED_THIRD_COLUMN_SCROLL_CELL,
+  RETRY_USER_SCROLLED_REGION,
+  SCROLLED_REGION,
+  SCROLL_TRANSLATE_X,
+  SCROLL_TRANSLATE_Y,
+  SEARCH_HIGHLIGHT_CELL_RECT,
+  SEARCH_HIGHLIGHT_FILL_RECT_ARGS,
+  SELECT_ALL_RANGE,
+  SELECT_ALL_RANGES,
+  SELECT_ALL_ROW_COUNT,
+  SKELETON_BAR_RECT_ARGS,
+  SKELETON_CELL_RECT,
+  SKELETON_CELL_THEME,
+  SKIPPED_COLUMN_PASTE_ROW,
+  SKIPPED_COLUMN_PASTE_TARGET,
+  SKIPPED_COLUMN_REST_OF_LINE,
+  SMALL_ROW_COUNT,
+  SMALL_TRANSLATE_X,
+  SMALL_TRANSLATE_Y,
+  THREE_ROW_HEIGHT,
+  TOP_LEFT_REGION,
+  TWO_ROW_HEIGHT,
+  UNLOADED_PASTE_FETCH_RANGE,
+  UNLOADED_PASTE_REST_OF_LINE,
+  UNLOADED_PASTE_ROW,
+  UNLOADED_PASTE_TARGET,
+  UNLOADED_ROW_INDEX,
+  UNLOADED_SKELETON_ROW,
+  USER_SCROLLED_REGION,
+  VISIBLE_RANGE_AT_ROW_100,
+  VISIBLE_RANGE_AT_ROW_4000,
+  VISIBLE_REGION_AT_ROW_100,
+  VISIBLE_REGION_AT_ROW_4000,
+  WINDOWED_ROW_COUNT,
+} from './CanvasBaseGridView.fixtures'
 
 const mockGlideDataGrid = vi.fn()
 
@@ -133,8 +201,8 @@ describe('CanvasBaseGridView', () => {
     const props = lastGridProps<{
       onColumnResize: (columnIndex: number, width: number) => void
     }>(mockGlideDataGrid)
-    props.onColumnResize(0, 222)
-    expect(onColumnResize).toHaveBeenCalledWith('name', 222)
+    props.onColumnResize(0, RESIZED_COLUMN_WIDTH)
+    expect(onColumnResize).toHaveBeenCalledWith('name', RESIZED_COLUMN_WIDTH)
   })
 
   it('keeps columns resizable when no consumer resize callback is supplied', () => {
@@ -144,14 +212,14 @@ describe('CanvasBaseGridView', () => {
       onColumnResize: (columnIndex: number, width: number) => void
     }>(mockGlideDataGrid)
 
-    expect(initialProps.columns[0].width).not.toBe(222)
+    expect(initialProps.columns[0].width).not.toBe(RESIZED_COLUMN_WIDTH)
 
-    act(() => initialProps.onColumnResize(0, 222))
+    act(() => initialProps.onColumnResize(0, RESIZED_COLUMN_WIDTH))
 
     const updatedProps = lastGridProps<{
       columns: Array<{ width: number }>
     }>(mockGlideDataGrid)
-    expect(updatedProps.columns[0].width).toBe(222)
+    expect(updatedProps.columns[0].width).toBe(RESIZED_COLUMN_WIDTH)
   })
 
   it('provides the multiline Glide editor for editable long-text columns', () => {
@@ -205,11 +273,11 @@ describe('CanvasBaseGridView', () => {
         rows={rows}
         columns={columns}
         editState={null}
-        autoSizeConfig={{ enabled: true, computeWidth: () => 321 }}
+        autoSizeConfig={{ enabled: true, computeWidth: () => AUTO_SIZED_COLUMN_WIDTH }}
       />
     )
     const props = lastGridProps<{ columns: Array<{ width: number }> }>(mockGlideDataGrid)
-    expect(props.columns[0].width).toBe(321)
+    expect(props.columns[0].width).toBe(AUTO_SIZED_COLUMN_WIDTH)
   })
 
   it('header click cycles sorted columns from unsorted to ascending to descending to clear', () => {
@@ -439,14 +507,14 @@ describe('CanvasBaseGridView', () => {
         row: 0,
         col: 1,
         ctx: ctx,
-        rect: { x: 10, y: 20, width: 100, height: 24 },
+        rect: FOREIGN_KEY_CELL_RECT,
         theme: { linkColor: 'link', bgBubbleSelected: 'selected', accentColor: 'accent' },
       },
       drawContent
     )
 
     expect(ctx.save).toHaveBeenCalled()
-    expect(ctx.rect).toHaveBeenCalledWith(10, 20, 72, 24)
+    expect(ctx.rect).toHaveBeenCalledWith(...FOREIGN_KEY_TEXT_CLIP_RECT_ARGS)
     expect(ctx.clip).toHaveBeenCalled()
     expect(drawContent).toHaveBeenCalled()
   })
@@ -517,7 +585,7 @@ describe('CanvasBaseGridView', () => {
         row: 0,
         col: 0,
         ctx: ctx,
-        rect: { x: 1, y: 2, width: 3, height: 4 },
+        rect: SEARCH_HIGHLIGHT_CELL_RECT,
         theme: {
           bgSearchResult: 'highlight',
           bgBubbleSelected: 'selected',
@@ -527,7 +595,7 @@ describe('CanvasBaseGridView', () => {
       },
       vi.fn()
     )
-    expect(ctx.fillRect).toHaveBeenCalledWith(1, 2, 3, 4)
+    expect(ctx.fillRect).toHaveBeenCalledWith(...SEARCH_HIGHLIGHT_FILL_RECT_ARGS)
   })
 
   it('draws headers for known and unknown columns', () => {
@@ -581,7 +649,7 @@ describe('CanvasBaseGridView', () => {
       },
       fallbackDraw
     )
-    expect(ctx.fillText).toHaveBeenCalledWith('Name', 8, 19)
+    expect(ctx.fillText).toHaveBeenCalledWith('Name', ...HEADER_TITLE_TEXT_POSITION)
     expect(fallbackDraw).not.toHaveBeenCalled()
 
     props.drawHeader(
@@ -706,14 +774,14 @@ describe('CanvasBaseGridView', () => {
     expect(onCellClipboardEdit).not.toHaveBeenCalled()
     let pasteIgnored = true
     act(() => {
-      pasteIgnored = props.onPaste([5, 0], [['ignored']])
+      pasteIgnored = props.onPaste(OUT_OF_RANGE_PASTE_TARGET, [['ignored']])
     })
     expect(pasteIgnored).toBe(false)
 
     act(() => {
-      props.onVisibleRegionChanged({ x: 3, y: 4, width: 10, height: 5 }, 11, 22)
+      props.onVisibleRegionChanged(SCROLLED_REGION, SCROLL_TRANSLATE_X, SCROLL_TRANSLATE_Y)
     })
-    expect(onScrollCellChange).toHaveBeenCalledWith(4, 3)
+    expect(onScrollCellChange).toHaveBeenCalledWith(SCROLLED_REGION.y, SCROLLED_REGION.x)
 
     const preventDefault = vi.fn()
     act(() =>
@@ -799,7 +867,7 @@ describe('CanvasBaseGridView', () => {
         rows: CompactSelection.empty().add(0).add(1),
       })
     })
-    expect(captureProps().selection?.rows.length ?? 0).toBe(2)
+    expect(captureProps().selection?.rows.toArray() ?? []).toEqual(BOTH_CHECKED_ROW_INDICES)
 
     // Bumping resetSelectionKey (what a caller does after a bulk delete clears
     // the store's checked set) must clear the grid's visual checkmarks.
@@ -813,7 +881,7 @@ describe('CanvasBaseGridView', () => {
         resetSelectionKey={1}
       />
     )
-    expect(captureProps().selection?.rows.length ?? 0).toBe(0)
+    expect(captureProps().selection?.rows.toArray() ?? []).toEqual([])
   })
 
   it('persists visible scroll cells from range coordinates instead of pixel transforms', () => {
@@ -835,9 +903,13 @@ describe('CanvasBaseGridView', () => {
       ) => void
     }>(mockGlideDataGrid)
 
-    props.onVisibleRegionChanged({ x: 2, y: 7, width: 4, height: 3 }, 128, 512)
+    props.onVisibleRegionChanged(
+      PIXEL_OFFSET_REGION,
+      PIXEL_OFFSET_TRANSLATE_X,
+      PIXEL_OFFSET_TRANSLATE_Y
+    )
 
-    expect(onScrollCellChange).toHaveBeenCalledWith(7, 2)
+    expect(onScrollCellChange).toHaveBeenCalledWith(PIXEL_OFFSET_REGION.y, PIXEL_OFFSET_REGION.x)
   })
 
   it('keeps no-op editor commits out of the value change path while preserving cleanup', () => {
@@ -1097,8 +1169,7 @@ describe('CanvasBaseGridView', () => {
     })
     // Glide's own block paste is never used.
     expect(accepted).toBe(false)
-    expect(onCellClipboardEdit).toHaveBeenCalledTimes(1)
-    expect(onCellClipboardEdit).toHaveBeenCalledWith(
+    expect(onCellClipboardEdit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ rowIdx: 0, columnKey: 'name', text: 'n1' })
     )
     expect(onCellValueChange.mock.calls).toEqual([[0, 'note', 'm1']])
@@ -1158,7 +1229,7 @@ describe('CanvasBaseGridView', () => {
       provideEditor: (cell: unknown) => unknown
     }>(mockGlideDataGrid)
     const cell = props.getCellContent([0, 0])
-    expect(props.customRenderers).toHaveLength(2)
+    expect(props.customRenderers).toEqual([DropdownCell, MultiSelectCell])
     expect(cell).toMatchObject({
       kind: GridCellKind.Custom,
       readonly: false,
@@ -2262,8 +2333,7 @@ describe('CanvasBaseGridView', () => {
       await Promise.resolve()
     })
 
-    expect(mockScrollToCell).toHaveBeenCalledTimes(1)
-    expect(mockScrollToCell).toHaveBeenCalledWith({ rowIdx: 7, idx: 0 })
+    expect(mockScrollToCell.mock.calls).toEqual([[RESTORED_SCROLL_CELL]])
 
     const firstProps = lastGridProps<{
       onVisibleRegionChanged: (
@@ -2273,9 +2343,11 @@ describe('CanvasBaseGridView', () => {
       ) => void
     }>(mockGlideDataGrid)
 
-    act(() => firstProps.onVisibleRegionChanged({ x: 0, y: 7, width: 10, height: 5 }, 11, 22))
+    act(() =>
+      firstProps.onVisibleRegionChanged(RESTORED_ROW_REGION, SCROLL_TRANSLATE_X, SCROLL_TRANSLATE_Y)
+    )
 
-    expect(mockScrollToCell).toHaveBeenCalledTimes(1)
+    expect(mockScrollToCell.mock.calls).toEqual([[RESTORED_SCROLL_CELL]])
     vi.useRealTimers()
   })
 
@@ -2301,8 +2373,7 @@ describe('CanvasBaseGridView', () => {
         await Promise.resolve()
       })
 
-      expect(mockScrollToCell).toHaveBeenCalledTimes(1)
-      expect(mockScrollToCell).toHaveBeenCalledWith({ idx: 0 }, 'horizontal')
+      expect(mockScrollToCell).toHaveBeenCalledExactlyOnceWith({ idx: 0 }, 'horizontal')
     } finally {
       vi.useRealTimers()
     }
@@ -2336,7 +2407,9 @@ describe('CanvasBaseGridView', () => {
         ty: number
       ) => void
     }>(mockGlideDataGrid)
-    act(() => firstProps.onVisibleRegionChanged({ x: 0, y: 7, width: 10, height: 5 }, 3, 7))
+    act(() =>
+      firstProps.onVisibleRegionChanged(RESTORED_ROW_REGION, SMALL_TRANSLATE_X, SMALL_TRANSLATE_Y)
+    )
 
     rerender(
       <CanvasBaseGridView
@@ -2352,8 +2425,7 @@ describe('CanvasBaseGridView', () => {
       await Promise.resolve()
     })
 
-    expect(mockScrollToCell).toHaveBeenCalledTimes(2)
-    expect(mockScrollToCell).toHaveBeenLastCalledWith({ rowIdx: 14, idx: 0 })
+    expect(mockScrollToCell.mock.calls).toEqual([[RESTORED_SCROLL_CELL], [REAPPLIED_SCROLL_CELL]])
     vi.useRealTimers()
   })
 
@@ -2405,8 +2477,7 @@ describe('CanvasBaseGridView', () => {
         await Promise.resolve()
       })
 
-      expect(mockScrollToCell).toHaveBeenCalledTimes(1)
-      expect(mockScrollToCell).toHaveBeenLastCalledWith({ rowIdx: 7, idx: 2 })
+      expect(mockScrollToCell.mock.calls).toEqual([[RESTORED_THIRD_COLUMN_SCROLL_CELL]])
 
       const firstProps = lastGridProps<{
         onVisibleRegionChanged: (
@@ -2416,7 +2487,7 @@ describe('CanvasBaseGridView', () => {
         ) => void
       }>(mockGlideDataGrid)
 
-      act(() => firstProps.onVisibleRegionChanged({ x: 2, y: 7, width: 10, height: 5 }, 0, 0))
+      act(() => firstProps.onVisibleRegionChanged(RESTORED_ROW_THIRD_COLUMN_REGION, 0, 0))
       unmount()
 
       render(
@@ -2433,8 +2504,10 @@ describe('CanvasBaseGridView', () => {
         await Promise.resolve()
       })
 
-      expect(mockScrollToCell).toHaveBeenCalledTimes(2)
-      expect(mockScrollToCell).toHaveBeenLastCalledWith({ rowIdx: 7, idx: 2 })
+      expect(mockScrollToCell.mock.calls).toEqual([
+        [RESTORED_THIRD_COLUMN_SCROLL_CELL],
+        [RESTORED_THIRD_COLUMN_SCROLL_CELL],
+      ])
     } finally {
       vi.useRealTimers()
     }
@@ -2468,7 +2541,7 @@ describe('CanvasBaseGridView', () => {
         ) => void
       }>(mockGlideDataGrid)
 
-      act(() => firstProps.onVisibleRegionChanged({ x: 0, y: 0, width: 10, height: 5 }, 0, 0))
+      act(() => firstProps.onVisibleRegionChanged(TOP_LEFT_REGION, 0, 0))
       expect(onScrollCellChange).not.toHaveBeenCalled()
 
       await act(async () => {
@@ -2476,9 +2549,9 @@ describe('CanvasBaseGridView', () => {
         await Promise.resolve()
       })
 
-      expect(mockScrollToCell).toHaveBeenCalledWith({ rowIdx: 7, idx: 0 })
+      expect(mockScrollToCell).toHaveBeenCalledWith(RESTORED_SCROLL_CELL)
 
-      act(() => firstProps.onVisibleRegionChanged({ x: 0, y: 7, width: 10, height: 5 }, 0, 0))
+      act(() => firstProps.onVisibleRegionChanged(RESTORED_ROW_REGION, 0, 0))
       expect(onScrollCellChange).not.toHaveBeenCalled()
 
       await act(async () => {
@@ -2486,8 +2559,11 @@ describe('CanvasBaseGridView', () => {
         await Promise.resolve()
       })
 
-      act(() => firstProps.onVisibleRegionChanged({ x: 3, y: 9, width: 10, height: 5 }, 0, 0))
-      expect(onScrollCellChange).toHaveBeenCalledWith(9, 3)
+      act(() => firstProps.onVisibleRegionChanged(USER_SCROLLED_REGION, 0, 0))
+      expect(onScrollCellChange).toHaveBeenCalledWith(
+        USER_SCROLLED_REGION.y,
+        USER_SCROLLED_REGION.x
+      )
     } finally {
       vi.useRealTimers()
     }
@@ -2526,7 +2602,7 @@ describe('CanvasBaseGridView', () => {
       })
 
       // scrollToCell was called but was a no-op
-      expect(mockScrollToCell).toHaveBeenCalledWith({ rowIdx: 7, idx: 0 })
+      expect(mockScrollToCell).toHaveBeenCalledWith(RESTORED_SCROLL_CELL)
 
       // Now simulate the DataEditor becoming ready — it fires onVisibleRegionChanged
       // at position (0,0) since it just rendered fresh
@@ -2538,7 +2614,7 @@ describe('CanvasBaseGridView', () => {
         ) => void
       }>(mockGlideDataGrid)
 
-      act(() => props.onVisibleRegionChanged({ x: 0, y: 0, width: 10, height: 5 }, 0, 0))
+      act(() => props.onVisibleRegionChanged(TOP_LEFT_REGION, 0, 0))
 
       // The (0,0) position must NOT be persisted to the store
       expect(onScrollCellChange).not.toHaveBeenCalled()
@@ -2549,18 +2625,20 @@ describe('CanvasBaseGridView', () => {
         await Promise.resolve()
       })
 
-      expect(mockScrollToCell).toHaveBeenCalledTimes(2)
-      expect(mockScrollToCell).toHaveBeenLastCalledWith({ rowIdx: 7, idx: 0 })
+      expect(mockScrollToCell.mock.calls).toEqual([[RESTORED_SCROLL_CELL], [RESTORED_SCROLL_CELL]])
 
       // Simulate the grid reaching the target position
-      act(() => props.onVisibleRegionChanged({ x: 0, y: 7, width: 10, height: 5 }, 0, 0))
+      act(() => props.onVisibleRegionChanged(RESTORED_ROW_REGION, 0, 0))
 
       // The target position should still not be persisted (it was a restore, not user scroll)
       expect(onScrollCellChange).not.toHaveBeenCalled()
 
       // Now a user-initiated scroll should be persisted normally
-      act(() => props.onVisibleRegionChanged({ x: 2, y: 10, width: 10, height: 5 }, 0, 0))
-      expect(onScrollCellChange).toHaveBeenCalledWith(10, 2)
+      act(() => props.onVisibleRegionChanged(RETRY_USER_SCROLLED_REGION, 0, 0))
+      expect(onScrollCellChange).toHaveBeenCalledWith(
+        RETRY_USER_SCROLLED_REGION.y,
+        RETRY_USER_SCROLLED_REGION.x
+      )
     } finally {
       vi.useRealTimers()
     }
@@ -2646,15 +2724,18 @@ describe('CanvasBaseGridView', () => {
         ) => void
       }>(mockGlideDataGrid)
 
-      act(() => props.onVisibleRegionChanged({ x: 0, y: 7, width: 10, height: 5 }, 0, 0))
+      act(() => props.onVisibleRegionChanged(RESTORED_ROW_REGION, 0, 0))
 
       await act(async () => {
         vi.runOnlyPendingTimers()
         await Promise.resolve()
       })
 
-      act(() => props.onVisibleRegionChanged({ x: 4, y: 11, width: 10, height: 5 }, 0, 0))
-      expect(onScrollCellChange).toHaveBeenCalledWith(11, 4)
+      act(() => props.onVisibleRegionChanged(ECHOED_USER_SCROLLED_REGION, 0, 0))
+      expect(onScrollCellChange).toHaveBeenCalledWith(
+        ECHOED_USER_SCROLLED_REGION.y,
+        ECHOED_USER_SCROLLED_REGION.x
+      )
 
       rerender(
         <CanvasBaseGridView
@@ -2671,7 +2752,7 @@ describe('CanvasBaseGridView', () => {
         await Promise.resolve()
       })
 
-      expect(mockScrollToCell).toHaveBeenCalledTimes(1)
+      expect(mockScrollToCell.mock.calls).toEqual([[RESTORED_SCROLL_CELL]])
     } finally {
       vi.useRealTimers()
     }
@@ -3122,18 +3203,18 @@ describe('windowed rendering and actions over unloaded rows', () => {
 
   describe('CanvasBaseGridView — windowed rendering', () => {
     it('passes the row count, turns off Glide copy/cut and serves loading cells for unloaded rows', () => {
-      const source = fakeSource(5000, new Set([0, 1]))
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set([0, 1]))
       renderWindowed(source)
       const props = gridProps()
       expect(props.rows).toEqual([])
-      expect(props.rowCount).toBe(5000)
+      expect(props.rowCount).toBe(WINDOWED_ROW_COUNT)
       expect(props.keybindings).toEqual({ copy: false, cut: false })
       expect(props.getCellContent([0, 0]).kind).toBe(GridCellKind.Text)
-      expect(props.getCellContent([0, 4000]).kind).toBe(GridCellKind.Loading)
+      expect(props.getCellContent([0, UNLOADED_ROW_INDEX]).kind).toBe(GridCellKind.Loading)
     })
 
     it('getCellsForSelection serves loaded cells only and never fetches', () => {
-      const source = fakeSource(5000, new Set([0]))
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set([0]))
       renderWindowed(source)
       const cells = gridProps().getCellsForSelection?.({
         x: 0,
@@ -3160,97 +3241,93 @@ describe('windowed rendering and actions over unloaded rows', () => {
         '--color-light-fill-neutral-selected',
         'rgb(1, 2, 3)'
       )
-      const source = fakeSource(10, new Set([0]))
+      const source = fakeSource(SMALL_ROW_COUNT, new Set([0]))
       renderWindowed(source)
       const ctx = { save: vi.fn(), restore: vi.fn(), fillRect: vi.fn(), fillStyle: '' }
       const drawContent = vi.fn()
       gridProps().drawCell(
         {
           ctx: ctx,
-          row: 5,
+          row: UNLOADED_SKELETON_ROW,
           col: 0,
-          rect: { x: 0, y: 0, width: 120, height: 28 },
-          theme: { cellHorizontalPadding: 10, editorFontSize: '13px' },
+          rect: SKELETON_CELL_RECT,
+          theme: SKELETON_CELL_THEME,
         },
         drawContent
       )
       expect(drawContent).not.toHaveBeenCalled()
-      expect(ctx.fillRect).toHaveBeenCalledWith(10, 8, 100, 13)
+      expect(ctx.fillRect).toHaveBeenCalledWith(...SKELETON_BAR_RECT_ARGS)
       expect(ctx.fillStyle).toBe('rgb(1, 2, 3)')
     })
 
     it('reports the visible range and repaints only visible cells of newly loaded rows', () => {
-      const source = fakeSource(5000, new Set())
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set())
       renderWindowed(source)
       act(() => {
-        gridProps().onVisibleRegionChanged({ x: 0, y: 100, width: 1, height: 3 })
+        gridProps().onVisibleRegionChanged(VISIBLE_REGION_AT_ROW_100)
       })
-      expect(source.onVisibleRangeChange).toHaveBeenCalledWith([100, 103])
+      expect(source.onVisibleRangeChange).toHaveBeenCalledWith(VISIBLE_RANGE_AT_ROW_100)
 
       act(() => {
-        source.emit([0, 500])
+        source.emit(LOADED_RANGE_COVERING_VISIBLE)
       })
-      expect(mockUpdateCells).toHaveBeenCalledWith([
-        [0, 100],
-        [0, 101],
-        [0, 102],
-      ])
+      expect(mockUpdateCells).toHaveBeenCalledWith(REPAINTED_VISIBLE_CELLS)
       mockUpdateCells.mockClear()
       act(() => {
-        source.emit([1000, 1500])
+        source.emit(LOADED_RANGE_OUTSIDE_VISIBLE)
       })
       expect(mockUpdateCells).not.toHaveBeenCalled()
     })
 
     it('re-requests the visible range when the source is re-seeded (re-run without a remount)', () => {
-      const source = fakeSource(5000, new Set())
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set())
       renderWindowed(source)
       // Before any region was reported, a re-seed has nothing to re-request.
       act(() => {
-        source.emit([0, 5000], { reseeded: true })
+        source.emit(FULL_WINDOWED_RANGE, { reseeded: true })
       })
       expect(source.onVisibleRangeChange).not.toHaveBeenCalled()
 
       act(() => {
-        gridProps().onVisibleRegionChanged({ x: 0, y: 4000, width: 1, height: 20 })
+        gridProps().onVisibleRegionChanged(VISIBLE_REGION_AT_ROW_4000)
       })
       source.onVisibleRangeChange.mockClear()
       act(() => {
-        source.emit([0, 5000])
+        source.emit(FULL_WINDOWED_RANGE)
       })
       expect(source.onVisibleRangeChange).not.toHaveBeenCalled()
       act(() => {
-        source.emit([0, 5000], { reseeded: true })
+        source.emit(FULL_WINDOWED_RANGE, { reseeded: true })
       })
-      expect(source.onVisibleRangeChange).toHaveBeenCalledWith([4000, 4020])
+      expect(source.onVisibleRangeChange).toHaveBeenCalledWith(VISIBLE_RANGE_AT_ROW_4000)
     })
 
     it('ignores a single checkbox click on a loading row but keeps header select-all as a range', async () => {
       const onRowMarkerRangesChange = vi.fn()
-      const source = fakeSource(100000, new Set([0]))
+      const source = fakeSource(SELECT_ALL_ROW_COUNT, new Set([0]))
       renderWindowed(source, {
         rowMarkers: 'checkbox',
         onRowMarkerRangesChange: onRowMarkerRangesChange,
       })
 
-      await setSelection(selection(CompactSelection.fromSingleSelection(50)))
+      await setSelection(selection(CompactSelection.fromSingleSelection(LOADING_ROW_INDEX)))
       expect(onRowMarkerRangesChange).not.toHaveBeenCalled()
 
-      await setSelection(selection(CompactSelection.fromSingleSelection([0, 100000])))
-      expect(onRowMarkerRangesChange).toHaveBeenLastCalledWith([[0, 100000]])
+      await setSelection(selection(CompactSelection.fromSingleSelection(SELECT_ALL_RANGE)))
+      expect(onRowMarkerRangesChange).toHaveBeenLastCalledWith(SELECT_ALL_RANGES)
       expect(source.readRange).not.toHaveBeenCalled()
     })
 
     it('starts from its initial checked ranges and reports when they are cleared', async () => {
       const onRowMarkerRangesChange = vi.fn()
-      const source = fakeSource(100, new Set([0, 1, 2]))
+      const source = fakeSource(CHECKED_SOURCE_ROW_COUNT, new Set(FIRST_THREE_ROW_INDICES))
       renderWindowed(source, {
         rowMarkers: 'checkbox',
         onRowMarkerRangesChange: onRowMarkerRangesChange,
-        initialCheckedRanges: [[0, 2]],
+        initialCheckedRanges: INITIAL_CHECKED_RANGES,
       })
       const seeded = (gridProps() as unknown as { selection: GridSelection }).selection
-      expect([...seeded.rows]).toEqual([0, 1])
+      expect([...seeded.rows]).toEqual(BOTH_CHECKED_ROW_INDICES)
 
       await setSelection(selection(CompactSelection.empty()))
       expect(onRowMarkerRangesChange).toHaveBeenLastCalledWith([])
@@ -3261,11 +3338,11 @@ describe('windowed rendering and actions over unloaded rows', () => {
     it('Cmd/Ctrl+C fetches unloaded rows first and writes the clipboard through the helper', async () => {
       const user = userEvent.setup()
       const writeText = vi.spyOn(navigator.clipboard, 'writeText')
-      const source = fakeSource(5000, new Set([0]))
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set([0]))
       const { actions } = fakeRowActions(false)
       renderWindowed(source, { rowActions: actions })
       void user
-      await setSelection(rangeSelection(0, 3))
+      await setSelection(rangeSelection(0, THREE_ROW_HEIGHT))
 
       const event = keyEvent('c', { metaKey: true })
       await act(async () => {
@@ -3273,21 +3350,21 @@ describe('windowed rendering and actions over unloaded rows', () => {
       })
 
       expect(event.preventDefault).toHaveBeenCalled()
-      expect(source.readRange).toHaveBeenCalledWith([0, 3], expect.anything())
-      expect(actions.begin).toHaveBeenCalledWith('Copying', 3, undefined)
+      expect(source.readRange).toHaveBeenCalledWith(FIRST_THREE_ROWS_RANGE, expect.anything())
+      expect(actions.begin).toHaveBeenCalledWith('Copying', THREE_ROW_HEIGHT, undefined)
       expect(writeText).toHaveBeenCalledWith('row 0\nrow 1\nrow 2')
       // Under 1 s: no success toast.
-      expect(useToastStore.getState().toasts).toHaveLength(0)
+      expect(useToastStore.getState().toasts).toEqual([])
     })
 
     it('copies loaded rows directly without fetching or progress', async () => {
       const user = userEvent.setup()
       const writeText = vi.spyOn(navigator.clipboard, 'writeText')
-      const source = fakeSource(10, new Set([0, 1]))
+      const source = fakeSource(SMALL_ROW_COUNT, new Set([0, 1]))
       const { actions } = fakeRowActions()
       renderWindowed(source, { rowActions: actions })
       void user
-      await setSelection(rangeSelection(0, 2))
+      await setSelection(rangeSelection(0, TWO_ROW_HEIGHT))
       await act(async () => {
         gridProps().onKeyDown(keyEvent('c', { ctrlKey: true }))
       })
@@ -3299,15 +3376,19 @@ describe('windowed rendering and actions over unloaded rows', () => {
     it('offers cancel for multi-chunk fetches and shows the success toast once progress was visible', async () => {
       const user = userEvent.setup()
       vi.spyOn(navigator.clipboard, 'writeText')
-      const source = fakeSource(12340, new Set())
+      const source = fakeSource(MULTI_CHUNK_ROW_COUNT, new Set())
       const { actions } = fakeRowActions(true)
       renderWindowed(source, { rowActions: actions })
       void user
-      await setSelection(rangeSelection(0, 12340))
+      await setSelection(rangeSelection(0, MULTI_CHUNK_ROW_COUNT))
       await act(async () => {
         gridProps().onKeyDown(keyEvent('c', { metaKey: true }))
       })
-      expect(actions.begin).toHaveBeenCalledWith('Copying', 12340, expect.any(Function))
+      expect(actions.begin).toHaveBeenCalledWith(
+        'Copying',
+        MULTI_CHUNK_ROW_COUNT,
+        expect.any(Function)
+      )
       await expectToast('success', '12,340 rows copied to clipboard.')
     })
 
@@ -3316,7 +3397,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const writeText = vi.spyOn(navigator.clipboard, 'writeText')
       let release: (() => void) | undefined
       const source = fakeSource(
-        12340,
+        MULTI_CHUNK_ROW_COUNT,
         new Set(),
         (range) =>
           new Promise((resolve) => {
@@ -3327,7 +3408,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const { actions } = fakeRowActions(true)
       renderWindowed(source, { rowActions: actions })
       void user
-      await setSelection(rangeSelection(0, 12340))
+      await setSelection(rangeSelection(0, MULTI_CHUNK_ROW_COUNT))
       act(() => {
         gridProps().onKeyDown(keyEvent('c', { metaKey: true }))
       })
@@ -3335,7 +3416,11 @@ describe('windowed rendering and actions over unloaded rows', () => {
       act(() => {
         gridProps().onKeyDown(keyEvent('x', { metaKey: true }))
       })
-      expect(actions.begin).toHaveBeenCalledTimes(1)
+      expect(actions.begin).toHaveBeenCalledExactlyOnceWith(
+        'Copying',
+        MULTI_CHUNK_ROW_COUNT,
+        expect.any(Function)
+      )
 
       const escape = keyEvent('Escape')
       act(() => {
@@ -3346,39 +3431,39 @@ describe('windowed rendering and actions over unloaded rows', () => {
         release?.()
       })
       expect(writeText).not.toHaveBeenCalled()
-      expect(useToastStore.getState().toasts).toHaveLength(0)
+      expect(useToastStore.getState().toasts).toEqual([])
     })
 
     it('shows the wireframe 8 toast when the fetch fails, and routes expiry without a toast', async () => {
-      const source = fakeSource(5000, new Set(), async () => {
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set(), async () => {
         throw new Error('offline')
       })
       const { actions } = fakeRowActions()
       renderWindowed(source, { rowActions: actions })
-      await setSelection(rangeSelection(0, 3))
+      await setSelection(rangeSelection(0, THREE_ROW_HEIGHT))
       await act(async () => {
         gridProps().onKeyDown(keyEvent('c', { metaKey: true }))
       })
       await expectToast('error', "Couldn't load all selected rows. Nothing was copied. Try again.")
 
       useToastStore.setState({ toasts: [] })
-      const expired = fakeSource(5000, new Set(), async () => {
+      const expired = fakeSource(WINDOWED_ROW_COUNT, new Set(), async () => {
         throw new Error('results_expired: gone')
       })
       const second = fakeRowActions()
       renderWindowed(expired, { rowActions: second.actions })
-      await setSelection(rangeSelection(0, 3))
+      await setSelection(rangeSelection(0, THREE_ROW_HEIGHT))
       await act(async () => {
         gridProps().onKeyDown(keyEvent('c', { metaKey: true }))
       })
       expect(second.actions.onExpired).toHaveBeenCalled()
-      expect(useToastStore.getState().toasts).toHaveLength(0)
+      expect(useToastStore.getState().toasts).toEqual([])
     })
 
     it('shows Copy failed when the clipboard write fails', async () => {
       const user = userEvent.setup()
       vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'))
-      renderWindowed(fakeSource(10, new Set([0])))
+      renderWindowed(fakeSource(SMALL_ROW_COUNT, new Set([0])))
       void user
       await setSelection(rangeSelection(0, 1))
       await act(async () => {
@@ -3392,7 +3477,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const user = userEvent.setup()
       vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'))
       const onCellValueChange = vi.fn()
-      renderWindowed(fakeSource(10, new Set([0])), { onCellValueChange })
+      renderWindowed(fakeSource(SMALL_ROW_COUNT, new Set([0])), { onCellValueChange })
       void user
       await setSelection(rangeSelection(0, 1))
       await act(async () => {
@@ -3407,23 +3492,25 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const user = userEvent.setup()
       vi.spyOn(navigator.clipboard, 'writeText')
       const onCellValueChange = vi.fn()
-      renderWindowed(fakeSource(5000, new Set([0])), { onCellValueChange })
+      renderWindowed(fakeSource(WINDOWED_ROW_COUNT, new Set([0])), { onCellValueChange })
       void user
-      await setSelection(rangeSelection(0, 2))
+      await setSelection(rangeSelection(0, TWO_ROW_HEIGHT))
       await act(async () => {
         gridProps().onKeyDown(keyEvent('x', { metaKey: true }))
       })
-      expect(onCellValueChange).toHaveBeenCalledTimes(2)
-      expect(onCellValueChange).toHaveBeenCalledWith(0, 'name', null)
+      expect(onCellValueChange.mock.calls).toEqual([
+        [0, 'name', null],
+        [1, 'name', null],
+      ])
 
       onCellValueChange.mockClear()
       renderWindowed(
-        fakeSource(5000, new Set(), async () => {
+        fakeSource(WINDOWED_ROW_COUNT, new Set(), async () => {
           throw new Error('offline')
         }),
         { onCellValueChange }
       )
-      await setSelection(rangeSelection(0, 2))
+      await setSelection(rangeSelection(0, TWO_ROW_HEIGHT))
       await act(async () => {
         gridProps().onKeyDown(keyEvent('x', { metaKey: true }))
       })
@@ -3433,37 +3520,37 @@ describe('windowed rendering and actions over unloaded rows', () => {
 
     it('the Delete-key clear fetches unloaded rows, then clears every selected row', async () => {
       const onCellValueChange = vi.fn()
-      const source = fakeSource(5000, new Set([0]))
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set([0]))
       renderWindowed(source, { onCellValueChange })
       let result = true
       await act(async () => {
-        result = gridProps().onDelete(rangeSelection(0, 3))
+        result = gridProps().onDelete(rangeSelection(0, THREE_ROW_HEIGHT))
       })
       expect(result).toBe(false)
-      expect(source.readRange).toHaveBeenCalledWith([0, 3], expect.anything())
-      expect(onCellValueChange.mock.calls.map((call) => call[0])).toEqual([0, 1, 2])
+      expect(source.readRange).toHaveBeenCalledWith(FIRST_THREE_ROWS_RANGE, expect.anything())
+      expect(onCellValueChange.mock.calls.map((call) => call[0])).toEqual(FIRST_THREE_ROW_INDICES)
     })
 
     it('does not fetch for a clear in read-only mode', () => {
-      const source = fakeSource(5000, new Set())
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set())
       renderWindowed(source, { isEditMode: false })
-      expect(gridProps().onDelete(rangeSelection(0, 3))).toBe(false)
+      expect(gridProps().onDelete(rangeSelection(0, THREE_ROW_HEIGHT))).toBe(false)
       expect(source.readRange).not.toHaveBeenCalled()
     })
 
     it('pastes into an unloaded target row after fetching it (Glide must not apply its own paste)', async () => {
       const onCellClipboardEdit = vi.fn(async () => true)
-      const source = fakeSource(5000, new Set([0]))
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set([0]))
       renderWindowed(source, { onCellClipboardEdit })
       let handled = true
       await act(async () => {
-        handled = gridProps().onPaste([0, 3000], [['pasted']])
+        handled = gridProps().onPaste(UNLOADED_PASTE_TARGET, [['pasted']])
       })
       expect(handled).toBe(false)
-      expect(source.readRange).toHaveBeenCalledWith([3000, 3001], expect.anything())
+      expect(source.readRange).toHaveBeenCalledWith(UNLOADED_PASTE_FETCH_RANGE, expect.anything())
       expect(onCellClipboardEdit).toHaveBeenCalledWith({
-        rowIdx: 3000,
-        rowData: { name: 'row 3000' },
+        rowIdx: UNLOADED_PASTE_ROW,
+        rowData: { name: `row ${UNLOADED_PASTE_ROW}` },
         columnKey: 'name',
         action: 'paste',
         text: 'pasted',
@@ -3475,19 +3562,19 @@ describe('windowed rendering and actions over unloaded rows', () => {
         handled = gridProps().onPaste([0, 0], [['here']])
       })
       expect(handled).toBe(false)
-      expect(source.readRange).toHaveBeenCalledTimes(1)
-      expect(onCellClipboardEdit).toHaveBeenCalledWith(
+      expect(source.readRange.mock.calls).toEqual([[UNLOADED_PASTE_FETCH_RANGE, expect.anything()]])
+      expect(onCellClipboardEdit).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ rowIdx: 0, text: 'here' })
       )
     })
 
     it('shows Paste failed when the target row cannot be loaded', async () => {
-      const source = fakeSource(5000, new Set(), async () => {
+      const source = fakeSource(WINDOWED_ROW_COUNT, new Set(), async () => {
         throw new Error('offline')
       })
       renderWindowed(source, { onCellClipboardEdit: vi.fn() })
       await act(async () => {
-        gridProps().onPaste([0, 3000], [['pasted']])
+        gridProps().onPaste(UNLOADED_PASTE_TARGET, [['pasted']])
       })
       await expectToast('error', "Couldn't load all target rows. Nothing was pasted. Try again.")
     })
@@ -3497,7 +3584,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       const writeText = vi.spyOn(navigator.clipboard, 'writeText')
       vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('from clipboard')
       const onCellClipboardEdit = vi.fn(async () => true)
-      renderWindowed(fakeSource(10, new Set([0, 1])), {
+      renderWindowed(fakeSource(SMALL_ROW_COUNT, new Set([0, 1])), {
         onCellClipboardEdit: onCellClipboardEdit,
         testId: 'wgrid',
       })
@@ -3517,7 +3604,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
     it('shows Paste failed when the clipboard cannot be read', async () => {
       const user = userEvent.setup()
       vi.spyOn(navigator.clipboard, 'readText').mockRejectedValueOnce(new Error('denied'))
-      renderWindowed(fakeSource(10, new Set([0])), { onCellClipboardEdit: vi.fn() })
+      renderWindowed(fakeSource(SMALL_ROW_COUNT, new Set([0])), { onCellClipboardEdit: vi.fn() })
       await setSelection(rangeSelection(0, 1))
       fireEvent.contextMenu(screen.getByTestId('glide').parentElement!)
       await user.click(screen.getByRole('menuitem', { name: 'Paste' }))
@@ -3545,7 +3632,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
       read: (range: RowRange) => Promise<Row[]> = async ([start, end]) =>
         Array.from({ length: end - start }, (_, offset) => blockRow(start + offset))
     ): FakeSource {
-      const source = fakeSource(5000, loaded, read)
+      const source = fakeSource(WINDOWED_ROW_COUNT, loaded, read)
       return { ...source, getRow: (index) => (loaded.has(index) ? blockRow(index) : undefined) }
     }
 
@@ -3568,13 +3655,13 @@ describe('windowed rendering and actions over unloaded rows', () => {
     it('shows Clear failed when the rows to clear cannot be loaded', async () => {
       const onCellValueChange = vi.fn()
       renderWindowed(
-        fakeSource(5000, new Set(), async () => {
+        fakeSource(WINDOWED_ROW_COUNT, new Set(), async () => {
           throw new Error('offline')
         }),
         { onCellValueChange }
       )
       await act(async () => {
-        gridProps().onDelete(rangeSelection(0, 3))
+        gridProps().onDelete(rangeSelection(0, THREE_ROW_HEIGHT))
       })
       expect(onCellValueChange).not.toHaveBeenCalled()
       await expectToast('error', 'Clear failed')
@@ -3596,26 +3683,24 @@ describe('windowed rendering and actions over unloaded rows', () => {
       })
       let handled = true
       await act(async () => {
-        handled = gridProps().onPaste([0, 3000], clipboard)
+        handled = gridProps().onPaste(UNLOADED_PASTE_TARGET, clipboard)
       })
       expect(handled).toBe(false)
       // Only the target row is fetched: the other lines are never pasted.
-      expect(source.readRange).toHaveBeenCalledTimes(1)
-      expect(source.readRange).toHaveBeenCalledWith([3000, 3001], expect.anything())
+      expect(source.readRange).toHaveBeenCalledExactlyOnceWith(
+        UNLOADED_PASTE_FETCH_RANGE,
+        expect.anything()
+      )
       expect(actions.begin).toHaveBeenCalledWith('Pasting', 1, undefined)
-      expect(onCellClipboardEdit).toHaveBeenCalledTimes(1)
-      expect(onCellClipboardEdit).toHaveBeenCalledWith({
-        rowIdx: 3000,
-        rowData: blockRow(3000),
+      expect(onCellClipboardEdit).toHaveBeenCalledExactlyOnceWith({
+        rowIdx: UNLOADED_PASTE_ROW,
+        rowData: blockRow(UNLOADED_PASTE_ROW),
         columnKey: 'a',
         action: 'paste',
         text: 'p1',
       })
       // The rest of line 1 goes to the same row once it is being edited.
-      expect(onCellValueChange.mock.calls).toEqual([
-        [3000, 'b', 'q1'],
-        [3000, 'c', 'r1'],
-      ])
+      expect(onCellValueChange.mock.calls).toEqual(UNLOADED_PASTE_REST_OF_LINE)
       await expectToast('success', '1 row updated.')
       await expectToast('warning', 'Pasted one row')
       await expectToast('warning', 'only the first of 2 lines was pasted')
@@ -3645,18 +3730,18 @@ describe('windowed rendering and actions over unloaded rows', () => {
 
     it('clips the pasted line to the grid and shows no warning for a single line', async () => {
       const onCellValueChange = vi.fn()
-      const source = blockSource(new Set([4999]))
+      const source = blockSource(new Set([LAST_ROW_INDEX]))
       renderBlock(source, {
         onCellValueChange: onCellValueChange,
         onCellClipboardEdit: vi.fn(async () => true),
       })
       await act(async () => {
         // Starts at column B: the third clipboard column falls off the grid.
-        gridProps().onPaste([1, 4999], [clipboard[0]])
+        gridProps().onPaste(LAST_ROW_SECOND_COLUMN_TARGET, [clipboard[0]])
       })
       expect(source.readRange).not.toHaveBeenCalled()
-      expect(onCellValueChange.mock.calls).toEqual([[4999, 'c', 'q1']])
-      expect(useToastStore.getState().toasts).toHaveLength(0)
+      expect(onCellValueChange.mock.calls).toEqual(LAST_ROW_CLIPPED_PASTE)
+      expect(useToastStore.getState().toasts).toEqual([])
     })
 
     it('applies nothing more when the row could not be put into edit', async () => {
@@ -3666,9 +3751,11 @@ describe('windowed rendering and actions over unloaded rows', () => {
       await act(async () => {
         gridProps().onPaste([0, 0], clipboard)
       })
-      expect(onCellClipboardEdit).toHaveBeenCalledTimes(1)
+      expect(onCellClipboardEdit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ rowIdx: 0, columnKey: 'a', text: 'p1' })
+      )
       expect(onCellValueChange).not.toHaveBeenCalled()
-      expect(useToastStore.getState().toasts).toHaveLength(0)
+      expect(useToastStore.getState().toasts).toEqual([])
     })
 
     it('writes nothing when the fetch for the paste target fails', async () => {
@@ -3700,12 +3787,12 @@ describe('windowed rendering and actions over unloaded rows', () => {
         onCellClipboardEdit: onCellClipboardEdit,
       })
       await act(async () => {
-        gridProps().onPaste([0, 100], [clipboard[0]])
+        gridProps().onPaste(SKIPPED_COLUMN_PASTE_TARGET, [clipboard[0]])
       })
       expect(onCellClipboardEdit).toHaveBeenCalledWith(
-        expect.objectContaining({ rowIdx: 100, columnKey: 'b', text: 'q1' })
+        expect.objectContaining({ rowIdx: SKIPPED_COLUMN_PASTE_ROW, columnKey: 'b', text: 'q1' })
       )
-      expect(onCellValueChange.mock.calls).toEqual([[100, 'c', 'r1']])
+      expect(onCellValueChange.mock.calls).toEqual(SKIPPED_COLUMN_REST_OF_LINE)
     })
 
     it('pastes nothing when every target column is read-only', async () => {
@@ -3734,18 +3821,15 @@ describe('windowed rendering and actions over unloaded rows', () => {
         onCellClipboardEdit: vi.fn(async () => true),
       })
       await act(async () => {
-        gridProps().onPaste([0, 200], [clipboard[0]])
+        gridProps().onPaste(LIST_CELL_PASTE_TARGET, [clipboard[0]])
       })
-      expect(onCellValueChange.mock.calls).toEqual([
-        [200, 'b', 'q1'],
-        [200, 'c', 'r1'],
-      ])
+      expect(onCellValueChange.mock.calls).toEqual(LIST_CELL_PASTED_VALUES)
     })
 
     it('does not fetch a paste target in read-only mode', () => {
       const source = blockSource(new Set())
       renderBlock(source, { isEditMode: false })
-      expect(gridProps().onPaste([0, 10], clipboard)).toBe(false)
+      expect(gridProps().onPaste(READ_ONLY_PASTE_TARGET, clipboard)).toBe(false)
       expect(source.readRange).not.toHaveBeenCalled()
     })
   })

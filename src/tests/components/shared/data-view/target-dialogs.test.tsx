@@ -5,8 +5,9 @@ import { ForeignKeyLookupTargetDialog } from '../../../../components/shared/data
 import type { BlobViewer } from '../../../../components/shared/data-view/use-blob-viewer'
 import type { ForeignKeyLookup } from '../../../../components/shared/data-view/use-foreign-key-lookup'
 import { makeForeignKeyColumn } from '../../../helpers/column-meta-fixtures'
+import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
-const TABLE_LOCATION = { connectionId: 'conn-1', database: 'shop', table: 'orders' }
+const TABLE_LOCATION = { connectionId: TEST_CONNECTION_ID, database: 'shop', table: 'orders' }
 const CELL = { identity: 1, rowIndex: 0, rowData: { id: 1, user_id: 7 }, columnKey: 'user_id' }
 
 function buildLookup(overrides: Partial<ForeignKeyLookup<number>> = {}): ForeignKeyLookup<number> {

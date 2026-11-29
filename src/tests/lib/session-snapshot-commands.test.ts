@@ -9,9 +9,14 @@ import {
   type SnapshotSummary,
 } from '../../lib/session-snapshot-commands'
 
+const CREATED_SNAPSHOT_ID = 42
+const EXISTING_SNAPSHOT_ID = 7
+const MISSING_SNAPSHOT_ID = 99
+const DELETED_SNAPSHOT_ID = 3
+
 describe('createSessionSnapshot', () => {
   it('invokes create_session_snapshot with the full argument shape and returns the new id', async () => {
-    ipc.override('create_session_snapshot', () => 42)
+    ipc.override('create_session_snapshot', () => CREATED_SNAPSHOT_ID)
 
     const args: CreateSnapshotArgs = {
       triggerType: 'manual',
@@ -24,7 +29,7 @@ describe('createSessionSnapshot', () => {
 
     const id = await createSessionSnapshot(args)
 
-    expect(id).toBe(42)
+    expect(id).toBe(CREATED_SNAPSHOT_ID)
     expect(ipc.payloads('create_session_snapshot')).toEqual([
       {
         triggerType: 'manual',
@@ -55,7 +60,7 @@ describe('listSessionSnapshots', () => {
     const result = await listSessionSnapshots()
 
     expect(result).toEqual(summaries)
-    expect(ipc.calls('list_session_snapshots')).toHaveLength(1)
+    expect(ipc.calls('list_session_snapshots')).toEqual([{}])
   })
 })
 
@@ -64,19 +69,19 @@ describe('getSessionSnapshot', () => {
     const stateJson = '{"version":1,"connections":[]}'
     ipc.override('get_session_snapshot', () => stateJson)
 
-    const result = await getSessionSnapshot(7)
+    const result = await getSessionSnapshot(EXISTING_SNAPSHOT_ID)
 
     expect(result).toBe(stateJson)
-    expect(ipc.calls('get_session_snapshot')).toEqual([{ id: 7 }])
+    expect(ipc.calls('get_session_snapshot')).toEqual([{ id: EXISTING_SNAPSHOT_ID }])
   })
 
   it('returns null when the snapshot no longer exists', async () => {
     ipc.override('get_session_snapshot', () => null)
 
-    const result = await getSessionSnapshot(99)
+    const result = await getSessionSnapshot(MISSING_SNAPSHOT_ID)
 
     expect(result).toBeNull()
-    expect(ipc.calls('get_session_snapshot')).toEqual([{ id: 99 }])
+    expect(ipc.calls('get_session_snapshot')).toEqual([{ id: MISSING_SNAPSHOT_ID }])
   })
 })
 
@@ -84,7 +89,7 @@ describe('deleteSessionSnapshot', () => {
   it('invokes delete_session_snapshot with the id and resolves void', async () => {
     ipc.override('delete_session_snapshot', () => undefined)
 
-    await expect(deleteSessionSnapshot(3)).resolves.toBeUndefined()
-    expect(ipc.calls('delete_session_snapshot')).toEqual([{ id: 3 }])
+    await expect(deleteSessionSnapshot(DELETED_SNAPSHOT_ID)).resolves.toBeUndefined()
+    expect(ipc.calls('delete_session_snapshot')).toEqual([{ id: DELETED_SNAPSHOT_ID }])
   })
 })

@@ -488,8 +488,13 @@ async fn assert_listing_queries(pool: &sqllumen_lib::mysql::pool::BackgroundPool
     let columns = query_list_columns(pool, "app", "users")
         .await
         .expect("columns");
-    assert_eq!(columns.len(), 2);
-    assert_eq!(columns[1].name, "email");
+    assert_eq!(
+        columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["id", "email"]
+    );
 
     let details = query_database_details(pool, "app")
         .await
@@ -514,7 +519,13 @@ async fn assert_table_detail_queries(pool: &sqllumen_lib::mysql::pool::Backgroun
     );
 
     let indexes = query_indexes(pool, "app", "users").await.expect("indexes");
-    assert_eq!(indexes.len(), 2);
+    assert_eq!(
+        indexes
+            .iter()
+            .map(|index| index.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["PRIMARY", "idx_email"]
+    );
     assert!(!indexes[1].is_visible);
 
     let fks = query_foreign_keys(pool, "app", "users")
@@ -540,9 +551,30 @@ async fn assert_schema_info_and_rename_checks(pool: &sqllumen_lib::mysql::pool::
     )
     .await
     .expect("schema info table");
-    assert_eq!(schema_info.columns.len(), 2);
-    assert_eq!(schema_info.indexes.len(), 2);
-    assert_eq!(schema_info.foreign_keys.len(), 1);
+    assert_eq!(
+        schema_info
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["id", "email"]
+    );
+    assert_eq!(
+        schema_info
+            .indexes
+            .iter()
+            .map(|index| index.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["PRIMARY", "idx_email"]
+    );
+    assert_eq!(
+        schema_info
+            .foreign_keys
+            .iter()
+            .map(|foreign_key| foreign_key.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["fk_users_org"]
+    );
     assert!(schema_info.metadata.is_some());
 
     let proc_info = query_schema_info(

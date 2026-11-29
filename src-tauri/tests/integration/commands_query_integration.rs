@@ -625,7 +625,9 @@ fn fetch_result_window_happy_path() {
         },
     )
     .expect("should succeed");
-    assert_eq!(result.rows.len(), 5);
+    let expected_rows: Vec<sqllumen_lib::mysql::query_executor::SharedRow> =
+        rows.into_iter().map(Into::into).collect();
+    assert_eq!(result.rows, expected_rows);
     assert_eq!(result.base_indices, vec![0, 1, 2, 3, 4]);
     assert_eq!(result.view_row_count, 5);
 }
@@ -937,7 +939,7 @@ mod coverage_stubs {
             },
         )
         .expect("window fetch should succeed");
-        assert_eq!(cached.rows.len(), 0);
+        assert!(cached.rows.is_empty());
     }
 
     // ── fetch_schema_metadata_impl ────────────────────────────────────────

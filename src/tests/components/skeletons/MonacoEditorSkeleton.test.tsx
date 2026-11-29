@@ -2,6 +2,8 @@ import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import MonacoEditorSkeleton from '../../../components/skeletons/MonacoEditorSkeleton'
 
+const SKELETON_LINE_COUNT = 8
+
 describe('MonacoEditorSkeleton', () => {
   it('renders without errors', () => {
     const { container } = render(<MonacoEditorSkeleton />)
@@ -11,10 +13,10 @@ describe('MonacoEditorSkeleton', () => {
   it('renders gutter and 8 code lines', () => {
     const { container } = render(<MonacoEditorSkeleton />)
     const root = container.firstElementChild!
-    // gutter div + code area div
-    expect(root.children).toHaveLength(2)
-    // Code area should have 8 lines
+    expect(Array.from(root.children).map((child) => child.tagName)).toEqual(['DIV', 'DIV'])
     const codeArea = root.children[1]
-    expect(codeArea.children).toHaveLength(8)
+    expect(Array.from(codeArea.children).map((line) => line.tagName)).toEqual(
+      Array(SKELETON_LINE_COUNT).fill('DIV')
+    )
   })
 })

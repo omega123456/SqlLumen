@@ -10,11 +10,17 @@ import type * as monaco from 'monaco-editor'
 import type { DiffEditorProps, DiffOnMount } from '@monaco-editor/react'
 import { useCallback } from 'react'
 
+const DEFAULT_END_COLUMN = 20
+const MODELS_PER_PAIR = 2
+const MULTILINE_MODEL_LINE_COUNT = 5
+const MODIFIED_HUNK_LINE = 3
+const MODIFIED_LINE_MAX_COLUMN = 10
+
 const DEFAULT_RANGE = {
   startLineNumber: 1,
   endLineNumber: 1,
   startColumn: 1,
-  endColumn: 20,
+  endColumn: DEFAULT_END_COLUMN,
 }
 
 const DEFAULT_PROPS = {
@@ -86,8 +92,7 @@ describe('DiffOverlay', () => {
     render(<DiffOverlay {...DEFAULT_PROPS} />)
 
     await user.click(screen.getByTestId('diff-accept-all-button'))
-    expect(DEFAULT_PROPS.onAccept).toHaveBeenCalledTimes(1)
-    expect(DEFAULT_PROPS.onAccept).toHaveBeenCalledWith(DEFAULT_PROPS.proposedSql)
+    expect(DEFAULT_PROPS.onAccept).toHaveBeenCalledExactlyOnceWith(DEFAULT_PROPS.proposedSql)
   })
 
   it('calls onReject when Reject All button is clicked', async () => {
@@ -95,19 +100,21 @@ describe('DiffOverlay', () => {
     render(<DiffOverlay {...DEFAULT_PROPS} />)
 
     await user.click(screen.getByTestId('diff-reject-button'))
-    expect(DEFAULT_PROPS.onReject).toHaveBeenCalledTimes(1)
+    expect(DEFAULT_PROPS.onReject).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'click' })
+    )
   })
 
   it('labels the Accept All button', () => {
     render(<DiffOverlay {...DEFAULT_PROPS} />)
-    const acceptBtn = screen.getByTestId('diff-accept-all-button')
-    expect(acceptBtn).toHaveTextContent('Accept all')
+    const acceptButton = screen.getByTestId('diff-accept-all-button')
+    expect(acceptButton).toHaveTextContent('Accept all')
   })
 
   it('labels the Reject All button', () => {
     render(<DiffOverlay {...DEFAULT_PROPS} />)
-    const rejectBtn = screen.getByTestId('diff-reject-button')
-    expect(rejectBtn).toHaveTextContent('Reject all')
+    const rejectButton = screen.getByTestId('diff-reject-button')
+    expect(rejectButton).toHaveTextContent('Reject all')
   })
 
   it('renders Accept All, Reject All, and Close buttons', () => {
@@ -122,7 +129,7 @@ describe('DiffOverlay', () => {
     render(<DiffOverlay {...DEFAULT_PROPS} />)
 
     await user.click(screen.getByTestId('diff-close-button'))
-    expect(DEFAULT_PROPS.onReject).toHaveBeenCalledTimes(1)
+    expect(DEFAULT_PROPS.onReject).toHaveBeenCalledExactlyOnceWith()
     expect(DEFAULT_PROPS.onAccept).not.toHaveBeenCalled()
   })
 
@@ -154,7 +161,7 @@ describe('DiffOverlay', () => {
         ({
           dispose: vi.fn(),
           getValue: vi.fn(() => ''),
-          setValue: callIndex++ % 2 === 0 ? originalSetValue : modifiedSetValue,
+          setValue: callIndex++ % MODELS_PER_PAIR === 0 ? originalSetValue : modifiedSetValue,
         }) as unknown as ReturnType<typeof monacoMod.editor.createModel>
     )
 
@@ -205,7 +212,7 @@ describe('DiffOverlay', () => {
             getValue: mockGetValue,
             setValue: vi.fn(),
             getLineCount: vi.fn(() => 1),
-            getLineMaxColumn: vi.fn(() => 20),
+            getLineMaxColumn: vi.fn(() => DEFAULT_END_COLUMN),
             getValueInRange: vi.fn(() => 'some text'),
             pushEditOperations: mockPushEditOperations,
           }) as unknown as ReturnType<typeof monacoMod.editor.createModel>
@@ -228,15 +235,14 @@ describe('DiffOverlay', () => {
         expect(screen.getByTestId('hunk-accept-inline-0')).toBeInTheDocument()
       })
 
-      const hunkBtn = screen.getByTestId('hunk-accept-inline-0')
-      expect(hunkBtn).toBeInTheDocument()
-      await user.click(hunkBtn)
+      const hunkButton = screen.getByTestId('hunk-accept-inline-0')
+      expect(hunkButton).toBeInTheDocument()
+      await user.click(hunkButton)
 
       expect(mockPushEditOperations).toHaveBeenCalled()
 
       await user.click(screen.getByTestId(finishButtonTestId))
-      expect(DEFAULT_PROPS.onAccept).toHaveBeenCalledTimes(1)
-      expect(DEFAULT_PROPS.onAccept).toHaveBeenCalledWith('MERGED SQL')
+      expect(DEFAULT_PROPS.onAccept).toHaveBeenCalledExactlyOnceWith('MERGED SQL')
       expect(DEFAULT_PROPS.onReject).not.toHaveBeenCalled()
 
       restoreDiffEditor()
@@ -254,8 +260,10 @@ describe('DiffOverlay', () => {
           dispose: vi.fn(),
           getValue: vi.fn(() => ''),
           setValue: vi.fn(),
-          getLineCount: vi.fn(() => 5),
-          getLineMaxColumn: vi.fn((line: number) => (line === 3 ? 10 : 20)),
+          getLineCount: vi.fn(() => MULTILINE_MODEL_LINE_COUNT),
+          getLineMaxColumn: vi.fn((line: number) =>
+            line === MODIFIED_HUNK_LINE ? MODIFIED_LINE_MAX_COLUMN : DEFAULT_END_COLUMN
+          ),
           getValueInRange: vi.fn(() => ''),
           pushEditOperations: vi.fn(),
         }) as unknown as ReturnType<typeof monacoMod.editor.createModel>
@@ -265,8 +273,8 @@ describe('DiffOverlay', () => {
       {
         originalStartLineNumber: 1,
         originalEndLineNumber: 1,
-        modifiedStartLineNumber: 3,
-        modifiedEndLineNumber: 3,
+        modifiedStartLineNumber: MODIFIED_HUNK_LINE,
+        modifiedEndLineNumber: MODIFIED_HUNK_LINE,
         charChanges: undefined,
       },
     ])
@@ -314,8 +322,8 @@ describe('applyHunkToOriginal', () => {
   }
 
   it('applies a replacement hunk (modified lines replace original lines)', () => {
-    const origModel = makeMockModel('SELECT * FROM users')
-    const modModel = makeMockModel('SELECT id, name FROM users WHERE active = 1')
+    const originalModel = makeMockModel('SELECT * FROM users')
+    const modifiedModel = makeMockModel('SELECT id, name FROM users WHERE active = 1')
 
     const change: LineChange = {
       originalStartLineNumber: 1,
@@ -324,16 +332,21 @@ describe('applyHunkToOriginal', () => {
       modifiedEndLineNumber: 1,
     }
 
-    applyHunkToOriginal(change, origModel, modModel)
+    applyHunkToOriginal(change, originalModel, modifiedModel)
 
-    expect(origModel.pushEditOperations).toHaveBeenCalledTimes(1)
-    expect(origModel._pushEditCalls).toHaveLength(1)
-    expect(origModel._pushEditCalls[0].text).toBe('SELECT id, name FROM users WHERE active = 1')
+    expect(originalModel.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
+      [],
+      [expect.objectContaining({ text: 'SELECT id, name FROM users WHERE active = 1' })],
+      expect.any(Function)
+    )
+    expect(originalModel._pushEditCalls.map((call) => call.text)).toEqual([
+      'SELECT id, name FROM users WHERE active = 1',
+    ])
   })
 
   it('applies a pure insertion hunk (originalEndLineNumber === 0)', () => {
-    const origModel = makeMockModel('line 1')
-    const modModel = makeMockModel('line 1\ninserted line')
+    const originalModel = makeMockModel('line 1')
+    const modifiedModel = makeMockModel('line 1\ninserted line')
 
     const change: LineChange = {
       originalStartLineNumber: 1,
@@ -342,17 +355,19 @@ describe('applyHunkToOriginal', () => {
       modifiedEndLineNumber: 2,
     }
 
-    applyHunkToOriginal(change, origModel, modModel)
+    applyHunkToOriginal(change, originalModel, modifiedModel)
 
-    expect(origModel.pushEditOperations).toHaveBeenCalledTimes(1)
-    expect(origModel._pushEditCalls).toHaveLength(1)
-    // For insertion after last line, should prepend \n
-    expect(origModel._pushEditCalls[0].text).toContain('inserted line')
+    expect(originalModel.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
+      [],
+      [expect.objectContaining({ text: '\ninserted line' })],
+      expect.any(Function)
+    )
+    expect(originalModel._pushEditCalls.map((call) => call.text)).toEqual(['\ninserted line'])
   })
 
   it('applies a pure deletion hunk (modifiedEndLineNumber === 0)', () => {
-    const origModel = makeMockModel('line 1\nline 2\nline 3')
-    const modModel = makeMockModel('line 1\nline 3')
+    const originalModel = makeMockModel('line 1\nline 2\nline 3')
+    const modifiedModel = makeMockModel('line 1\nline 3')
 
     const change: LineChange = {
       originalStartLineNumber: 2,
@@ -361,16 +376,19 @@ describe('applyHunkToOriginal', () => {
       modifiedEndLineNumber: 0,
     }
 
-    applyHunkToOriginal(change, origModel, modModel)
+    applyHunkToOriginal(change, originalModel, modifiedModel)
 
-    expect(origModel.pushEditOperations).toHaveBeenCalledTimes(1)
-    expect(origModel._pushEditCalls).toHaveLength(1)
-    expect(origModel._pushEditCalls[0].text).toBe('')
+    expect(originalModel.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
+      [],
+      [expect.objectContaining({ text: '' })],
+      expect.any(Function)
+    )
+    expect(originalModel._pushEditCalls.map((call) => call.text)).toEqual([''])
   })
 
   it('handles multi-line replacement', () => {
-    const origModel = makeMockModel('line 1\nline 2\nline 3')
-    const modModel = makeMockModel('new line A\nnew line B')
+    const originalModel = makeMockModel('line 1\nline 2\nline 3')
+    const modifiedModel = makeMockModel('new line A\nnew line B')
 
     const change: LineChange = {
       originalStartLineNumber: 1,
@@ -379,15 +397,21 @@ describe('applyHunkToOriginal', () => {
       modifiedEndLineNumber: 2,
     }
 
-    applyHunkToOriginal(change, origModel, modModel)
+    applyHunkToOriginal(change, originalModel, modifiedModel)
 
-    expect(origModel.pushEditOperations).toHaveBeenCalledTimes(1)
-    expect(origModel._pushEditCalls[0].text).toBe('new line A\nnew line B')
+    expect(originalModel.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
+      [],
+      [expect.objectContaining({ text: 'new line A\nnew line B' })],
+      expect.any(Function)
+    )
+    expect(originalModel._pushEditCalls.map((call) => call.text)).toEqual([
+      'new line A\nnew line B',
+    ])
   })
 
   it('handles insertion at end of file (originalStartLineNumber >= lineCount)', () => {
-    const origModel = makeMockModel('only line')
-    const modModel = makeMockModel('only line\nappended line')
+    const originalModel = makeMockModel('only line')
+    const modifiedModel = makeMockModel('only line\nappended line')
 
     const change: LineChange = {
       originalStartLineNumber: 1,
@@ -396,16 +420,19 @@ describe('applyHunkToOriginal', () => {
       modifiedEndLineNumber: 2,
     }
 
-    applyHunkToOriginal(change, origModel, modModel)
+    applyHunkToOriginal(change, originalModel, modifiedModel)
 
-    expect(origModel.pushEditOperations).toHaveBeenCalledTimes(1)
-    // When appending after last line, newText should be prefixed with \n
-    expect(origModel._pushEditCalls[0].text).toBe('\nappended line')
+    expect(originalModel.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
+      [],
+      [expect.objectContaining({ text: '\nappended line' })],
+      expect.any(Function)
+    )
+    expect(originalModel._pushEditCalls.map((call) => call.text)).toEqual(['\nappended line'])
   })
 
   it('handles deletion of entire file content', () => {
-    const origModel = makeMockModel('single line')
-    const modModel = makeMockModel('')
+    const originalModel = makeMockModel('single line')
+    const modifiedModel = makeMockModel('')
 
     const change: LineChange = {
       originalStartLineNumber: 1,
@@ -414,9 +441,13 @@ describe('applyHunkToOriginal', () => {
       modifiedEndLineNumber: 0,
     }
 
-    applyHunkToOriginal(change, origModel, modModel)
+    applyHunkToOriginal(change, originalModel, modifiedModel)
 
-    expect(origModel.pushEditOperations).toHaveBeenCalledTimes(1)
-    expect(origModel._pushEditCalls[0].text).toBe('')
+    expect(originalModel.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
+      [],
+      [expect.objectContaining({ text: '' })],
+      expect.any(Function)
+    )
+    expect(originalModel._pushEditCalls.map((call) => call.text)).toEqual([''])
   })
 })

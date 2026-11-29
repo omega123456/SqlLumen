@@ -93,11 +93,11 @@ describe('ConnectionWorkspace', () => {
 
     const { rerender } = render(<ConnectionWorkspace sessionId="session-a" isActive={true} />)
 
-    await waitFor(() => expect(screen.getAllByTestId('workspace-panel')).toHaveLength(2))
-    const orderActive = screen
-      .getAllByTestId('workspace-panel')
-      .map((panel) => panel.getAttribute('data-tab-id'))
-    expect(orderActive).toEqual([firstTabId, secondTabId])
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId('workspace-panel').map((panel) => panel.getAttribute('data-tab-id'))
+      ).toEqual([firstTabId, secondTabId])
+    )
 
     rerender(<ConnectionWorkspace sessionId="session-a" isActive={false} />)
 

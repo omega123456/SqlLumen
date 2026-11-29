@@ -27,7 +27,11 @@ console.error = (...args: Parameters<typeof console.error>) => {
   originalConsoleError.apply(console, args)
 }
 
-type StderrCallback = (err?: Error | null) => void
+const VIEW_ZONE_ID_RADIX = 36
+const VIEW_ZONE_ID_SLICE_START = 2
+const VIEW_ZONE_ID_SLICE_END = 9
+
+type StderrCallback = (error?: Error | null) => void
 
 function decodeStderrChunk(chunk: string | Uint8Array): string {
   if (typeof chunk === 'string') return chunk
@@ -259,7 +263,10 @@ vi.mock('@monaco-editor/react', async () => {
         return (callback: ViewZoneCallback) => {
           const accessor: ViewZoneAccessor = {
             addZone: (zone: ViewZoneSpec) => {
-              const id = `mock-view-zone-${Math.random().toString(36).slice(2, 9)}`
+              const idSuffix = Math.random()
+                .toString(VIEW_ZONE_ID_RADIX)
+                .slice(VIEW_ZONE_ID_SLICE_START, VIEW_ZONE_ID_SLICE_END)
+              const id = `mock-view-zone-${idSuffix}`
               zoneDomById.set(id, zone.domNode)
               const host = hostRef.current
               if (host) {
@@ -309,7 +316,7 @@ vi.mock('@monaco-editor/react', async () => {
       type EditorRef = {
         _model: MockModel
         setModel: (model: MockModel) => void
-        onDidUpdateDiff: (cb: () => void) => { dispose: () => void }
+        onDidUpdateDiff: (listener: () => void) => { dispose: () => void }
         getLineChanges: () => null
         getOriginalEditor: () => typeof mockOriginalEditor
         getModifiedEditor: () => typeof mockModifiedEditor
@@ -339,8 +346,8 @@ vi.mock('@monaco-editor/react', async () => {
       }, [onMount])
 
       return React.createElement('div', {
-        ref: (el: HTMLDivElement | null) => {
-          hostRef.current = el
+        ref: (element: HTMLDivElement | null) => {
+          hostRef.current = element
         },
         'data-testid': 'mock-diff-editor',
         'data-original': (props.original as string) ?? '',

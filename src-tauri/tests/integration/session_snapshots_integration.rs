@@ -12,6 +12,14 @@ use sqllumen_lib::db::session_snapshots::{
     NewSnapshot, delete_snapshot, get_state_json, insert_and_prune, list_summaries,
 };
 
+fn tab_counts(conn: &rusqlite::Connection) -> Vec<i64> {
+    list_summaries(conn)
+        .expect("list")
+        .iter()
+        .map(|summary| summary.tab_count)
+        .collect()
+}
+
 fn test_conn() -> Connection {
     let mut conn = Connection::open_in_memory().expect("should open in-memory connection");
     run_migrations(&mut conn).expect("should run migrations");
@@ -70,7 +78,13 @@ fn test_list_newest_first_and_omits_state() {
     let id3 = insert_and_prune(&conn, &sample("onClose", 3, 9), 10).expect("insert 3");
 
     let summaries = list_summaries(&conn).expect("should list");
-    assert_eq!(summaries.len(), 3);
+    assert_eq!(
+        summaries
+            .iter()
+            .map(|summary| summary.trigger_type.as_str())
+            .collect::<Vec<_>>(),
+        vec!["onClose", "daily", "manual"]
+    );
 
     // Newest first: the last inserted has the largest id and >= timestamp.
     assert_eq!(summaries[0].id, id3);
@@ -79,9 +93,14 @@ fn test_list_newest_first_and_omits_state() {
     assert_eq!(summaries[0].tab_count, 9);
 
     // The connections summary is parsed from summary_json.
-    assert_eq!(summaries[0].connections.len(), 1);
-    assert_eq!(summaries[0].connections[0].name, "ProdDB");
-    assert_eq!(summaries[0].connections[0].tab_count, 9);
+    assert_eq!(
+        summaries[0]
+            .connections
+            .iter()
+            .map(|connection| (connection.name.as_str(), connection.tab_count))
+            .collect::<Vec<_>>(),
+        vec![("ProdDB", 9)]
+    );
 
     // Confirms ordering across all rows.
     let ids: Vec<i64> = summaries.iter().map(|summary| summary.id).collect();
@@ -117,7 +136,7 @@ fn test_delete_removes_target_row() {
     assert!(removed, "delete should report a removed row");
 
     assert_eq!(get_state_json(&conn, id).expect("get"), None);
-    assert_eq!(list_summaries(&conn).expect("list").len(), 0);
+    assert!(list_summaries(&conn).expect("list").is_empty());
 }
 
 #[test]
@@ -137,18 +156,11 @@ fn test_prune_keeps_exactly_keep_newest() {
     }
 
     let summaries = list_summaries(&conn).expect("list");
-    assert_eq!(
-        summaries.len() as i64,
-        keep,
-        "exactly `keep` rows should remain"
-    );
-
-    // The newest 3 inserted ids must be the survivors.
     let surviving: Vec<i64> = summaries.iter().map(|summary| summary.id).collect();
     let expected_newest = vec![ids[6], ids[5], ids[4]];
     assert_eq!(
         surviving, expected_newest,
-        "the newest `keep` rows should survive"
+        "exactly the newest `keep` rows should survive"
     );
 }
 
@@ -158,7 +170,7 @@ fn test_prune_keep_larger_than_count_keeps_all() {
     for index in 0..4 {
         insert_and_prune(&conn, &sample("manual", index, index), 50).expect("insert");
     }
-    assert_eq!(list_summaries(&conn).expect("list").len(), 4);
+    assert_eq!(tab_counts(&conn), vec![3, 2, 1, 0]);
 }
 
 #[test]
@@ -169,8 +181,14 @@ fn test_prune_keep_one_keeps_only_newest() {
         last_id = insert_and_prune(&conn, &sample("manual", index, index), 1).expect("insert");
     }
     let summaries = list_summaries(&conn).expect("list");
-    assert_eq!(summaries.len(), 1, "keep = 1 should leave only the newest");
-    assert_eq!(summaries[0].id, last_id);
+    assert_eq!(
+        summaries
+            .iter()
+            .map(|summary| summary.id)
+            .collect::<Vec<_>>(),
+        vec![last_id],
+        "keep = 1 should leave only the newest"
+    );
 }
 
 #[test]
@@ -181,11 +199,11 @@ fn test_inserting_exactly_at_the_limit_keeps_all() {
         insert_and_prune(&conn, &sample("manual", index, index), keep).expect("insert");
     }
     // Exactly `keep` inserts at the limit -> none pruned.
-    assert_eq!(list_summaries(&conn).expect("list").len() as i64, keep);
+    assert_eq!(tab_counts(&conn), vec![4, 3, 2, 1, 0]);
 
     // One more crosses the limit -> prune back to `keep`.
     insert_and_prune(&conn, &sample("manual", 99, 99), keep).expect("insert");
-    assert_eq!(list_summaries(&conn).expect("list").len() as i64, keep);
+    assert_eq!(tab_counts(&conn), vec![99, 4, 3, 2, 1]);
 }
 
 #[test]
@@ -209,14 +227,24 @@ fn test_command_impls_create_list_get_and_delete_snapshots() {
     assert!(created_id > 0, "create impl should return a positive id");
 
     let summaries = list_session_snapshots_impl(&state).expect("list impl should succeed");
-    assert_eq!(summaries.len(), 1);
-    assert_eq!(summaries[0].id, created_id);
+    assert_eq!(
+        summaries
+            .iter()
+            .map(|summary| summary.id)
+            .collect::<Vec<_>>(),
+        vec![created_id]
+    );
     assert_eq!(summaries[0].trigger_type, "manual");
     assert_eq!(summaries[0].connection_count, 1);
     assert_eq!(summaries[0].tab_count, 2);
-    assert_eq!(summaries[0].connections.len(), 1);
-    assert_eq!(summaries[0].connections[0].name, "ProdDB");
-    assert_eq!(summaries[0].connections[0].tab_count, 2);
+    assert_eq!(
+        summaries[0]
+            .connections
+            .iter()
+            .map(|connection| (connection.name.as_str(), connection.tab_count))
+            .collect::<Vec<_>>(),
+        vec![("ProdDB", 2)]
+    );
 
     let restored_state =
         get_session_snapshot_impl(&state, created_id).expect("get impl should succeed");

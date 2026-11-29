@@ -8,6 +8,8 @@ import { domRect } from '../../helpers/dom-test-utils'
 
 const TEXT_BYTES = new TextEncoder().encode('hello world')
 const TEXT_B64 = bytesToBase64(TEXT_BYTES)
+const HI_BYTES = new TextEncoder().encode('hi')
+const SHORT_VIEWPORT_HEIGHT_PX = 260
 
 interface HarnessProps {
   isOpen: boolean
@@ -81,7 +83,7 @@ describe('BlobPastePopover', () => {
     await waitFor(() => expect(screen.getByTestId('blob-paste-input')).toHaveFocus())
     await user.keyboard('{Escape}')
 
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
     expect(screen.getByTestId('anchor')).toHaveFocus()
   })
 
@@ -124,7 +126,7 @@ describe('BlobPastePopover', () => {
     render(<Harness isOpen={true} onClose={onClose} />)
 
     await user.click(document.body)
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('does not close when clicking inside the popover', async () => {
@@ -145,9 +147,10 @@ describe('BlobPastePopover', () => {
     await user.type(screen.getByTestId('blob-paste-input'), TEXT_B64)
     await user.click(screen.getByTestId('blob-paste-apply'))
 
-    expect(onApply).toHaveBeenCalledTimes(1)
-    expect(bytesToBase64(onApply.mock.calls[0][0] as Uint8Array)).toBe(TEXT_B64)
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onApply.mock.calls.map(([bytes]) => bytesToBase64(bytes as Uint8Array))).toEqual([
+      TEXT_B64,
+    ])
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
     expect(screen.getByTestId('anchor')).toHaveFocus()
   })
 
@@ -156,13 +159,12 @@ describe('BlobPastePopover', () => {
     const onApply = vi.fn()
     render(<Harness isOpen={true} onApply={onApply} />)
 
-    // 'hi' = 68 69
     await user.type(screen.getByTestId('blob-paste-input'), '68 69')
     await user.click(screen.getByTestId('blob-paste-apply'))
 
-    expect(bytesToBase64(onApply.mock.calls[0][0] as Uint8Array)).toBe(
-      bytesToBase64(new Uint8Array([0x68, 0x69]))
-    )
+    expect(onApply.mock.calls.map(([bytes]) => bytesToBase64(bytes as Uint8Array))).toEqual([
+      bytesToBase64(HI_BYTES),
+    ])
   })
 
   it('reports an error and stays open for invalid paste', async () => {
@@ -175,15 +177,14 @@ describe('BlobPastePopover', () => {
     await user.type(screen.getByTestId('blob-paste-input'), '!!! not valid @@@')
     await user.click(screen.getByTestId('blob-paste-apply'))
 
-    expect(onError).toHaveBeenCalledTimes(1)
-    expect(typeof onError.mock.calls[0][0]).toBe('string')
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(String))
     expect(onApply).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByTestId('blob-paste-popover')).toBeInTheDocument()
   })
 
   it('flips above the anchor when there is not enough space below', async () => {
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(260)
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(SHORT_VIEWPORT_HEIGHT_PX)
     render(<Harness isOpen={true} />)
 
     await waitFor(() =>

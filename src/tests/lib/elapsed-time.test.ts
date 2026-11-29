@@ -1,18 +1,30 @@
 import { describe, it, expect } from 'vitest'
 import { elapsedParts, formatElapsedTime, formatSpacedDuration } from '../../lib/elapsed-time'
 
+const NEGATIVE_DURATION_MS = -100
+const NEGATIVE_ONE_MS = -1
+const ONE_MINUTE_TWENTY_THREE_SECONDS_MS = 83_000
+const ONE_HOUR_TWO_MINUTES_THREE_SECONDS_MS = 3_723_000
+const ONE_HOUR_TWO_MINUTES_THREE_SECONDS_ALMOST_FOUR_MS = 3_723_999
+const TWENTY_FIVE_HOURS_ONE_MINUTE_ONE_SECOND_MS = 90_061_000
+const JUST_UNDER_ONE_SECOND_MS = 999
+const ONE_AND_A_QUARTER_SECONDS_MS = 1_250
+
 describe('formatElapsedTime', () => {
   it('returns "0s" for 0ms', () => expect(formatElapsedTime(0)).toBe('0s'))
-  it('returns "0s" for negative values', () => expect(formatElapsedTime(-100)).toBe('0s'))
-  it('returns "1m 23s" for 83000ms', () => expect(formatElapsedTime(83000)).toBe('1m 23s'))
-  it('returns "1h 2m 3s" for 3723000ms', () => expect(formatElapsedTime(3723000)).toBe('1h 2m 3s'))
+  it('returns "0s" for negative values', () =>
+    expect(formatElapsedTime(NEGATIVE_DURATION_MS)).toBe('0s'))
+  it('returns "1m 23s" for 83000ms', () =>
+    expect(formatElapsedTime(ONE_MINUTE_TWENTY_THREE_SECONDS_MS)).toBe('1m 23s'))
+  it('returns "1h 2m 3s" for 3723000ms', () =>
+    expect(formatElapsedTime(ONE_HOUR_TWO_MINUTES_THREE_SECONDS_MS)).toBe('1h 2m 3s'))
   it('keeps counting hours past one day', () =>
-    expect(formatElapsedTime(25 * 3600000 + 61000)).toBe('25h 1m 1s'))
+    expect(formatElapsedTime(TWENTY_FIVE_HOURS_ONE_MINUTE_ONE_SECOND_MS)).toBe('25h 1m 1s'))
 })
 
 describe('elapsedParts', () => {
   it('splits elapsed time into hours, minutes of the hour and seconds of the minute', () => {
-    expect(elapsedParts(3723999)).toEqual({
+    expect(elapsedParts(ONE_HOUR_TWO_MINUTES_THREE_SECONDS_ALMOST_FOUR_MS)).toEqual({
       hours: 1,
       minutesOfHour: 2,
       totalMinutes: 62,
@@ -21,7 +33,7 @@ describe('elapsedParts', () => {
   })
 
   it('clamps negative values to zero', () => {
-    expect(elapsedParts(-1)).toEqual({
+    expect(elapsedParts(NEGATIVE_ONE_MS)).toEqual({
       hours: 0,
       minutesOfHour: 0,
       totalMinutes: 0,
@@ -32,10 +44,10 @@ describe('elapsedParts', () => {
 
 describe('short durations', () => {
   it('shows milliseconds below one second', () => {
-    expect(formatSpacedDuration(999)).toBe('999 ms')
+    expect(formatSpacedDuration(JUST_UNDER_ONE_SECOND_MS)).toBe('999 ms')
   })
 
   it('shows one decimal of seconds from one second up', () => {
-    expect(formatSpacedDuration(1250)).toBe('1.3 s')
+    expect(formatSpacedDuration(ONE_AND_A_QUARTER_SECONDS_MS)).toBe('1.3 s')
   })
 })

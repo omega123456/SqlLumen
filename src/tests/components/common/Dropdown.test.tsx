@@ -4,6 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { Dropdown } from '../../../components/common/Dropdown'
 import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-activity-events'
 import { domRect } from '../../helpers/dom-test-utils'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+
+const VIEWPORT_HEIGHT_PX = 720
+const MEASURED_LONG_OPTION_WIDTH_PX = 263.4
 
 describe('Dropdown', () => {
   afterEach(() => {
@@ -258,7 +262,7 @@ describe('Dropdown', () => {
   it('opens upward when there is not enough room below the trigger', async () => {
     const user = userEvent.setup()
 
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(720)
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(VIEWPORT_HEIGHT_PX)
 
     render(
       <>
@@ -385,7 +389,7 @@ describe('Dropdown', () => {
       .mockImplementation(function (this: HTMLElement) {
         const isTrigger = this.getAttribute('role') === 'combobox'
         const isMeasuringLabelWidth = this.style.width === 'min-content'
-        const labelWidth = isMeasuringLabelWidth ? 263.4 : 0
+        const labelWidth = isMeasuringLabelWidth ? MEASURED_LONG_OPTION_WIDTH_PX : 0
         return isTrigger
           ? domRect({ left: 100, top: 22, width: 60, height: 28 })
           : domRect({ width: labelWidth })
@@ -485,7 +489,7 @@ describe('Dropdown', () => {
     expect(screen.getByRole('listbox')).toBeInTheDocument()
 
     act(() => {
-      dispatchWorkspaceTabDeactivated('workspace-tab-1', 'conn-1')
+      dispatchWorkspaceTabDeactivated('workspace-tab-1', TEST_CONNECTION_ID)
     })
 
     await waitFor(() => {
@@ -541,7 +545,7 @@ describe('Dropdown', () => {
     expect(screen.getByRole('listbox')).toBeInTheDocument()
 
     act(() => {
-      dispatchWorkspaceTabDeactivated('workspace-tab-2', 'conn-1')
+      dispatchWorkspaceTabDeactivated('workspace-tab-2', TEST_CONNECTION_ID)
     })
 
     expect(screen.getByRole('listbox')).toBeInTheDocument()

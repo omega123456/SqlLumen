@@ -21,6 +21,25 @@ import {
   registerQueryEditStoreSetup,
 } from '../../helpers/query-store-fixtures'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
+import {
+  ALICE_BOB_WITH_CLONE_ROWS,
+  BLOB_CLONE_ROW_ID,
+  CLONED_ROW_ID,
+  EXPECTED_EXECUTE_REEXECUTION_COUNT,
+  JOINED_ORDER_ID,
+  JOINED_USER_ORDER_ROWS,
+  LATEST_ONLY_ROWS,
+  ORDER_ID_COLUMN_INDEX,
+  SECOND_EXECUTE_CALL,
+  TWO_COLUMNS_SLICE_END,
+  UPDATED_USER_ID,
+  cloneRefreshExecuteResult,
+  lateRefreshExecuteResult,
+  newerQueryExecuteResult,
+} from './row-save.fixtures'
+
+const USERS_TABLE_KEY = 'testdb.users'
+const PROJECTS_TABLE_KEY = 'testdb.projects'
 
 registerQueryEditStoreSetup()
 
@@ -79,10 +98,10 @@ describe('saveCurrentRow', () => {
     patchResult(TEST_TAB_ID, {
       view: {
         editTarget: {
-          tableName: 'testdb.users',
+          tableName: USERS_TABLE_KEY,
           tables: {
-            'testdb.users': {
-              ...tab.view.editTarget.tables['testdb.users'],
+            [USERS_TABLE_KEY]: {
+              ...tab.view.editTarget.tables[USERS_TABLE_KEY],
               primaryKey: null,
             },
           },
@@ -122,7 +141,7 @@ describe('saveCurrentRow', () => {
             { name: 'order_id', dataType: 'INT' },
             { name: 'total', dataType: 'DECIMAL' },
           ],
-          rows: [[1, 'Alice', 'alice@test.com', 101, '99.95']],
+          rows: JOINED_USER_ORDER_ROWS,
         }),
       analyze_query_for_edit: () => mockJoinAnalyzeResult,
       update_table_row: onPayload((payload) => {
@@ -143,9 +162,9 @@ describe('saveCurrentRow', () => {
         'SELECT users.id AS user_id, users.name, users.email, orders.id AS order_id, orders.total FROM users JOIN orders ON users.id = orders.user_id'
       )
     await flushPendingCallbacks()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().startEditingRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
-    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, 5)
+    useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, UPDATED_USER_ID)
 
     const result = await useQueryStore.getState().saveCurrentRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
@@ -153,19 +172,19 @@ describe('saveCurrentRow', () => {
     expect(updateTableRowSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         originalPrimaryKeyValues: { id: 1 },
-        updatedValues: { id: 5 },
+        updatedValues: { id: UPDATED_USER_ID },
       })
     )
     expect(updateResultCellSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         rowIndex: 0,
-        updates: { 0: 5 },
+        updates: { 0: UPDATED_USER_ID },
       })
     )
 
     const tab = flat(TEST_TAB_ID)
-    expect(tab.rows[0][0]).toBe(5)
-    expect(tab.rows[0][3]).toBe(101)
+    expect(tab.rows[0][0]).toBe(UPDATED_USER_ID)
+    expect(tab.rows[0][ORDER_ID_COLUMN_INDEX]).toBe(JOINED_ORDER_ID)
   })
 
   it('starts edit state lazily for bound blob columns and normalizes displayed row values after save', async () => {
@@ -253,7 +272,7 @@ describe('saveCurrentRow', () => {
         makeEditTable({
           database: TEST_DATABASE,
           table: 'users',
-          columns: mockTableColumns.slice(0, 2),
+          columns: mockTableColumns.slice(0, TWO_COLUMNS_SLICE_END),
           primaryKey: mockPrimaryKey,
         }),
       ],
@@ -263,7 +282,7 @@ describe('saveCurrentRow', () => {
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().syncCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 1, 'Alicia')
 
@@ -291,20 +310,16 @@ describe('saveCurrentRow', () => {
         if (executeQueryCount === 1) {
           return aliceBobExecuteQueryResult({ queryId: 'q-before' })
         }
-        return aliceBobExecuteQueryResult({
-          queryId: 'q-after',
-          executionTimeMs: 12,
-          rows: [...ALICE_BOB_ROWS, [3, 'Alice', 'alice@test.com']],
-        })
+        return cloneRefreshExecuteResult()
       },
       insert_table_row: onPayload((payload) => {
         insertTableRowSpy(payload)
-        return [['id', 3]]
+        return [['id', CLONED_ROW_ID]]
       }),
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
@@ -322,11 +337,10 @@ describe('saveCurrentRow', () => {
         },
       })
     )
-    expect(executeQueryCount).toBe(2)
+    expect(executeQueryCount).toBe(EXPECTED_EXECUTE_REEXECUTION_COUNT)
 
     const tab = flat(TEST_TAB_ID)
-    expect(tab.rows).toHaveLength(3)
-    expect(tab.rows[2]).toEqual([3, 'Alice', 'alice@test.com'])
+    expect(tab.rows).toEqual(ALICE_BOB_WITH_CLONE_ROWS)
     expect(tab.view.edit.state).toBeNull()
     expect(tab.view.edit.rowIndex).toBeNull()
     expect(tab.view.selection.rowIndex).toBeNull()
@@ -374,7 +388,7 @@ describe('saveCurrentRow', () => {
     await flushPendingCallbacks()
     await useQueryStore
       .getState()
-      .setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.projects')
+      .setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), PROJECTS_TABLE_KEY)
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
     useQueryStore.getState().updateCellValue(activeQuerySurfaceRef(TEST_TAB_ID), 0, 'p-002')
@@ -390,7 +404,7 @@ describe('saveCurrentRow', () => {
         },
       })
     )
-    expect(executeQueryCount).toBe(2)
+    expect(executeQueryCount).toBe(EXPECTED_EXECUTE_REEXECUTION_COUNT)
   })
 
   it('clones BLOB values as byte envelopes so the insert writes the bytes, not their base64 text', async () => {
@@ -421,12 +435,12 @@ describe('saveCurrentRow', () => {
       ],
       insert_table_row: onPayload((payload) => {
         insertTableRowSpy(payload)
-        return [['id', 2]]
+        return [['id', BLOB_CLONE_ROW_ID]]
       }),
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
@@ -456,11 +470,11 @@ describe('saveCurrentRow', () => {
         }
         return aliceBobExecuteQueryResult({ queryId: 'q-before-stale' })
       },
-      insert_table_row: () => [['id', 3]],
+      insert_table_row: () => [['id', CLONED_ROW_ID]],
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
@@ -491,22 +505,18 @@ describe('saveCurrentRow', () => {
         if (executeQueryCount === 1) {
           return aliceBobExecuteQueryResult({ queryId: 'q-initial' })
         }
-        if (executeQueryCount === 2) {
+        if (executeQueryCount === SECOND_EXECUTE_CALL) {
           return new Promise((resolve) => {
             resolveRefresh = resolve
           })
         }
-        return aliceBobExecuteQueryResult({
-          queryId: 'q-newer',
-          executionTimeMs: 8,
-          rows: [[9, 'Latest', 'latest@test.com']],
-        })
+        return newerQueryExecuteResult()
       },
-      insert_table_row: () => [['id', 3]],
+      insert_table_row: () => [['id', CLONED_ROW_ID]],
     })
 
     await executeAndAnalyze()
-    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), 'testdb.users')
+    await useQueryStore.getState().setEditMode(activeQuerySurfaceRef(TEST_TAB_ID), USERS_TABLE_KEY)
     useQueryStore.getState().setSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID), 0)
     useQueryStore.getState().cloneSelectedRow(activeQuerySurfaceRef(TEST_TAB_ID))
 
@@ -516,18 +526,12 @@ describe('saveCurrentRow', () => {
       .getState()
       .executeQuery(TEST_CONNECTION_ID, TEST_TAB_ID, 'SELECT * FROM users WHERE id = 9')
 
-    resolveRefresh(
-      aliceBobExecuteQueryResult({
-        queryId: 'q-late-refresh',
-        executionTimeMs: 15,
-        rows: [...ALICE_BOB_ROWS, [3, 'Cloned', 'alice@test.com']],
-      })
-    )
+    resolveRefresh(lateRefreshExecuteResult())
     await savePromise
 
     const tab = flat(TEST_TAB_ID)
     expect(tab.view.slot.queryId).toBe('q-newer')
-    expect(tab.rows).toEqual([[9, 'Latest', 'latest@test.com']])
+    expect(tab.rows).toEqual(LATEST_ONLY_ROWS)
     expect(warnSpy).not.toHaveBeenCalled()
   })
 })

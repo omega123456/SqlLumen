@@ -21,9 +21,13 @@ const mockCanvasBaseGridView = vi.fn(
   )
 )
 
+const ACTIVE_PROCESS_ID = 2
+const MOCK_SCROLLER_SCROLL_LEFT = 15
+const MOCK_SCROLLER_SCROLL_TOP = 5
+
 const rows: ProcessRow[] = [
   {
-    id: 2,
+    id: ACTIVE_PROCESS_ID,
     user: 'bob',
     host: 'h2',
     db: 'app',
@@ -102,7 +106,7 @@ describe('ProcessListGridView', () => {
     })
     render(<ProcessListGridView connectionId="c1" />)
     const props = lastGridProps<{ rows: ProcessRow[] }>(mockCanvasBaseGridView)
-    expect(props.rows.map((row) => row.id)).toEqual([2])
+    expect(props.rows.map((row) => row.id)).toEqual([ACTIVE_PROCESS_ID])
   })
 
   it('updates sort and selected process ids through grid callbacks', () => {
@@ -119,7 +123,9 @@ describe('ProcessListGridView', () => {
       direction: 'ASC',
     })
     act(() => props.onCellValueChange(0, '__processlistSelected', true))
-    expect([...useProcessListStore.getState().selectedIdsByConnection.c1]).toEqual([2])
+    expect([...useProcessListStore.getState().selectedIdsByConnection.c1]).toEqual([
+      ACTIVE_PROCESS_ID,
+    ])
     props = lastGridProps<GridCallbacks>(mockCanvasBaseGridView)
     act(() => props.onInfoCellClick({ info: 'SELECT 1' }, new DOMRect()))
     expect(screen.getByTestId('info-popover')).toHaveTextContent('SELECT 1')
@@ -128,14 +134,14 @@ describe('ProcessListGridView', () => {
   it('derives checkbox state from stored selected process ids after rows refresh', () => {
     act(() => {
       useProcessListStore.setState({
-        selectedIdsByConnection: { c1: new Set([2]) },
+        selectedIdsByConnection: { c1: new Set([ACTIVE_PROCESS_ID]) },
       })
     })
 
     const { rerender } = render(<ProcessListGridView connectionId="c1" />)
     let props = lastGridProps<{ rows: Record<string, unknown>[] }>(mockCanvasBaseGridView)
     expect(props.rows.map((row) => [row.id, row.__processlistSelected])).toEqual([
-      [2, true],
+      [ACTIVE_PROCESS_ID, true],
       [1, false],
     ])
 
@@ -154,7 +160,7 @@ describe('ProcessListGridView', () => {
     props = lastGridProps<{ rows: Record<string, unknown>[] }>(mockCanvasBaseGridView)
     expect(props.rows.map((row) => [row.id, row.__processlistSelected])).toEqual([
       [1, false],
-      [2, true],
+      [ACTIVE_PROCESS_ID, true],
     ])
   })
 })
@@ -194,8 +200,8 @@ describe('column layout in the Playwright build', () => {
           const scroller = findGlideScroller(host)
           if (!scroller) return
 
-          defineScrollMetric(scroller, 'scrollLeft', 15)
-          defineScrollMetric(scroller, 'scrollTop', 5)
+          defineScrollMetric(scroller, 'scrollLeft', MOCK_SCROLLER_SCROLL_LEFT)
+          defineScrollMetric(scroller, 'scrollTop', MOCK_SCROLLER_SCROLL_TOP)
         })
 
         return (

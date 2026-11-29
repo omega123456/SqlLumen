@@ -189,7 +189,7 @@ describe('useShortcutStore', () => {
       useShortcutStore.getState().registerAction('execute-query', callback)
 
       useShortcutStore.getState().dispatchAction('execute-query')
-      expect(callback).toHaveBeenCalledTimes(1)
+      expect(callback.mock.calls).toEqual([[]])
     })
 
     it('unregisters an action callback', () => {

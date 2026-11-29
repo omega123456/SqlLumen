@@ -32,6 +32,6 @@ beforeEach(() => {
 describe('reportInvalidTemporalValue', () => {
   it('returns null for valid values', () => {
     expect(reportInvalidTemporalValue(buildEditState('2025-02-03'), COLUMNS)).toBeNull()
-    expect(useToastStore.getState().toasts).toHaveLength(0)
+    expect(useToastStore.getState().toasts).toEqual([])
   })
 })

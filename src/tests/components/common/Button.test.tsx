@@ -55,14 +55,15 @@ describe('Button', () => {
     const onClick = vi.fn()
     const { rerender } = render(<Button onClick={onClick}>Click</Button>)
     await user.click(screen.getByRole('button', { name: 'Click' }))
-    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(onClick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'click' }))
 
+    onClick.mockClear()
     rerender(
       <Button onClick={onClick} disabled>
         Click
       </Button>
     )
     await user.click(screen.getByRole('button', { name: 'Click' }))
-    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(onClick).not.toHaveBeenCalled()
   })
 })

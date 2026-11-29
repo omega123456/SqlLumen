@@ -164,17 +164,6 @@ fn test_compute_hash_different_inputs() {
 fn test_compute_hash_is_sha256_hex() {
     let hash = builder::compute_hash("test");
     assert_eq!(
-        hash.len(),
-        64,
-        "SHA-256 hex should be 64 chars, got {}",
-        hash.len()
-    );
-    assert!(
-        hash.chars().all(|chunk| chunk.is_ascii_hexdigit()),
-        "Should be hex digits only, got: {hash}"
-    );
-    // Known SHA-256 of "test"
-    assert_eq!(
         hash,
         "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
     );
@@ -230,16 +219,34 @@ fn test_parse_fks_from_ddl_single_fk() {
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"#;
 
     let fks = builder::parse_fks_from_ddl("mydb", "orders", ddl);
-    assert_eq!(fks.len(), 1, "Should find 1 FK");
-    let fk = &fks[0];
-    assert_eq!(fk.constraint_name, "fk_user");
-    assert_eq!(fk.columns, vec!["user_id"]);
-    assert_eq!(fk.ref_table_name, "users");
-    assert_eq!(fk.ref_columns, vec!["id"]);
-    assert_eq!(fk.on_delete, "CASCADE");
-    assert_eq!(fk.on_update, "NO ACTION");
-    assert_eq!(fk.db_name, "mydb");
-    assert_eq!(fk.ref_db_name, "mydb"); // same db since no explicit schema in REFERENCES
+    let projected: Vec<_> = fks
+        .iter()
+        .map(|fk| {
+            (
+                fk.constraint_name.as_str(),
+                fk.columns.clone(),
+                fk.ref_table_name.as_str(),
+                fk.ref_columns.clone(),
+                fk.on_delete.as_str(),
+                fk.on_update.as_str(),
+                fk.db_name.as_str(),
+                fk.ref_db_name.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        projected,
+        vec![(
+            "fk_user",
+            vec!["user_id".to_string()],
+            "users",
+            vec!["id".to_string()],
+            "CASCADE",
+            "NO ACTION",
+            "mydb",
+            "mydb",
+        )]
+    );
 }
 
 #[test]
@@ -253,13 +260,28 @@ fn test_parse_fks_from_ddl_multi_column_fk() {
 ) ENGINE=InnoDB"#;
 
     let fks = builder::parse_fks_from_ddl("shop", "order_items", ddl);
-    assert_eq!(fks.len(), 1);
-    let fk = &fks[0];
-    assert_eq!(fk.constraint_name, "fk_order_product");
-    assert_eq!(fk.columns, vec!["order_id", "product_id"]);
-    assert_eq!(fk.ref_columns, vec!["order_id", "id"]);
-    assert_eq!(fk.on_delete, "RESTRICT");
-    assert_eq!(fk.on_update, "CASCADE");
+    let projected: Vec<_> = fks
+        .iter()
+        .map(|fk| {
+            (
+                fk.constraint_name.as_str(),
+                fk.columns.clone(),
+                fk.ref_columns.clone(),
+                fk.on_delete.as_str(),
+                fk.on_update.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        projected,
+        vec![(
+            "fk_order_product",
+            vec!["order_id".to_string(), "product_id".to_string()],
+            vec!["order_id".to_string(), "id".to_string()],
+            "RESTRICT",
+            "CASCADE",
+        )]
+    );
 }
 
 #[test]
@@ -273,11 +295,17 @@ fn test_parse_fks_from_ddl_multiple_fks() {
 ) ENGINE=InnoDB"#;
 
     let fks = builder::parse_fks_from_ddl("shop", "reviews", ddl);
-    assert_eq!(fks.len(), 2, "Should find 2 FKs");
-    assert_eq!(fks[0].constraint_name, "fk_review_user");
-    assert_eq!(fks[0].on_delete, "SET NULL");
-    assert_eq!(fks[1].constraint_name, "fk_review_product");
-    assert_eq!(fks[1].on_delete, "CASCADE");
+    let projected: Vec<_> = fks
+        .iter()
+        .map(|fk| (fk.constraint_name.as_str(), fk.on_delete.as_str()))
+        .collect();
+    assert_eq!(
+        projected,
+        vec![
+            ("fk_review_user", "SET NULL"),
+            ("fk_review_product", "CASCADE"),
+        ]
+    );
 }
 
 #[test]
@@ -301,14 +329,15 @@ fn test_parse_fks_from_ddl_cross_database_reference() {
 ) ENGINE=InnoDB"#;
 
     let fks = builder::parse_fks_from_ddl("mydb", "orders", ddl);
-    assert_eq!(fks.len(), 1);
-    assert_eq!(fks[0].ref_db_name, "other_db");
-    assert_eq!(fks[0].ref_table_name, "users");
+    let projected: Vec<_> = fks
+        .iter()
+        .map(|fk| (fk.ref_db_name.as_str(), fk.ref_table_name.as_str()))
+        .collect();
+    assert_eq!(projected, vec![("other_db", "users")]);
 }
 
 #[test]
 fn test_parse_fks_defaults_to_restrict_when_no_action_clause() {
-    // Some MySQL versions might omit ON DELETE/ON UPDATE clauses
     let ddl = r#"CREATE TABLE `t` (
   `id` int NOT NULL,
   `fk_col` int,
@@ -316,12 +345,12 @@ fn test_parse_fks_defaults_to_restrict_when_no_action_clause() {
 ) ENGINE=InnoDB"#;
 
     let fks = builder::parse_fks_from_ddl("db", "t", ddl);
-    assert_eq!(fks.len(), 1);
-    assert_eq!(fks[0].on_delete, "RESTRICT");
-    assert_eq!(fks[0].on_update, "RESTRICT");
+    let projected: Vec<_> = fks
+        .iter()
+        .map(|fk| (fk.on_delete.as_str(), fk.on_update.as_str()))
+        .collect();
+    assert_eq!(projected, vec![("RESTRICT", "RESTRICT")]);
 }
-
-// ── diff_chunks ──────────────────────────────────────────────────────────
 
 #[test]
 fn test_diff_chunks_new_chunk() {
@@ -336,8 +365,7 @@ fn test_diff_chunks_new_chunk() {
         needs_embed,
         to_delete,
     } = builder::diff_chunks(&stored, &new_chunks);
-    assert_eq!(needs_embed.len(), 1, "New chunk should need embedding");
-    assert_eq!(needs_embed[0], "table:mydb.users");
+    assert_eq!(needs_embed, vec!["table:mydb.users"]);
     assert!(to_delete.is_empty(), "Nothing to delete");
 }
 
@@ -374,7 +402,7 @@ fn test_diff_chunks_changed() {
         needs_embed,
         to_delete,
     } = builder::diff_chunks(&stored, &new_chunks);
-    assert_eq!(needs_embed.len(), 1, "Changed chunk should need embedding");
+    assert_eq!(needs_embed, vec!["table:mydb.users"]);
     assert!(to_delete.is_empty(), "Key still exists, nothing to delete");
 }
 
@@ -398,47 +426,42 @@ fn test_diff_chunks_deleted() {
         needs_embed.is_empty(),
         "Existing unchanged chunk should not need embedding"
     );
-    assert_eq!(to_delete.len(), 1, "Removed chunk should be in to_delete");
-    assert_eq!(to_delete[0], "table:mydb.orders");
+    assert_eq!(to_delete, vec!["table:mydb.orders"]);
 }
 
 #[test]
 fn test_diff_chunks_mixed_scenario() {
     let stored = vec![
-        ("table:db.a".to_string(), "hash_a".to_string()), // unchanged
-        ("table:db.b".to_string(), "old_hash_b".to_string()), // changed
-        ("table:db.c".to_string(), "hash_c".to_string()), // deleted
+        ("table:db.a".to_string(), "hash_a".to_string()),
+        ("table:db.b".to_string(), "old_hash_b".to_string()),
+        ("table:db.c".to_string(), "hash_c".to_string()),
     ];
     let new_chunks = vec![
         (
             "table:db.a".to_string(),
             "text_a".to_string(),
             "hash_a".to_string(),
-        ), // unchanged
+        ),
         (
             "table:db.b".to_string(),
             "text_b_new".to_string(),
             "new_hash_b".to_string(),
-        ), // changed
+        ),
         (
             "table:db.d".to_string(),
             "text_d".to_string(),
             "hash_d".to_string(),
-        ), // new
+        ),
     ];
 
     let builder::ChunkDiff {
-        needs_embed,
+        mut needs_embed,
         to_delete,
     } = builder::diff_chunks(&stored, &new_chunks);
-    assert_eq!(needs_embed.len(), 2, "Changed + new should need embedding");
-    assert!(needs_embed.contains(&"table:db.b".to_string()));
-    assert!(needs_embed.contains(&"table:db.d".to_string()));
-    assert_eq!(to_delete.len(), 1, "Removed chunk c should be in to_delete");
-    assert!(to_delete.contains(&"table:db.c".to_string()));
+    needs_embed.sort();
+    assert_eq!(needs_embed, vec!["table:db.b", "table:db.d"]);
+    assert_eq!(to_delete, vec!["table:db.c"]);
 }
-
-// ── generate_all_chunks ──────────────────────────────────────────────────
 
 #[test]
 fn test_generate_all_chunks_table_only() {
@@ -452,26 +475,38 @@ fn test_generate_all_chunks_table_only() {
         table_chunks,
         foreign_key_chunks: fk_chunks,
     } = builder::generate_all_chunks(&inputs);
-    assert_eq!(table_chunks.len(), 1);
     assert!(fk_chunks.is_empty());
 
-    let tc = &table_chunks[0];
-    assert_eq!(tc.chunk_key, "table:mydb.users");
-    assert_eq!(tc.db_name, "mydb");
-    assert_eq!(tc.table_name, "users");
+    let table_summary: Vec<_> = table_chunks
+        .iter()
+        .map(|chunk| {
+            (
+                chunk.chunk_key.as_str(),
+                chunk.db_name.as_str(),
+                chunk.table_name.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(table_summary, vec![("table:mydb.users", "mydb", "users")]);
+
+    let table_chunk = &table_chunks[0];
     assert!(
-        tc.ddl_text.starts_with("CREATE TABLE `mydb`.`users`"),
+        table_chunk
+            .ddl_text
+            .starts_with("CREATE TABLE `mydb`.`users`"),
         "table chunk DDL should be database-qualified, got: {}",
-        tc.ddl_text
+        table_chunk.ddl_text
     );
-    // Verify DDL was compacted
-    assert!(!tc.ddl_text.contains("ENGINE=InnoDB"));
-    assert!(!tc.ddl_text.contains("AUTO_INCREMENT=10"));
+    assert!(!table_chunk.ddl_text.contains("ENGINE=InnoDB"));
+    assert!(!table_chunk.ddl_text.contains("AUTO_INCREMENT=10"));
     // Verify hash is of the compacted text
-    assert_eq!(tc.ddl_hash, builder::compute_hash(&tc.ddl_text));
+    assert_eq!(
+        table_chunk.ddl_hash,
+        builder::compute_hash(&table_chunk.ddl_text)
+    );
     // Verify text_for_embedding is populated
     assert!(
-        tc.text_for_embedding.is_some(),
+        table_chunk.text_for_embedding.is_some(),
         "text_for_embedding should be set"
     );
 }
@@ -537,14 +572,27 @@ fn test_generate_all_chunks_with_fks() {
         table_chunks,
         foreign_key_chunks: fk_chunks,
     } = builder::generate_all_chunks(&inputs);
-    assert_eq!(table_chunks.len(), 1);
-    assert_eq!(fk_chunks.len(), 1);
+    let table_keys: Vec<_> = table_chunks
+        .iter()
+        .map(|chunk| chunk.chunk_key.as_str())
+        .collect();
+    assert_eq!(table_keys, vec!["table:shop.orders"]);
 
-    let (fk_key, fk_text, fk_hash, fk) = &fk_chunks[0];
-    assert_eq!(fk_key, "fk:shop.orders:fk_order_user");
-    assert!(fk_text.contains("Table shop.orders has a foreign key"));
-    assert_eq!(fk_hash, &builder::compute_hash(fk_text));
-    assert_eq!(fk.constraint_name, "fk_order_user");
+    let fk_summary: Vec<_> = fk_chunks
+        .iter()
+        .map(|(fk_key, fk_text, fk_hash, fk)| {
+            (
+                fk_key.as_str(),
+                fk_text.contains("Table shop.orders has a foreign key"),
+                fk_hash == &builder::compute_hash(fk_text),
+                fk.constraint_name.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        fk_summary,
+        vec![("fk:shop.orders:fk_order_user", true, true, "fk_order_user")]
+    );
 }
 
 // ── Incremental build simulation (chunk generation + hash diffing) ───────
@@ -695,8 +743,7 @@ fn test_incremental_build_with_table_removal() {
     } = builder::diff_chunks(&stored_v1, &new_for_diff);
 
     assert!(needs_embed.is_empty(), "No changes to existing tables");
-    assert_eq!(to_delete.len(), 1, "One table was dropped");
-    assert!(to_delete.contains(&"table:db.b".to_string()));
+    assert_eq!(to_delete, vec!["table:db.b"]);
 }
 
 // ── BuildProgress / BuildResult serde coverage ───────────────────────────
@@ -788,8 +835,6 @@ fn test_compact_ddl_handles_no_trailing_clauses() {
 #[test]
 fn test_compute_hash_empty_string() {
     let hash = builder::compute_hash("");
-    assert_eq!(hash.len(), 64);
-    // SHA-256 of empty string
     assert_eq!(
         hash,
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -1110,9 +1155,7 @@ fn test_diff_chunks_skips_reembedding_when_only_row_count_fluctuates() {
     assert!(
         needs_embed.is_empty(),
         "No tables should need re-embedding when only row count fluctuates, \
-         but diff_chunks returned {} keys needing embed: {:?}",
-        needs_embed.len(),
-        needs_embed,
+         but diff_chunks returned keys needing embed: {needs_embed:?}"
     );
     assert!(
         to_delete.is_empty(),

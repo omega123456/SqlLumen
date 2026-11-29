@@ -5,6 +5,11 @@ import { useQueryStore } from '../../../stores/query-store'
 import type { ResultPatch, SingleResultState } from '../../../stores/query-store'
 import { resultWith } from '../../helpers/query-store-fixtures'
 import { ID_INT_COLUMNS, makeTabState, withRows } from '../../helpers/query-test-utils'
+import { DEFAULT_ROW_CEILING } from '../../helpers/shared-ipc-fixtures'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
+
+const LAST_OF_THREE_RESULTS_INDEX = 2
+const DML_AFFECTED_ROWS = 5
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
@@ -20,30 +25,30 @@ describe('ResultSubTabs', () => {
   it('renders nothing when results has zero entries', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': { ...makeTabState(), results: [], activeResultIndex: 0 },
+        [TEST_TAB_ID]: { ...makeTabState(), results: [], activeResultIndex: 0 },
       },
     })
-    const { container } = render(<ResultSubTabs tabId="tab-1" />)
+    const { container } = render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     expect(container.innerHTML).toBe('')
   })
 
   it('renders nothing when results has exactly one entry', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': makeTabState({
+        [TEST_TAB_ID]: makeTabState({
           status: 'success',
           view: { slot: { columns: ID_INT_COLUMNS } },
         }),
       },
     })
-    const { container } = render(<ResultSubTabs tabId="tab-1" />)
+    const { container } = render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     expect(container.innerHTML).toBe('')
   })
 
   it('renders tab strip with role="tablist" when results > 1', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({
@@ -61,7 +66,7 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('result-sub-tabs')).toBeInTheDocument()
     expect(screen.getByRole('tablist')).toHaveAttribute('aria-label', 'Query result sets')
   })
@@ -69,7 +74,7 @@ describe('ResultSubTabs', () => {
   it('renders correct number of tabs', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
@@ -80,7 +85,7 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('result-tab-0')).toBeInTheDocument()
     expect(screen.getByTestId('result-tab-1')).toBeInTheDocument()
     expect(screen.getByTestId('result-tab-2')).toBeInTheDocument()
@@ -92,7 +97,7 @@ describe('ResultSubTabs', () => {
   it('marks the active tab with aria-selected=true', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
@@ -102,7 +107,7 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('result-tab-0')).toHaveAttribute('aria-selected', 'false')
     expect(screen.getByTestId('result-tab-1')).toHaveAttribute('aria-selected', 'true')
   })
@@ -110,7 +115,7 @@ describe('ResultSubTabs', () => {
   it('sets tabIndex=0 on active tab and -1 on others', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
@@ -120,7 +125,7 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('result-tab-0')).toHaveAttribute('tabindex', '0')
     expect(screen.getByTestId('result-tab-1')).toHaveAttribute('tabindex', '-1')
   })
@@ -129,7 +134,7 @@ describe('ResultSubTabs', () => {
     const setActiveResultIndexSpy = vi.spyOn(useQueryStore.getState(), 'setActiveResultIndex')
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
@@ -139,9 +144,9 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     fireEvent.click(screen.getByTestId('result-tab-1'))
-    expect(setActiveResultIndexSpy).toHaveBeenCalledWith('tab-1', 1)
+    expect(setActiveResultIndexSpy).toHaveBeenCalledWith(TEST_TAB_ID, 1)
     setActiveResultIndexSpy.mockRestore()
   })
 
@@ -149,7 +154,7 @@ describe('ResultSubTabs', () => {
     const setActiveResultIndexSpy = vi.spyOn(useQueryStore.getState(), 'setActiveResultIndex')
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
@@ -160,9 +165,9 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     fireEvent.keyDown(screen.getByTestId('result-sub-tabs'), { key: 'ArrowRight' })
-    expect(setActiveResultIndexSpy).toHaveBeenCalledWith('tab-1', 1)
+    expect(setActiveResultIndexSpy).toHaveBeenCalledWith(TEST_TAB_ID, 1)
     setActiveResultIndexSpy.mockRestore()
   })
 
@@ -170,20 +175,20 @@ describe('ResultSubTabs', () => {
     const setActiveResultIndexSpy = vi.spyOn(useQueryStore.getState(), 'setActiveResultIndex')
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
             makeResult({ resultStatus: 'success' }),
             makeResult({ resultStatus: 'success' }),
           ],
-          activeResultIndex: 2,
+          activeResultIndex: LAST_OF_THREE_RESULTS_INDEX,
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     fireEvent.keyDown(screen.getByTestId('result-sub-tabs'), { key: 'ArrowLeft' })
-    expect(setActiveResultIndexSpy).toHaveBeenCalledWith('tab-1', 1)
+    expect(setActiveResultIndexSpy).toHaveBeenCalledWith(TEST_TAB_ID, 1)
     setActiveResultIndexSpy.mockRestore()
   })
 
@@ -191,20 +196,20 @@ describe('ResultSubTabs', () => {
     const setActiveResultIndexSpy = vi.spyOn(useQueryStore.getState(), 'setActiveResultIndex')
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
             makeResult({ resultStatus: 'success' }),
             makeResult({ resultStatus: 'success' }),
           ],
-          activeResultIndex: 2,
+          activeResultIndex: LAST_OF_THREE_RESULTS_INDEX,
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     fireEvent.keyDown(screen.getByTestId('result-sub-tabs'), { key: 'Home' })
-    expect(setActiveResultIndexSpy).toHaveBeenCalledWith('tab-1', 0)
+    expect(setActiveResultIndexSpy).toHaveBeenCalledWith(TEST_TAB_ID, 0)
     setActiveResultIndexSpy.mockRestore()
   })
 
@@ -212,7 +217,7 @@ describe('ResultSubTabs', () => {
     const setActiveResultIndexSpy = vi.spyOn(useQueryStore.getState(), 'setActiveResultIndex')
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
@@ -223,9 +228,9 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     fireEvent.keyDown(screen.getByTestId('result-sub-tabs'), { key: 'End' })
-    expect(setActiveResultIndexSpy).toHaveBeenCalledWith('tab-1', 2)
+    expect(setActiveResultIndexSpy).toHaveBeenCalledWith(TEST_TAB_ID, LAST_OF_THREE_RESULTS_INDEX)
     setActiveResultIndexSpy.mockRestore()
   })
 
@@ -233,7 +238,7 @@ describe('ResultSubTabs', () => {
     const setActiveResultIndexSpy = vi.spyOn(useQueryStore.getState(), 'setActiveResultIndex')
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
@@ -243,9 +248,9 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     fireEvent.keyDown(screen.getByTestId('result-sub-tabs'), { key: 'ArrowRight' })
-    expect(setActiveResultIndexSpy).toHaveBeenCalledWith('tab-1', 1)
+    expect(setActiveResultIndexSpy).toHaveBeenCalledWith(TEST_TAB_ID, 1)
     setActiveResultIndexSpy.mockRestore()
   })
 
@@ -253,7 +258,7 @@ describe('ResultSubTabs', () => {
     const setActiveResultIndexSpy = vi.spyOn(useQueryStore.getState(), 'setActiveResultIndex')
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({ resultStatus: 'success' }),
@@ -263,16 +268,16 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     fireEvent.keyDown(screen.getByTestId('result-sub-tabs'), { key: 'ArrowLeft' })
-    expect(setActiveResultIndexSpy).toHaveBeenCalledWith('tab-1', 0)
+    expect(setActiveResultIndexSpy).toHaveBeenCalledWith(TEST_TAB_ID, 0)
     setActiveResultIndexSpy.mockRestore()
   })
 
   it('shows error icon for error results', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({
@@ -285,7 +290,7 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     // Both tabs should render
     expect(screen.getByTestId('result-tab-0')).toBeInTheDocument()
     expect(screen.getByTestId('result-tab-1')).toBeInTheDocument()
@@ -294,12 +299,12 @@ describe('ResultSubTabs', () => {
   it('shows DML icon for results with no columns', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({
               resultStatus: 'success',
-              affectedRows: 5,
+              affectedRows: DML_AFFECTED_ROWS,
               view: { slot: { columns: [] } },
             }),
             makeResult({
@@ -311,7 +316,7 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     expect(screen.getByTestId('result-tab-0')).toBeInTheDocument()
     expect(screen.getByTestId('result-tab-1')).toBeInTheDocument()
   })
@@ -319,13 +324,13 @@ describe('ResultSubTabs', () => {
   it('marks each truncated result with an indicator, accessible name and tooltip', () => {
     useQueryStore.setState({
       tabs: {
-        'tab-1': {
+        [TEST_TAB_ID]: {
           ...makeTabState({ status: 'success' }),
           results: [
             makeResult({
               resultStatus: 'success',
               truncated: true,
-              rowCeiling: 100000,
+              rowCeiling: DEFAULT_ROW_CEILING,
               view: { slot: { columns: ID_INT_COLUMNS } },
             }),
             makeResult({
@@ -337,7 +342,7 @@ describe('ResultSubTabs', () => {
         },
       },
     })
-    render(<ResultSubTabs tabId="tab-1" />)
+    render(<ResultSubTabs tabId={TEST_TAB_ID} />)
     const indicator = screen.getByTestId('result-tab-0-truncated')
     expect(indicator).toHaveAttribute('title', 'Truncated at 100,000 rows')
     expect(screen.getByRole('tab', { name: 'Result 1 truncated' })).toBeInTheDocument()

@@ -4,10 +4,22 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { ColumnEditor } from '../../../components/table-designer/ColumnEditor'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+
+const GRAB_Y = 10
+const DRAG_Y = 26
+const PAST_LAST_ROW_Y = 500
+const PAST_NEXT_ROW_MIDDLE_Y = 40
+const INPUT_PRESS_MOVE_Y = 60
+const SMALL_MOVE_Y = 12
+
+function columnNames(getTab: () => TableDesignerTabState | undefined) {
+  return getTab()?.currentSchema.columns.map((column) => column.name)
+}
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
   return {
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     databaseName: 'app_db',
     objectName: 'users',
     mode: 'alter',
@@ -102,24 +114,24 @@ function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesi
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
   useTableDesignerStore.setState({
     tabs: {
-      'tab-1': makeTabState(overrides),
+      [TEST_TAB_ID]: makeTabState(overrides),
     },
   })
 }
 
 describe('ColumnEditor', () => {
   beforeEach(() => {
-    useTableDesignerStore.getState().cleanupTab('tab-1')
+    useTableDesignerStore.getState().cleanupTab(TEST_TAB_ID)
     useTableDesignerStore.setState({ tabs: {} })
   })
 
   function renderEditor(overrides: Partial<TableDesignerTabState> = {}) {
     const user = userEvent.setup()
     seedStore(overrides)
-    render(<ColumnEditor tabId="tab-1" />)
+    render(<ColumnEditor tabId={TEST_TAB_ID} />)
     return {
       user: user,
-      getTab: () => useTableDesignerStore.getState().tabs['tab-1'],
+      getTab: () => useTableDesignerStore.getState().tabs[TEST_TAB_ID],
     }
   }
 
@@ -143,7 +155,7 @@ describe('ColumnEditor', () => {
   })
 
   it('keeps hook order stable when the designer tab state appears after first render', async () => {
-    render(<ColumnEditor tabId="tab-1" />)
+    render(<ColumnEditor tabId={TEST_TAB_ID} />)
 
     await act(async () => {
       seedStore()
@@ -158,7 +170,7 @@ describe('ColumnEditor', () => {
 
     await user.click(screen.getByTestId('column-editor-add'))
 
-    expect(getTab()?.currentSchema.columns).toHaveLength(3)
+    expect(columnNames(getTab)).toEqual(['id', 'email', ''])
   })
 
   it('clicking delete button removes column', async () => {
@@ -166,7 +178,7 @@ describe('ColumnEditor', () => {
 
     await user.click(screen.getByTestId('column-delete-1'))
 
-    expect(getTab()?.currentSchema.columns).toHaveLength(1)
+    expect(columnNames(getTab)).toEqual(['id'])
     expect(screen.queryByDisplayValue('email')).not.toBeInTheDocument()
   })
 
@@ -195,22 +207,19 @@ describe('ColumnEditor', () => {
       return rows
     }
 
-    const columnNames = (getTab: () => TableDesignerTabState | undefined) =>
-      getTab()?.currentSchema.columns.map((column) => column.name)
-
     it('the grabbed row follows the pointer while the others slide to open its slot', async () => {
       const { getTab } = renderEditor()
       const [row0, row1] = getRows()
 
-      pointer('pointerDown', row0, 10)
-      pointer('pointerMove', row0, 26)
+      pointer('pointerDown', row0, GRAB_Y)
+      pointer('pointerMove', row0, DRAG_Y)
 
       expect(row0.style.transform).toBe('translateY(16px)')
       await waitFor(() => expect(row1.style.transform).toBe('translateY(-30px)'))
 
       // Past the last row clamps to the last slot
-      pointer('pointerMove', row0, 500)
-      pointer('pointerUp', row0, 500)
+      pointer('pointerMove', row0, PAST_LAST_ROW_Y)
+      pointer('pointerUp', row0, PAST_LAST_ROW_Y)
 
       await waitFor(() => expect(columnNames(getTab)).toEqual(['email', 'id']))
       expect(screen.getByTestId('column-row-0').style.transform).toBe('')
@@ -223,10 +232,10 @@ describe('ColumnEditor', () => {
       const { getTab } = renderEditor()
       const [row0, row1] = getRows()
 
-      pointer('pointerDown', row0, 10)
-      pointer('pointerMove', row0, 40)
+      pointer('pointerDown', row0, GRAB_Y)
+      pointer('pointerMove', row0, PAST_NEXT_ROW_MIDDLE_Y)
       await waitFor(() => expect(row1.style.transform).not.toBe(''))
-      pointer('pointerCancel', row0, 40)
+      pointer('pointerCancel', row0, PAST_NEXT_ROW_MIDDLE_Y)
 
       await waitFor(() => expect(row1.style.transform).toBe(''))
       expect(row0.style.transform).toBe('')
@@ -237,13 +246,13 @@ describe('ColumnEditor', () => {
       const { getTab } = renderEditor()
       const [row0] = getRows()
 
-      pointer('pointerDown', screen.getByTestId('column-name-0'), 10)
-      pointer('pointerMove', row0, 60)
+      pointer('pointerDown', screen.getByTestId('column-name-0'), GRAB_Y)
+      pointer('pointerMove', row0, INPUT_PRESS_MOVE_Y)
       expect(row0.style.transform).toBe('')
 
-      pointer('pointerDown', row0, 10)
-      pointer('pointerMove', row0, 12)
-      pointer('pointerUp', row0, 12)
+      pointer('pointerDown', row0, GRAB_Y)
+      pointer('pointerMove', row0, SMALL_MOVE_Y)
+      pointer('pointerUp', row0, SMALL_MOVE_Y)
       fireEvent.click(row0)
 
       expect(row0.style.transform).toBe('')
@@ -433,7 +442,7 @@ describe('ColumnEditor', () => {
     await user.type(lengthInput, '255')
 
     expect(lengthInput).toHaveValue('4')
-    expect(getTab()?.currentSchema.columns[0]?.length).toBe('4')
+    expect(getTab()?.currentSchema.columns[0]).toMatchObject({ length: '4' })
   })
 
   it('signedness is type-aware, can be toggled for numeric types, and clears for non-numeric types', async () => {
@@ -577,7 +586,7 @@ describe('ColumnEditor', () => {
     await act(async () => {
       useTableDesignerStore
         .getState()
-        .updateColumn('tab-1', { index: 1, field: 'isAutoIncrement', value: true })
+        .updateColumn(TEST_TAB_ID, { index: 1, field: 'isAutoIncrement', value: true })
     })
     expect(getTab()?.currentSchema.columns[1]?.isAutoIncrement).toBe(true)
 
@@ -635,7 +644,7 @@ describe('ColumnEditor', () => {
 
     await user.click(screen.getByTestId('column-editor-ghost-add'))
 
-    expect(getTab()?.currentSchema.columns).toHaveLength(3)
+    expect(columnNames(getTab)).toEqual(['id', 'email', ''])
   })
 
   it('Tab key on Name input focuses the Type input', async () => {
@@ -701,7 +710,7 @@ describe('ColumnEditor', () => {
     await user.keyboard('{Tab}')
 
     await waitFor(() => {
-      expect(getTab()?.currentSchema.columns).toHaveLength(3)
+      expect(columnNames(getTab)).toEqual(['id', 'email', ''])
       expect(screen.getByTestId('column-name-2')).toHaveFocus()
     })
   })

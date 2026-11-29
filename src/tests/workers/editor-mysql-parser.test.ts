@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MySqlLexer } from 'dt-sql-parser/dist/lib/mysql/MySqlLexer'
 import { EditorMySQLParser } from '../../workers/editor-mysql-parser'
+import { UNFINISHED_STATEMENT_SYNTAX_ERRORS } from './editor-mysql-parser.expected'
 
 function tokenTypeOf(parser: EditorMySQLParser, sql: string, text: string): number | undefined {
   const token = parser.getAllTokens(sql).find((candidate) => candidate.text === text)
@@ -83,7 +84,7 @@ describe('EditorMySQLParser', () => {
     it('reports the syntax errors', () => {
       const parser = new EditorMySQLParser()
 
-      expect(parser.validate(sql).length).toBeGreaterThan(0)
+      expect(parser.validate(sql)).toEqual(UNFINISHED_STATEMENT_SYNTAX_ERRORS)
     })
   })
 })

@@ -10,17 +10,84 @@ import {
 } from '../playwright-fixtures'
 import {
   COPY_TO_HOST_OBJECTS,
-  COPY_TO_HOST_PROGRESS_COMPLETED,
   COPY_TO_HOST_TARGET_DATABASES,
 } from '../playwright-fixtures/copy-to-host'
 import { PLAYWRIGHT_MOCK_DATABASE } from '../playwright-fixtures/connections'
-import { TEST_CONNECTION_ID } from '../helpers/test-constants'
+import { PROCESS_LIST } from '../playwright-fixtures/processlist'
+import { USERS_ANALYZE_QUERY_RESULT } from '../playwright-fixtures/users'
+import {
+  COPY_TO_HOST_START_JOB_ID,
+  DEFAULT_PAGE_SIZE,
+  SQL_DUMP_JOB_ID,
+  SQL_IMPORT_JOB_ID,
+} from '../helpers/shared-ipc-fixtures'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../helpers/test-constants'
 import type {
   MultiQueryResult,
   MultiQueryResultItem,
   SchemaMetadataFull,
   SchemaMetadataResponse,
 } from '../../types/schema'
+import {
+  EXPECTED_CALL_QUERY_RESULTS,
+  EXPECTED_CUSTOM_COPY_PROGRESS,
+  EXPECTED_CUSTOM_RESULT_EXPORT_FAILED,
+  EXPECTED_CUSTOM_RESULT_EXPORT_RUNNING,
+  EXPECTED_DEFAULT_COPY_PROGRESS,
+  EXPECTED_DEFAULT_RESULT_EXPORT_PROGRESS,
+  EXPECTED_DESIGNER_COLUMN_NAMES,
+  EXPECTED_DESIGNER_CREATED_AT_COLUMN,
+  EXPECTED_DESIGNER_FK_COMPOSITE_FLAGS,
+  EXPECTED_DESIGNER_ID_COLUMN,
+  EXPECTED_DESIGNER_PROPERTIES,
+  EXPECTED_DESIGNER_STATUS_COLUMN,
+  EXPECTED_FILTERED_USER_COUNTS,
+  EXPECTED_FIRST_WINDOW_BASE_INDICES,
+  EXPECTED_LARGE_RESULT_FIRST_WINDOW_ROWS,
+  EXPECTED_MULTI_QUERY_RESULTS,
+  EXPECTED_REEXECUTE_USERS_RESULT,
+  EXPECTED_REMOVED_ROWS_RESPONSE,
+  EXPECTED_SORTED_USER_NAMES,
+  EXPECTED_TAIL_WINDOW_BASE_INDICES,
+  EXPECTED_TRUNCATED_CALL_RESULT,
+  EXPECTED_UPDATER_DOWNLOAD_EVENTS,
+  EXPECTED_USERS_TABLE_ROWS,
+} from './playwright-ipc-mock.expected'
+import {
+  AI_CHAT_REQUEST_FIXTURE,
+  CUSTOM_COPY_JOB_ID,
+  CUSTOM_COPY_PROGRESS_OVERRIDE,
+  CUSTOM_RESULT_EXPORT_FAILED_PROGRESS,
+  CUSTOM_RESULT_EXPORT_JOB_ID,
+  CUSTOM_RESULT_EXPORT_RUNNING_PROGRESS,
+  OVERRIDDEN_HISTORY_PAGE,
+  REMOVED_ROW_BASE_INDICES,
+  SCHEMA_METADATA_FULL_OVERRIDE,
+  SCHEMA_METADATA_OVERRIDE,
+  STREAM_EVENT_HANDLERS,
+} from './playwright-ipc-mock.fixtures'
+
+const USERS_TABLE_PAGE_SIZE = 100
+const SAMPLE_PNG_BYTE_LENGTH = 70
+const SAMPLE_FILE_PATH = '/tmp/x'
+const DEFAULT_RESULT_EXPORT_JOB_ID = 'result-export-job-1'
+const MOCK_UPDATE_RID = 101
+const MOCK_UPDATE_BYTES_RID = 201
+const CUSTOM_ROW_LIMIT = 500
+const LARGE_RESULT_TOTAL_ROWS = 12340
+const TAIL_WINDOW_OFFSET = 3
+const LARGE_WINDOW_REQUEST_LIMIT = 5000
+const SMALL_WINDOW_REQUEST_LIMIT = 10
+const SECOND_VIEW_VERSION = 2
+const MOCK_EVENT_HANDLER_ID = 42
+const OVERRIDDEN_HISTORY_TOTAL = 7
+const DEFAULT_HISTORY_TOTAL = 3
+const FIRST_PLAYWRIGHT_SESSION_ID = 'session-playwright-1'
+const SECOND_PLAYWRIGHT_SESSION_ID = 'session-playwright-2'
+const THIRD_PLAYWRIGHT_SESSION_ID = 'session-playwright-3'
+const MOCK_DESIGNER_DATABASE = 'mock_db'
+const PLUGIN_EVENT_LISTEN_COMMAND = 'plugin:event|listen'
+const PLUGIN_EVENT_UNLISTEN_COMMAND = 'plugin:event|unlisten'
 
 type PlaywrightWindow = typeof globalThis & {
   __PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__?: SchemaMetadataResponse
@@ -39,55 +106,29 @@ describe('playwrightIpcMockHandler', () => {
   })
 
   it('returns the schema metadata override for fetch_schema_metadata when present', () => {
-    const override: SchemaMetadataResponse = {
-      databases: ['valid_db'],
-      tables: {
-        valid_db: [
-          {
-            name: 'users',
-            engine: 'InnoDB',
-            charset: 'utf8mb4',
-            rowCount: 42,
-            dataSize: 1024,
-          },
-        ],
-      },
-      columns: {
-        'valid_db.users': [{ name: 'id', dataType: 'BIGINT' }],
-      },
-      routines: {
-        valid_db: [{ name: 'get_users', routineType: 'FUNCTION' }],
-      },
-    }
+    ;(globalThis as PlaywrightWindow).__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__ =
+      SCHEMA_METADATA_OVERRIDE
 
-    ;(globalThis as PlaywrightWindow).__PLAYWRIGHT_SCHEMA_METADATA_OVERRIDE__ = override
-
-    expect(playwrightIpcMockHandler('fetch_schema_metadata', { connectionId: 'conn-1' })).toEqual(
-      override
-    )
+    expect(
+      playwrightIpcMockHandler('fetch_schema_metadata', { connectionId: TEST_CONNECTION_ID })
+    ).toEqual(SCHEMA_METADATA_OVERRIDE)
   })
 
   it('returns table edit info for analyze_query_for_edit', () => {
     const result = playwrightIpcMockHandler('analyze_query_for_edit', {
       payload: {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         sql: 'SELECT * FROM users',
       },
     })
-    expect(Array.isArray(result)).toBe(true)
-    const arr = result as Array<Record<string, unknown>>
-    expect(arr).toHaveLength(1)
-    expect(arr[0].database).toBe('ecommerce_db')
-    expect(arr[0].table).toBe('users')
-    expect(arr[0].primaryKey).toBeDefined()
-    expect(arr[0].columns).toBeDefined()
+    expect(result).toEqual(USERS_ANALYZE_QUERY_RESULT)
   })
 
   it('returns null for update_result_cell', () => {
     const result = playwrightIpcMockHandler('update_result_cell', {
       payload: {
-        connectionId: 'conn-1',
-        tabId: 'tab-1',
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
         rowIndex: 0,
         updates: { 1: 'new value' },
       },
@@ -98,7 +139,7 @@ describe('playwrightIpcMockHandler', () => {
   it('returns available status for touch_results', () => {
     expect(
       playwrightIpcMockHandler('touch_results', {
-        payload: { connectionId: 'conn-1', tabId: 'tab-1' },
+        payload: { connectionId: TEST_CONNECTION_ID, tabId: TEST_TAB_ID },
       })
     ).toEqual({ status: 'available' })
   })
@@ -106,23 +147,18 @@ describe('playwrightIpcMockHandler', () => {
   it('returns fetch_table_data results without removed total fields', () => {
     const result = playwrightIpcMockHandler('fetch_table_data', {
       payload: {
-        connectionId: 'conn-1',
-        tabId: 'tab-1',
-        database: 'ecommerce_db',
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
+        database: PLAYWRIGHT_MOCK_DATABASE,
         table: 'users',
         page: 1,
-        pageSize: 100,
+        pageSize: USERS_TABLE_PAGE_SIZE,
       },
     }) as Record<string, unknown>
 
     expect(result.currentPage).toBe(1)
-    expect(result.pageSize).toBe(100)
-    // Table data stays array-based (not windowed).
-    expect(result.rows).toEqual([
-      [1, 'Alice', 'alice@example.com'],
-      [2, 'Bob', 'bob@example.com'],
-      [3, 'Charlie', 'charlie@example.com'],
-    ])
+    expect(result.pageSize).toBe(USERS_TABLE_PAGE_SIZE)
+    expect(result.rows).toEqual(EXPECTED_USERS_TABLE_ROWS)
     expect(result).not.toHaveProperty('totalRows')
     expect(result).not.toHaveProperty('totalPages')
   })
@@ -130,7 +166,7 @@ describe('playwrightIpcMockHandler', () => {
   it('serves fetch_blob_value from the blob fixture', () => {
     const result = playwrightIpcMockHandler('fetch_blob_value', {
       payload: {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'db',
         table: 'photos',
         column: 'photo',
@@ -140,7 +176,7 @@ describe('playwrightIpcMockHandler', () => {
 
     expect(result.tooLarge).toBe(false)
     expect(typeof result.base64).toBe('string')
-    expect(result.byteLength).toBe(70)
+    expect(result.byteLength).toBe(SAMPLE_PNG_BYTE_LENGTH)
   })
 
   it('serves an overridden fetch_blob_value fixture keyed by column', () => {
@@ -173,9 +209,13 @@ describe('playwrightIpcMockHandler', () => {
   })
 
   it('serves read_file_bytes as base64 and write_file_bytes as null', () => {
-    expect(typeof playwrightIpcMockHandler('read_file_bytes', { path: '/tmp/x' })).toBe('string')
+    expect(typeof playwrightIpcMockHandler('read_file_bytes', { path: SAMPLE_FILE_PATH })).toBe(
+      'string'
+    )
     expect(
-      playwrightIpcMockHandler('write_file_bytes', { payload: { path: '/tmp/x', base64: 'aGk=' } })
+      playwrightIpcMockHandler('write_file_bytes', {
+        payload: { path: SAMPLE_FILE_PATH, base64: 'aGk=' },
+      })
     ).toBeNull()
   })
 
@@ -198,119 +238,84 @@ describe('playwrightIpcMockHandler', () => {
   })
 
   it('returns registry-backed copy progress fixtures', () => {
-    overrideFixture('copyToHostStart', 'default', 'copy-job-custom')
-    overrideFixture('copyProgress', 'copy-job-custom', {
-      ...COPY_TO_HOST_PROGRESS_COMPLETED,
-      jobId: 'copy-job-custom',
-      objectsTotal: 2,
-      objectsDone: 2,
-    })
+    overrideFixture('copyToHostStart', 'default', CUSTOM_COPY_JOB_ID)
+    overrideFixture('copyProgress', CUSTOM_COPY_JOB_ID, CUSTOM_COPY_PROGRESS_OVERRIDE)
 
-    expect(playwrightIpcMockHandler('start_copy_to_host', { params: {} })).toBe('copy-job-custom')
+    expect(playwrightIpcMockHandler('start_copy_to_host', { params: {} })).toBe(CUSTOM_COPY_JOB_ID)
     expect(
-      playwrightIpcMockHandler('get_copy_progress', { jobId: 'copy-job-custom' })
-    ).toMatchObject({
-      jobId: 'copy-job-custom',
-      status: 'completed',
-      objectsDone: 2,
-      objectsTotal: 2,
-    })
-    expect(playwrightIpcMockHandler('cancel_copy', { jobId: 'copy-job-custom' })).toBeNull()
+      playwrightIpcMockHandler('get_copy_progress', { jobId: CUSTOM_COPY_JOB_ID })
+    ).toMatchObject(EXPECTED_CUSTOM_COPY_PROGRESS)
+    expect(playwrightIpcMockHandler('cancel_copy', { jobId: CUSTOM_COPY_JOB_ID })).toBeNull()
   })
 
   it('serves the result export job from the fixture registry', () => {
     expect(playwrightIpcMockHandler('start_result_export', { payload: {} })).toBe(
-      'result-export-job-1'
+      DEFAULT_RESULT_EXPORT_JOB_ID
     )
     expect(
-      playwrightIpcMockHandler('get_result_export_progress', { jobId: 'result-export-job-1' })
-    ).toMatchObject({ status: 'completed', rowsWritten: 250_000, error: null })
-    expect(playwrightIpcMockHandler('cancel_result_export', { jobId: 'result-export-job-1' })).toBe(
-      null
-    )
+      playwrightIpcMockHandler('get_result_export_progress', {
+        jobId: DEFAULT_RESULT_EXPORT_JOB_ID,
+      })
+    ).toMatchObject(EXPECTED_DEFAULT_RESULT_EXPORT_PROGRESS)
+    expect(
+      playwrightIpcMockHandler('cancel_result_export', { jobId: DEFAULT_RESULT_EXPORT_JOB_ID })
+    ).toBeNull()
   })
 
   it('serves overridden result export fixtures', () => {
-    overrideFixture('resultExportStart', 'default', 'job-custom')
-    overrideFixture('resultExportProgress', 'job-custom', {
-      status: 'running',
-      rowsWritten: 7,
-      bytesWritten: 70,
-      elapsedMs: 700,
-      stoppedAtSheetLimit: false,
-      error: null,
-    })
-    overrideFixture('resultExportProgress', 'default', {
-      status: 'failed',
-      rowsWritten: 0,
-      bytesWritten: 0,
-      elapsedMs: 0,
-      stoppedAtSheetLimit: false,
-      error: 'boom',
-    })
+    overrideFixture('resultExportStart', 'default', CUSTOM_RESULT_EXPORT_JOB_ID)
+    overrideFixture(
+      'resultExportProgress',
+      CUSTOM_RESULT_EXPORT_JOB_ID,
+      CUSTOM_RESULT_EXPORT_RUNNING_PROGRESS
+    )
+    overrideFixture('resultExportProgress', 'default', CUSTOM_RESULT_EXPORT_FAILED_PROGRESS)
     overrideFixture('resultExportCancel', 'default', null)
 
-    expect(playwrightIpcMockHandler('start_result_export', { payload: {} })).toBe('job-custom')
+    expect(playwrightIpcMockHandler('start_result_export', { payload: {} })).toBe(
+      CUSTOM_RESULT_EXPORT_JOB_ID
+    )
     expect(
-      playwrightIpcMockHandler('get_result_export_progress', { jobId: 'job-custom' })
-    ).toMatchObject({ status: 'running', rowsWritten: 7 })
+      playwrightIpcMockHandler('get_result_export_progress', {
+        jobId: CUSTOM_RESULT_EXPORT_JOB_ID,
+      })
+    ).toMatchObject(EXPECTED_CUSTOM_RESULT_EXPORT_RUNNING)
     expect(
       playwrightIpcMockHandler('get_result_export_progress', { jobId: 'other-job' })
-    ).toMatchObject({ status: 'failed', error: 'boom' })
-    expect(playwrightIpcMockHandler('cancel_result_export', { jobId: 'job-custom' })).toBeNull()
+    ).toMatchObject(EXPECTED_CUSTOM_RESULT_EXPORT_FAILED)
+    expect(
+      playwrightIpcMockHandler('cancel_result_export', { jobId: CUSTOM_RESULT_EXPORT_JOB_ID })
+    ).toBeNull()
   })
 
   it('returns completed copy progress by default', () => {
-    expect(playwrightIpcMockHandler('get_copy_progress', { jobId: 'copy-job-1' })).toMatchObject({
-      jobId: 'copy-job-1',
-      status: 'completed',
-      objectsDone: 4,
-      objectsTotal: 4,
-    })
+    expect(
+      playwrightIpcMockHandler('get_copy_progress', { jobId: COPY_TO_HOST_START_JOB_ID })
+    ).toMatchObject(EXPECTED_DEFAULT_COPY_PROGRESS)
   })
 
   it('returns a realistic table designer schema mock', () => {
     const result = playwrightIpcMockHandler('load_table_for_designer', {
       payload: {
-        connectionId: 'conn-1',
-        database: 'mock_db',
+        connectionId: TEST_CONNECTION_ID,
+        database: MOCK_DESIGNER_DATABASE,
         tableName: 'users',
       },
     }) as Record<string, unknown>
 
     expect(result.tableName).toBe('users')
-    expect(result.properties).toMatchObject({
-      engine: 'InnoDB',
-      charset: 'utf8mb4',
-      collation: 'utf8mb4_unicode_ci',
-      autoIncrement: 1,
-      rowFormat: 'DYNAMIC',
-      comment: 'User accounts table',
-    })
+    expect(result.properties).toMatchObject(EXPECTED_DESIGNER_PROPERTIES)
 
     const columns = result.columns as Array<Record<string, unknown>>
-    expect(columns).toHaveLength(5)
-    expect(columns[0]).toMatchObject({
-      name: 'id',
-      type: 'BIGINT',
-      typeModifier: 'UNSIGNED',
-      isPrimaryKey: true,
-      isAutoIncrement: true,
-    })
-    expect(columns[3]).toMatchObject({
-      name: 'status',
-      type: 'VARCHAR',
-      defaultValue: { tag: 'LITERAL', value: 'active' },
-    })
-    expect(columns[4]).toMatchObject({
-      name: 'created_at',
-      type: 'DATETIME',
-      defaultValue: { tag: 'EXPRESSION', value: 'CURRENT_TIMESTAMP' },
-    })
+    expect(columns.map((column) => column.name)).toEqual(EXPECTED_DESIGNER_COLUMN_NAMES)
+    expect(columns[0]).toMatchObject(EXPECTED_DESIGNER_ID_COLUMN)
+    expect(columns[3]).toMatchObject(EXPECTED_DESIGNER_STATUS_COLUMN)
+    expect(columns[4]).toMatchObject(EXPECTED_DESIGNER_CREATED_AT_COLUMN)
 
     const foreignKeys = result.foreignKeys as Array<Record<string, unknown>>
-    expect(foreignKeys[0].isComposite).toBe(false)
-    expect(foreignKeys[1].isComposite).toBe(true)
+    expect(foreignKeys.map((foreignKey) => foreignKey.isComposite)).toEqual(
+      EXPECTED_DESIGNER_FK_COMPOSITE_FLAGS
+    )
   })
 
   it('returns create-table DDL in create mode', () => {
@@ -334,8 +339,8 @@ describe('playwrightIpcMockHandler', () => {
   it('returns undefined for apply_table_ddl', () => {
     const result = playwrightIpcMockHandler('apply_table_ddl', {
       payload: {
-        connectionId: 'conn-1',
-        database: 'mock_db',
+        connectionId: TEST_CONNECTION_ID,
+        database: MOCK_DESIGNER_DATABASE,
         ddl: 'ALTER TABLE `users` MODIFY COLUMN `email` VARCHAR(320) NOT NULL;',
       },
     })
@@ -360,7 +365,7 @@ describe('playwrightIpcMockHandler', () => {
       rid: number
     }
     expect(result.version).toBe('9.9.9')
-    expect(result.rid).toBe(101)
+    expect(result.rid).toBe(MOCK_UPDATE_RID)
 
     const events: unknown[] = []
     const onEvent = {
@@ -370,148 +375,77 @@ describe('playwrightIpcMockHandler', () => {
     }
     const installResult = playwrightIpcMockHandler('plugin:updater|download_and_install', {
       onEvent: onEvent,
-      rid: 101,
+      rid: MOCK_UPDATE_RID,
     })
 
     expect(installResult).toBeNull()
-    expect(events).toEqual([
-      { event: 'Started', data: { contentLength: 100 } },
-      { event: 'Progress', data: { chunkLength: 50 } },
-      { event: 'Progress', data: { chunkLength: 50 } },
-      { event: 'Finished' },
-    ])
+    expect(events).toEqual(EXPECTED_UPDATER_DOWNLOAD_EVENTS)
 
     const downloadResult = playwrightIpcMockHandler('plugin:updater|download', {
       onEvent: onEvent,
-      rid: 101,
+      rid: MOCK_UPDATE_RID,
     })
-    expect(downloadResult).toBe(201)
+    expect(downloadResult).toBe(MOCK_UPDATE_BYTES_RID)
     expect(
-      playwrightIpcMockHandler('plugin:updater|install', { updateRid: 101, bytesRid: 201 })
+      playwrightIpcMockHandler('plugin:updater|install', {
+        updateRid: MOCK_UPDATE_RID,
+        bytesRid: MOCK_UPDATE_BYTES_RID,
+      })
     ).toBeNull()
   })
-
-  // --- Multi-query / CALL / re-execute mock handler tests ---
 
   it('returns a MultiQueryResult with 3 results for execute_multi_query', () => {
     const result = playwrightIpcMockHandler('execute_multi_query', {
       payload: {
-        connectionId: 'conn-1',
-        tabId: 'tab-1',
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
         statements: [
           'SELECT id, name FROM users',
           'SELECT product_id, price FROM products',
           "UPDATE users SET status = 'active' WHERE id = 1",
         ],
-        rowLimit: 1000,
+        rowLimit: DEFAULT_PAGE_SIZE,
       },
     }) as MultiQueryResult
 
-    expect(result.results).toHaveLength(3)
-
-    // Result 1: SELECT-like
-    const usersSelectResult = result.results[0]
-    expect(usersSelectResult.queryId).toBe('mock-multi-q1')
-    expect(usersSelectResult.sourceSql).toBe('SELECT id, name FROM users')
-    expect(usersSelectResult.columns).toHaveLength(2)
-    expect(usersSelectResult.columns[0]).toEqual({ name: 'id', dataType: 'BIGINT' })
-    expect(usersSelectResult.columns[1]).toEqual({ name: 'name', dataType: 'VARCHAR' })
-    expect(usersSelectResult.totalRows).toBe(2)
-    expect(usersSelectResult.firstWindow.rows).toEqual([
-      [1, 'Alice'],
-      [2, 'Bob'],
-    ])
-    expect(usersSelectResult.error).toBeNull()
-    expect(usersSelectResult.reExecutable).toBe(true)
-    expect(usersSelectResult.affectedRows).toBe(0)
-
-    // Result 2: SELECT-like with different data
-    const productsSelectResult = result.results[1]
-    expect(productsSelectResult.queryId).toBe('mock-multi-q2')
-    expect(productsSelectResult.sourceSql).toBe('SELECT product_id, price FROM products')
-    expect(productsSelectResult.columns).toHaveLength(2)
-    expect(productsSelectResult.totalRows).toBe(2)
-    expect(productsSelectResult.firstWindow.rows).toEqual([
-      [101, '29.99'],
-      [102, '49.99'],
-    ])
-    expect(productsSelectResult.reExecutable).toBe(true)
-
-    // Result 3: DML
-    const updateResult = result.results[2]
-    expect(updateResult.queryId).toBe('mock-multi-q3')
-    expect(updateResult.columns).toHaveLength(0)
-    expect(updateResult.totalRows).toBe(0)
-    expect(updateResult.affectedRows).toBe(1)
-    expect(updateResult.firstWindow.rows).toEqual([])
-    expect(updateResult.reExecutable).toBe(true)
+    expect(result.results).toEqual(EXPECTED_MULTI_QUERY_RESULTS)
   })
 
   it('returns a MultiQueryResult with 2 results for execute_call_query', () => {
     const result = playwrightIpcMockHandler('execute_call_query', {
       payload: {
-        connectionId: 'conn-1',
-        tabId: 'tab-1',
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
         sql: 'CALL sp_get_orders()',
-        rowLimit: 1000,
+        rowLimit: DEFAULT_PAGE_SIZE,
       },
     }) as MultiQueryResult
 
-    expect(result.results).toHaveLength(2)
-
-    // Result 1: SELECT-like, not re-executable
-    const ordersResult = result.results[0]
-    expect(ordersResult.queryId).toBe('mock-call-q1')
-    expect(ordersResult.sourceSql).toBe('CALL sp_get_orders()')
-    expect(ordersResult.columns).toHaveLength(2)
-    expect(ordersResult.totalRows).toBe(2)
-    expect(ordersResult.firstWindow.rows).toEqual([
-      [1, '150.00'],
-      [2, '230.50'],
-    ])
-    expect(ordersResult.reExecutable).toBe(false)
-
-    // Result 2: SELECT-like with 1 row, not re-executable
-    const summaryResult = result.results[1]
-    expect(summaryResult.queryId).toBe('mock-call-q2')
-    expect(summaryResult.sourceSql).toBe('CALL sp_get_orders()')
-    expect(summaryResult.columns).toHaveLength(2)
-    expect(summaryResult.totalRows).toBe(1)
-    expect(summaryResult.firstWindow.rows).toEqual([['total_orders', 42]])
-    expect(summaryResult.reExecutable).toBe(false)
+    expect(result.results).toEqual(EXPECTED_CALL_QUERY_RESULTS)
   })
 
   it('returns a single MultiQueryResultItem for reexecute_single_result', () => {
     const result = playwrightIpcMockHandler('reexecute_single_result', {
       payload: {
-        connectionId: 'conn-1',
-        tabId: 'tab-1',
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
         resultIndex: 0,
         sql: 'SELECT id, name FROM users',
-        rowLimit: 1000,
+        rowLimit: DEFAULT_PAGE_SIZE,
       },
     }) as MultiQueryResultItem
 
-    expect(result.queryId).toBe('mock-reexec-q1')
-    expect(result.sourceSql).toBe('SELECT id, name FROM users')
-    expect(result.columns).toHaveLength(2)
-    expect(result.totalRows).toBe(2)
-    expect(result.firstWindow.rows).toEqual([
-      [1, 'Alice'],
-      [2, 'Bob'],
-    ])
-    expect(result.reExecutable).toBe(true)
-    expect(result.error).toBeNull()
+    expect(result).toEqual(EXPECTED_REEXECUTE_USERS_RESULT)
   })
 
   it('reexecute_single_result uses the provided sql in sourceSql', () => {
     const result = playwrightIpcMockHandler('reexecute_single_result', {
       payload: {
-        connectionId: 'conn-1',
-        tabId: 'tab-1',
+        connectionId: TEST_CONNECTION_ID,
+        tabId: TEST_TAB_ID,
         resultIndex: 1,
         sql: 'SELECT product_id FROM products',
-        rowLimit: 500,
+        rowLimit: CUSTOM_ROW_LIMIT,
       },
     }) as MultiQueryResultItem
 
@@ -521,24 +455,24 @@ describe('playwrightIpcMockHandler', () => {
   it('execute_query returns a windowed response (first window, never the full result)', () => {
     const result = playwrightIpcMockHandler('execute_query', {
       payload: {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         tabId: 'tab-w',
         sql: 'SELECT * FROM large_result',
-        rowLimit: 1000,
+        rowLimit: DEFAULT_PAGE_SIZE,
       },
     }) as Record<string, unknown> & { firstWindow: { rows: unknown[][]; baseIndices: number[] } }
 
     expect('rows' in result).toBe(false)
-    expect(result.totalRows).toBe(12340)
-    expect(result.viewRowCount).toBe(12340)
+    expect(result.totalRows).toBe(LARGE_RESULT_TOTAL_ROWS)
+    expect(result.viewRowCount).toBe(LARGE_RESULT_TOTAL_ROWS)
     expect(result.viewVersion).toBe(1)
     expect(result.truncated).toBe(false)
-    expect(result.firstWindow.rows).toHaveLength(1000)
-    expect(result.firstWindow.baseIndices.slice(0, 3)).toEqual([0, 1, 2])
+    expect(result.firstWindow.rows).toEqual(EXPECTED_LARGE_RESULT_FIRST_WINDOW_ROWS)
+    expect(result.firstWindow.baseIndices).toEqual(EXPECTED_FIRST_WINDOW_BASE_INDICES)
   })
 
   it('serves windows, applies view specs with compare-and-swap and refuses stale windows', () => {
-    const slot = { connectionId: 'conn-1', tabId: 'tab-v', resultIndex: 0 }
+    const slot = { connectionId: TEST_CONNECTION_ID, tabId: 'tab-v', resultIndex: 0 }
     const executed = playwrightIpcMockHandler('execute_query', {
       payload: {
         ...slot,
@@ -552,12 +486,12 @@ describe('playwrightIpcMockHandler', () => {
         ...slot,
         queryId: queryId,
         viewVersion: 1,
-        offset: 3,
-        limit: 5000,
+        offset: TAIL_WINDOW_OFFSET,
+        limit: LARGE_WINDOW_REQUEST_LIMIT,
       },
     }) as { offset: number; rows: unknown[][]; baseIndices: number[] }
-    expect(fetchedWindow.offset).toBe(3)
-    expect(fetchedWindow.baseIndices).toEqual([3, 4])
+    expect(fetchedWindow.offset).toBe(TAIL_WINDOW_OFFSET)
+    expect(fetchedWindow.baseIndices).toEqual(EXPECTED_TAIL_WINDOW_BASE_INDICES)
 
     const sorted = playwrightIpcMockHandler('set_result_view', {
       payload: {
@@ -567,14 +501,8 @@ describe('playwrightIpcMockHandler', () => {
         viewSpec: { sort: { column: 'name', direction: 'asc' }, filters: [] },
       },
     }) as { viewVersion: number; firstWindow: { rows: unknown[][] } }
-    expect(sorted.viewVersion).toBe(2)
-    expect(sorted.firstWindow.rows.map((row) => row[1])).toEqual([
-      'Alex Chen',
-      'Elena Vance',
-      'Julian Thorne',
-      'Marcus Reed',
-      'Sarah Kim',
-    ])
+    expect(sorted.viewVersion).toBe(SECOND_VIEW_VERSION)
+    expect(sorted.firstWindow.rows.map((row) => row[1])).toEqual(EXPECTED_SORTED_USER_NAMES)
 
     expect(() =>
       playwrightIpcMockHandler('set_result_view', {
@@ -593,7 +521,7 @@ describe('playwrightIpcMockHandler', () => {
           queryId: queryId,
           viewVersion: 1,
           offset: 0,
-          limit: 10,
+          limit: SMALL_WINDOW_REQUEST_LIMIT,
         },
       })
     ).toThrow(/^view_stale:/)
@@ -602,7 +530,7 @@ describe('playwrightIpcMockHandler', () => {
         payload: {
           ...slot,
           queryId: queryId,
-          baseViewVersion: 2,
+          baseViewVersion: SECOND_VIEW_VERSION,
           viewSpec: { sort: { column: 'missing', direction: 'asc' }, filters: [] },
         },
       })
@@ -612,7 +540,7 @@ describe('playwrightIpcMockHandler', () => {
       payload: {
         ...slot,
         queryId: queryId,
-        baseViewVersion: 2,
+        baseViewVersion: SECOND_VIEW_VERSION,
         viewSpec: {
           sort: null,
           filters: [
@@ -622,11 +550,11 @@ describe('playwrightIpcMockHandler', () => {
         },
       },
     }) as { viewRowCount: number; totalRows: number }
-    expect(filtered).toMatchObject({ viewRowCount: 3, totalRows: 5 })
+    expect(filtered).toMatchObject(EXPECTED_FILTERED_USER_COUNTS)
   })
 
   it('tombstones removed rows and serves rows by base index', () => {
-    const slot = { connectionId: 'conn-1', tabId: 'tab-d', resultIndex: 0 }
+    const slot = { connectionId: TEST_CONNECTION_ID, tabId: 'tab-d', resultIndex: 0 }
     const { queryId } = playwrightIpcMockHandler('execute_query', {
       payload: {
         ...slot,
@@ -639,19 +567,19 @@ describe('playwrightIpcMockHandler', () => {
         ...slot,
         queryId: queryId,
         baseViewVersion: 1,
-        baseIndices: [1, 3],
+        baseIndices: REMOVED_ROW_BASE_INDICES,
       },
     })
-    expect(removed).toEqual({ viewVersion: 2, viewRowCount: 3, totalRows: 3 })
+    expect(removed).toEqual(EXPECTED_REMOVED_ROWS_RESPONSE)
 
     expect(() =>
       playwrightIpcMockHandler('fetch_result_window', {
         payload: {
           ...slot,
           queryId: 'other-query',
-          viewVersion: 2,
+          viewVersion: SECOND_VIEW_VERSION,
           offset: 0,
-          limit: 10,
+          limit: SMALL_WINDOW_REQUEST_LIMIT,
         },
       })
     ).toThrow(/Results were refreshed/)
@@ -672,31 +600,17 @@ describe('playwrightIpcMockHandler', () => {
   it('serves a truncated CALL fixture with the call blocked reason', () => {
     const result = playwrightIpcMockHandler('execute_call_query', {
       payload: {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         tabId: 'tab-c',
         sql: 'CALL sp_truncated_call()',
       },
     }) as { results: Array<Record<string, unknown>> }
-    expect(result.results[0]).toMatchObject({
-      truncated: true,
-      rowCeiling: 100000,
-      fullExportBlockedReason: 'call',
-      reExecutable: false,
-    })
+    expect(result.results[0]).toMatchObject(EXPECTED_TRUNCATED_CALL_RESULT)
   })
-
-  // --- AI mock handler tests ---
 
   it('returns null for ai_chat (async streaming happens via events)', () => {
     const result = playwrightIpcMockHandler('ai_chat', {
-      request: {
-        messages: [{ role: 'user', content: 'Show me all users' }],
-        endpoint: 'http://localhost:11434/v1/chat/completions',
-        model: 'llama3',
-        temperature: 0.3,
-        maxTokens: 2048,
-        streamId: 'mock-stream-1',
-      },
+      request: AI_CHAT_REQUEST_FIXTURE,
     })
     expect(result).toBeNull()
   })
@@ -710,43 +624,16 @@ describe('playwrightIpcMockHandler', () => {
 
   it('returns null for invalidate_metadata_cache', () => {
     const result = playwrightIpcMockHandler('invalidate_metadata_cache', {
-      connectionId: 'session-playwright-1',
+      connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
     })
     expect(result).toBeNull()
   })
 
   it('serves fetch_schema_metadata_full from the fixture registry with views and triggers', async () => {
-    overrideFixture('schemaMetadataFull', 'default', {
-      databases: ['fixture_db'],
-      tables: {
-        fixture_db: [
-          {
-            name: 'fixture_table',
-            engine: 'InnoDB',
-            charset: 'utf8mb4',
-            rowCount: 10,
-            dataSize: 2048,
-          },
-        ],
-      },
-      views: {
-        fixture_db: [{ name: 'fixture_view' }],
-      },
-      columns: {
-        'fixture_db.fixture_table': [{ name: 'id', dataType: 'BIGINT' }],
-      },
-      routines: {
-        fixture_db: [{ name: 'fixture_proc', routineType: 'PROCEDURE' }],
-      },
-      triggers: {
-        fixture_db: [{ name: 'fixture_trigger' }],
-      },
-      foreignKeys: {},
-      indexes: {},
-    } satisfies SchemaMetadataFull)
+    overrideFixture('schemaMetadataFull', 'default', SCHEMA_METADATA_FULL_OVERRIDE)
 
     const result = (await playwrightIpcMockHandler('fetch_schema_metadata_full', {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
     })) as SchemaMetadataFull
 
     expect(result.tables.fixture_db[0]?.name).toBe('fixture_table')
@@ -755,20 +642,18 @@ describe('playwrightIpcMockHandler', () => {
   })
 
   it('captures event listener callback IDs via plugin:event|listen', () => {
-    // Simulate what Tauri listen() does internally
-    const result = playwrightIpcMockHandler('plugin:event|listen', {
+    const result = playwrightIpcMockHandler(PLUGIN_EVENT_LISTEN_COMMAND, {
       event: 'ai-stream-chunk',
-      handler: 42,
+      handler: MOCK_EVENT_HANDLER_ID,
       target: { kind: 'Any' },
     })
-    // Should return the handler ID as the event ID
-    expect(result).toBe(42)
+    expect(result).toBe(MOCK_EVENT_HANDLER_ID)
   })
 
   it('returns null for plugin:event|unlisten', () => {
-    const result = playwrightIpcMockHandler('plugin:event|unlisten', {
+    const result = playwrightIpcMockHandler(PLUGIN_EVENT_UNLISTEN_COMMAND, {
       event: 'ai-stream-chunk',
-      eventId: 42,
+      eventId: MOCK_EVENT_HANDLER_ID,
     })
     expect(result).toBeNull()
   })
@@ -797,14 +682,14 @@ describe('playwrightIpcMockHandler', () => {
       status: 'completed',
     })
     expect(playwrightIpcMockHandler('get_dump_progress', {})).toMatchObject({
-      jobId: 'mock-dump-job-1',
+      jobId: SQL_DUMP_JOB_ID,
     })
     expect(playwrightIpcMockHandler('get_import_progress', { jobId: 'import-3' })).toMatchObject({
       jobId: 'import-3',
       status: 'running',
     })
     expect(playwrightIpcMockHandler('get_import_progress', {})).toMatchObject({
-      jobId: 'mock-import-job-1',
+      jobId: SQL_IMPORT_JOB_ID,
     })
   })
 
@@ -821,23 +706,26 @@ describe('playwrightIpcMockHandler', () => {
 
   it('serves overridden static fixtures until the overrides are reset', () => {
     overrideStaticFixture('processList', [])
-    overrideStaticFixture('historyPage', { entries: [], total: 7, page: 1, pageSize: 50 })
+    overrideStaticFixture('historyPage', OVERRIDDEN_HISTORY_PAGE)
 
     expect(playwrightIpcMockHandler('get_processlist', { sessionId: 's-1' })).toEqual([])
-    expect(playwrightIpcMockHandler('clear_history', {})).toBe(7)
+    expect(playwrightIpcMockHandler('clear_history', {})).toBe(OVERRIDDEN_HISTORY_TOTAL)
 
     resetFixtureOverrides()
 
-    expect(playwrightIpcMockHandler('get_processlist', { sessionId: 's-1' })).toHaveLength(6)
-    expect(playwrightIpcMockHandler('clear_history', {})).toBe(3)
+    expect(playwrightIpcMockHandler('get_processlist', { sessionId: 's-1' })).toEqual(PROCESS_LIST)
+    expect(playwrightIpcMockHandler('clear_history', {})).toBe(DEFAULT_HISTORY_TOTAL)
   })
 
   it('serves the derived exportable objects for every schema metadata database', () => {
     const exportable = playwrightIpcMockHandler('list_exportable_objects', {
-      connectionId: 'conn-1',
+      connectionId: TEST_CONNECTION_ID,
     }) as Array<{ name: string; tables: Array<{ name: string; objectType: string }> }>
 
-    expect(exportable.map((database) => database.name)).toEqual(['ecommerce_db', 'analytics_db'])
+    expect(exportable.map((database) => database.name)).toEqual([
+      PLAYWRIGHT_MOCK_DATABASE,
+      'analytics_db',
+    ])
     expect(exportable[0].tables.map((table) => table.name)).toEqual([
       'users',
       'orders',
@@ -860,21 +748,21 @@ describe('playwrightIpcMockHandler', () => {
       return events[events.length - 1]
     }
 
-    const STREAM_EVENT_HANDLERS = {
-      'ai-stream-chunk': 901,
-      'ai-stream-done': 902,
-      'ai-stream-error': 903,
-    }
-
     function listenToStreamEvents(): void {
       for (const [eventName, handlerId] of Object.entries(STREAM_EVENT_HANDLERS)) {
-        playwrightIpcMockHandler('plugin:event|listen', { event: eventName, handler: handlerId })
+        playwrightIpcMockHandler(PLUGIN_EVENT_LISTEN_COMMAND, {
+          event: eventName,
+          handler: handlerId,
+        })
       }
     }
 
     function unlistenStreamEvents(): void {
       for (const [eventName, handlerId] of Object.entries(STREAM_EVENT_HANDLERS)) {
-        playwrightIpcMockHandler('plugin:event|unlisten', { event: eventName, eventId: handlerId })
+        playwrightIpcMockHandler(PLUGIN_EVENT_UNLISTEN_COMMAND, {
+          event: eventName,
+          eventId: handlerId,
+        })
       }
     }
 
@@ -939,8 +827,6 @@ describe('playwrightIpcMockHandler', () => {
     })
   })
 
-  // --- Deterministic multi-session allocation ---
-
   describe('open_connection session allocation', () => {
     beforeEach(() => {
       resetPlaywrightSessionAllocator()
@@ -957,7 +843,7 @@ describe('playwrightIpcMockHandler', () => {
         },
       }) as { sessionId: string; serverVersion: string }
 
-      expect(result.sessionId).toBe('session-playwright-1')
+      expect(result.sessionId).toBe(FIRST_PLAYWRIGHT_SESSION_ID)
       expect(result.serverVersion).toBe('8.0.33-mock')
     })
 
@@ -972,9 +858,9 @@ describe('playwrightIpcMockHandler', () => {
         sessionId: string
       }
 
-      expect(first.sessionId).toBe('session-playwright-1')
-      expect(second.sessionId).toBe('session-playwright-2')
-      expect(third.sessionId).toBe('session-playwright-3')
+      expect(first.sessionId).toBe(FIRST_PLAYWRIGHT_SESSION_ID)
+      expect(second.sessionId).toBe(SECOND_PLAYWRIGHT_SESSION_ID)
+      expect(third.sessionId).toBe(THIRD_PLAYWRIGHT_SESSION_ID)
     })
 
     it('preserves the unchanged response shape across allocations', () => {
@@ -994,7 +880,7 @@ describe('playwrightIpcMockHandler', () => {
       const afterReset = playwrightIpcMockHandler('open_connection', { payload: {} }) as {
         sessionId: string
       }
-      expect(afterReset.sessionId).toBe('session-playwright-1')
+      expect(afterReset.sessionId).toBe(FIRST_PLAYWRIGHT_SESSION_ID)
     })
   })
 })

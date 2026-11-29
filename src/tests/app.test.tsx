@@ -12,6 +12,8 @@ import { useThemeStore } from '../stores/theme-store'
 import { useUpdateStore } from '../stores/update-store'
 import * as SchemaMetadataCacheModule from '../components/query-editor/schema-metadata-cache'
 
+const GET_WINDOW_BACKDROP_COMMAND = 'get_window_backdrop'
+
 function noopAsync(): () => Promise<void> {
   return vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
 }
@@ -72,14 +74,14 @@ describe('App', () => {
 
     const { unmount } = render(<App />)
 
-    expect(startPeriodicCheck).toHaveBeenCalledTimes(1)
+    expect(startPeriodicCheck).toHaveBeenCalledExactlyOnceWith()
 
     unmount()
-    expect(stopPeriodicCheck).toHaveBeenCalledTimes(1)
+    expect(stopPeriodicCheck).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('marks <html> with mica when the window got the Windows 11 backdrop', async () => {
-    ipc.override('get_window_backdrop', () => 'mica')
+    ipc.override(GET_WINDOW_BACKDROP_COMMAND, () => 'mica')
     render(<App />)
     await vi.waitFor(() => {
       expect(document.documentElement).toHaveAttribute('data-backdrop', 'mica')
@@ -91,7 +93,7 @@ describe('App', () => {
     await vi.waitFor(() => {
       expect(document.documentElement).toHaveAttribute('data-backdrop', 'solid')
     })
-    expect(ipc.calls('get_window_backdrop')).toHaveLength(1)
+    expect(ipc.calls(GET_WINDOW_BACKDROP_COMMAND)).toEqual([{}])
   })
 
   it('registers and cleans up the schema invalidation listener', async () => {
@@ -103,11 +105,11 @@ describe('App', () => {
     const { unmount } = render(<App />)
 
     await vi.waitFor(() => {
-      expect(listenerSpy).toHaveBeenCalledTimes(1)
+      expect(listenerSpy).toHaveBeenCalledExactlyOnceWith()
     })
 
     unmount()
 
-    expect(schemaUnlisten).toHaveBeenCalledTimes(1)
+    expect(schemaUnlisten).toHaveBeenCalledExactlyOnceWith()
   })
 })

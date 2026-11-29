@@ -65,11 +65,13 @@ describe('invalid date text', () => {
   })
 })
 
+const SAMPLE_EPOCH_SECONDS = 12_345
+
 describe('formatFromEpochSeconds', () => {
   it('returns string of number when Date constructor throws', async () => {
     vi.spyOn(globalThis, 'Date').mockImplementation(throwOnDateConstruction)
     try {
-      expect(formatFromEpochSeconds(12345)).toBe('12345')
+      expect(formatFromEpochSeconds(SAMPLE_EPOCH_SECONDS)).toBe('12345')
     } finally {
       vi.mocked(globalThis.Date).mockRestore()
     }

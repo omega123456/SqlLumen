@@ -247,7 +247,9 @@ fn sort_mixed_types_and_empty_results() {
         json!({ "sort": { "column": "v", "direction": "asc" } }),
     )
     .expect("mixed sort");
-    assert_eq!(order.len(), 3);
+    let mut sorted_order = order.clone();
+    sorted_order.sort_unstable();
+    assert_eq!(sorted_order, vec![0, 1, 2]);
 
     let empty = common::test_app_state();
     insert(&empty, vec![column_meta("v", "INT")], vec![]);
@@ -437,7 +439,10 @@ fn filter_conditions_on_unknown_columns_are_dropped_and_unknown_operators_fail()
     )
     .expect("unknown column dropped");
     assert_eq!(ids, vec![0, 1]);
-    assert_eq!(slot(&state).view_spec.filters.len(), 1);
+    assert_eq!(
+        serde_json::to_value(&slot(&state).view_spec.filters).expect("filters json"),
+        json!([{ "column": "id", "operator": "<", "value": "3" }])
+    );
 
     let err = set_view(
         &state,
@@ -628,8 +633,16 @@ fn window_slicing_clamps_limit_and_offset_and_reports_the_view() {
     )
     .expect("window");
     assert_eq!(window.offset, 100);
-    assert_eq!(window.rows.len(), MAX_WINDOW_ROWS);
-    assert_eq!(window.base_indices.first(), Some(&100));
+    assert_eq!(
+        window.base_indices,
+        (100..100 + MAX_WINDOW_ROWS as u32).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        window.rows,
+        (100..100 + MAX_WINDOW_ROWS)
+            .map(|index| SharedRow::from(vec![json!(index)]))
+            .collect::<Vec<_>>()
+    );
     assert_eq!(window.view_row_count, 2_500);
     assert_eq!(window.view_version, 1);
 
@@ -643,7 +656,13 @@ fn window_slicing_clamps_limit_and_offset_and_reports_the_view() {
         },
     )
     .expect("tail");
-    assert_eq!(tail.rows.len(), 100);
+    assert_eq!(tail.base_indices, (2_400..2_500u32).collect::<Vec<_>>());
+    assert_eq!(
+        tail.rows,
+        (2_400..2_500)
+            .map(|index| SharedRow::from(vec![json!(index)]))
+            .collect::<Vec<_>>()
+    );
 
     let past = fetch_result_window_impl(
         &state,
@@ -658,8 +677,11 @@ fn window_slicing_clamps_limit_and_offset_and_reports_the_view() {
     assert_eq!(past.offset, 2_500);
     assert!(past.rows.is_empty());
 
-    assert_eq!(first_window(&slot(&state)).rows.len(), FIRST_WINDOW_ROWS);
-    assert_eq!(slice_window(&slot(&state), 0, 0).rows.len(), 0);
+    assert_eq!(
+        first_window(&slot(&state)).base_indices,
+        (0..FIRST_WINDOW_ROWS as u32).collect::<Vec<_>>()
+    );
+    assert!(slice_window(&slot(&state), 0, 0).rows.is_empty());
 }
 
 #[test]
@@ -787,8 +809,7 @@ fn tombstones_remove_rows_from_counts_windows_and_later_views() {
     .expect("sorted");
     assert_eq!(sorted, vec![2, 0]);
 
-    // Base indices never shift.
-    assert_eq!(slot(&state).rows.len(), 4);
+    assert_eq!(*slot(&state).rows, *people_result().rows);
     assert_eq!(
         *slot(&state).tombstones,
         [1u32, 3].into_iter().collect::<BTreeSet<_>>()
@@ -860,7 +881,7 @@ fn append_result_row_is_refused_at_the_slot_row_ceiling_not_the_current_global_o
     let full_state = state_with_slot(full_result);
     let full = append_row(&full_state, 1, json!([5, "eve", 7])).expect_err("ceiling reached");
     assert!(full.starts_with(ROW_CEILING_REACHED_PREFIX), "{full}");
-    assert_eq!(slot(&full_state).rows.len(), 4);
+    assert_eq!(*slot(&full_state).rows, *people_result().rows);
 
     let roomy_state = people_state();
     roomy_state.result_cache.set_row_ceiling(4);
@@ -1147,7 +1168,10 @@ async fn initial_view_spec_presorts_prefilters_and_drops_unknown_columns() {
     .await
     .expect("initial view");
     assert_eq!(first_window(&result).base_indices, vec![1, 0]);
-    assert_eq!(result.view_spec.filters.len(), 1, "unknown parts dropped");
+    assert_eq!(
+        serde_json::to_value(&result.view_spec.filters).expect("filters json"),
+        json!([{ "column": "id", "operator": "<", "value": "3" }])
+    );
     assert_eq!(result.view_version, 1);
 
     let dropped = apply_initial_view(
@@ -1207,8 +1231,14 @@ fn result_items_carry_window_metadata_and_never_the_full_result() {
     let item = MultiQueryResultItem::from_stored(&result, Some("warn".to_string()), true);
     let json = serde_json::to_value(&item).expect("serialize item");
     assert!(json.get("rows").is_none());
-    assert_eq!(json["firstWindow"]["rows"].as_array().unwrap().len(), 1_000);
-    assert_eq!(json["firstWindow"]["baseIndices"][999], json!(999));
+    assert_eq!(
+        json["firstWindow"]["rows"],
+        Value::Array((0..FIRST_WINDOW_ROWS).map(|index| json!([index])).collect())
+    );
+    assert_eq!(
+        json["firstWindow"]["baseIndices"],
+        Value::Array((0..FIRST_WINDOW_ROWS).map(|index| json!(index)).collect())
+    );
     assert_eq!(json["firstWindow"]["offset"], json!(0));
     assert_eq!(json["viewRowCount"], json!(1_500));
     assert_eq!(json["viewVersion"], json!(1));
@@ -1248,7 +1278,11 @@ fn first_window_payload_for_100k_by_10_is_under_200_kb() {
         json!(1),
         json!("GB"),
     ]);
-    let rows: Vec<SharedRow> = (0..100_000).map(|_| Arc::clone(&row)).collect();
+    const HUNDRED_THOUSAND_ROWS: usize = 100_000;
+    const MAX_FIRST_WINDOW_PAYLOAD_BYTES: usize = 200_000;
+    let rows: Vec<SharedRow> = (0..HUNDRED_THOUSAND_ROWS)
+        .map(|_| Arc::clone(&row))
+        .collect();
     let columns = (0..10)
         .map(|index| column_meta(&format!("c{index}"), "VARCHAR"))
         .collect();
@@ -1264,12 +1298,21 @@ fn first_window_payload_for_100k_by_10_is_under_200_kb() {
 
     let item = ExecuteQueryResult::from(MultiQueryResultItem::from_stored(&result, None, true));
     let bytes = serde_json::to_vec(&item).expect("serialize");
-    assert_eq!(item.first_window.rows.len(), 1_000);
-    assert_eq!(item.view_row_count, 100_000);
+    assert_eq!(
+        item.first_window.base_indices,
+        (0..FIRST_WINDOW_ROWS as u32).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        item.first_window.rows,
+        (0..FIRST_WINDOW_ROWS)
+            .map(|_| SharedRow::clone(&row))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(item.view_row_count, HUNDRED_THOUSAND_ROWS);
+    let payload_bytes = bytes.len();
     assert!(
-        bytes.len() < 200_000,
-        "first-window payload is {} bytes",
-        bytes.len()
+        payload_bytes < MAX_FIRST_WINDOW_PAYLOAD_BYTES,
+        "first-window payload is {payload_bytes} bytes"
     );
 }
 
@@ -1527,6 +1570,9 @@ mod coverage_stubs {
         assert_eq!(item.first_window.base_indices, vec![4, 3, 2]);
         assert_eq!(item.view_row_count, 3);
         assert_eq!(item.total_rows, 5);
-        assert_eq!(slot(&state).view_spec.filters.len(), 1);
+        assert_eq!(
+            serde_json::to_value(&slot(&state).view_spec.filters).expect("filters json"),
+            json!([{ "column": "id", "operator": ">", "value": "1" }])
+        );
     }
 }

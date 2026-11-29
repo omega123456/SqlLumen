@@ -91,9 +91,9 @@ fn test_full_connection_crud_workflow() {
     assert_eq!(updated.default_database, None);
     assert_eq!(updated.ssl_mode, SslMode::Disabled);
 
-    // Verify list returns 1
     let list = connections::list_connections(&conn).expect("should list");
-    assert_eq!(list.len(), 1);
+    let ids: Vec<&str> = list.iter().map(|record| record.id.as_str()).collect();
+    assert_eq!(ids, vec![id.as_str()]);
 
     // Delete it
     connections::delete_connection(&conn, &id).expect("should delete");
@@ -212,15 +212,11 @@ fn test_list_connections_sort_order() {
     connections::insert_connection(&conn, &in_group_a_a).expect("should insert");
 
     let list = connections::list_connections(&conn).expect("should list");
-    assert_eq!(list.len(), 4);
-
-    // Group A (sort_order=0) connections first, sorted by name
-    assert_eq!(list[0].name, "Alpha in A");
-    assert_eq!(list[1].name, "Zebra in A");
-    // Group B (sort_order=1) connections next
-    assert_eq!(list[2].name, "In Group B");
-    // Ungrouped last
-    assert_eq!(list[3].name, "Ungrouped");
+    let names: Vec<&str> = list.iter().map(|record| record.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["Alpha in A", "Zebra in A", "In Group B", "Ungrouped"]
+    );
 }
 
 #[test]
@@ -291,9 +287,9 @@ fn test_full_group_crud_workflow() {
         .expect("should find updated group");
     assert_eq!(updated.name, "Prod Servers");
 
-    // List returns 1
     let list = connection_groups::list_groups(&conn).expect("should list");
-    assert_eq!(list.len(), 1);
+    let names: Vec<&str> = list.iter().map(|group| group.name.as_str()).collect();
+    assert_eq!(names, vec!["Prod Servers"]);
 
     // Delete it
     connection_groups::delete_group(&conn, &id).expect("should delete");
@@ -381,10 +377,8 @@ fn test_list_groups_sorted_by_sort_order() {
     .expect("should update");
 
     let list = connection_groups::list_groups(&conn).expect("should list");
-    assert_eq!(list.len(), 3);
-    assert_eq!(list[0].name, "First");
-    assert_eq!(list[1].name, "Second");
-    assert_eq!(list[2].name, "Third");
+    let names: Vec<&str> = list.iter().map(|group| group.name.as_str()).collect();
+    assert_eq!(names, vec!["First", "Second", "Third"]);
 }
 
 #[test]

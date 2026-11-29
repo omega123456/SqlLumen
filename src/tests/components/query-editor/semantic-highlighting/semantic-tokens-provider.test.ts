@@ -26,6 +26,7 @@ import { EditorMySQLParser } from '../../../../workers/editor-mysql-parser'
 import { classifySqlIdentifiers } from '../../../../workers/sql-identifier-classifier'
 import { makeFakeMonacoModel } from '../../../helpers/monaco-fakes'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+import { TWO_STATEMENT_ENCODED_TOKENS } from './semantic-tokens-provider.expected'
 
 const CONNECTION_ID = TEST_CONNECTION_ID
 
@@ -129,12 +130,7 @@ describe('MySqlSemanticTokensProvider', () => {
 
     const tokens = await provider.provideDocumentSemanticTokens(fakeModel.model)
 
-    expect(Array.from(tokens?.data ?? [])).toEqual([
-      ...[0, 7, 1, 2, 0],
-      ...[0, 2, 5, 3, 0],
-      ...[0, 11, 5, 1, 0],
-      ...[0, 6, 1, 2, 0],
-    ])
+    expect(Array.from(tokens?.data ?? [])).toEqual(TWO_STATEMENT_ENCODED_TOKENS)
     expect(provider.getLegend().tokenTypes).toContain('tableAlias')
   })
 
@@ -175,11 +171,11 @@ describe('MySqlSemanticTokensProvider', () => {
     const fakeModel = createModel('SELECT * FROM ordrs')
     connectModel(fakeModel)
     await provider.provideDocumentSemanticTokens(fakeModel.model)
-    const markerCallCount = vi.mocked(editor.setModelMarkers).mock.calls.length
+    const markerCallsBefore = [...vi.mocked(editor.setModelMarkers).mock.calls]
 
     setSessionDatabase('shop')
 
-    expect(vi.mocked(editor.setModelMarkers).mock.calls).toHaveLength(markerCallCount)
+    expect(vi.mocked(editor.setModelMarkers).mock.calls).toEqual(markerCallsBefore)
   })
 
   it('skips documents above the length cap and clears their markers', async () => {

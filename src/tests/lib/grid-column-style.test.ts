@@ -45,6 +45,9 @@ describe('isJsonSqlType', () => {
 // getAutoSizedColumnWidth — FK icon offset (headerIconWidthPx)
 // ---------------------------------------------------------------------------
 
+const SAMPLE_USER_ID = 42
+const FK_HEADER_ICON_WIDTH_PX = 14
+
 describe('getAutoSizedColumnWidth', () => {
   function makeColumnMeta(
     name: string,
@@ -68,7 +71,7 @@ describe('getAutoSizedColumnWidth', () => {
 
   it('returns a wider width when headerIconWidthPx is provided', () => {
     const col = makeColumnMeta('USER_ID', 'BIGINT')
-    const rows: unknown[][] = [[42]]
+    const rows: unknown[][] = [[SAMPLE_USER_ID]]
     const withoutIcon = getAutoSizedColumnWidth({
       column: col,
       columnIndex: 0,
@@ -81,14 +84,12 @@ describe('getAutoSizedColumnWidth', () => {
       columnIndex: 0,
       rows: rows,
       displayName: 'USER_ID',
-      headerIconWidthPx: 14,
+      headerIconWidthPx: FK_HEADER_ICON_WIDTH_PX,
     })
     expect(withIcon).toBeGreaterThan(withoutIcon)
   })
 
   it('FK icon offset of 14px produces the expected difference when header dominates', () => {
-    // Use a name long enough that headerWidth exceeds autoMinWidth,
-    // so the icon offset directly increases the result.
     const col = makeColumnMeta('USER_ID', 'BIGINT')
     const rows: unknown[][] = [[1]]
     const base = getAutoSizedColumnWidth({
@@ -103,9 +104,8 @@ describe('getAutoSizedColumnWidth', () => {
       columnIndex: 0,
       rows: rows,
       displayName: 'USER_ID',
-      headerIconWidthPx: 14,
+      headerIconWidthPx: FK_HEADER_ICON_WIDTH_PX,
     })
-    // The difference should be exactly 14px (ceil applied to the sum)
-    expect(withFk - base).toBe(14)
+    expect(withFk - base).toBe(FK_HEADER_ICON_WIDTH_PX)
   })
 })

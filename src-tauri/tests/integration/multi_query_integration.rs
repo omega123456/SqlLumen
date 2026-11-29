@@ -5,6 +5,10 @@
 //! - `reexecute_single_result_impl` replaces only the targeted index
 //! - Export with `result_index=Some(1)` exports the second result
 
+use crate::common::multi_result_fixtures::{
+    alice_row, bob_row, first_result_rows, query_ids, second_result_rows, shared_row_list,
+    two_results,
+};
 use crate::common::test_app_state;
 use sqllumen_lib::commands::export::export_results_impl;
 use sqllumen_lib::export::{ExportFormat, ExportOptions};
@@ -22,32 +26,6 @@ fn insert_multi_results(
     result_vec: Vec<StoredResult>,
 ) {
     state.result_cache.insert(key, result_vec);
-}
-
-/// Create two sample StoredResults with distinguishable data.
-fn two_results() -> Vec<StoredResult> {
-    vec![
-        crate::common::stored_result(
-            "q-first",
-            vec![crate::common::column_meta("id", "INT")],
-            vec![
-                vec![serde_json::json!(10)],
-                vec![serde_json::json!(20)],
-                vec![serde_json::json!(30)],
-            ],
-        ),
-        crate::common::stored_result(
-            "q-second",
-            vec![
-                crate::common::column_meta("name", "VARCHAR"),
-                crate::common::column_meta("age", "INT"),
-            ],
-            vec![
-                vec![serde_json::json!("Alice"), serde_json::json!(30)],
-                vec![serde_json::json!("Bob"), serde_json::json!(25)],
-            ],
-        ),
-    ]
 }
 
 // ── fetch_result_window with result_index ───────────────────────────────────
@@ -72,8 +50,7 @@ fn fetch_result_window_at_index_zero() {
         },
     )
     .expect("fetch at index 0 should succeed");
-    assert_eq!(result.rows.len(), 3);
-    assert_eq!(result.rows[0][0], serde_json::json!(10));
+    assert_eq!(result.rows, shared_row_list(first_result_rows()));
 }
 
 #[test]
@@ -96,8 +73,7 @@ fn fetch_result_window_at_result_index_one() {
         },
     )
     .expect("fetch at index 1 should succeed");
-    assert_eq!(result.rows.len(), 2);
-    assert_eq!(result.rows[0][0], serde_json::json!("Alice"));
+    assert_eq!(result.rows, shared_row_list(second_result_rows()));
 }
 
 #[test]
@@ -148,9 +124,10 @@ fn set_result_view_sorts_only_the_targeted_result() {
         },
     )
     .expect("sort at index 1 should succeed");
-    assert_eq!(page.first_window.rows.len(), 2);
-    assert_eq!(page.first_window.rows[0][0], serde_json::json!("Bob"));
-    assert_eq!(page.first_window.rows[1][0], serde_json::json!("Alice"));
+    assert_eq!(
+        page.first_window.rows,
+        shared_row_list(vec![bob_row(), alice_row()])
+    );
     assert_eq!(page.first_window.base_indices, vec![1, 0]);
 
     // Base rows never move, and the first result is untouched.
@@ -207,9 +184,9 @@ fn update_result_cell_with_result_index_one() {
     );
     assert!(result.is_ok());
 
-    // Verify the second result was updated
     let entry = state.result_cache.get("c1", "t1").into_entry().unwrap();
     let result_vec = &entry.value;
+    assert_eq!(query_ids(result_vec), vec!["q-first", "q-second"]);
     assert_eq!(result_vec[1].rows[0][0], serde_json::json!("Charlie"));
 
     // Verify the first result is untouched
@@ -370,10 +347,7 @@ mod coverage_reexecute {
                 .get("conn-re", "tab-re")
                 .into_entry()
                 .unwrap();
-            let result_vec = &entry.value;
-            assert_eq!(result_vec.len(), 2);
-            assert_eq!(result_vec[0].query_id, "q-first");
-            assert_eq!(result_vec[1].query_id, "q-second");
+            assert_eq!(query_ids(&entry.value), vec!["q-first", "q-second"]);
         }
 
         // Re-execute index 1
@@ -402,21 +376,19 @@ mod coverage_reexecute {
             .into_entry()
             .unwrap();
         let result_vec = &entry.value;
-        assert_eq!(result_vec.len(), 2);
         assert_eq!(
-            result_vec[0].query_id, "q-first",
-            "index 0 should be unchanged"
-        );
-        assert_eq!(
-            result_vec[0].rows.len(),
-            3,
-            "index 0 rows should be unchanged"
+            query_ids(result_vec),
+            vec!["q-first", item.query_id.as_str()]
         );
         assert_ne!(
             result_vec[1].query_id, "q-second",
             "index 1 should be replaced"
         );
-        assert_eq!(result_vec[1].query_id, item.query_id);
+        assert_eq!(
+            *result_vec[0].rows,
+            shared_row_list(first_result_rows()),
+            "index 0 rows should be unchanged"
+        );
     }
 
     #[tokio::test]
@@ -517,7 +489,19 @@ mod coverage_multi_query {
     use super::*;
     use crate::common::editor_session_fixtures::EDITOR_TAB;
     use crate::common::mock_session::{MockSession, register_unreachable_session};
-    use sqllumen_lib::mysql::query_executor::execute_multi_query_impl;
+    use crate::common::multi_result_fixtures::{sorted, sorted_distinct};
+    use sqllumen_lib::mysql::query_executor::{MultiQueryResultItem, execute_multi_query_impl};
+
+    fn sql_and_re_executable(results: &[MultiQueryResultItem]) -> Vec<(&str, bool)> {
+        results
+            .iter()
+            .map(|item| (item.source_sql.as_str(), item.re_executable))
+            .collect()
+    }
+
+    fn result_query_ids(results: &[MultiQueryResultItem]) -> Vec<&str> {
+        results.iter().map(|item| item.query_id.as_str()).collect()
+    }
 
     fn register_lazy_pool(
         state: &sqllumen_lib::state::AppState,
@@ -557,23 +541,21 @@ mod coverage_multi_query {
         .await
         .expect("should succeed");
 
-        assert_eq!(result.results.len(), 3);
-        assert_eq!(result.results[0].source_sql, "SELECT 1");
-        assert_eq!(result.results[1].source_sql, "INSERT INTO t VALUES (1)");
-        assert_eq!(result.results[2].source_sql, "SELECT 2");
+        assert_eq!(
+            sql_and_re_executable(&result.results),
+            vec![
+                ("SELECT 1", true),
+                ("INSERT INTO t VALUES (1)", true),
+                ("SELECT 2", true),
+            ]
+        );
 
-        // SELECT results should be re-executable, non-CALL
-        assert!(result.results[0].re_executable);
-        assert!(result.results[1].re_executable);
-        assert!(result.results[2].re_executable);
-
-        // Verify results were stored in state
         let entry = state
             .result_cache
             .get("mq-conn", "mq-tab")
             .into_entry()
             .expect("results should be stored");
-        assert_eq!(entry.value.len(), 3);
+        assert_eq!(query_ids(&entry.value), result_query_ids(&result.results));
     }
 
     #[tokio::test]
@@ -600,18 +582,13 @@ mod coverage_multi_query {
         .await
         .expect("should succeed");
 
-        assert_eq!(result.results.len(), 3);
-        assert!(
-            result.results[0].re_executable,
-            "SELECT should be re-executable"
-        );
-        assert!(
-            !result.results[1].re_executable,
-            "CALL should not be re-executable"
-        );
-        assert!(
-            result.results[2].re_executable,
-            "SELECT should be re-executable"
+        assert_eq!(
+            sql_and_re_executable(&result.results),
+            vec![
+                ("SELECT 1", true),
+                ("CALL my_proc()", false),
+                ("SELECT 2", true),
+            ]
         );
     }
 
@@ -659,10 +636,12 @@ mod coverage_multi_query {
         .await
         .expect("should succeed with error entry");
 
-        // Should stop at the read-only violation: SELECT succeeds, DELETE produces error entry
-        assert_eq!(result.results.len(), 2);
-        assert!(result.results[0].error.is_none());
-        assert!(result.results[1].error.is_some());
+        let failed: Vec<(&str, bool)> = result
+            .results
+            .iter()
+            .map(|item| (item.source_sql.as_str(), item.error.is_some()))
+            .collect();
+        assert_eq!(failed, vec![("SELECT 1", false), ("DELETE FROM t", true)]);
         assert!(
             result.results[1]
                 .error
@@ -692,9 +671,10 @@ mod coverage_multi_query {
         .await
         .expect("should succeed");
 
-        // Only the non-empty SELECT should produce a result
-        assert_eq!(result.results.len(), 1);
-        assert_eq!(result.results[0].source_sql, "SELECT 1");
+        assert_eq!(
+            sql_and_re_executable(&result.results),
+            vec![("SELECT 1", true)]
+        );
     }
 
     #[tokio::test]
@@ -720,9 +700,18 @@ mod coverage_multi_query {
         .await
         .expect("should succeed");
 
-        assert_eq!(result.results.len(), 2);
-        assert!(result.results[0].auto_limit_applied);
-        assert!(!result.results[1].auto_limit_applied);
+        let auto_limited: Vec<(&str, bool)> = result
+            .results
+            .iter()
+            .map(|item| (item.source_sql.as_str(), item.auto_limit_applied))
+            .collect();
+        assert_eq!(
+            auto_limited,
+            vec![
+                ("SELECT * FROM t", true),
+                ("SELECT * FROM t LIMIT 10", false)
+            ]
+        );
     }
 
     /// Exercise `execute_multi_query_impl` with a 3-statement batch including
@@ -754,43 +743,28 @@ mod coverage_multi_query {
         .await
         .expect("should succeed");
 
-        // The coverage stub produces 1 entry per non-empty statement
-        assert_eq!(result.results.len(), 3);
-
-        // Entry 0: SELECT — re_executable=true
-        assert_eq!(result.results[0].source_sql, "SELECT 1");
-        assert!(
-            result.results[0].re_executable,
-            "SELECT should be re-executable"
+        assert_eq!(
+            sql_and_re_executable(&result.results),
+            vec![
+                ("SELECT 1", true),
+                ("CALL my_proc_with_results()", false),
+                ("SELECT 2", true),
+            ]
         );
 
-        // Entry 1: CALL — re_executable=false
-        assert_eq!(result.results[1].source_sql, "CALL my_proc_with_results()");
-        assert!(
-            !result.results[1].re_executable,
-            "CALL should NOT be re-executable"
-        );
-
-        // Entry 2: SELECT — re_executable=true
-        assert_eq!(result.results[2].source_sql, "SELECT 2");
-        assert!(
-            result.results[2].re_executable,
-            "SELECT should be re-executable"
-        );
-
-        // Verify all results were stored in state
         let entry = state
             .result_cache
             .get("mq-call-batch", "mq-tab-batch")
             .into_entry()
             .expect("results should be stored");
-        let stored = &entry.value;
-        assert_eq!(stored.len(), 3);
+        let returned_ids = result_query_ids(&result.results);
+        assert_eq!(query_ids(&entry.value), returned_ids);
 
-        // Verify unique query IDs
-        let ids: std::collections::HashSet<&str> =
-            result.results.iter().map(|r| r.query_id.as_str()).collect();
-        assert_eq!(ids.len(), 3, "All entries should have unique query IDs");
+        assert_eq!(
+            sorted_distinct(&returned_ids),
+            sorted(&returned_ids),
+            "All entries should have unique query IDs"
+        );
     }
 
     /// Exercise `execute_multi_query_impl` with a CALL wrapped in an executable comment.
@@ -815,10 +789,9 @@ mod coverage_multi_query {
         .await
         .expect("should succeed");
 
-        assert_eq!(result.results.len(), 1);
-        assert_eq!(result.results[0].source_sql, "/*!50001 CALL my_proc() */");
-        assert!(
-            !result.results[0].re_executable,
+        assert_eq!(
+            sql_and_re_executable(&result.results),
+            vec![("/*!50001 CALL my_proc() */", false)],
             "CALL in executable comment should NOT be re-executable"
         );
     }
@@ -850,26 +823,14 @@ mod coverage_multi_query {
         .await
         .expect("should succeed");
 
-        assert_eq!(result.results.len(), 4);
-        assert_eq!(result.results[0].source_sql, "INSERT INTO t VALUES (1)");
-        assert!(
-            result.results[0].re_executable,
-            "INSERT should be re-executable"
-        );
-        assert_eq!(result.results[1].source_sql, "CALL my_proc()");
-        assert!(
-            !result.results[1].re_executable,
-            "CALL should NOT be re-executable"
-        );
-        assert_eq!(result.results[2].source_sql, "DELETE FROM t WHERE id = 1");
-        assert!(
-            result.results[2].re_executable,
-            "DELETE should be re-executable"
-        );
-        assert_eq!(result.results[3].source_sql, "SELECT * FROM t");
-        assert!(
-            result.results[3].re_executable,
-            "SELECT should be re-executable"
+        assert_eq!(
+            sql_and_re_executable(&result.results),
+            vec![
+                ("INSERT INTO t VALUES (1)", true),
+                ("CALL my_proc()", false),
+                ("DELETE FROM t WHERE id = 1", true),
+                ("SELECT * FROM t", true),
+            ]
         );
         assert!(
             result.results[3].auto_limit_applied,
@@ -918,17 +879,22 @@ mod coverage_call_query {
         .await
         .expect("should succeed");
 
-        assert_eq!(result.results.len(), 1);
-        assert_eq!(result.results[0].source_sql, "CALL my_proc()");
-        assert!(!result.results[0].re_executable);
+        let summaries: Vec<(&str, bool)> = result
+            .results
+            .iter()
+            .map(|item| (item.source_sql.as_str(), item.re_executable))
+            .collect();
+        assert_eq!(summaries, vec![("CALL my_proc()", false)]);
 
-        // Verify result was stored
         let entry = state
             .result_cache
             .get("call-conn", "call-tab")
             .into_entry()
             .expect("results should be stored");
-        assert_eq!(entry.value.len(), 1);
+        assert_eq!(
+            query_ids(&entry.value),
+            vec![result.results[0].query_id.as_str()]
+        );
     }
 
     #[tokio::test]
@@ -1783,10 +1749,10 @@ mod mock_server_batches {
     use crate::common::mock_session::{
         integer_column, mock_connection_params, mock_pool, register_mock_connection,
     };
+    use crate::common::multi_result_fixtures::{sorted, sorted_distinct};
     use sqllumen_lib::mysql::query_executor::{
         ExecuteMultiQueryRequest, MultiQueryResultItem, execute_multi_query_impl,
     };
-    use std::collections::HashSet;
 
     const BATCH_CONNECTION_ID: &str = "mq-call-batch";
     const FIRST_SELECT: &str = "SELECT 1 AS a LIMIT 1";
@@ -1853,7 +1819,7 @@ mod mock_server_batches {
         assert_eq!(re_executable, vec![true, false, true]);
         let errors: Vec<Option<&String>> = results.iter().map(|item| item.error.as_ref()).collect();
         assert_eq!(errors, vec![None, None, None]);
-        let query_ids: HashSet<&str> = results.iter().map(|item| item.query_id.as_str()).collect();
-        assert_eq!(query_ids.len(), results.len());
+        let query_ids: Vec<&str> = results.iter().map(|item| item.query_id.as_str()).collect();
+        assert_eq!(sorted_distinct(&query_ids), sorted(&query_ids));
     }
 }

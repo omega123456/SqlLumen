@@ -6,10 +6,16 @@ import type { ColumnMeta } from '../../../../../types/schema'
 import { ID_INT_COLUMNS } from '../../../../helpers/query-test-utils'
 
 const JSDOM_TEXT_LINE_HEIGHT_PX = 21
-
 const CHARACTER_WIDTH_PX = 8
-
 const VIEWPORT_WIDTH_PX = 800
+const LARGE_ROW_COUNT = 5000
+const DEEP_SCROLL_ROW = 3000
+const MID_SCROLL_ROW = 40
+const INITIAL_WINDOW_ROW_COUNT = 96
+const WIDE_ROW_COUNT = 3
+const HORIZONTAL_SCROLL_CHARS = 200
+const VISIBLE_CHAR_START = 128
+const VISIBLE_CHAR_END = 384
 
 function layoutWithRows(rowCount: number): TextTableLayout {
   const rows = Array.from({ length: rowCount }, (_, rowIndex) => [rowIndex])
@@ -40,10 +46,14 @@ afterEach(() => {
 describe('VirtualTextTable', () => {
   it('renders no stale rows when a scrolled table gets a shorter layout', () => {
     const { rerender } = render(
-      <VirtualTextTable layout={layoutWithRows(5000)} topSpacing="strip" isBusy={false} />
+      <VirtualTextTable
+        layout={layoutWithRows(LARGE_ROW_COUNT)}
+        topSpacing="strip"
+        isBusy={false}
+      />
     )
     const scroller = screen.getByTestId('text-view-scroller')
-    scrollTo(scroller, { top: JSDOM_TEXT_LINE_HEIGHT_PX * 3000, left: 0 })
+    scrollTo(scroller, { top: JSDOM_TEXT_LINE_HEIGHT_PX * DEEP_SCROLL_ROW, left: 0 })
     expect(screen.getAllByTestId('text-view-row')[0]).toHaveTextContent(/^2944/)
 
     rerender(<VirtualTextTable layout={layoutWithRows(0)} topSpacing="strip" isBusy />)
@@ -52,16 +62,24 @@ describe('VirtualTextTable', () => {
   })
 
   it('keeps rendered rows in place while the table scrolls', () => {
-    render(<VirtualTextTable layout={layoutWithRows(5000)} topSpacing="strip" isBusy={false} />)
+    render(
+      <VirtualTextTable
+        layout={layoutWithRows(LARGE_ROW_COUNT)}
+        topSpacing="strip"
+        isBusy={false}
+      />
+    )
     const scroller = screen.getByTestId('text-view-scroller')
     const firstRow = screen.getAllByTestId('text-view-row')[0]
 
-    scrollTo(scroller, { top: JSDOM_TEXT_LINE_HEIGHT_PX * 40, left: 0 })
+    scrollTo(scroller, { top: JSDOM_TEXT_LINE_HEIGHT_PX * MID_SCROLL_ROW, left: 0 })
 
     const rowsAfterScroll = screen.getAllByTestId('text-view-row')
     expect(rowsAfterScroll[0]).toBe(firstRow)
     expect(firstRow.parentElement).toHaveStyle({ top: '0px' })
-    expect(rowsAfterScroll).toHaveLength(96)
+    expect(rowsAfterScroll.map((row) => row.textContent?.trim())).toEqual(
+      Array.from({ length: INITIAL_WINDOW_ROW_COUNT }, (_, rowIndex) => String(rowIndex))
+    )
   })
 
   it('renders only the visible characters of each line and of the header', () => {
@@ -72,12 +90,19 @@ describe('VirtualTextTable', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(VIEWPORT_WIDTH_PX)
     render(<VirtualTextTable layout={layout} topSpacing="strip" isBusy={false} />)
 
-    scrollTo(screen.getByTestId('text-view-scroller'), { top: 0, left: CHARACTER_WIDTH_PX * 200 })
+    scrollTo(screen.getByTestId('text-view-scroller'), {
+      top: 0,
+      left: CHARACTER_WIDTH_PX * HORIZONTAL_SCROLL_CHARS,
+    })
 
     const rowTexts = screen.getAllByTestId('text-view-row').map((row) => row.textContent)
-    expect(rowTexts).toEqual([0, 1, 2].map((rowIndex) => layout.rowLine(rowIndex).slice(128, 384)))
+    expect(rowTexts).toEqual(
+      Array.from({ length: WIDE_ROW_COUNT }, (_, rowIndex) =>
+        layout.rowLine(rowIndex).slice(VISIBLE_CHAR_START, VISIBLE_CHAR_END)
+      )
+    )
     expect(screen.getByTestId('text-view-header').textContent).toBe(
-      layout.headerLine().slice(128, 384)
+      layout.headerLine().slice(VISIBLE_CHAR_START, VISIBLE_CHAR_END)
     )
   })
 })

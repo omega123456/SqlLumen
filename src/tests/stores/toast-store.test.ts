@@ -9,6 +9,14 @@ import {
   WARNING_ERROR_TOAST_DURATION_MS,
 } from '../../stores/toast-store'
 
+const CUSTOM_ERROR_DURATION_MS = 3_000
+const CUSTOM_WARNING_DURATION_MS = 4_000
+const DISMISS_DURATION_MS = 5_000
+const PAST_DISMISS_MS = 10_000
+const BEFORE_AUTO_DISMISS_MS = 2_999
+const LONG_ELAPSED_MS = 60_000
+const OVER_CAP_TOAST_COUNT = 6
+
 describe('useToastStore', () => {
   beforeEach(() => {
     _resetToastTimeoutsForTests()
@@ -27,11 +35,15 @@ describe('useToastStore', () => {
   it('showSuccess appends a toast with default short duration', () => {
     useToastStore.getState().showSuccess('Saved', 'Details')
     const { toasts } = useToastStore.getState()
-    expect(toasts).toHaveLength(1)
-    expect(toasts[0].variant).toBe('success')
-    expect(toasts[0].title).toBe('Saved')
-    expect(toasts[0].message).toBe('Details')
-    expect(toasts[0].durationMs).toBe(SUCCESS_TOAST_DURATION_MS)
+    expect(toasts).toEqual([
+      {
+        id: expect.any(String),
+        variant: 'success',
+        title: 'Saved',
+        message: 'Details',
+        durationMs: SUCCESS_TOAST_DURATION_MS,
+      },
+    ])
   })
 
   it('showError appends with default long duration', () => {
@@ -72,26 +84,27 @@ describe('useToastStore', () => {
   })
 
   it('error and warning accept duration override', () => {
-    useToastStore.getState().showError('e', undefined, 3000)
-    useToastStore.getState().showWarning('w', undefined, 4000)
+    useToastStore.getState().showError('e', undefined, CUSTOM_ERROR_DURATION_MS)
+    useToastStore.getState().showWarning('w', undefined, CUSTOM_WARNING_DURATION_MS)
     const { toasts } = useToastStore.getState()
-    expect(toasts.find((toast) => toast.title === 'e')?.durationMs).toBe(3000)
-    expect(toasts.find((toast) => toast.title === 'w')?.durationMs).toBe(4000)
+    expect(toasts.find((toast) => toast.title === 'e')?.durationMs).toBe(CUSTOM_ERROR_DURATION_MS)
+    expect(toasts.find((toast) => toast.title === 'w')?.durationMs).toBe(CUSTOM_WARNING_DURATION_MS)
   })
 
   it('dismiss removes a toast', () => {
     const id = useToastStore.getState().showError('Oops')
-    expect(useToastStore.getState().toasts).toHaveLength(1)
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({ id: id, variant: 'error', title: 'Oops' }),
+    ])
     useToastStore.getState().dismiss(id)
     expect(useToastStore.getState().toasts).toEqual([])
   })
 
   it('caps visible toasts at 5 (drops oldest)', () => {
-    for (let index = 0; index < 6; index++) {
+    for (let index = 0; index < OVER_CAP_TOAST_COUNT; index++) {
       useToastStore.getState().showWarning(`msg-${index}`)
     }
     const { toasts } = useToastStore.getState()
-    expect(toasts).toHaveLength(5)
     expect(toasts.map((toast) => toast.title)).toEqual([
       'msg-1',
       'msg-2',
@@ -103,20 +116,20 @@ describe('useToastStore', () => {
 
   it('auto-dismisses after duration and keeps an until-dismissed toast', () => {
     vi.useFakeTimers()
-    useToastStore.getState().showSuccess('x', undefined, 3000)
+    useToastStore.getState().showSuccess('x', undefined, CUSTOM_ERROR_DURATION_MS)
     useToastStore.getState().showWarning('stays', undefined, UNTIL_DISMISSED)
-    expect(useToastStore.getState().toasts).toHaveLength(2)
-    vi.advanceTimersByTime(2999)
-    expect(useToastStore.getState().toasts).toHaveLength(2)
-    vi.advanceTimersByTime(60_000)
+    expect(useToastStore.getState().toasts.map((toast) => toast.title)).toEqual(['x', 'stays'])
+    vi.advanceTimersByTime(BEFORE_AUTO_DISMISS_MS)
+    expect(useToastStore.getState().toasts.map((toast) => toast.title)).toEqual(['x', 'stays'])
+    vi.advanceTimersByTime(LONG_ELAPSED_MS)
     expect(useToastStore.getState().toasts.map((toast) => toast.title)).toEqual(['stays'])
   })
 
   it('dismiss clears pending auto-dismiss', () => {
     vi.useFakeTimers()
-    const id = useToastStore.getState().showSuccess('x', undefined, 5000)
+    const id = useToastStore.getState().showSuccess('x', undefined, DISMISS_DURATION_MS)
     useToastStore.getState().dismiss(id)
-    vi.advanceTimersByTime(10_000)
+    vi.advanceTimersByTime(PAST_DISMISS_MS)
     expect(useToastStore.getState().toasts).toEqual([])
   })
 })

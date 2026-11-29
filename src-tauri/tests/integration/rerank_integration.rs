@@ -9,10 +9,22 @@ use sqllumen_lib::schema_index::search::SearchResult;
 use wiremock::MockServer;
 use wiremock::matchers::body_partial_json;
 
+const TEST_MODEL: &str = "test-model";
+const UNREACHABLE_ENDPOINT: &str = "http://localhost:99999";
+const NON_ROUTABLE_ENDPOINT: &str = "http://192.0.2.1:1";
+const REFUSED_ENDPOINT: &str = "http://localhost:1";
+const SHORT_TIMEOUT_MS: u64 = 100;
+const LONG_DDL_LENGTH: usize = 500;
+const UNKNOWN_CHUNK_ID: i64 = 999;
+
+fn chunk_ids(results: &[SearchResult]) -> Vec<i64> {
+    results.iter().map(|result| result.chunk_id).collect()
+}
+
 fn make_result(chunk_id: i64, table_name: &str, score: f64) -> SearchResult {
     SearchResult {
         chunk_id,
-        chunk_key: format!("table:testdb.{table_name}"),
+        chunk_key: format!("table:{DEFAULT_DATABASE}.{table_name}"),
         db_name: DEFAULT_DATABASE.to_string(),
         table_name: table_name.to_string(),
         chunk_type: "table".to_string(),
@@ -23,17 +35,15 @@ fn make_result(chunk_id: i64, table_name: &str, score: f64) -> SearchResult {
     }
 }
 
-// We test the reorder_by_ids and parse logic indirectly through rerank_with_llm
-// by using a mock HTTP server. For unit-level testing, we test the public API
-// with timeout scenarios.
-
 #[tokio::test]
 async fn test_rerank_empty_candidates() {
     let client = sqllumen_lib::http_client();
     let results = sqllumen_lib::schema_index::rerank::rerank_with_llm(
         &client,
-        sqllumen_lib::schema_index::rerank::RerankBackend { endpoint: "http://localhost:99999", model: // unreachable
-        "test-model" },
+        sqllumen_lib::schema_index::rerank::RerankBackend {
+            endpoint: UNREACHABLE_ENDPOINT,
+            model: TEST_MODEL,
+        },
         sqllumen_lib::schema_index::rerank::RerankInput {
             candidates: vec![],
             question: "test question",
@@ -45,9 +55,8 @@ async fn test_rerank_empty_candidates() {
 
 #[tokio::test]
 async fn test_rerank_timeout_fallback() {
-    // Use a non-routable address to trigger timeout
     let client = sqllumen_lib::http_client_builder()
-        .timeout(std::time::Duration::from_millis(100))
+        .timeout(std::time::Duration::from_millis(SHORT_TIMEOUT_MS))
         .build()
         .unwrap();
 
@@ -55,8 +64,10 @@ async fn test_rerank_timeout_fallback() {
 
     let results = sqllumen_lib::schema_index::rerank::rerank_with_llm(
         &client,
-        sqllumen_lib::schema_index::rerank::RerankBackend { endpoint: "http://192.0.2.1:1", model: // non-routable (RFC 5737)
-        "test-model" },
+        sqllumen_lib::schema_index::rerank::RerankBackend {
+            endpoint: NON_ROUTABLE_ENDPOINT,
+            model: TEST_MODEL,
+        },
         sqllumen_lib::schema_index::rerank::RerankInput {
             candidates: candidates.clone(),
             question: "find user orders",
@@ -64,10 +75,7 @@ async fn test_rerank_timeout_fallback() {
     )
     .await;
 
-    // Should fall back to original order
-    assert_eq!(results.len(), 2);
-    assert_eq!(results[0].chunk_id, 1);
-    assert_eq!(results[1].chunk_id, 2);
+    assert_eq!(chunk_ids(&results), vec![1, 2]);
 }
 
 #[tokio::test]
@@ -82,8 +90,10 @@ async fn test_rerank_invalid_endpoint_fallback() {
 
     let results = sqllumen_lib::schema_index::rerank::rerank_with_llm(
         &client,
-        sqllumen_lib::schema_index::rerank::RerankBackend { endpoint: "http://localhost:1", model: // should fail to connect
-        "test-model" },
+        sqllumen_lib::schema_index::rerank::RerankBackend {
+            endpoint: REFUSED_ENDPOINT,
+            model: TEST_MODEL,
+        },
         sqllumen_lib::schema_index::rerank::RerankInput {
             candidates: candidates.clone(),
             question: "show products",
@@ -91,9 +101,7 @@ async fn test_rerank_invalid_endpoint_fallback() {
     )
     .await;
 
-    // Should fall back to original order
-    assert_eq!(results.len(), 3);
-    assert_eq!(results[0].chunk_id, 1);
+    assert_eq!(chunk_ids(&results), vec![1, 2, 3]);
 }
 
 #[tokio::test]
@@ -124,7 +132,7 @@ async fn test_rerank_disables_reasoning_on_request() {
         &client,
         sqllumen_lib::schema_index::rerank::RerankBackend {
             endpoint: &server.uri(),
-            model: "test-model",
+            model: TEST_MODEL,
         },
         sqllumen_lib::schema_index::rerank::RerankInput {
             candidates,
@@ -133,24 +141,26 @@ async fn test_rerank_disables_reasoning_on_request() {
     )
     .await;
 
-    assert_eq!(results[0].chunk_id, 2);
-    assert_eq!(results[1].chunk_id, 1);
+    assert_eq!(chunk_ids(&results), vec![2, 1]);
 
-    // Verify the request body had /no_think in the last user message
     let requests = server.received_requests().await.unwrap();
-    assert!(!requests.is_empty());
-    let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-    let messages = body["messages"].as_array().unwrap();
-    let last_user = messages
+    let user_suffixes: Vec<bool> = requests
         .iter()
-        .rev()
-        .find(|message| message["role"] == "user")
-        .unwrap();
-    let user_content = last_user["content"].as_str().unwrap();
-    assert!(
-        user_content.ends_with("/no_think"),
-        "last user message should end with /no_think, got: {user_content}"
-    );
+        .map(|request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+            let messages = body["messages"].as_array().unwrap();
+            let last_user = messages
+                .iter()
+                .rev()
+                .find(|message| message["role"] == "user")
+                .unwrap();
+            last_user["content"]
+                .as_str()
+                .unwrap()
+                .ends_with("/no_think")
+        })
+        .collect();
+    assert_eq!(user_suffixes, vec![true]);
 }
 
 #[test]
@@ -226,9 +236,7 @@ fn reorder_exact_match() {
         make_result(3, "products", 0.7),
     ];
     let reordered = reorder_by_ids(candidates, &[3, 1, 2]);
-    assert_eq!(reordered[0].chunk_id, 3);
-    assert_eq!(reordered[1].chunk_id, 1);
-    assert_eq!(reordered[2].chunk_id, 2);
+    assert_eq!(chunk_ids(&reordered), vec![3, 1, 2]);
 }
 
 #[test]
@@ -239,19 +247,14 @@ fn reorder_partial_ids_appends_remainder() {
         make_result(3, "products", 0.7),
     ];
     let reordered = reorder_by_ids(candidates, &[2]);
-    assert_eq!(reordered[0].chunk_id, 2);
-    // Remaining should be appended sorted by score desc
-    assert_eq!(reordered.len(), 3);
-    assert_eq!(reordered[1].chunk_id, 1); // higher score
-    assert_eq!(reordered[2].chunk_id, 3);
+    assert_eq!(chunk_ids(&reordered), vec![2, 1, 3]);
 }
 
 #[test]
 fn reorder_unknown_ids_ignored() {
     let candidates = vec![make_result(1, "users", 0.9)];
-    let reordered = reorder_by_ids(candidates, &[999, 1]);
-    assert_eq!(reordered.len(), 1);
-    assert_eq!(reordered[0].chunk_id, 1);
+    let reordered = reorder_by_ids(candidates, &[UNKNOWN_CHUNK_ID, 1]);
+    assert_eq!(chunk_ids(&reordered), vec![1]);
 }
 
 #[test]
@@ -264,28 +267,26 @@ fn reorder_empty_candidates() {
 fn reorder_empty_ids_preserves_score_order() {
     let candidates = vec![make_result(1, "users", 0.5), make_result(2, "orders", 0.9)];
     let reordered = reorder_by_ids(candidates, &[]);
-    assert_eq!(reordered[0].chunk_id, 2); // higher score first
-    assert_eq!(reordered[1].chunk_id, 1);
+    assert_eq!(chunk_ids(&reordered), vec![2, 1]);
 }
 
 #[tokio::test]
 async fn test_rerank_with_long_ddl_truncation() {
-    // Verify that candidates with long DDL text don't crash the rerank
     let client = sqllumen_lib::http_client_builder()
-        .timeout(std::time::Duration::from_millis(100))
+        .timeout(std::time::Duration::from_millis(SHORT_TIMEOUT_MS))
         .build()
         .unwrap();
 
     let mut result = make_result(1, "users", 0.9);
-    result.ddl_text = "x".repeat(500); // longer than 200 chars
+    result.ddl_text = "x".repeat(LONG_DDL_LENGTH);
 
     let candidates = vec![result, make_result(2, "orders", 0.8)];
 
     let results = sqllumen_lib::schema_index::rerank::rerank_with_llm(
         &client,
         sqllumen_lib::schema_index::rerank::RerankBackend {
-            endpoint: "http://192.0.2.1:1",
-            model: "test-model",
+            endpoint: NON_ROUTABLE_ENDPOINT,
+            model: TEST_MODEL,
         },
         sqllumen_lib::schema_index::rerank::RerankInput {
             candidates,
@@ -294,7 +295,5 @@ async fn test_rerank_with_long_ddl_truncation() {
     )
     .await;
 
-    // Falls back to original order
-    assert_eq!(results.len(), 2);
-    assert_eq!(results[0].chunk_id, 1);
+    assert_eq!(chunk_ids(&results), vec![1, 2]);
 }

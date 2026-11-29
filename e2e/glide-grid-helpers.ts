@@ -7,6 +7,8 @@ const DEFAULT_SCROLL_PADDING_PX = 16
 const MAX_SCROLL_ATTEMPTS = 12
 const HEADER_CLICK_OFFSET_X = 8
 const FK_ELLIPSIS_OFFSET_FROM_RIGHT_PX = 8
+const HALF_DIVISOR = 2
+const DOUBLE_CLICK_COUNT = 2
 
 export interface GlideGridGeometry {
   headerHeight: number
@@ -134,8 +136,8 @@ export async function scrollGlideColumnIntoView(
         : columnEnd - (visibleEnd - padding)
 
     await page.mouse.move(
-      geometry.boundingBox.x + geometry.boundingBox.width / 2,
-      geometry.boundingBox.y + geometry.headerHeight + geometry.rowHeight / 2
+      geometry.boundingBox.x + geometry.boundingBox.width / HALF_DIVISOR,
+      geometry.boundingBox.y + geometry.headerHeight + geometry.rowHeight / HALF_DIVISOR
     )
     await page.mouse.wheel(deltaX, 0)
   }
@@ -149,7 +151,7 @@ export async function getColumnX(gridLocator: Locator, colIndex: number): Promis
   if (width === undefined) {
     throw new Error(`Glide grid column index ${colIndex} is out of range`)
   }
-  return columnOffset(geometry, colIndex) + width / 2
+  return columnOffset(geometry, colIndex) + width / HALF_DIVISOR
 }
 
 export function columnOffset(geometry: GlideGridGeometry, colIdx: number): number {
@@ -165,7 +167,7 @@ export function rowCenterY(geometry: GlideGridGeometry, rowIdx: number): number 
     geometry.headerHeight -
     geometry.scrollTop +
     rowIdx * geometry.rowHeight +
-    geometry.rowHeight / 2
+    geometry.rowHeight / HALF_DIVISOR
   )
 }
 
@@ -176,7 +178,7 @@ export function getGlideCellPoint(
 ): { x: number; y: number } {
   const width = geometry.columnWidths[colIdx] ?? DEFAULT_COLUMN_WIDTH_PX
   return {
-    x: columnOffset(geometry, colIdx) - geometry.scrollLeft + width / 2,
+    x: columnOffset(geometry, colIdx) - geometry.scrollLeft + width / HALF_DIVISOR,
     y: rowCenterY(geometry, rowIdx),
   }
 }
@@ -187,7 +189,7 @@ export function getGlideHeaderPoint(
 ): { x: number; y: number } {
   return {
     x: columnOffset(geometry, colIdx) - geometry.scrollLeft + HEADER_CLICK_OFFSET_X,
-    y: geometry.headerHeight / 2,
+    y: geometry.headerHeight / HALF_DIVISOR,
   }
 }
 
@@ -214,7 +216,11 @@ export async function clickGlideCell(page: Page, target: GlideCellTarget): Promi
 
 export async function dblClickGlideCell(page: Page, target: GlideCellTarget): Promise<void> {
   const point = getGlideCellPoint(target.geometry, target.colIdx, target.rowIdx)
-  await clickAt(page, target.testId, { x: point.x, y: point.y, clickCount: 2 })
+  await clickAt(page, target.testId, {
+    x: point.x,
+    y: point.y,
+    clickCount: DOUBLE_CLICK_COUNT,
+  })
 }
 
 export async function clickGlideHeader(page: Page, target: GlideHeaderTarget): Promise<void> {
@@ -224,7 +230,7 @@ export async function clickGlideHeader(page: Page, target: GlideHeaderTarget): P
 
 export async function clickGlideRowMarker(page: Page, target: GlideRowMarkerTarget): Promise<void> {
   await clickAt(page, target.testId, {
-    x: target.geometry.rowMarkerWidth / 2,
+    x: target.geometry.rowMarkerWidth / HALF_DIVISOR,
     y: rowCenterY(target.geometry, target.rowIdx),
   })
 }

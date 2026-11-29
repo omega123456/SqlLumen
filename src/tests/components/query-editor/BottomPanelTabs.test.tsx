@@ -10,6 +10,10 @@ import { ID_INT_COLUMNS, makeTabState, withRows } from '../../helpers/query-test
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { queryTab, tableTab } from '../../helpers/workspace-tab-fixtures'
 
+const QUERY_TAB_ID = 'query-1'
+const TABLE_TAB_ID = 'table-1'
+const MIDDLE_MOUSE_BUTTON = 1
+
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
   resetWorkspaceStore()
@@ -21,7 +25,7 @@ describe('BottomPanelTabs', () => {
 
     useQueryStore.setState({
       tabs: {
-        'query-1': makeTabState({
+        [QUERY_TAB_ID]: makeTabState({
           connectionId: TEST_CONNECTION_ID,
           tabStatus: 'success',
           results: [
@@ -40,19 +44,19 @@ describe('BottomPanelTabs', () => {
     useWorkspaceStore.setState({
       tabsByConnection: {
         [TEST_CONNECTION_ID]: [
-          queryTab('query-1', 'Query 1'),
-          tableTab('table-1', {
+          queryTab(QUERY_TAB_ID, 'Query 1'),
+          tableTab(TABLE_TAB_ID, {
             label: 'users',
             databaseName: 'app',
             objectName: 'users',
-            parentQueryTabId: 'query-1',
+            parentQueryTabId: QUERY_TAB_ID,
           }),
         ],
       },
-      activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: QUERY_TAB_ID },
     })
 
-    render(<BottomPanelTabs queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
+    render(<BottomPanelTabs queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByRole('tab', { name: /result 1/i })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: /result 1/i })).toHaveAttribute(
@@ -72,23 +76,23 @@ describe('BottomPanelTabs', () => {
 
     await user.click(screen.getByRole('tab', { name: /users/i }))
 
-    expect(useQueryStore.getState().tabs['query-1']?.activeBottomPanelItem).toEqual({
+    expect(useQueryStore.getState().tabs[QUERY_TAB_ID]?.activeBottomPanelItem).toEqual({
       type: 'table-data',
-      tabId: 'table-1',
+      tabId: TABLE_TAB_ID,
     })
 
     await user.keyboard('{ArrowLeft}')
 
-    expect(useQueryStore.getState().tabs['query-1']?.activeBottomPanelItem).toEqual({
+    expect(useQueryStore.getState().tabs[QUERY_TAB_ID]?.activeBottomPanelItem).toEqual({
       type: 'result',
     })
-    expect(useQueryStore.getState().tabs['query-1']?.activeResultIndex).toBe(1)
+    expect(useQueryStore.getState().tabs[QUERY_TAB_ID]?.activeResultIndex).toBe(1)
   })
 
   it('does not render a separator when only result tabs are present', () => {
     useQueryStore.setState({
       tabs: {
-        'query-1': makeTabState({
+        [QUERY_TAB_ID]: makeTabState({
           connectionId: TEST_CONNECTION_ID,
           tabStatus: 'success',
           results: [
@@ -102,10 +106,10 @@ describe('BottomPanelTabs', () => {
     })
     useWorkspaceStore.setState({
       tabsByConnection: { [TEST_CONNECTION_ID]: [] },
-      activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: QUERY_TAB_ID },
     })
 
-    render(<BottomPanelTabs queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
+    render(<BottomPanelTabs queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.queryByTestId('bottom-panel-tabs-separator')).not.toBeInTheDocument()
   })
@@ -118,38 +122,40 @@ describe('BottomPanelTabs', () => {
 
     useQueryStore.setState({
       tabs: {
-        'query-1': makeTabState({
+        [QUERY_TAB_ID]: makeTabState({
           connectionId: TEST_CONNECTION_ID,
           tabStatus: 'success',
           results: [resultWith({ resultStatus: 'success' })],
           activeResultIndex: 0,
-          activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
+          activeBottomPanelItem: { type: 'table-data', tabId: TABLE_TAB_ID },
         }),
       },
     })
     useWorkspaceStore.setState({
       tabsByConnection: {
         [TEST_CONNECTION_ID]: [
-          tableTab('table-1', {
+          tableTab(TABLE_TAB_ID, {
             label: 'users',
             databaseName: 'app',
             objectName: 'users',
-            parentQueryTabId: 'query-1',
+            parentQueryTabId: QUERY_TAB_ID,
           }),
         ],
       },
-      activeTabByConnection: { [TEST_CONNECTION_ID]: 'query-1' },
+      activeTabByConnection: { [TEST_CONNECTION_ID]: QUERY_TAB_ID },
     })
 
-    render(<BottomPanelTabs queryTabId="query-1" connectionId={TEST_CONNECTION_ID} />)
+    render(<BottomPanelTabs queryTabId={QUERY_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
     screen
       .getByTestId('bottom-panel-table-tab-table-1')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 1 }))
-    expect(closeTabSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, 'table-1')
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: MIDDLE_MOUSE_BUTTON }))
+    expect(closeTabSpy).toHaveBeenCalledExactlyOnceWith(TEST_CONNECTION_ID, TABLE_TAB_ID)
 
     await user.click(screen.getByTestId('bottom-panel-close-table-1'))
-    expect(closeTabSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, 'table-1')
-    expect(closeTabSpy).toHaveBeenCalledTimes(2)
+    expect(closeTabSpy.mock.calls).toEqual([
+      [TEST_CONNECTION_ID, TABLE_TAB_ID],
+      [TEST_CONNECTION_ID, TABLE_TAB_ID],
+    ])
   })
 })

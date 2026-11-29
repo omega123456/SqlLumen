@@ -5,6 +5,10 @@ import {
   getSortIconName,
 } from '../../../../components/shared/glide/glide-header-rendering'
 import type { CustomHeaderDrawing } from '../../../../components/shared/glide/glide-header-rendering'
+import {
+  DECORATED_HEADER_TEXT_CALLS,
+  PLAIN_HEADER_TEXT_CALLS,
+} from './glide-header-rendering.expected'
 
 describe('glide-header-rendering', () => {
   it('derives sort icons and header metadata from the column definition', () => {
@@ -64,9 +68,7 @@ describe('glide-header-rendering', () => {
         cellHorizontalPadding: 8,
       } as CustomHeaderDrawing['theme'],
     })
-    expect((ctx.fillText as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(
-      3
-    )
+    expect(vi.mocked(ctx.fillText).mock.calls).toEqual(DECORATED_HEADER_TEXT_CALLS)
   })
 
   it('marks a generated column with ƒx in place of the read-only lock', () => {
@@ -136,7 +138,6 @@ describe('glide-header-rendering', () => {
       } as CustomHeaderDrawing['theme'],
     })
     expect(ctx.fillRect).not.toHaveBeenCalled()
-    expect(ctx.fillText).toHaveBeenCalledTimes(1)
-    expect(ctx.fillText).toHaveBeenCalledWith('Name', 14, 24)
+    expect(vi.mocked(ctx.fillText).mock.calls).toEqual(PLAIN_HEADER_TEXT_CALLS)
   })
 })

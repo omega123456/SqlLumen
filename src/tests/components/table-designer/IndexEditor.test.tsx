@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { IndexEditor } from '../../../components/table-designer/IndexEditor'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
 function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesignerTabState {
   return {
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     databaseName: 'app_db',
     objectName: 'users',
     mode: 'alter',
@@ -131,20 +132,20 @@ function makeTabState(overrides: Partial<TableDesignerTabState> = {}): TableDesi
 function seedStore(overrides: Partial<TableDesignerTabState> = {}) {
   useTableDesignerStore.setState({
     tabs: {
-      'tab-1': makeTabState(overrides),
+      [TEST_TAB_ID]: makeTabState(overrides),
     },
   })
 }
 
 describe('IndexEditor', () => {
   beforeEach(() => {
-    useTableDesignerStore.getState().cleanupTab('tab-1')
+    useTableDesignerStore.getState().cleanupTab(TEST_TAB_ID)
     useTableDesignerStore.setState({ tabs: {} })
   })
 
   it('renders PRIMARY index row as non-editable', () => {
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     expect(screen.getByTestId('index-primary-name')).toHaveTextContent('PRIMARY')
     expect(screen.getByTestId('index-primary-type')).toHaveTextContent('PRIMARY')
@@ -153,7 +154,7 @@ describe('IndexEditor', () => {
 
   it('PRIMARY row has no delete button', () => {
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     expect(screen.queryByLabelText(/Delete index PRIMARY/i)).not.toBeInTheDocument()
   })
@@ -168,14 +169,14 @@ describe('IndexEditor', () => {
         })),
       },
     })
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     expect(screen.getByTestId('index-primary-columns')).toHaveTextContent('id, email')
   })
 
   it('renders non-PRIMARY indexes from store', () => {
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     expect(screen.getByDisplayValue('idx_email')).toBeInTheDocument()
     expect(screen.getByDisplayValue('idx_role_id')).toBeInTheDocument()
@@ -184,31 +185,36 @@ describe('IndexEditor', () => {
   it('Add Index button calls store.addIndex', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-editor-add'))
 
-    expect(useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.indexes).toHaveLength(4)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.indexes).toEqual([
+      { name: 'PRIMARY', indexType: 'PRIMARY', columns: ['id'] },
+      { name: 'idx_email', indexType: 'UNIQUE', columns: ['email'] },
+      { name: 'idx_role_id', indexType: 'INDEX', columns: ['role_id'] },
+      { name: '', indexType: 'INDEX', columns: [] },
+    ])
   })
 
   it('Delete button calls store.deleteIndex for non-PRIMARY row', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-delete-0'))
 
     expect(
       useTableDesignerStore
         .getState()
-        .tabs['tab-1']?.currentSchema.indexes.map((index) => index.name)
+        .tabs[TEST_TAB_ID]?.currentSchema.indexes.map((index) => index.name)
     ).toEqual(['PRIMARY', 'idx_role_id'])
   })
 
   it('Delete button absent/disabled for PRIMARY row', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-row-primary'))
 
@@ -218,7 +224,7 @@ describe('IndexEditor', () => {
   it('Delete Selected button deletes the selected non-PRIMARY row', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-row-1'))
     await user.click(screen.getByTestId('index-editor-delete-selected'))
@@ -226,14 +232,14 @@ describe('IndexEditor', () => {
     expect(
       useTableDesignerStore
         .getState()
-        .tabs['tab-1']?.currentSchema.indexes.map((index) => index.name)
+        .tabs[TEST_TAB_ID]?.currentSchema.indexes.map((index) => index.name)
     ).toEqual(['PRIMARY', 'idx_email'])
   })
 
   it('Columns popover shows all current column names as checkboxes', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-columns-button-0'))
 
@@ -245,7 +251,7 @@ describe('IndexEditor', () => {
   it('Columns selector uses a multi-select listbox rendered in document.body', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-columns-button-0'))
 
@@ -258,13 +264,13 @@ describe('IndexEditor', () => {
   it('Columns popover multi-select updates index columns in store', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-columns-button-0'))
     await user.click(screen.getByTestId('index-columns-button-0-option-id'))
 
     expect(
-      useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.indexes[1]?.columns
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.indexes[1]?.columns
     ).toEqual(['id', 'email'])
   })
 
@@ -282,7 +288,7 @@ describe('IndexEditor', () => {
         ],
       },
     })
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     const trigger = screen.getByTestId('index-columns-button-0')
     expect(trigger).toHaveTextContent('3 selected')
@@ -291,7 +297,7 @@ describe('IndexEditor', () => {
   it('Columns selector closes on outside click', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-columns-button-0'))
     expect(screen.getByRole('listbox', { name: 'Index columns' })).toBeInTheDocument()
@@ -308,7 +314,7 @@ describe('IndexEditor', () => {
         columns: [],
       },
     })
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     expect(screen.getByTestId('index-columns-button-0')).toHaveTextContent('Add columns first')
   })
@@ -316,13 +322,13 @@ describe('IndexEditor', () => {
   it('Type dropdown update calls store.updateIndex', async () => {
     const user = userEvent.setup()
     seedStore()
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     await user.click(screen.getByTestId('index-type-1'))
     await user.click(screen.getByRole('option', { name: 'FULLTEXT' }))
 
     expect(
-      useTableDesignerStore.getState().tabs['tab-1']?.currentSchema.indexes[2]?.indexType
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID]?.currentSchema.indexes[2]?.indexType
     ).toBe('FULLTEXT')
   })
 
@@ -332,7 +338,7 @@ describe('IndexEditor', () => {
         'indexes.1.name': 'Duplicate index name',
       },
     })
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     expect(screen.getByTestId('index-name-0')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByTestId('index-name-error-0')).toHaveTextContent('Duplicate index name')
@@ -344,7 +350,7 @@ describe('IndexEditor', () => {
         'indexes.2.columns': 'At least one column required',
       },
     })
-    render(<IndexEditor tabId="tab-1" />)
+    render(<IndexEditor tabId={TEST_TAB_ID} />)
 
     expect(screen.getByTestId('index-columns-button-1')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByTestId('index-columns-error-1')).toHaveTextContent(

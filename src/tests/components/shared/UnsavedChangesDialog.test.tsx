@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { UnsavedChangesDialog } from '../../../components/shared/UnsavedChangesDialog'
 import { UnsavedChangesDialog as ReExportedDialog } from '../../../components/shared/UnsavedChangesDialog'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -10,7 +11,7 @@ beforeEach(() => {
 
 describe('UnsavedChangesDialog', () => {
   const defaultProps = {
-    tabId: 'tab-1',
+    tabId: TEST_TAB_ID,
     onSave: vi.fn().mockResolvedValue(undefined),
     onDiscard: vi.fn(),
     onCancel: vi.fn(),
@@ -32,7 +33,7 @@ describe('UnsavedChangesDialog', () => {
     render(<UnsavedChangesDialog {...defaultProps} onSave={onSave} />)
     await clickSave()
     await waitFor(() => {
-      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(onSave).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
@@ -41,7 +42,7 @@ describe('UnsavedChangesDialog', () => {
     const onDiscard = vi.fn()
     render(<UnsavedChangesDialog {...defaultProps} onDiscard={onDiscard} />)
     await user.click(await screen.findByTestId('btn-discard-changes'))
-    expect(onDiscard).toHaveBeenCalledTimes(1)
+    expect(onDiscard).toHaveBeenCalledExactlyOnceWith(expect.any(Object))
   })
 
   it('Cancel button triggers onCancel', async () => {
@@ -49,7 +50,7 @@ describe('UnsavedChangesDialog', () => {
     const onCancel = vi.fn()
     render(<UnsavedChangesDialog {...defaultProps} onCancel={onCancel} />)
     await user.click(await screen.findByTestId('btn-cancel-changes'))
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith(expect.any(Object))
   })
 
   it('shows error message when error prop set', () => {

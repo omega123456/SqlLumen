@@ -12,10 +12,21 @@ import {
   type GlideGridGeometry,
 } from './glide-grid-helpers'
 
+const POLL_INTERVAL_FAST_MS = 100
+const POLL_INTERVAL_MEDIUM_MS = 200
+const POLL_INTERVAL_SLOW_MS = 300
+const COLUMN_NOT_FOUND_INDEX = -1
+const HALF_DIVISOR = 2
+const DOUBLE_CLICK_COUNT = 2
+
 export const APP_READY_MS = 5_000
 export const SAMPLE_SESSION_ID = 'session-playwright-1'
 export const SAMPLE_DATABASE = 'ecommerce_db'
-export const POLL_INTERVALS_MS = [100, 200, 300]
+export const POLL_INTERVALS_MS = [
+  POLL_INTERVAL_FAST_MS,
+  POLL_INTERVAL_MEDIUM_MS,
+  POLL_INTERVAL_SLOW_MS,
+]
 
 const NO_BOX_SHADOW = 'none'
 const TRANSPARENT_EMPTY_SHADOW_LAYER = /rgba\(0, 0, 0, 0\) 0px 0px 0px 0px/g
@@ -533,7 +544,8 @@ function findColumnIndex(
   normalizedTarget: string
 ): number {
   return (
-    columns?.findIndex((column) => column?.name?.trim().toLowerCase() === normalizedTarget) ?? -1
+    columns?.findIndex((column) => column?.name?.trim().toLowerCase() === normalizedTarget) ??
+    COLUMN_NOT_FOUND_INDEX
   )
 }
 
@@ -542,7 +554,7 @@ export async function getColumnIndexByName(grid: Locator, columnName: string) {
   const normalizedTarget = columnName.trim().toLowerCase()
   const page = grid.page()
 
-  let headerIndex = -1
+  let headerIndex = COLUMN_NOT_FOUND_INDEX
   if (testId === 'table-data-grid') {
     const tableDataState = await readWindowStore<{
       tabs?: Record<string, { meta?: { columns?: Array<{ name?: string }> } }>
@@ -586,12 +598,16 @@ function makeGridPointHandle(grid: Locator, boxSpec: GridPointBox): GridPointHan
   return {
     click: () => grid.click({ position: { x: boxSpec.x, y: boxSpec.y }, force: true }),
     dblClick: () =>
-      grid.click({ position: { x: boxSpec.x, y: boxSpec.y }, force: true, clickCount: 2 }),
+      grid.click({
+        position: { x: boxSpec.x, y: boxSpec.y },
+        force: true,
+        clickCount: DOUBLE_CLICK_COUNT,
+      }),
     boundingBox: async () => {
       const box = await grid.boundingBox()
       if (!box) throw new Error('Glide grid is not visible')
       return {
-        x: box.x + boxSpec.x - boxSpec.width / 2,
+        x: box.x + boxSpec.x - boxSpec.width / HALF_DIVISOR,
         y: box.y + boxSpec.boxTopOffset,
         width: boxSpec.width,
         height: boxSpec.height,
@@ -612,7 +628,7 @@ export async function getGridCellByColumnName(
   const targetColIdx = await getColumnIndexByName(grid, columnName)
   const geometry = await getGlideGridGeometryFromLocator(grid)
   const width = geometry.columnWidths?.[targetColIdx] ?? DEFAULT_COLUMN_WIDTH_PX
-  const cellX = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
+  const cellX = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / HALF_DIVISOR
   const cellY = rowCenterY(geometry, rowIndex)
 
   return makeGridPointHandle(grid, {
@@ -620,7 +636,7 @@ export async function getGridCellByColumnName(
     y: cellY,
     width: width,
     height: geometry.rowHeight,
-    boxTopOffset: cellY - geometry.rowHeight / 2,
+    boxTopOffset: cellY - geometry.rowHeight / HALF_DIVISOR,
   })
 }
 
@@ -631,8 +647,8 @@ export async function getGridHeaderCellByColumnName(
   const targetColIdx = await getColumnIndexByName(grid, columnName)
   const geometry = await getGlideGridGeometryFromLocator(grid)
   const width = geometry.columnWidths?.[targetColIdx] ?? DEFAULT_COLUMN_WIDTH_PX
-  const headerX = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / 2
-  const headerY = geometry.headerHeight / 2
+  const headerX = columnOffset(geometry, targetColIdx) - geometry.scrollLeft + width / HALF_DIVISOR
+  const headerY = geometry.headerHeight / HALF_DIVISOR
 
   return makeGridPointHandle(grid, {
     x: headerX,
@@ -791,7 +807,7 @@ export async function connectToSample(
 
   if (waitForDatabaseNode) {
     await expect(
-      page.getByTestId('object-browser').getByRole('tree').getByText('ecommerce_db')
+      page.getByTestId('object-browser').getByRole('tree').getByText(SAMPLE_DATABASE)
     ).toBeVisible({
       timeout: APP_READY_MS,
     })

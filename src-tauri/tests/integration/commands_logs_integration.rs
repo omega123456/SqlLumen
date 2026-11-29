@@ -6,16 +6,34 @@ use crate::common::utc_timestamps::utc_timestamp;
 use jiff::{SignedDuration, Timestamp, civil};
 use sqllumen_lib::commands::logs::{export_logs_impl, list_logs_impl};
 use sqllumen_lib::db::migrations::run_log_migrations;
-use sqllumen_lib::logging::log_store::{LOG_PAGE_SIZE, NewLogEntry, insert_log_entries};
+use sqllumen_lib::logging::log_store::{LOG_PAGE_SIZE, LogEntry, NewLogEntry, insert_log_entries};
 use sqllumen_lib::timestamps::{days_before, log_timestamp};
 use tempfile::tempdir;
 
-struct TestLevel<'a> {
-    name: &'a str,
+#[derive(Clone, Copy)]
+struct TestLevel {
+    name: &'static str,
     num: i64,
 }
 
-fn seed_log(timestamp: Timestamp, level: TestLevel<'_>, message: &str) -> NewLogEntry {
+const INFO_LEVEL: TestLevel = TestLevel {
+    name: "INFO",
+    num: 30,
+};
+const WARN_LEVEL: TestLevel = TestLevel {
+    name: "WARN",
+    num: 40,
+};
+const ERROR_LEVEL: TestLevel = TestLevel {
+    name: "ERROR",
+    num: 50,
+};
+const SEEDED_LOG_COUNT: i64 = 130;
+const EXPECTED_ERROR_TOTAL: i64 = 65;
+const EVEN_ERROR_STEP: i64 = 2;
+const LAST_PAGE_NUMBER: i64 = 4;
+
+fn seed_log(timestamp: Timestamp, level: TestLevel, message: &str) -> NewLogEntry {
     NewLogEntry {
         timestamp: log_timestamp(timestamp),
         level: level.name.to_string(),
@@ -23,6 +41,20 @@ fn seed_log(timestamp: Timestamp, level: TestLevel<'_>, message: &str) -> NewLog
         target: "sqllumen_lib::tests".to_string(),
         message: message.to_string(),
     }
+}
+
+fn seeded_level(index: i64) -> TestLevel {
+    if index % EVEN_ERROR_STEP == 0 {
+        return ERROR_LEVEL;
+    }
+    INFO_LEVEL
+}
+
+fn levels_and_messages(entries: &[LogEntry]) -> Vec<(&str, String)> {
+    entries
+        .iter()
+        .map(|entry| (entry.level.as_str(), entry.message.clone()))
+        .collect()
 }
 
 fn prepare_logs_state() -> sqllumen_lib::state::AppState {
@@ -38,24 +70,15 @@ fn prepare_logs_state() -> sqllumen_lib::state::AppState {
 fn list_logs_impl_applies_threshold_and_paging() {
     let state = prepare_logs_state();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
-    let mut rows = Vec::new();
-
-    for index in 0..130 {
-        let timestamp = now - SignedDuration::from_mins(index);
-        let (level, level_num) = if index % 2 == 0 {
-            ("ERROR", 50)
-        } else {
-            ("INFO", 30)
-        };
-        rows.push(seed_log(
-            timestamp,
-            TestLevel {
-                name: level,
-                num: level_num,
-            },
-            &format!("message-{index:03}"),
-        ));
-    }
+    let rows: Vec<_> = (0..SEEDED_LOG_COUNT)
+        .map(|index| {
+            seed_log(
+                now - SignedDuration::from_mins(index),
+                seeded_level(index),
+                &format!("message-{index:03}"),
+            )
+        })
+        .collect();
 
     {
         let mut conn = state.logs_db.lock().expect("lock logs db");
@@ -72,34 +95,33 @@ fn list_logs_impl_applies_threshold_and_paging() {
     .expect("list logs");
     assert_eq!(first_page.page, 1);
     assert_eq!(first_page.page_size, LOG_PAGE_SIZE);
-    assert_eq!(first_page.total, 65);
-    assert_eq!(first_page.entries.len() as i64, LOG_PAGE_SIZE);
-    let every_entry_is_error = first_page
-        .entries
-        .iter()
-        .all(|entry| entry.level == "ERROR");
-    assert!(every_entry_is_error);
+    assert_eq!(first_page.total, EXPECTED_ERROR_TOTAL);
+    let expected_first_page: Vec<_> = (0..LOG_PAGE_SIZE)
+        .map(|offset| {
+            (
+                ERROR_LEVEL.name,
+                format!("message-{:03}", offset * EVEN_ERROR_STEP),
+            )
+        })
+        .collect();
     assert_eq!(
-        first_page
-            .entries
-            .first()
-            .map(|entry| entry.message.as_str()),
-        Some("message-000")
+        levels_and_messages(&first_page.entries),
+        expected_first_page
     );
 
     let last_page = list_logs_impl(
         &state,
         &sqllumen_lib::commands::logs::ListLogsRequest {
-            page: 4,
+            page: LAST_PAGE_NUMBER,
             level: "warn".to_string(),
         },
     )
     .expect("list page 4");
-    assert_eq!(last_page.entries.len(), 5);
-    assert_eq!(
-        last_page.entries.last().map(|entry| entry.message.as_str()),
-        Some("message-128")
-    );
+    let expected_last_page: Vec<_> = (120..SEEDED_LOG_COUNT)
+        .step_by(EVEN_ERROR_STEP as usize)
+        .map(|index| (ERROR_LEVEL.name, format!("message-{index:03}")))
+        .collect();
+    assert_eq!(levels_and_messages(&last_page.entries), expected_last_page);
 }
 
 #[test]
@@ -112,30 +134,9 @@ fn export_logs_impl_writes_csv_in_oldest_first_order() {
         insert_log_entries(
             &mut conn,
             &[
-                seed_log(
-                    days_before(now, 2),
-                    TestLevel {
-                        name: "INFO",
-                        num: 30,
-                    },
-                    "older",
-                ),
-                seed_log(
-                    days_before(now, 1),
-                    TestLevel {
-                        name: "WARN",
-                        num: 40,
-                    },
-                    "middle",
-                ),
-                seed_log(
-                    now,
-                    TestLevel {
-                        name: "ERROR",
-                        num: 50,
-                    },
-                    "newer",
-                ),
+                seed_log(days_before(now, 2), INFO_LEVEL, "older"),
+                seed_log(days_before(now, 1), WARN_LEVEL, "middle"),
+                seed_log(now, ERROR_LEVEL, "newer"),
             ],
         )
         .expect("seed export logs");
@@ -160,10 +161,14 @@ fn export_logs_impl_writes_csv_in_oldest_first_order() {
 
     let csv = std::fs::read_to_string(&export_path).expect("read exported csv");
     let lines: Vec<_> = csv.lines().collect();
-    assert_eq!(lines.len(), 3);
-    assert_eq!(lines[0], "timestamp,level,message");
-    assert!(lines[1].contains(",INFO,older"));
-    assert!(lines[2].contains(",WARN,middle"));
+    assert_eq!(
+        lines,
+        vec![
+            "timestamp,level,message".to_string(),
+            format!("{},INFO,older", log_timestamp(days_before(now, 2))),
+            format!("{},WARN,middle", log_timestamp(days_before(now, 1))),
+        ]
+    );
 }
 
 #[test]
@@ -173,18 +178,8 @@ fn export_logs_impl_sanitizes_formula_like_string_cells() {
 
     {
         let mut conn = state.logs_db.lock().expect("lock logs db");
-        insert_log_entries(
-            &mut conn,
-            &[seed_log(
-                timestamp,
-                TestLevel {
-                    name: "INFO",
-                    num: 30,
-                },
-                "=SUM(A1:A2)",
-            )],
-        )
-        .expect("seed export logs");
+        insert_log_entries(&mut conn, &[seed_log(timestamp, INFO_LEVEL, "=SUM(A1:A2)")])
+            .expect("seed export logs");
     }
 
     let export_dir = tempdir().expect("create tempdir");
@@ -220,18 +215,12 @@ fn export_logs_impl_honors_local_day_timestamps_near_utc_boundaries() {
             &[
                 seed_log(
                     utc_timestamp(civil::date(2026, 6, 1).at(3, 30, 0, 0)),
-                    TestLevel {
-                        name: "INFO",
-                        num: 30,
-                    },
+                    INFO_LEVEL,
                     "inside-local-day",
                 ),
                 seed_log(
                     utc_timestamp(civil::date(2026, 6, 2).at(4, 30, 0, 0)),
-                    TestLevel {
-                        name: "INFO",
-                        num: 30,
-                    },
+                    INFO_LEVEL,
                     "outside-local-day",
                 ),
             ],
@@ -272,18 +261,12 @@ fn export_logs_impl_accepts_seven_inclusive_local_days_for_non_utc_offsets() {
             &[
                 seed_log(
                     utc_timestamp(civil::date(2026, 6, 1).at(4, 0, 1, 0)),
-                    TestLevel {
-                        name: "INFO",
-                        num: 30,
-                    },
+                    INFO_LEVEL,
                     "range-start",
                 ),
                 seed_log(
                     utc_timestamp(civil::date(2026, 6, 8).at(3, 0, 0, 0)),
-                    TestLevel {
-                        name: "INFO",
-                        num: 30,
-                    },
+                    INFO_LEVEL,
                     "range-end",
                 ),
             ],
@@ -421,10 +404,7 @@ fn export_logs_impl_errors_when_output_path_is_unwritable() {
             &mut conn,
             &[seed_log(
                 utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0)),
-                TestLevel {
-                    name: "INFO",
-                    num: 30,
-                },
+                INFO_LEVEL,
                 "row",
             )],
         )

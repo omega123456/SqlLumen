@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { APP_READY_MS, waitForApp, waitForSemanticHighlighting } from './helpers'
+import { APP_READY_MS, SAMPLE_DATABASE, waitForApp, waitForSemanticHighlighting } from './helpers'
 import { activePanel, openQueryEditorTab, typeQuery } from './query-editor-helpers'
 
 function warningSquiggles(page: Page) {
@@ -25,7 +25,7 @@ test.describe('Monaco SQL semantic highlighting', () => {
 
     const hover = await showHoverOnWord(page, 'no_such_table')
 
-    await expect(hover).toContainText('Unknown table `ecommerce_db.no_such_table`')
+    await expect(hover).toContainText(`Unknown table \`${SAMPLE_DATABASE}.no_such_table\``)
   })
 
   test('warns about an unknown qualified column on hover', async ({ page }) => {

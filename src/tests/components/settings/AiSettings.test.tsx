@@ -9,6 +9,9 @@ import { silenceConsole } from '../../helpers/console-test-utils'
 import { checkboxIn } from '../../helpers/dom-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 
+const LOCAL_AI_ENDPOINT = 'http://localhost:11434/v1'
+const CHANGED_AI_ENDPOINT = 'http://localhost:9999/v1'
+
 const MOCK_MODELS_WITH_CATEGORIES = [
   { id: 'llama3', name: 'llama3:latest', category: 'chat' },
   { id: 'mistral', name: 'mistral:latest', category: 'chat' },
@@ -69,9 +72,7 @@ describe('AiSettings', () => {
   })
 
   it('renders the enabled AI section with editable fields, helper text and the model list', async () => {
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -199,20 +200,16 @@ describe('AiSettings - Model Categories', () => {
   it('auto-fetches models when AI is enabled and endpoint is set', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
-    expect(ipc.calls('list_ai_models')).toHaveLength(1)
+    expect(ipc.calls('list_ai_models')).toEqual([{ endpoint: LOCAL_AI_ENDPOINT }])
   })
 
   it('shows loading state automatically during model fetch', async () => {
     ipc.override('list_ai_models', () => new Promise(() => {}))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
     expect(screen.getByTestId('ai-models-loading')).toBeInTheDocument()
@@ -221,9 +218,7 @@ describe('AiSettings - Model Categories', () => {
   it('auto-shows model categories after fetching', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -239,9 +234,7 @@ describe('AiSettings - Model Categories', () => {
       throw new Error('Connection refused')
     })
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -253,52 +246,47 @@ describe('AiSettings - Model Categories', () => {
   })
 
   it('does not auto-fetch when AI is disabled', async () => {
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'false', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'false', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
-    expect(ipc.calls('list_ai_models')).toHaveLength(0)
+    expect(ipc.calls('list_ai_models')).toEqual([])
   })
 
   it('does not auto-fetch when endpoint is empty', async () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
 
     await renderAiSettings()
-    expect(ipc.calls('list_ai_models')).toHaveLength(0)
+    expect(ipc.calls('list_ai_models')).toEqual([])
   })
 
   it('re-fetches models when endpoint changes', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
     await waitFor(() => {
-      expect(ipc.calls('list_ai_models')).toHaveLength(1)
+      expect(ipc.calls('list_ai_models')).toEqual([{ endpoint: LOCAL_AI_ENDPOINT }])
     })
 
     // Change endpoint via store
     act(() => {
-      resetSettingsStore(
-        settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:9999/v1' })
-      )
+      resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': CHANGED_AI_ENDPOINT }))
     })
 
     await waitFor(() => {
-      expect(ipc.calls('list_ai_models')).toHaveLength(2)
+      expect(ipc.calls('list_ai_models')).toEqual([
+        { endpoint: LOCAL_AI_ENDPOINT },
+        { endpoint: CHANGED_AI_ENDPOINT },
+      ])
     })
   })
 
   it('renders two category sections after fetching models', async () => {
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -315,7 +303,7 @@ describe('AiSettings - Model Categories', () => {
     resetSettingsStore(
       settingsWith({
         'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
+        'ai.endpoint': LOCAL_AI_ENDPOINT,
         'ai.model': 'llama3',
         'ai.embeddingModel': 'nomic-embed-text',
       })
@@ -357,9 +345,7 @@ describe('AiSettings - Model Categories', () => {
     const user = userEvent.setup()
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -378,9 +364,7 @@ describe('AiSettings - Model Categories', () => {
     const user = userEvent.setup()
     ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -403,9 +387,7 @@ describe('AiSettings - Model Categories', () => {
       ],
     }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -424,9 +406,7 @@ describe('AiSettings - Model Categories', () => {
       models: [{ id: 'nomic-embed-text', name: 'nomic-embed-text', category: 'embedding' }],
     }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -446,9 +426,7 @@ describe('AiSettings - Model Categories', () => {
       ],
     }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -463,9 +441,7 @@ describe('AiSettings - Model Categories', () => {
   it('shows error when no models are returned', async () => {
     ipc.override('list_ai_models', () => ({ models: [] }))
 
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
 
     await renderAiSettings()
 
@@ -485,9 +461,7 @@ describe('AiSettings - Model Categories', () => {
 
 describe('AiSettings - Force Reindex', () => {
   it('shows Force Reindex button when AI is enabled and endpoint is set', async () => {
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     expect(screen.getByTestId('ai-reindex-row')).toBeInTheDocument()
     expect(screen.getByTestId('ai-force-reindex-btn')).toBeInTheDocument()
@@ -506,9 +480,7 @@ describe('AiSettings - Force Reindex', () => {
 
   it('clicking Force Reindex button opens confirm dialog', async () => {
     const user = userEvent.setup()
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
@@ -522,9 +494,7 @@ describe('AiSettings - Force Reindex', () => {
       sessionToProfile: { 'session-1': 'profile-1' },
       forceRebuild: mockForceRebuild,
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     await user.click(screen.getByTestId('confirm-cancel-button'))
@@ -542,9 +512,7 @@ describe('AiSettings - Force Reindex', () => {
       },
       forceRebuild: mockForceRebuild,
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     await user.click(screen.getByTestId('confirm-confirm-button'))
@@ -561,9 +529,7 @@ describe('AiSettings - Force Reindex', () => {
       sessionToProfile: { 'session-1': 'profile-1' },
       forceRebuild: mockForceRebuild,
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     await user.click(screen.getByTestId('confirm-confirm-button'))
@@ -579,9 +545,7 @@ describe('AiSettings - Force Reindex', () => {
       sessionToProfile: {},
       forceRebuild: mockForceRebuild,
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     await user.click(screen.getByTestId('ai-force-reindex-btn'))
     await user.click(screen.getByTestId('confirm-confirm-button'))
@@ -603,9 +567,7 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     const btn = screen.getByTestId('ai-force-reindex-btn')
     expect(btn).toBeDisabled()
@@ -624,9 +586,7 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     const status = screen.getByTestId('ai-reindex-status')
     expect(status).toHaveTextContent('Indexing 7/20 tables (1 connection)...')
@@ -651,9 +611,7 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     expect(screen.getByTestId('ai-reindex-status')).toHaveTextContent(
       'Reading schema (5 tables, 2 connections)...'
@@ -672,9 +630,7 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     expect(screen.getByTestId('ai-reindex-status')).toHaveTextContent(
       'Finalizing 20/20 steps (1 connection)...'
@@ -693,9 +649,7 @@ describe('AiSettings - Force Reindex', () => {
         },
       },
     })
-    resetSettingsStore(
-      settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': 'http://localhost:11434/v1' })
-    )
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
     await renderAiSettings()
     expect(screen.queryByTestId('ai-reindex-status')).not.toBeInTheDocument()
     expect(screen.getByTestId('ai-force-reindex-btn')).not.toBeDisabled()
@@ -706,7 +660,7 @@ describe('AiSettings - Force Reindex', () => {
 // Embedding Base URL field + independent embedding-model fetch
 // ---------------------------------------------------------------------------
 
-const CHAT_URL = 'http://localhost:11434/v1'
+const CHAT_URL = LOCAL_AI_ENDPOINT
 const EMBED_URL = 'http://embeddings.local:8080/v1'
 
 const CHAT_FETCH_MODELS = [
@@ -757,7 +711,7 @@ describe('AiSettings - Embedding Base URL', () => {
     resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
     await renderAiSettings()
     const embedInput = screen.getByTestId<HTMLInputElement>('settings-ai-embedding-endpoint')
-    expect(embedInput).toHaveAttribute('placeholder', 'http://localhost:11434/v1')
+    expect(embedInput).toHaveAttribute('placeholder', LOCAL_AI_ENDPOINT)
   })
 
   it('editing the embedding field calls setPendingChange for ai.embeddingEndpoint', async () => {
@@ -876,7 +830,7 @@ describe('AiSettings - Embedding Base URL', () => {
       expect(screen.getByTestId('ai-model-card-bge-large-en')).toBeInTheDocument()
     })
 
-    const callsAfterSet = ipc.calls('list_ai_models').length
+    const callsAfterSet = [...ipc.calls('list_ai_models')]
 
     // Clear the embedding URL.
     act(() => {
@@ -893,7 +847,7 @@ describe('AiSettings - Embedding Base URL', () => {
     expect(screen.queryByTestId('ai-embedding-models-loading')).not.toBeInTheDocument()
     expect(screen.queryByTestId('ai-embedding-models-error')).not.toBeInTheDocument()
     // No additional fetch triggered by clearing the URL.
-    expect(ipc.calls('list_ai_models').length).toBe(callsAfterSet)
+    expect(ipc.calls('list_ai_models')).toEqual(callsAfterSet)
   })
 
   it('does not fetch embedding models when the embedding URL is blank', async () => {
@@ -902,8 +856,7 @@ describe('AiSettings - Embedding Base URL', () => {
       settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': CHAT_URL, 'ai.embeddingEndpoint': '' })
     )
     await renderAiSettings()
-    // Only the chat fetch ran.
-    expect(ipc.calls('list_ai_models')).toHaveLength(1)
+    expect(ipc.calls('list_ai_models')).toEqual([{ endpoint: CHAT_URL }])
   })
 
   describe('Memory subsection (default /remember scope)', () => {

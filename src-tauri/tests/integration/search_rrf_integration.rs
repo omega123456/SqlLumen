@@ -55,7 +55,14 @@ fn test_rrf_multi_query_hit_beats_single_query_top_rank() {
     )
     .expect("search should succeed");
 
-    assert!(results.len() >= 2, "expected at least 2 results");
+    assert_eq!(
+        results
+            .iter()
+            .map(|result| result.table_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["users", "orders", "products"],
+        "expected at least 2 results"
+    );
 
     // "users" hit by 3 queries should beat "orders" hit by ~2 queries
     // RRF(users) = 1/(60+1) + 1/(60+1) + 1/(60+2) ≈ higher
@@ -110,7 +117,14 @@ fn test_rrf_single_query_preserves_cosine_order() {
     )
     .expect("search should succeed");
 
-    assert!(results.len() >= 2, "expected at least 2 results");
+    assert_eq!(
+        results
+            .iter()
+            .map(|result| result.table_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["best_match", "medium_match", "poor_match"],
+        "expected at least 2 results"
+    );
     // best_match (cosine=1.0) should be first
     assert_eq!(results[0].table_name, "best_match");
     // medium_match should be second

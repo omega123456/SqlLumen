@@ -6,9 +6,13 @@ import {
   toCachedRow,
 } from '../../lib/result-row-materializer'
 
+const TWO_COLUMNS = 2
+
 describe('materializeRow', () => {
   it('builds a { __rowIdx, __baseIdx, col_N } object with null for missing cells', () => {
-    expect(materializeRow({ position: 4, baseIndex: 17, row: ['a'], columnCount: 2 })).toEqual({
+    expect(
+      materializeRow({ position: 4, baseIndex: 17, row: ['a'], columnCount: TWO_COLUMNS })
+    ).toEqual({
       __rowIdx: 4,
       __baseIdx: 17,
       col_0: 'a',
@@ -19,7 +23,7 @@ describe('materializeRow', () => {
 
 describe('toCachedRow', () => {
   it('uses -1 when the object has no base index (the clone draft)', () => {
-    expect(toCachedRow({ __rowIdx: 3, col_0: 'draft' }, 2)).toEqual({
+    expect(toCachedRow({ __rowIdx: 3, col_0: 'draft' }, TWO_COLUMNS)).toEqual({
       row: ['draft', null],
       baseIndex: -1,
     })
@@ -31,7 +35,7 @@ describe('createWindowRowMaterializer', () => {
     const materializer = createWindowRowMaterializer(1)
     const row = ['a', 'b']
     const first = materializer.get(0, 0, row)
-    materializer.reset(2)
+    materializer.reset(TWO_COLUMNS)
     const second = materializer.get(0, 0, row)
     expect(second).not.toBe(first)
     expect(second).toEqual({ __rowIdx: 0, __baseIdx: 0, col_0: 'a', col_1: 'b' })

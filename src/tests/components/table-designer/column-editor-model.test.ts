@@ -15,6 +15,18 @@ import {
 import { createDefaultTabState } from '../../../stores/table-designer-store/designer-schema'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
 import type { TableDesignerColumnDef } from '../../../types/schema'
+import {
+  BACKWARD_DRAG,
+  CELLS_AFTER_FIRST_ROW_DEFAULT,
+  FORWARD_DRAG,
+} from './column-editor-model.expected'
+
+const SHIFTED_UP = -1
+const ROW_AFTER_DRAGGED_RANGE = 3
+const LAST_OF_THREE_INDEX = 2
+const THREE_COLUMNS = 3
+const TWO_COLUMNS = 2
+const BEYOND_LAST_COLUMN_INDEX = 5
 
 function makeColumn(overrides: Partial<TableDesignerColumnDef> = {}): TableDesignerColumnDef {
   return {
@@ -90,32 +102,34 @@ describe('default values', () => {
 
 describe('row drag and selection', () => {
   it('shifts the rows passed by a drag', () => {
-    const forwardDrag = { from: 0, to: 2, rowHeight: 30 }
     expect(dragShiftFor(null, 1)).toBe(0)
-    expect(dragShiftFor(forwardDrag, 1)).toBe(-1)
-    expect(dragShiftFor(forwardDrag, 3)).toBe(0)
-    expect(dragShiftFor({ from: 2, to: 0, rowHeight: 30 }, 1)).toBe(1)
+    expect(dragShiftFor(FORWARD_DRAG, 1)).toBe(SHIFTED_UP)
+    expect(dragShiftFor(FORWARD_DRAG, ROW_AFTER_DRAGGED_RANGE)).toBe(0)
+    expect(dragShiftFor(BACKWARD_DRAG, 1)).toBe(1)
   })
 
   it('follows the selection through a reorder', () => {
-    expect(getSelectionAfterReorder(null, 0, 2)).toBeNull()
-    expect(getSelectionAfterReorder(0, 0, 2)).toBe(2)
-    expect(getSelectionAfterReorder(1, 0, 2)).toBe(0)
-    expect(getSelectionAfterReorder(3, 0, 2)).toBe(3)
+    const { from, to } = FORWARD_DRAG
+    expect(getSelectionAfterReorder(null, from, to)).toBeNull()
+    expect(getSelectionAfterReorder(from, from, to)).toBe(to)
+    expect(getSelectionAfterReorder(1, from, to)).toBe(0)
+    expect(getSelectionAfterReorder(ROW_AFTER_DRAGGED_RANGE, from, to)).toBe(
+      ROW_AFTER_DRAGGED_RANGE
+    )
   })
 
   it('moves the selection after a delete', () => {
     expect(getSelectionAfterDelete(null, 0)).toBeNull()
-    expect(getSelectionAfterDelete(2, 2)).toBe(1)
+    expect(getSelectionAfterDelete(LAST_OF_THREE_INDEX, LAST_OF_THREE_INDEX)).toBe(1)
     expect(getSelectionAfterDelete(0, 0)).toBeNull()
-    expect(getSelectionAfterDelete(3, 1)).toBe(2)
+    expect(getSelectionAfterDelete(ROW_AFTER_DRAGGED_RANGE, 1)).toBe(LAST_OF_THREE_INDEX)
     expect(getSelectionAfterDelete(0, 1)).toBe(0)
   })
 
   it('clamps the selection to the last column', () => {
-    expect(clampSelection(null, 3)).toBeNull()
+    expect(clampSelection(null, THREE_COLUMNS)).toBeNull()
     expect(clampSelection(1, 0)).toBeNull()
-    expect(clampSelection(5, 3)).toBe(2)
+    expect(clampSelection(BEYOND_LAST_COLUMN_INDEX, THREE_COLUMNS)).toBe(LAST_OF_THREE_INDEX)
   })
 })
 
@@ -128,12 +142,8 @@ describe('cell traversal', () => {
     const cells = cellsInDirection({
       from: { rowIndex: 0, cellKey: 'default' },
       direction: 1,
-      columnCount: 2,
+      columnCount: TWO_COLUMNS,
     })
-    expect(cells.slice(0, 2)).toEqual([
-      { rowIndex: 0, cellKey: 'comment' },
-      { rowIndex: 1, cellKey: 'name' },
-    ])
-    expect(cells).toHaveLength(7)
+    expect(cells).toEqual(CELLS_AFTER_FIRST_ROW_DEFAULT)
   })
 })

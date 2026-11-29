@@ -19,11 +19,10 @@ import { activePanel } from './query-editor-helpers'
  * Categories: Tables, Views, Procedures, Functions, Triggers, Events
  */
 async function expandCategory(page: Page, categoryLabel: string) {
-  // Expand database
   await page
     .getByTestId('object-browser')
     .getByRole('tree')
-    .getByText('ecommerce_db')
+    .getByText(SAMPLE_DATABASE)
     .first()
     .click()
   await expect(page.getByTestId('object-browser').getByText('Tables')).toBeVisible({
@@ -265,11 +264,10 @@ test.describe('Object Editor', () => {
   }) => {
     await connectToSample(page)
 
-    // Expand database to see categories
     await page
       .getByTestId('object-browser')
       .getByRole('tree')
-      .getByText('ecommerce_db')
+      .getByText(SAMPLE_DATABASE)
       .first()
       .click()
     await expect(page.getByText('Procedures')).toBeVisible({ timeout: APP_READY_MS })
@@ -300,11 +298,10 @@ test.describe('Object Editor', () => {
   }) => {
     await connectToSample(page)
 
-    // Right-click on database node
     const dbNode = page
       .getByTestId('object-browser')
       .getByRole('tree')
-      .getByText('ecommerce_db')
+      .getByText(SAMPLE_DATABASE)
       .first()
     await dbNode.click({ button: 'right' })
     await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()

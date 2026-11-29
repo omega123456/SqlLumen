@@ -7,6 +7,8 @@ import {
 } from '../../lib/frontend-cache-lifecycle'
 import { useSettingsStore } from '../../stores/settings-store'
 
+const CACHE_EXPIRY_TTL_MS = 1_000
+
 describe('frontend-cache-lifecycle', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -41,12 +43,12 @@ describe('frontend-cache-lifecycle', () => {
     const onExpireA = vi.fn()
     const onExpireB = vi.fn()
 
-    lifecycle.scheduleInactive('query:tab-1:result-0', onExpireA, 1000)
-    lifecycle.scheduleInactive('table:tab-2', onExpireB, 1000)
+    lifecycle.scheduleInactive('query:tab-1:result-0', onExpireA, CACHE_EXPIRY_TTL_MS)
+    lifecycle.scheduleInactive('table:tab-2', onExpireB, CACHE_EXPIRY_TTL_MS)
 
     lifecycle.cleanup(['query:tab-1:result-0', 'table:tab-2'])
 
-    await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(CACHE_EXPIRY_TTL_MS)
 
     expect(onExpireA).not.toHaveBeenCalled()
     expect(onExpireB).not.toHaveBeenCalled()

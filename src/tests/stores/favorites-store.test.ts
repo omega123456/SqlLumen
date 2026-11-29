@@ -2,21 +2,28 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ipc } from '../ipc-mock'
 import { silenceConsole } from '../helpers/console-test-utils'
 import { useFavoritesStore } from '../../stores/favorites-store'
+import { TEST_CONNECTION_ID } from '../helpers/test-constants'
+
+const SAMPLE_TIMESTAMP = '2025-01-01T00:00:00Z'
+
+function makeFavoriteEntry(connectionId: string) {
+  return {
+    id: 1,
+    name: 'Test Favorite',
+    sqlText: 'SELECT 1',
+    description: 'test description',
+    category: 'test',
+    connectionId: connectionId,
+    createdAt: SAMPLE_TIMESTAMP,
+    updatedAt: SAMPLE_TIMESTAMP,
+  }
+}
 
 beforeEach(() => {
   useFavoritesStore.setState(useFavoritesStore.getInitialState(), true)
   vi.clearAllMocks()
   ipc.override('list_favorites', (args) => [
-    {
-      id: 1,
-      name: 'Test Favorite',
-      sqlText: 'SELECT 1',
-      description: 'test description',
-      category: 'test',
-      connectionId: (args as Record<string, unknown>).connectionId,
-      createdAt: '2025-01-01T00:00:00Z',
-      updatedAt: '2025-01-01T00:00:00Z',
-    },
+    makeFavoriteEntry(String((args as Record<string, unknown>).connectionId ?? '')),
   ])
   ipc.override('create_favorite', () => 1)
   ipc.override('update_favorite', () => true)
@@ -27,14 +34,12 @@ beforeEach(() => {
 describe('useFavoritesStore', () => {
   describe('loadFavorites', () => {
     it('loads favorites from backend', async () => {
-      await useFavoritesStore.getState().loadFavorites('conn-1')
+      await useFavoritesStore.getState().loadFavorites(TEST_CONNECTION_ID)
 
       const state = useFavoritesStore.getState()
-      expect(state.entries).toHaveLength(1)
-      expect(state.entries[0].id).toBe(1)
-      expect(state.entries[0].name).toBe('Test Favorite')
+      expect(state.entries).toEqual([makeFavoriteEntry(TEST_CONNECTION_ID)])
       expect(state.isLoading).toBe(false)
-      expect(state.connectionId).toBe('conn-1')
+      expect(state.connectionId).toBe(TEST_CONNECTION_ID)
     })
 
     it('handles load errors gracefully', async () => {
@@ -43,7 +48,7 @@ describe('useFavoritesStore', () => {
         throw new Error('IPC failure')
       })
 
-      await useFavoritesStore.getState().loadFavorites('conn-1')
+      await useFavoritesStore.getState().loadFavorites(TEST_CONNECTION_ID)
 
       const state = useFavoritesStore.getState()
       expect(state.isLoading).toBe(false)
@@ -54,10 +59,10 @@ describe('useFavoritesStore', () => {
 
   describe('createFavorite', () => {
     it('creates a favorite and refreshes list', async () => {
-      useFavoritesStore.setState({ connectionId: 'conn-1' })
+      useFavoritesStore.setState({ connectionId: TEST_CONNECTION_ID })
 
       const id = await useFavoritesStore.getState().createFavorite({
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         name: 'New favorite',
         sqlText: 'SELECT 2',
         description: null,
@@ -85,7 +90,7 @@ describe('useFavoritesStore', () => {
 
   describe('updateFavorite', () => {
     it('updates a favorite and refreshes list', async () => {
-      useFavoritesStore.setState({ connectionId: 'conn-1' })
+      useFavoritesStore.setState({ connectionId: TEST_CONNECTION_ID })
 
       const result = await useFavoritesStore.getState().updateFavorite(1, {
         name: 'Updated',
@@ -115,12 +120,12 @@ describe('useFavoritesStore', () => {
 
   describe('deleteFavorite', () => {
     it('deletes a favorite and refreshes list', async () => {
-      useFavoritesStore.setState({ connectionId: 'conn-1' })
+      useFavoritesStore.setState({ connectionId: TEST_CONNECTION_ID })
 
       await useFavoritesStore.getState().deleteFavorite(1)
 
       // Should have refreshed (mock still returns entries)
-      expect(useFavoritesStore.getState().connectionId).toBe('conn-1')
+      expect(useFavoritesStore.getState().connectionId).toBe(TEST_CONNECTION_ID)
     })
 
     it('handles delete errors with toast', async () => {
@@ -150,7 +155,7 @@ describe('useFavoritesStore', () => {
         sqlText: 'SELECT 1',
         description: null,
         category: null,
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         createdAt: '2025-01-01T00:00:00Z',
         updatedAt: '2025-01-01T00:00:00Z',
       }
@@ -173,7 +178,7 @@ describe('useFavoritesStore', () => {
 
   describe('reset', () => {
     it('resets to initial state', async () => {
-      await useFavoritesStore.getState().loadFavorites('conn-1')
+      await useFavoritesStore.getState().loadFavorites(TEST_CONNECTION_ID)
       useFavoritesStore.getState().reset()
 
       const state = useFavoritesStore.getState()

@@ -21,6 +21,29 @@ import {
   seedDataView,
   type DataViewFixture,
 } from '../../../helpers/data-view-test-utils'
+import {
+  ADA_ROW_SAVE,
+  APPLIED_ROLE_ID,
+  AUTO_SIZE_ROW_COUNT,
+  BLOB_ROWS,
+  BOTH_ROWS_RANGE,
+  CHECKED_MARKER_RANGES,
+  CHECKED_VIEW_RANGES,
+  DRAFT_ROW_INDEX,
+  ID_AND_NAME_BINDINGS,
+  LONG_CELL_LENGTH,
+  LOOKUP_DIRTY_ROW_SAVE,
+  LOOKUP_ROWS,
+  NAME_SORT_VIEW_REQUESTS,
+  READ_ONLY_ROWS,
+  READ_ONLY_SELECTION_SYNC_DELAY_MS,
+  ROWS_WITH_DRAFT_COUNT,
+  ROWS_WITH_MISSING_NAME,
+  SECOND_ROW_THROUGH_DRAFT_RANGE,
+  STORED_CHECKED_RANGES,
+  UNLOADED_ROW_INDEX,
+  UNSAMPLED_LONG_ROW_INDEX,
+} from './DataGridView.fixtures'
 
 type Row = Record<string, unknown>
 
@@ -125,10 +148,7 @@ const readOnlyColumns: ColumnMeta[] = [
 
 const readOnlyFixture: DataViewFixture = {
   columns: readOnlyColumns,
-  rows: [
-    [1, 'Ada'],
-    [2, 'Bob'],
-  ],
+  rows: READ_ONLY_ROWS,
 }
 
 const nameColumn: TableDataColumnMeta = makeTableColumnMeta({
@@ -226,10 +246,7 @@ describe('DataGridView rows', () => {
   it('serves the view rows through a windowed row source backed by the page cache', async () => {
     renderGrid({
       ...readOnlyFixture,
-      rows: [
-        [1, 'Ada'],
-        [2, undefined],
-      ],
+      rows: ROWS_WITH_MISSING_NAME,
     })
 
     expect(screen.getByTestId('mock-grid')).toHaveAttribute('data-row-count', '2')
@@ -241,11 +258,11 @@ describe('DataGridView rows', () => {
     expect(props.rows[1]).toMatchObject({ col_1: null })
     const source = props.rowSource
     expect(source.kind).toBe('windowed')
-    expect(source.isLoaded(5)).toBe(false)
+    expect(source.isLoaded(UNLOADED_ROW_INDEX)).toBe(false)
     expect(source.getRow(1)).toBe(source.getRow(1))
-    source.onVisibleRangeChange?.([0, 2])
-    expect(ipc.payloads('fetch_result_window')).toHaveLength(0)
-    await expect(source.readRange?.([0, 2])).resolves.toEqual([
+    source.onVisibleRangeChange?.(BOTH_ROWS_RANGE)
+    expect(ipc.payloads('fetch_result_window')).toEqual([])
+    await expect(source.readRange?.(BOTH_ROWS_RANGE)).resolves.toEqual([
       expect.objectContaining({ __rowIdx: 0, col_1: 'Ada' }),
       expect.objectContaining({ __rowIdx: 1, col_1: null }),
     ])
@@ -264,20 +281,21 @@ describe('DataGridView rows', () => {
         modifiedColumns: new Set(['name']),
         isNewRow: true,
       },
-      editingRowIndex: 2,
-      editColumnBindings: new Map([
-        [0, 'id'],
-        [1, 'name'],
-      ]),
+      editingRowIndex: DRAFT_ROW_INDEX,
+      editColumnBindings: ID_AND_NAME_BINDINGS,
     })
 
     const source = gridProps().rowSource
-    expect(source.rowCount).toBe(3)
-    expect(source.getRow(2)).toMatchObject({ __rowIdx: 2, __baseIdx: -1, col_1: 'Edited draft' })
-    const rows = await source.readRange?.([1, 3])
+    expect(source.rowCount).toBe(ROWS_WITH_DRAFT_COUNT)
+    expect(source.getRow(DRAFT_ROW_INDEX)).toMatchObject({
+      __rowIdx: DRAFT_ROW_INDEX,
+      __baseIdx: -1,
+      col_1: 'Edited draft',
+    })
+    const rows = await source.readRange?.(SECOND_ROW_THROUGH_DRAFT_RANGE)
     expect(rows?.map((row) => row.col_1)).toEqual(['Bob', 'Edited draft'])
     expect(gridProps().editState?.isNewRow).toBe(true)
-    expect(gridProps().scrollToRowIndex).toBe(2)
+    expect(gridProps().scrollToRowIndex).toBe(DRAFT_ROW_INDEX)
   })
 
   it('overlays current edit values onto the edited row only and keeps other row objects', () => {
@@ -308,8 +326,8 @@ describe('DataGridView rows', () => {
   })
 
   it('auto-sizes columns from the sampled rows only', () => {
-    const rows = Array.from({ length: 150 }, (_, rowIndex) => [
-      rowIndex === 120 ? 'x'.repeat(200) : 'ab',
+    const rows = Array.from({ length: AUTO_SIZE_ROW_COUNT }, (_, rowIndex) => [
+      rowIndex === UNSAMPLED_LONG_ROW_INDEX ? 'x'.repeat(LONG_CELL_LENGTH) : 'ab',
     ])
     renderGrid({ ...editFixture, rows: rows, editState: null, editingRowIndex: null })
 
@@ -338,22 +356,15 @@ describe('DataGridView checked rows', () => {
     expect(gridProps().rowMarkers).toBe('checkbox')
 
     act(() => {
-      gridProps().onRowMarkerRangesChange([
-        [0, 1],
-        [1, 5],
-        [7, 9],
-      ])
+      gridProps().onRowMarkerRangesChange(CHECKED_MARKER_RANGES)
     })
 
-    expect(dataViewResult().checked.ranges).toEqual([
-      [0, 1],
-      [1, 2],
-    ])
+    expect(dataViewResult().checked.ranges).toEqual(CHECKED_VIEW_RANGES)
   })
 
   it('seeds the grid with the stored checked rows and bumps resetSelectionKey when they clear', () => {
-    renderGrid({ ...readOnlyFixture, checkedRanges: [[0, 2]] })
-    expect(gridProps().initialCheckedRanges).toEqual([[0, 2]])
+    renderGrid({ ...readOnlyFixture, checkedRanges: STORED_CHECKED_RANGES })
+    expect(gridProps().initialCheckedRanges).toEqual(STORED_CHECKED_RANGES)
     const initialKey = gridProps().resetSelectionKey
 
     seedDataView({ ...readOnlyFixture, checkedRanges: [] })
@@ -376,7 +387,7 @@ describe('DataGridView sort', () => {
     expect(lastSetResultViewPayload()).toMatchObject({ viewSpec: { sort: null } })
 
     await act(async () => gridProps().onSortChange('col_99', 'ASC'))
-    expect(ipc.payloads('set_result_view')).toHaveLength(2)
+    expect(ipc.payloads('set_result_view')).toEqual(NAME_SORT_VIEW_REQUESTS)
   })
 })
 
@@ -410,7 +421,7 @@ describe('DataGridView selection', () => {
     expect(dataViewResult().selection.rowIndex).toBeNull()
 
     act(() => {
-      vi.advanceTimersByTime(75)
+      vi.advanceTimersByTime(READ_ONLY_SELECTION_SYNC_DELAY_MS)
     })
 
     expect(dataViewResult().selection).toEqual({
@@ -573,7 +584,7 @@ describe('DataGridView editing', () => {
       enableEditor: false,
       restoreFocus: true,
     })
-    expect(ipc.calls('update_table_row')).toHaveLength(2)
+    expect(ipc.payloads('update_table_row')).toEqual([ADA_ROW_SAVE, ADA_ROW_SAVE])
   })
 
   it('blocks the row switch with the invalid date toast when an edited date is invalid', async () => {
@@ -592,7 +603,7 @@ describe('DataGridView editing', () => {
 
     const result = await clickCell(1)
 
-    expect(ipc.calls('update_table_row')).toHaveLength(0)
+    expect(ipc.calls('update_table_row')).toEqual([])
     expect(result.proceed).toBe(false)
     expect(result.targetRowIdx).toBe(0)
     await expectToast('error', 'Invalid date value')
@@ -603,13 +614,13 @@ describe('DataGridView editing', () => {
     await act(async () => {
       await expect(gridProps().onRowChanging(0, 1)).resolves.toBe(true)
     })
-    expect(ipc.calls('update_table_row')).toHaveLength(1)
+    expect(ipc.payloads('update_table_row')).toEqual([ADA_ROW_SAVE])
 
     seedDataView(editFixture)
     await act(async () => {
       await expect(gridProps().onRowChanging(0, 1)).resolves.toBe(true)
     })
-    expect(ipc.calls('update_table_row')).toHaveLength(1)
+    expect(ipc.payloads('update_table_row')).toEqual([ADA_ROW_SAVE])
   })
 })
 
@@ -650,7 +661,7 @@ describe('DataGridView clipboard edits', () => {
     failRowSaves()
     renderGrid({ ...editFixture, editState: dirtyEditState })
     await clipboardEdit(1, 'paste', 'Blocked')
-    expect(ipc.calls('update_table_row')).toHaveLength(1)
+    expect(ipc.payloads('update_table_row')).toEqual([ADA_ROW_SAVE])
     expect(dataViewResult().edit.rowIndex).toBe(0)
   })
 })
@@ -661,10 +672,7 @@ describe('DataGridView BLOB cells', () => {
       { name: 'id', dataType: 'INT' },
       { name: 'photo', dataType: 'BLOB' },
     ],
-    rows: [
-      [1, 'SGVsbG8='],
-      [2, null],
-    ],
+    rows: BLOB_ROWS,
   }
 
   it('marks binary columns and opens read-only cells in view mode, seeding NULL cells as null', () => {
@@ -746,10 +754,7 @@ describe('DataGridView foreign-key lookup', () => {
       { name: 'id', dataType: 'INT' },
       { name: 'role', dataType: 'INT' },
     ],
-    rows: [
-      [1, 5],
-      [2, 6],
-    ],
+    rows: LOOKUP_ROWS,
     editMode: 'appdb.users',
     editDatabase: 'appdb',
     editTable: 'users',
@@ -797,7 +802,7 @@ describe('DataGridView foreign-key lookup', () => {
           >
             Apply Same
           </button>
-          <button data-testid="fk-lookup-apply-new" onClick={() => apply(9)}>
+          <button data-testid="fk-lookup-apply-new" onClick={() => apply(APPLIED_ROLE_ID)}>
             Apply New
           </button>
         </div>
@@ -819,7 +824,7 @@ describe('DataGridView foreign-key lookup', () => {
     await user.click(screen.getByTestId('fk-lookup-apply-new'))
 
     expect(dataViewResult().edit).toMatchObject({ rowIndex: 0, baseIndex: 0 })
-    expect(dataViewResult().edit.state?.currentValues.role_id).toBe(9)
+    expect(dataViewResult().edit.state?.currentValues.role_id).toBe(APPLIED_ROLE_ID)
     await waitFor(() => {
       expect(screen.queryByTestId('fk-lookup-dialog-mock')).not.toBeInTheDocument()
     })
@@ -851,7 +856,7 @@ describe('DataGridView foreign-key lookup', () => {
 
     await openLookup()
 
-    expect(ipc.calls('update_table_row')).toHaveLength(1)
+    expect(ipc.payloads('update_table_row')).toEqual([LOOKUP_DIRTY_ROW_SAVE])
     expect(dataViewResult().edit.rowIndex).toBe(1)
     expect(screen.queryByTestId('fk-lookup-dialog-mock')).not.toBeInTheDocument()
   })

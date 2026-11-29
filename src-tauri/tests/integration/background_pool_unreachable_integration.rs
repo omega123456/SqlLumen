@@ -125,10 +125,11 @@ async fn killing_process_list_queries_reports_each_failure() {
         .await
         .expect("each kill reports its own result");
 
-    assert_eq!(results.len(), 1);
-    assert_eq!(results[0].id, THREAD_ID);
-    assert!(!results[0].success);
-    assert!(results[0].error.is_some());
+    let summary: Vec<_> = results
+        .iter()
+        .map(|item| (item.id, item.success, item.error.is_some()))
+        .collect();
+    assert_eq!(summary, vec![(THREAD_ID, false, true)]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

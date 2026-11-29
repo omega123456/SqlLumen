@@ -111,7 +111,8 @@ fn test_list_connections_returns_all() {
     insert_connection(&conn, &data2).expect("should insert 2");
 
     let list = list_connections(&conn).expect("should list");
-    assert_eq!(list.len(), 2);
+    let names: Vec<&str> = list.iter().map(|record| record.name.as_str()).collect();
+    assert_eq!(names, vec!["Alpha", "Beta"]);
 }
 
 #[test]

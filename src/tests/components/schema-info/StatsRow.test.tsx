@@ -3,6 +3,9 @@ import { render, screen } from '@testing-library/react'
 import { StatsRow } from '../../../components/schema-info/StatsRow'
 import type { TableMetadata } from '../../../types/schema'
 
+const SAMPLE_TABLE_ROWS = 45000
+const SAMPLE_COLUMN_COUNT = 12
+
 function makeMetadata(overrides: Partial<TableMetadata> = {}): TableMetadata {
   return {
     engine: 'InnoDB',
@@ -20,14 +23,22 @@ describe('StatsRow', () => {
   it('renders three elevated stat cards', () => {
     const { container } = render(<StatsRow metadata={makeMetadata()} />)
 
-    expect(container.querySelectorAll('[data-variant="bordered"]')).toHaveLength(3)
+    expect(
+      Array.from(container.querySelectorAll('[data-variant="bordered"]')).map(
+        (card) => card.textContent
+      )
+    ).toEqual([
+      expect.stringContaining('Total rows'),
+      expect.stringContaining('Storage engine'),
+      expect.stringContaining('Index size'),
+    ])
   })
 
   it('shows formatted row count', () => {
-    render(<StatsRow metadata={makeMetadata({ tableRows: 45000 })} />)
+    render(<StatsRow metadata={makeMetadata({ tableRows: SAMPLE_TABLE_ROWS })} />)
 
     expect(screen.getByTestId('stats-row')).toBeInTheDocument()
-    expect(screen.getByText(Number(45000).toLocaleString())).toBeInTheDocument()
+    expect(screen.getByText(Number(SAMPLE_TABLE_ROWS).toLocaleString())).toBeInTheDocument()
   })
 
   it('shows engine', () => {
@@ -73,12 +84,21 @@ describe('StatsRow', () => {
 
   it('renders column count card next to row count when columnCount is set', () => {
     const { container } = render(
-      <StatsRow metadata={makeMetadata({ tableRows: 100 })} columnCount={12} />
+      <StatsRow metadata={makeMetadata({ tableRows: 100 })} columnCount={SAMPLE_COLUMN_COUNT} />
     )
 
     expect(screen.getByTestId('stats-columns-card')).toBeInTheDocument()
     expect(screen.getByText('Columns')).toBeInTheDocument()
-    expect(screen.getByText(Number(12).toLocaleString())).toBeInTheDocument()
-    expect(container.querySelectorAll('[data-variant="bordered"]')).toHaveLength(4)
+    expect(screen.getByText(Number(SAMPLE_COLUMN_COUNT).toLocaleString())).toBeInTheDocument()
+    expect(
+      Array.from(container.querySelectorAll('[data-variant="bordered"]')).map(
+        (card) => card.textContent
+      )
+    ).toEqual([
+      expect.stringContaining('Total rows'),
+      expect.stringContaining('Columns'),
+      expect.stringContaining('Storage engine'),
+      expect.stringContaining('Index size'),
+    ])
   })
 })

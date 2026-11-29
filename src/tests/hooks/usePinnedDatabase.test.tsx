@@ -3,7 +3,12 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { findPinnedDatabaseSection, usePinnedDatabase } from '../../hooks/usePinnedDatabase'
 
-const ROW = 28
+const ROW_HEIGHT_PX = 28
+const CONTAINER_HEIGHT_PX = 300
+const SCROLL_INTO_SECOND_SECTION_ROWS = 10
+const FIRST_SECTION_TOTAL_ROWS = 4
+const COLLAPSED_SCROLL_OFFSET_PX = 10
+const MID_SECTION_SCROLL_ROWS = 5
 
 interface SectionSpec {
   id: string
@@ -22,7 +27,7 @@ function buildContainer(sections: SectionSpec[]): HTMLDivElement {
   for (const spec of sections) {
     const section = document.createElement('div')
     section.dataset.databaseSection = spec.id
-    const height = ROW * (spec.children + 1)
+    const height = ROW_HEIGHT_PX * (spec.children + 1)
     if (spec.children > 0) {
       const group = document.createElement('div')
       group.setAttribute('role', 'group')
@@ -37,7 +42,8 @@ function buildContainer(sections: SectionSpec[]): HTMLDivElement {
     tree.appendChild(section)
   }
 
-  container.getBoundingClientRect = () => ({ top: 0, bottom: 300, height: 300 }) as DOMRect
+  container.getBoundingClientRect = () =>
+    ({ top: 0, bottom: CONTAINER_HEIGHT_PX, height: CONTAINER_HEIGHT_PX }) as DOMRect
   return container
 }
 
@@ -57,7 +63,7 @@ describe('findPinnedDatabaseSection', () => {
       { id: 'db-a', children: 3 },
       { id: 'db-b', children: 30 },
     ])
-    container.scrollTop = ROW * 10
+    container.scrollTop = ROW_HEIGHT_PX * SCROLL_INTO_SECOND_SECTION_ROWS
     expect(findPinnedDatabaseSection(container)).toBe('db-b')
   })
 
@@ -66,8 +72,7 @@ describe('findPinnedDatabaseSection', () => {
       { id: 'db-a', children: 3 },
       { id: 'db-b', children: 0 },
     ])
-    // db-a spans 0..112; scrolled to its exact end
-    container.scrollTop = ROW * 4
+    container.scrollTop = ROW_HEIGHT_PX * FIRST_SECTION_TOTAL_ROWS
     expect(findPinnedDatabaseSection(container)).toBeNull()
   })
 
@@ -76,7 +81,7 @@ describe('findPinnedDatabaseSection', () => {
       { id: 'db-a', children: 0 },
       { id: 'db-b', children: 0 },
     ])
-    container.scrollTop = 10
+    container.scrollTop = COLLAPSED_SCROLL_OFFSET_PX
     expect(findPinnedDatabaseSection(container)).toBeNull()
   })
 })
@@ -98,7 +103,7 @@ describe('usePinnedDatabase', () => {
     render(<Probe container={container} />)
     await waitFor(() => expect(screen.getByTestId('pinned')).toHaveTextContent('none'))
 
-    container.scrollTop = ROW * 5
+    container.scrollTop = ROW_HEIGHT_PX * MID_SECTION_SCROLL_ROWS
     act(() => {
       container.dispatchEvent(new Event('scroll'))
     })
@@ -109,7 +114,7 @@ describe('usePinnedDatabase', () => {
 
   it('updates when the rows change without scrolling', async () => {
     const container = buildContainer([{ id: 'db-a', children: 40 }])
-    container.scrollTop = ROW * 5
+    container.scrollTop = ROW_HEIGHT_PX * MID_SECTION_SCROLL_ROWS
     document.body.appendChild(container)
 
     render(<Probe container={container} />)

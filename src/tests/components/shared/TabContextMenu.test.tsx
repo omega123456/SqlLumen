@@ -4,21 +4,25 @@ import userEvent from '@testing-library/user-event'
 import { TabContextMenu } from '../../../components/shared/TabContextMenu'
 import { PencilSimpleIcon } from '@phosphor-icons/react'
 
+const MENU_POSITION_X = 40
+const MENU_POSITION_Y = 60
+const ICON_SIZE_PX = 14
+
 describe('TabContextMenu', () => {
   it('renders rename and move actions with disabled states', () => {
     const onClose = vi.fn()
     render(
       <TabContextMenu
         visible
-        x={40}
-        y={60}
+        x={MENU_POSITION_X}
+        y={MENU_POSITION_Y}
         portalRoot={document.body}
         onClose={onClose}
         items={[
           {
             key: 'rename',
             label: 'Rename',
-            icon: <PencilSimpleIcon size={14} weight="regular" />,
+            icon: <PencilSimpleIcon size={ICON_SIZE_PX} weight="regular" />,
             onSelect: vi.fn(),
           },
           { key: 'move-left', label: 'Move left', disabled: true, onSelect: vi.fn() },
@@ -42,8 +46,8 @@ describe('TabContextMenu', () => {
     render(
       <TabContextMenu
         visible
-        x={40}
-        y={60}
+        x={MENU_POSITION_X}
+        y={MENU_POSITION_Y}
         portalRoot={document.body}
         onClose={onClose}
         items={[{ key: 'rename', label: 'Rename', onSelect: onRename }]}
@@ -51,8 +55,8 @@ describe('TabContextMenu', () => {
     )
 
     await user.click(screen.getByTestId('tab-context-menu-item-rename'))
-    expect(onRename).toHaveBeenCalledTimes(1)
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onRename).toHaveBeenCalledExactlyOnceWith()
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('closes on Escape and outside click', async () => {
@@ -63,8 +67,8 @@ describe('TabContextMenu', () => {
         <button type="button">Outside</button>
         <TabContextMenu
           visible
-          x={40}
-          y={60}
+          x={MENU_POSITION_X}
+          y={MENU_POSITION_Y}
           portalRoot={document.body}
           onClose={onClose}
           items={[{ key: 'rename', label: 'Rename', onSelect: vi.fn() }]}
@@ -74,12 +78,12 @@ describe('TabContextMenu', () => {
 
     await user.keyboard('{Escape}')
     await waitFor(() => {
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onClose.mock.calls).toEqual([[]])
     })
 
     fireEvent.mouseDown(screen.getByRole('button', { name: 'Outside' }))
     await waitFor(() => {
-      expect(onClose).toHaveBeenCalledTimes(2)
+      expect(onClose.mock.calls).toEqual([[], []])
     })
   })
 
@@ -92,8 +96,8 @@ describe('TabContextMenu', () => {
       render(
         <TabContextMenu
           visible
-          x={40}
-          y={60}
+          x={MENU_POSITION_X}
+          y={MENU_POSITION_Y}
           portalRoot={dialog}
           onClose={vi.fn()}
           items={[{ key: 'rename', label: 'Rename', onSelect: vi.fn() }]}
@@ -112,8 +116,8 @@ describe('TabContextMenu', () => {
     render(
       <TabContextMenu
         visible
-        x={40}
-        y={60}
+        x={MENU_POSITION_X}
+        y={MENU_POSITION_Y}
         portalRoot={document.body}
         onClose={vi.fn()}
         items={[

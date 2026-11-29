@@ -87,13 +87,20 @@ fn log_frontend_impl_dispatches_each_tracing_level() {
         }
     });
 
-    assert_eq!(recorded.len(), 5);
-    assert_eq!(recorded[0].level, Level::ERROR);
-    assert_eq!(recorded[0].message, "e");
-    assert_eq!(recorded[1].level, Level::WARN);
-    assert_eq!(recorded[2].level, Level::INFO);
-    assert_eq!(recorded[3].level, Level::DEBUG);
-    assert_eq!(recorded[4].level, Level::TRACE);
+    let levels_and_messages: Vec<(Level, &str)> = recorded
+        .iter()
+        .map(|record| (record.level, record.message.as_str()))
+        .collect();
+    assert_eq!(
+        levels_and_messages,
+        vec![
+            (Level::ERROR, "e"),
+            (Level::WARN, "w"),
+            (Level::INFO, "i"),
+            (Level::DEBUG, "d"),
+            (Level::TRACE, "t"),
+        ]
+    );
 }
 
 #[test]
@@ -111,11 +118,14 @@ fn log_frontend_impl_normalizes_level_case_and_whitespace() {
         .unwrap();
     });
 
-    assert_eq!(recorded.len(), 2);
-    assert_eq!(recorded[0].level, Level::ERROR);
-    assert_eq!(recorded[0].message, "x");
-    assert_eq!(recorded[1].level, Level::INFO);
-    assert_eq!(recorded[1].message, "y");
+    let levels_and_messages: Vec<(Level, &str)> = recorded
+        .iter()
+        .map(|record| (record.level, record.message.as_str()))
+        .collect();
+    assert_eq!(
+        levels_and_messages,
+        vec![(Level::ERROR, "x"), (Level::INFO, "y")]
+    );
 }
 
 #[test]

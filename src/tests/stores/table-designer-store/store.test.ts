@@ -3,77 +3,24 @@ import { ipc } from '../../ipc-mock'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import type { TableDesignerSchema } from '../../../types/schema'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import {
+  CREATE_AUDIT_LOG_DDL_REQUEST,
+  DDL_DEBOUNCE_MS,
+  DEFAULT_NEW_COLUMN,
+  DEFAULT_TABLE_PROPERTIES,
+  INT_DISPLAY_LENGTH,
+  LOADED_USERS_SCHEMA,
+  RAPID_EDIT_COUNT,
+  ROLE_ID_COLUMN_INDEX,
+  TINYINT_DISPLAY_LENGTH,
+  VARCHAR_DEFAULT_LENGTH,
+  alterUsersDdlRequest,
+  usersSchemaWithEmailComment,
+} from './store.fixtures'
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
-}
-
-function defaultProperties() {
-  return {
-    engine: 'InnoDB',
-    charset: 'utf8mb4',
-    collation: 'utf8mb4_unicode_ci',
-    autoIncrement: null,
-    rowFormat: 'DEFAULT',
-    comment: '',
-  }
-}
-
-const loadedSchema: TableDesignerSchema = {
-  tableName: 'users',
-  columns: [
-    {
-      name: 'id',
-      type: 'INT',
-      length: '11',
-      nullable: false,
-      isPrimaryKey: true,
-      isAutoIncrement: true,
-      defaultValue: { tag: 'NO_DEFAULT' },
-      comment: '',
-      originalName: 'id',
-    },
-    {
-      name: 'email',
-      type: 'VARCHAR',
-      length: '255',
-      nullable: false,
-      isPrimaryKey: false,
-      isAutoIncrement: false,
-      defaultValue: { tag: 'NO_DEFAULT' },
-      comment: '',
-      originalName: 'email',
-    },
-    {
-      name: 'role_id',
-      type: 'INT',
-      length: '11',
-      nullable: true,
-      isPrimaryKey: false,
-      isAutoIncrement: false,
-      defaultValue: { tag: 'NULL_DEFAULT' },
-      comment: '',
-      originalName: 'role_id',
-    },
-  ],
-  indexes: [
-    { name: 'PRIMARY', indexType: 'PRIMARY', columns: ['id'] },
-    { name: 'idx_email', indexType: 'UNIQUE', columns: ['email'] },
-    { name: 'idx_role_id', indexType: 'INDEX', columns: ['role_id'] },
-  ],
-  foreignKeys: [
-    {
-      name: 'fk_users_role',
-      sourceColumn: 'role_id',
-      referencedDatabase: 'app_db',
-      referencedTable: 'roles',
-      referencedColumn: 'id',
-      onDelete: 'NO ACTION',
-      onUpdate: 'NO ACTION',
-      isComposite: false,
-    },
-  ],
-  properties: defaultProperties(),
 }
 
 function getGenerateDdlCalls() {
@@ -100,33 +47,33 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function initCreateTab(tabId = 'tab-1') {
+function initCreateTab(tabId = TEST_TAB_ID) {
   useTableDesignerStore.getState().initTab(tabId, {
     mode: 'create',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     databaseName: 'app_db',
     objectName: '__new_table__',
   })
 }
 
-function initAlterTab(tabId = 'tab-1') {
+function initAlterTab(tabId = TEST_TAB_ID) {
   useTableDesignerStore.getState().initTab(tabId, {
     mode: 'alter',
-    connectionId: 'conn-1',
+    connectionId: TEST_CONNECTION_ID,
     databaseName: 'app_db',
     objectName: 'users',
   })
 }
 
-function seedAlterTab(tabId = 'tab-1') {
+function seedAlterTab(tabId = TEST_TAB_ID) {
   initAlterTab(tabId)
   useTableDesignerStore.setState((state) => ({
     tabs: {
       ...state.tabs,
       [tabId]: {
         ...state.tabs[tabId],
-        originalSchema: clone(loadedSchema),
-        currentSchema: clone(loadedSchema),
+        originalSchema: clone(LOADED_USERS_SCHEMA),
+        currentSchema: clone(LOADED_USERS_SCHEMA),
         isDirty: false,
       },
     },
@@ -140,12 +87,12 @@ beforeEach(() => {
     useTableDesignerStore.getState().cleanupTab(tabId)
   })
 
-  for (const tabId of ['tab-1', 'tab-2', 'debounce-tab', 'load-tab']) {
+  for (const tabId of [TEST_TAB_ID, 'tab-2', 'debounce-tab', 'load-tab']) {
     useTableDesignerStore.getState().cleanupTab(tabId)
   }
 
   useTableDesignerStore.setState({ tabs: {} })
-  loadTableForDesignerImpl = () => clone(loadedSchema)
+  loadTableForDesignerImpl = () => clone(LOADED_USERS_SCHEMA)
   generateTableDdlImpl = () => ({ ddl: 'CREATE TABLE users (...);', warnings: [] })
   registerTableDesignerIpc()
 })
@@ -159,8 +106,8 @@ describe('useTableDesignerStore — initTab', () => {
   it('initTab creates tab state with correct initial values in alter mode', () => {
     initAlterTab()
 
-    const tab = useTableDesignerStore.getState().tabs['tab-1']
-    expect(tab.connectionId).toBe('conn-1')
+    const tab = useTableDesignerStore.getState().tabs[TEST_TAB_ID]
+    expect(tab.connectionId).toBe(TEST_CONNECTION_ID)
     expect(tab.databaseName).toBe('app_db')
     expect(tab.objectName).toBe('users')
     expect(tab.mode).toBe('alter')
@@ -170,7 +117,7 @@ describe('useTableDesignerStore — initTab', () => {
       columns: [],
       indexes: [],
       foreignKeys: [],
-      properties: defaultProperties(),
+      properties: DEFAULT_TABLE_PROPERTIES,
     })
     expect(tab.isDirty).toBe(false)
     expect(tab.selectedSubTab).toBe('columns')
@@ -179,97 +126,97 @@ describe('useTableDesignerStore — initTab', () => {
   it('initTab creates tab state with empty schema in create mode', () => {
     initCreateTab()
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema).toEqual({
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema).toEqual({
       tableName: '',
       columns: [],
       indexes: [],
       foreignKeys: [],
-      properties: defaultProperties(),
+      properties: DEFAULT_TABLE_PROPERTIES,
     })
   })
 
   it('initTab is idempotent — does not overwrite existing tab state', () => {
     initCreateTab()
-    useTableDesignerStore.getState().addColumn('tab-1')
+    useTableDesignerStore.getState().addColumn(TEST_TAB_ID)
 
-    useTableDesignerStore.getState().initTab('tab-1', {
+    useTableDesignerStore.getState().initTab(TEST_TAB_ID, {
       mode: 'alter',
       connectionId: 'conn-2',
       databaseName: 'other_db',
       objectName: 'other_table',
     })
 
-    const tab = useTableDesignerStore.getState().tabs['tab-1']
-    expect(tab.connectionId).toBe('conn-1')
+    const tab = useTableDesignerStore.getState().tabs[TEST_TAB_ID]
+    expect(tab.connectionId).toBe(TEST_CONNECTION_ID)
     expect(tab.mode).toBe('create')
-    expect(tab.currentSchema.columns).toHaveLength(1)
+    expect(tab.currentSchema.columns).toEqual([DEFAULT_NEW_COLUMN])
   })
 })
 
 describe('useTableDesignerStore — isDirty', () => {
   it('isDirty is false for a blank create mode tab with no columns', () => {
     initCreateTab()
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDirty).toBe(false)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDirty).toBe(false)
   })
 
   it('isDirty is true in create mode after adding a column', () => {
     initCreateTab()
-    useTableDesignerStore.getState().addColumn('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDirty).toBe(true)
+    useTableDesignerStore.getState().addColumn(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDirty).toBe(true)
   })
 
   it('isDirty is true in create mode after adding an index', () => {
     initCreateTab()
-    useTableDesignerStore.getState().addIndex('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDirty).toBe(true)
+    useTableDesignerStore.getState().addIndex(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDirty).toBe(true)
   })
 
   it('isDirty is true in create mode after adding a FK', () => {
     initCreateTab()
-    useTableDesignerStore.getState().addForeignKey('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDirty).toBe(true)
+    useTableDesignerStore.getState().addForeignKey(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDirty).toBe(true)
   })
 
   it('isDirty is true in alter mode after updating a column field', () => {
     seedAlterTab()
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 1, field: 'comment', value: 'changed' })
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDirty).toBe(true)
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'comment', value: 'changed' })
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDirty).toBe(true)
   })
 
   it('isDirty is false after discardChanges in alter mode', () => {
     seedAlterTab()
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 1, field: 'comment', value: 'changed' })
-    useTableDesignerStore.getState().discardChanges('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDirty).toBe(false)
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'comment', value: 'changed' })
+    useTableDesignerStore.getState().discardChanges(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDirty).toBe(false)
   })
 
   it('isDirty is false after discardChanges in create mode', () => {
     initCreateTab()
-    useTableDesignerStore.getState().addColumn('tab-1')
-    useTableDesignerStore.getState().discardChanges('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDirty).toBe(false)
+    useTableDesignerStore.getState().addColumn(TEST_TAB_ID)
+    useTableDesignerStore.getState().discardChanges(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDirty).toBe(false)
   })
 
   it('markClean sets isDirty to false', () => {
     seedAlterTab()
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 1, field: 'comment', value: 'changed' })
-    useTableDesignerStore.getState().markClean('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDirty).toBe(false)
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'comment', value: 'changed' })
+    useTableDesignerStore.getState().markClean(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDirty).toBe(false)
   })
 })
 
 describe('useTableDesignerStore — column operations', () => {
   it('addColumn appends a new blank column', () => {
     initCreateTab()
-    useTableDesignerStore.getState().addColumn('tab-1')
+    useTableDesignerStore.getState().addColumn(TEST_TAB_ID)
 
-    const columns = useTableDesignerStore.getState().tabs['tab-1'].currentSchema.columns
+    const columns = useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.columns
 
     expect(columns[columns.length - 1]).toEqual({
       name: '',
@@ -289,21 +236,20 @@ describe('useTableDesignerStore — column operations', () => {
 
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 0, field: 'typeModifier', value: 'UNSIGNED' })
+      .updateColumn(TEST_TAB_ID, { index: 0, field: 'typeModifier', value: 'UNSIGNED' })
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 0, field: 'type', value: 'TINYINT' })
+      .updateColumn(TEST_TAB_ID, { index: 0, field: 'type', value: 'TINYINT' })
 
-    const column = useTableDesignerStore.getState().tabs['tab-1'].currentSchema.columns[0]
-    expect(column?.length).toBe('4')
-    expect(column?.typeModifier).toBe('UNSIGNED')
+    const column = useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.columns[0]
+    expect(column).toMatchObject({ length: TINYINT_DISPLAY_LENGTH, typeModifier: 'UNSIGNED' })
 
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 0, field: 'type', value: 'VARCHAR' })
-    const varcharColumn = useTableDesignerStore.getState().tabs['tab-1'].currentSchema.columns[0]
-    expect(varcharColumn?.length).toBe('255')
-    expect(varcharColumn?.typeModifier).toBe('')
+      .updateColumn(TEST_TAB_ID, { index: 0, field: 'type', value: 'VARCHAR' })
+    const varcharColumn =
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.columns[0]
+    expect(varcharColumn).toMatchObject({ length: VARCHAR_DEFAULT_LENGTH, typeModifier: '' })
   })
 
   it('type changes preserve compatible non-signed modifiers', () => {
@@ -311,25 +257,25 @@ describe('useTableDesignerStore — column operations', () => {
 
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 0, field: 'typeModifier', value: 'UNSIGNED ZEROFILL' })
+      .updateColumn(TEST_TAB_ID, { index: 0, field: 'typeModifier', value: 'UNSIGNED ZEROFILL' })
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 0, field: 'type', value: 'INT' })
+      .updateColumn(TEST_TAB_ID, { index: 0, field: 'type', value: 'INT' })
     expect(
-      useTableDesignerStore.getState().tabs['tab-1'].currentSchema.columns[0]?.typeModifier
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.columns[0]?.typeModifier
     ).toBe('UNSIGNED ZEROFILL')
 
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 1, field: 'type', value: 'CHAR' })
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'type', value: 'CHAR' })
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 1, field: 'typeModifier', value: 'BINARY' })
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'typeModifier', value: 'BINARY' })
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 1, field: 'type', value: 'CHAR' })
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'type', value: 'CHAR' })
     expect(
-      useTableDesignerStore.getState().tabs['tab-1'].currentSchema.columns[1]?.typeModifier
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.columns[1]?.typeModifier
     ).toBe('BINARY')
   })
 
@@ -338,31 +284,31 @@ describe('useTableDesignerStore — column operations', () => {
 
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 0, field: 'type', value: 'TINYINT' })
+      .updateColumn(TEST_TAB_ID, { index: 0, field: 'type', value: 'TINYINT' })
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 0, field: 'length', value: '255' })
+      .updateColumn(TEST_TAB_ID, { index: 0, field: 'length', value: '255' })
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.columns[0]?.length).toBe(
-      '4'
-    )
+    expect(
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.columns[0]
+    ).toMatchObject({ length: TINYINT_DISPLAY_LENGTH })
   })
 
   it('deleteColumn removes the column at given index', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().deleteColumn('tab-1', 1)
+    useTableDesignerStore.getState().deleteColumn(TEST_TAB_ID, 1)
     expect(
       useTableDesignerStore
         .getState()
-        .tabs['tab-1'].currentSchema.columns.map((column) => column.name)
+        .tabs[TEST_TAB_ID].currentSchema.columns.map((column) => column.name)
     ).toEqual(['id', 'role_id'])
   })
 
   it('deleteColumn removes index entries that referenced the deleted column', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().deleteColumn('tab-1', 2)
+    useTableDesignerStore.getState().deleteColumn(TEST_TAB_ID, ROLE_ID_COLUMN_INDEX)
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.indexes).toEqual([
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.indexes).toEqual([
       { name: 'PRIMARY', indexType: 'PRIMARY', columns: ['id'] },
       { name: 'idx_email', indexType: 'UNIQUE', columns: ['email'] },
     ])
@@ -370,18 +316,18 @@ describe('useTableDesignerStore — column operations', () => {
 
   it('deleteColumn removes FK entries where sourceColumn matches', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().deleteColumn('tab-1', 2)
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.foreignKeys).toEqual([])
+    useTableDesignerStore.getState().deleteColumn(TEST_TAB_ID, ROLE_ID_COLUMN_INDEX)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.foreignKeys).toEqual([])
   })
 
   it('reorderColumn moves column from one index to another', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().reorderColumn('tab-1', 2, 1)
+    useTableDesignerStore.getState().reorderColumn(TEST_TAB_ID, ROLE_ID_COLUMN_INDEX, 1)
 
     expect(
       useTableDesignerStore
         .getState()
-        .tabs['tab-1'].currentSchema.columns.map((column) => column.name)
+        .tabs[TEST_TAB_ID].currentSchema.columns.map((column) => column.name)
     ).toEqual(['id', 'role_id', 'email'])
   })
 
@@ -389,9 +335,9 @@ describe('useTableDesignerStore — column operations', () => {
     seedAlterTab()
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 2, field: 'name', value: 'account_role_id' })
+      .updateColumn(TEST_TAB_ID, { index: 2, field: 'name', value: 'account_role_id' })
 
-    const tab = useTableDesignerStore.getState().tabs['tab-1']
+    const tab = useTableDesignerStore.getState().tabs[TEST_TAB_ID]
     expect(
       tab.currentSchema.indexes.find((index) => index.name === 'idx_role_id')?.columns
     ).toEqual(['account_role_id'])
@@ -400,28 +346,34 @@ describe('useTableDesignerStore — column operations', () => {
 
   it('updateColumn sets validationErrors for empty name', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().updateColumn('tab-1', { index: 1, field: 'name', value: '' })
-    expect(useTableDesignerStore.getState().tabs['tab-1'].validationErrors['columns.1.name']).toBe(
-      'Column name is required'
-    )
+    useTableDesignerStore
+      .getState()
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'name', value: '' })
+    expect(
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors['columns.1.name']
+    ).toBe('Column name is required')
   })
 
   it('updateColumn sets validationErrors for duplicate name', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().updateColumn('tab-1', { index: 1, field: 'name', value: 'id' })
-    expect(useTableDesignerStore.getState().tabs['tab-1'].validationErrors['columns.1.name']).toBe(
-      'Duplicate column name'
-    )
+    useTableDesignerStore
+      .getState()
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'name', value: 'id' })
+    expect(
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors['columns.1.name']
+    ).toBe('Duplicate column name')
   })
 
   it('updateColumn clears validationErrors when name becomes valid', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().updateColumn('tab-1', { index: 1, field: 'name', value: '' })
     useTableDesignerStore
       .getState()
-      .updateColumn('tab-1', { index: 1, field: 'name', value: 'email_address' })
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'name', value: '' })
+    useTableDesignerStore
+      .getState()
+      .updateColumn(TEST_TAB_ID, { index: 1, field: 'name', value: 'email_address' })
     expect(
-      useTableDesignerStore.getState().tabs['tab-1'].validationErrors['columns.1.name']
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors['columns.1.name']
     ).toBeUndefined()
   })
 })
@@ -429,29 +381,31 @@ describe('useTableDesignerStore — column operations', () => {
 describe('useTableDesignerStore — table name', () => {
   it('updateTableName sets currentSchema.tableName and schedules DDL regen', async () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', 'audit_log')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'audit_log')
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.tableName).toBe('audit_log')
-    expect(getGenerateDdlCalls()).toHaveLength(0)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.tableName).toBe(
+      'audit_log'
+    )
+    expect(getGenerateDdlCalls()).toEqual([])
 
-    await vi.advanceTimersByTimeAsync(300)
-    expect(getGenerateDdlCalls()).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(DDL_DEBOUNCE_MS)
+    expect(getGenerateDdlCalls()).toEqual([CREATE_AUDIT_LOG_DDL_REQUEST])
   })
 
   it('updateTableName sets validationErrors.tableName when name is empty', () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', '')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].validationErrors.tableName).toBe(
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, '')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors.tableName).toBe(
       'Table name is required'
     )
   })
 
   it('updateTableName clears validationErrors.tableName when name is non-empty', () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', '')
-    useTableDesignerStore.getState().updateTableName('tab-1', 'audit_log')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, '')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'audit_log')
     expect(
-      useTableDesignerStore.getState().tabs['tab-1'].validationErrors.tableName
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors.tableName
     ).toBeUndefined()
   })
 })
@@ -459,8 +413,8 @@ describe('useTableDesignerStore — table name', () => {
 describe('useTableDesignerStore — index operations', () => {
   it('addIndex appends a new blank index', () => {
     initCreateTab()
-    useTableDesignerStore.getState().addIndex('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.indexes[0]).toEqual({
+    useTableDesignerStore.getState().addIndex(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.indexes[0]).toEqual({
       name: '',
       indexType: 'INDEX',
       columns: [],
@@ -469,11 +423,11 @@ describe('useTableDesignerStore — index operations', () => {
 
   it('deleteIndex removes the index at given index', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().deleteIndex('tab-1', 1)
+    useTableDesignerStore.getState().deleteIndex(TEST_TAB_ID, 1)
     expect(
       useTableDesignerStore
         .getState()
-        .tabs['tab-1'].currentSchema.indexes.map((index) => index.name)
+        .tabs[TEST_TAB_ID].currentSchema.indexes.map((index) => index.name)
     ).toEqual(['PRIMARY', 'idx_role_id'])
   })
 
@@ -481,33 +435,35 @@ describe('useTableDesignerStore — index operations', () => {
     seedAlterTab()
     useTableDesignerStore
       .getState()
-      .updateIndex('tab-1', { index: 1, field: 'name', value: 'uniq_email' })
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.indexes[1]?.name).toBe(
+      .updateIndex(TEST_TAB_ID, { index: 1, field: 'name', value: 'uniq_email' })
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.indexes[1]?.name).toBe(
       'uniq_email'
     )
   })
 
   it('addIndex followed by updateIndex with duplicate name sets validationErrors', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().addIndex('tab-1')
+    useTableDesignerStore.getState().addIndex(TEST_TAB_ID)
     useTableDesignerStore
       .getState()
-      .updateIndex('tab-1', { index: 3, field: 'name', value: 'idx_email' })
+      .updateIndex(TEST_TAB_ID, { index: 3, field: 'name', value: 'idx_email' })
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].validationErrors['indexes.1.name']).toBe(
-      'Duplicate index name'
-    )
-    expect(useTableDesignerStore.getState().tabs['tab-1'].validationErrors['indexes.3.name']).toBe(
-      'Duplicate index name'
-    )
+    expect(
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors['indexes.1.name']
+    ).toBe('Duplicate index name')
+    expect(
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors['indexes.3.name']
+    ).toBe('Duplicate index name')
   })
 
   it('updateIndex with zero columns sets validationErrors', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().updateIndex('tab-1', { index: 1, field: 'columns', value: [] })
+    useTableDesignerStore
+      .getState()
+      .updateIndex(TEST_TAB_ID, { index: 1, field: 'columns', value: [] })
 
     expect(
-      useTableDesignerStore.getState().tabs['tab-1'].validationErrors['indexes.1.columns']
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors['indexes.1.columns']
     ).toBe('At least one column required')
   })
 })
@@ -515,33 +471,35 @@ describe('useTableDesignerStore — index operations', () => {
 describe('useTableDesignerStore — FK operations', () => {
   it('addForeignKey appends a new blank FK', () => {
     initCreateTab()
-    useTableDesignerStore.getState().addForeignKey('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.foreignKeys[0]).toEqual({
-      name: '',
-      sourceColumn: '',
-      referencedDatabase: 'app_db',
-      referencedTable: '',
-      referencedColumn: '',
-      onDelete: 'NO ACTION',
-      onUpdate: 'NO ACTION',
-      isComposite: false,
-    })
+    useTableDesignerStore.getState().addForeignKey(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.foreignKeys[0]).toEqual(
+      {
+        name: '',
+        sourceColumn: '',
+        referencedDatabase: 'app_db',
+        referencedTable: '',
+        referencedColumn: '',
+        onDelete: 'NO ACTION',
+        onUpdate: 'NO ACTION',
+        isComposite: false,
+      }
+    )
   })
 
   it('deleteForeignKey removes the FK at given index', () => {
     seedAlterTab()
-    useTableDesignerStore.getState().deleteForeignKey('tab-1', 0)
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.foreignKeys).toEqual([])
+    useTableDesignerStore.getState().deleteForeignKey(TEST_TAB_ID, 0)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.foreignKeys).toEqual([])
   })
 })
 
 describe('useTableDesignerStore — properties', () => {
   it('updateProperties updates a property field', () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateProperties('tab-1', 'comment', 'logs table')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.properties.comment).toBe(
-      'logs table'
-    )
+    useTableDesignerStore.getState().updateProperties(TEST_TAB_ID, 'comment', 'logs table')
+    expect(
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.properties.comment
+    ).toBe('logs table')
   })
 })
 
@@ -551,7 +509,7 @@ describe('useTableDesignerStore — debounce', () => {
     ipc.reset()
     registerTableDesignerIpc()
 
-    for (let editIndex = 0; editIndex < 5; editIndex += 1) {
+    for (let editIndex = 0; editIndex < RAPID_EDIT_COUNT; editIndex += 1) {
       useTableDesignerStore.getState().updateColumn('debounce-tab', {
         index: 1,
         field: 'comment',
@@ -559,27 +517,30 @@ describe('useTableDesignerStore — debounce', () => {
       })
     }
 
-    expect(getGenerateDdlCalls()).toHaveLength(0)
+    expect(getGenerateDdlCalls()).toEqual([])
 
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(DDL_DEBOUNCE_MS)
 
-    expect(getGenerateDdlCalls()).toHaveLength(1)
+    const lastComment = `comment-${RAPID_EDIT_COUNT - 1}`
+    expect(getGenerateDdlCalls()).toEqual([
+      alterUsersDdlRequest(usersSchemaWithEmailComment(lastComment)),
+    ])
   })
 })
 
 describe('useTableDesignerStore — discardChanges', () => {
   it('discardChanges in create mode resets tableName to empty string', () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', 'scratch_table')
-    useTableDesignerStore.getState().discardChanges('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].currentSchema.tableName).toBe('')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'scratch_table')
+    useTableDesignerStore.getState().discardChanges(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].currentSchema.tableName).toBe('')
   })
 
   it('discardChanges clears validationErrors', () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', '')
-    useTableDesignerStore.getState().discardChanges('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].validationErrors).toEqual({})
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, '')
+    useTableDesignerStore.getState().discardChanges(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors).toEqual({})
   })
 
   it('discardChanges clears ddlWarnings', () => {
@@ -587,14 +548,14 @@ describe('useTableDesignerStore — discardChanges', () => {
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           ddlWarnings: ['warning'],
         },
       },
     }))
-    useTableDesignerStore.getState().discardChanges('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlWarnings).toEqual([])
+    useTableDesignerStore.getState().discardChanges(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddlWarnings).toEqual([])
   })
 
   it('discardChanges triggers DDL regeneration', async () => {
@@ -602,8 +563,8 @@ describe('useTableDesignerStore — discardChanges', () => {
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           ddl: 'STALE SQL',
           ddlError: 'stale error',
           isDdlLoading: false,
@@ -613,47 +574,49 @@ describe('useTableDesignerStore — discardChanges', () => {
 
     ipc.reset()
     registerTableDesignerIpc()
-    useTableDesignerStore.getState().discardChanges('tab-1')
+    useTableDesignerStore.getState().discardChanges(TEST_TAB_ID)
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddl).toBe('')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlError).toBeNull()
-    expect(useTableDesignerStore.getState().tabs['tab-1'].isDdlLoading).toBe(true)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddl).toBe('')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddlError).toBeNull()
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].isDdlLoading).toBe(true)
 
     await vi.runAllTimersAsync()
     await Promise.resolve()
 
-    expect(getGenerateDdlCalls()).toHaveLength(1)
+    expect(getGenerateDdlCalls()).toEqual([alterUsersDdlRequest(LOADED_USERS_SCHEMA)])
   })
 })
 
 describe('useTableDesignerStore — cleanupTab', () => {
   it('cleanupTab removes tab from store', () => {
     initCreateTab()
-    useTableDesignerStore.getState().cleanupTab('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1']).toBeUndefined()
+    useTableDesignerStore.getState().cleanupTab(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID]).toBeUndefined()
   })
 })
 
 describe('useTableDesignerStore — navigation action', () => {
   it('clearNavigationAction drops a pending navigation action', () => {
     initCreateTab()
-    useTableDesignerStore.getState().requestNavigationAction('tab-1', () => undefined)
-    expect(useTableDesignerStore.getState().tabs['tab-1'].pendingNavigationAction).not.toBeNull()
-    useTableDesignerStore.getState().clearNavigationAction('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].pendingNavigationAction).toBeNull()
+    useTableDesignerStore.getState().requestNavigationAction(TEST_TAB_ID, () => undefined)
+    expect(
+      useTableDesignerStore.getState().tabs[TEST_TAB_ID].pendingNavigationAction
+    ).not.toBeNull()
+    useTableDesignerStore.getState().clearNavigationAction(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].pendingNavigationAction).toBeNull()
   })
 })
 
 describe('useTableDesignerStore — updateTabContext', () => {
   it('updateTabContext updates mode and objectName without affecting other state', () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', 'draft_table')
-    useTableDesignerStore.getState().updateTabContext('tab-1', {
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'draft_table')
+    useTableDesignerStore.getState().updateTabContext(TEST_TAB_ID, {
       mode: 'alter',
       objectName: 'draft_table',
     })
 
-    const tab = useTableDesignerStore.getState().tabs['tab-1']
+    const tab = useTableDesignerStore.getState().tabs[TEST_TAB_ID]
     expect(tab.mode).toBe('alter')
     expect(tab.objectName).toBe('draft_table')
     expect(tab.currentSchema.tableName).toBe('draft_table')
@@ -667,7 +630,7 @@ describe('useTableDesignerStore — loadSchema', () => {
 
     expect(ipc.payloads('load_table_for_designer')).toEqual([
       {
-        connectionId: 'conn-1',
+        connectionId: TEST_CONNECTION_ID,
         database: 'app_db',
         tableName: 'users',
       },
@@ -679,15 +642,15 @@ describe('useTableDesignerStore — loadSchema', () => {
     await useTableDesignerStore.getState().loadSchema('load-tab')
 
     const tab = useTableDesignerStore.getState().tabs['load-tab']
-    expect(tab.originalSchema).toEqual(loadedSchema)
-    expect(tab.currentSchema).toEqual(loadedSchema)
+    expect(tab.originalSchema).toEqual(LOADED_USERS_SCHEMA)
+    expect(tab.currentSchema).toEqual(LOADED_USERS_SCHEMA)
     expect(tab.isDirty).toBe(false)
   })
 
   it('loadSchema restores default integer display lengths when metadata omits them', async () => {
-    const schemaWithoutIntegerLengths = clone(loadedSchema)
+    const schemaWithoutIntegerLengths = clone(LOADED_USERS_SCHEMA)
     schemaWithoutIntegerLengths.columns[0].length = ''
-    schemaWithoutIntegerLengths.columns[2].length = ''
+    schemaWithoutIntegerLengths.columns[ROLE_ID_COLUMN_INDEX].length = ''
     loadTableForDesignerImpl = () => schemaWithoutIntegerLengths
     generateTableDdlImpl = () => ({ ddl: '', warnings: [] })
 
@@ -695,10 +658,11 @@ describe('useTableDesignerStore — loadSchema', () => {
     await useTableDesignerStore.getState().loadSchema('load-tab')
 
     const tab = useTableDesignerStore.getState().tabs['load-tab']
-    expect(tab.originalSchema?.columns[0]?.length).toBe('11')
-    expect(tab.currentSchema.columns[0]?.length).toBe('11')
-    expect(tab.originalSchema?.columns[2]?.length).toBe('11')
-    expect(tab.currentSchema.columns[2]?.length).toBe('11')
+    const intLength = { length: INT_DISPLAY_LENGTH }
+    expect(tab.originalSchema?.columns[0]).toMatchObject(intLength)
+    expect(tab.currentSchema.columns[0]).toMatchObject(intLength)
+    expect(tab.originalSchema?.columns[ROLE_ID_COLUMN_INDEX]).toMatchObject(intLength)
+    expect(tab.currentSchema.columns[ROLE_ID_COLUMN_INDEX]).toMatchObject(intLength)
     expect(tab.isDirty).toBe(false)
   })
 
@@ -718,8 +682,8 @@ describe('useTableDesignerStore — loadSchema', () => {
 describe('useTableDesignerStore — regenerateDdl', () => {
   it('regenerateDdl calls generateTableDdl IPC', async () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', 'users')
-    await useTableDesignerStore.getState().regenerateDdl('tab-1')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'users')
+    await useTableDesignerStore.getState().regenerateDdl(TEST_TAB_ID)
 
     expect(getGenerateDdlCalls()).toEqual([
       {
@@ -730,7 +694,7 @@ describe('useTableDesignerStore — regenerateDdl', () => {
             columns: [],
             indexes: [],
             foreignKeys: [],
-            properties: defaultProperties(),
+            properties: DEFAULT_TABLE_PROPERTIES,
           },
           database: 'app_db',
           mode: 'create',
@@ -741,9 +705,9 @@ describe('useTableDesignerStore — regenerateDdl', () => {
 
   it('regenerateDdl sets ddl on success', async () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', 'users')
-    await useTableDesignerStore.getState().regenerateDdl('tab-1')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddl).toBe('CREATE TABLE users (...);')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'users')
+    await useTableDesignerStore.getState().regenerateDdl(TEST_TAB_ID)
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddl).toBe('CREATE TABLE users (...);')
   })
 
   it('regenerateDdl skips IPC and clears preview for blank create drafts', async () => {
@@ -751,8 +715,8 @@ describe('useTableDesignerStore — regenerateDdl', () => {
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           ddl: 'STALE SQL',
           ddlWarnings: ['stale warning'],
           ddlError: 'stale error',
@@ -763,23 +727,23 @@ describe('useTableDesignerStore — regenerateDdl', () => {
     ipc.reset()
     registerTableDesignerIpc()
 
-    await useTableDesignerStore.getState().regenerateDdl('tab-1')
+    await useTableDesignerStore.getState().regenerateDdl(TEST_TAB_ID)
 
-    expect(getGenerateDdlCalls()).toHaveLength(0)
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddl).toBe('')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlWarnings).toEqual([])
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlError).toBeNull()
+    expect(getGenerateDdlCalls()).toEqual([])
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddl).toBe('')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddlWarnings).toEqual([])
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddlError).toBeNull()
   })
 
   it('regenerateDdl sets ddlError on failure', async () => {
     silenceConsole('error')
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', 'users')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'users')
     useTableDesignerStore.setState((state) => ({
       tabs: {
         ...state.tabs,
-        'tab-1': {
-          ...state.tabs['tab-1'],
+        [TEST_TAB_ID]: {
+          ...state.tabs[TEST_TAB_ID],
           ddl: 'STALE SQL',
           ddlWarnings: ['stale warning'],
         },
@@ -789,16 +753,16 @@ describe('useTableDesignerStore — regenerateDdl', () => {
       throw new Error('DDL failed')
     }
 
-    await useTableDesignerStore.getState().regenerateDdl('tab-1')
+    await useTableDesignerStore.getState().regenerateDdl(TEST_TAB_ID)
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddl).toBe('')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlWarnings).toEqual([])
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlError).toBe('DDL failed')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddl).toBe('')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddlWarnings).toEqual([])
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddlError).toBe('DDL failed')
   })
 
   it('regenerateDdl ignores stale async responses from older requests', async () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', 'users')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'users')
 
     const first = deferred<{ ddl: string; warnings: string[] }>()
     const second = deferred<{ ddl: string; warnings: string[] }>()
@@ -809,8 +773,8 @@ describe('useTableDesignerStore — regenerateDdl', () => {
       return callIndex === 1 ? first.promise : second.promise
     }
 
-    const firstRun = useTableDesignerStore.getState().regenerateDdl('tab-1')
-    const secondRun = useTableDesignerStore.getState().regenerateDdl('tab-1')
+    const firstRun = useTableDesignerStore.getState().regenerateDdl(TEST_TAB_ID)
+    const secondRun = useTableDesignerStore.getState().regenerateDdl(TEST_TAB_ID)
 
     second.resolve({ ddl: 'NEW SQL', warnings: ['new warning'] })
     await secondRun
@@ -818,24 +782,24 @@ describe('useTableDesignerStore — regenerateDdl', () => {
     first.resolve({ ddl: 'OLD SQL', warnings: ['old warning'] })
     await firstRun
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddl).toBe('NEW SQL')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlWarnings).toEqual(['new warning'])
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddl).toBe('NEW SQL')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddlWarnings).toEqual(['new warning'])
   })
 
   it('schema edits invalidate older in-flight DDL responses before debounce completes', async () => {
     initCreateTab()
-    useTableDesignerStore.getState().updateTableName('tab-1', 'users')
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'users')
 
     const first = deferred<{ ddl: string; warnings: string[] }>()
     generateTableDdlImpl = () => first.promise
 
-    const firstRun = useTableDesignerStore.getState().regenerateDdl('tab-1')
-    useTableDesignerStore.getState().updateTableName('tab-1', 'users_v2')
+    const firstRun = useTableDesignerStore.getState().regenerateDdl(TEST_TAB_ID)
+    useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'users_v2')
 
     first.resolve({ ddl: 'OLD SQL', warnings: ['old warning'] })
     await firstRun
 
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddl).toBe('')
-    expect(useTableDesignerStore.getState().tabs['tab-1'].ddlWarnings).toEqual([])
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddl).toBe('')
+    expect(useTableDesignerStore.getState().tabs[TEST_TAB_ID].ddlWarnings).toEqual([])
   })
 })

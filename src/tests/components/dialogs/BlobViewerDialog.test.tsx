@@ -9,44 +9,17 @@ import {
 } from '../../../components/dialogs/blob-viewer-dialog/blob-working-value'
 import { ipc, expectToast } from '../../ipc-mock'
 import type { BlobValueResponse, BlobEnvelope } from '../../../types/schema'
+import {
+  HI_B64,
+  OVER_UPLOAD_CAP_BYTES,
+  PNG_B64,
+  PNG_BYTES,
+  PNG_WITH_DIMS_B64,
+  TOO_LARGE_PREVIEW_BYTES,
+} from './BlobViewerDialog.fixtures'
 
-// Native file dialog seam: the plugin-dialog open()/save() helpers invoke
-// 'plugin:dialog|open' / 'plugin:dialog|save' under the hood, so route them
-// through the shared IPC harness (mirrors ExportDialog/SqlDumpDialog tests).
-
-const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-])
-const PNG_B64 = bytesToBase64(PNG_BYTES)
-
-// A fuller PNG header with a valid IHDR chunk encoding a 2 × 3 image.
-const PNG_WITH_DIMS = new Uint8Array([
-  0x89,
-  0x50,
-  0x4e,
-  0x47,
-  0x0d,
-  0x0a,
-  0x1a,
-  0x0a, // signature
-  0x00,
-  0x00,
-  0x00,
-  0x0d, // IHDR length
-  0x49,
-  0x48,
-  0x44,
-  0x52, // "IHDR"
-  0x00,
-  0x00,
-  0x00,
-  0x02, // width = 2
-  0x00,
-  0x00,
-  0x00,
-  0x03, // height = 3
-])
-const PNG_WITH_DIMS_B64 = bytesToBase64(PNG_WITH_DIMS)
+const PLUGIN_DIALOG_OPEN = 'plugin:dialog|open'
+const PLUGIN_DIALOG_SAVE = 'plugin:dialog|save'
 
 const TEXT_BYTES = new TextEncoder().encode('hello world')
 const LOWERCASE_A_BYTE = 0x61
@@ -90,7 +63,7 @@ describe('BlobViewerDialog', () => {
   it('lazily fetches bytes via loader and renders the image tab', async () => {
     const loader = vi.fn(async () => bytesResponse(PNG_B64, PNG_BYTES.length))
     render(<BlobViewerDialog {...baseProps} loader={loader} />)
-    await waitFor(() => expect(loader).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(loader).toHaveBeenCalledExactlyOnceWith())
     expect(await screen.findByTestId('blob-image')).toBeInTheDocument()
   })
 
@@ -131,7 +104,7 @@ describe('BlobViewerDialog', () => {
     await waitFor(() => expect(screen.queryByTestId('blob-preview-loading')).toBeNull(), {
       timeout: PROGRESSIVE_REVEAL_TIMEOUT_MS,
     })
-    expect(screen.getByTestId('blob-text').textContent).toHaveLength(TEXT_PREVIEW_BYTE_LIMIT)
+    expect(screen.getByTestId('blob-text')).toHaveTextContent('a'.repeat(TEXT_PREVIEW_BYTE_LIMIT))
     expect(screen.getByTestId('blob-preview-truncated')).toHaveTextContent(
       `Showing the first ${formatBytes(TEXT_PREVIEW_BYTE_LIMIT)} of ${formatBytes(largeBytes.length)}`
     )
@@ -162,7 +135,7 @@ describe('BlobViewerDialog', () => {
   it('shows the warning-tinted size chip and in-panel warning when tooLarge', async () => {
     const loader = vi.fn(async (): Promise<BlobValueResponse> => ({
       base64: null,
-      byteLength: 12 * 1024 * 1024,
+      byteLength: TOO_LARGE_PREVIEW_BYTES,
       tooLarge: true,
     }))
     render(<BlobViewerDialog {...baseProps} loader={loader} />)
@@ -240,7 +213,7 @@ describe('BlobViewerDialog', () => {
 
     const envelope = onApply.mock.calls[0][0] as BlobEnvelope
     expect(envelope.kind).toBe('bytes')
-    expect(envelope.base64).toBe(bytesToBase64(new Uint8Array([0x68, 0x69])))
+    expect(envelope.base64).toBe(HI_B64)
   })
 
   it('Set NULL applies a null envelope', async () => {
@@ -268,7 +241,7 @@ describe('BlobViewerDialog', () => {
   it('Load from file reads bytes and applies a bytes envelope', async () => {
     const user = userEvent.setup()
     const onApply = vi.fn()
-    ipc.override('plugin:dialog|open', () => '/tmp/pic.png')
+    ipc.override(PLUGIN_DIALOG_OPEN, () => '/tmp/pic.png')
     ipc.override('read_file_bytes', () => PNG_B64)
 
     render(<BlobViewerDialog {...baseProps} onApply={onApply} initialBase64="" />)
@@ -284,7 +257,7 @@ describe('BlobViewerDialog', () => {
   it('Save to file seeds the detected extension and writes bytes', async () => {
     const user = userEvent.setup()
     const saveOptions: Array<{ defaultPath?: string }> = []
-    ipc.override('plugin:dialog|save', (args) => {
+    ipc.override(PLUGIN_DIALOG_SAVE, (args) => {
       saveOptions.push((args as { options: { defaultPath?: string } }).options)
       return '/tmp/out.png'
     })
@@ -297,10 +270,14 @@ describe('BlobViewerDialog', () => {
     render(<BlobViewerDialog {...baseProps} mode="view" initialBase64={PNG_B64} />)
     await user.click(await screen.findByTestId('blob-save-file'))
 
-    await waitFor(() => expect(saveOptions).toHaveLength(1))
-    expect(saveOptions[0]).toMatchObject({ defaultPath: 'photo.png' })
-    await waitFor(() => expect(writeCalls).toHaveLength(1))
-    expect(writeCalls[0]).toMatchObject({ path: '/tmp/out.png', base64: PNG_B64 })
+    await waitFor(() =>
+      expect(saveOptions).toEqual([expect.objectContaining({ defaultPath: 'photo.png' })])
+    )
+    await waitFor(() =>
+      expect(writeCalls).toEqual([
+        expect.objectContaining({ path: '/tmp/out.png', base64: PNG_B64 }),
+      ])
+    )
   })
 
   it('view mode hides edit controls and shows only Close', async () => {
@@ -400,7 +377,7 @@ describe('BlobViewerDialog', () => {
   it('does nothing when the load-from-file picker is cancelled', async () => {
     const user = userEvent.setup()
     let openCalled = false
-    ipc.override('plugin:dialog|open', () => {
+    ipc.override(PLUGIN_DIALOG_OPEN, () => {
       openCalled = true
       return null
     })
@@ -420,8 +397,8 @@ describe('BlobViewerDialog', () => {
 
   it('rejects a loaded file that exceeds the 10 MB cap', async () => {
     const user = userEvent.setup()
-    ipc.override('plugin:dialog|open', () => '/tmp/big.bin')
-    const overCap = bytesToBase64(new Uint8Array(10 * 1024 * 1024 + 1))
+    ipc.override(PLUGIN_DIALOG_OPEN, () => '/tmp/big.bin')
+    const overCap = bytesToBase64(new Uint8Array(OVER_UPLOAD_CAP_BYTES))
     ipc.override('read_file_bytes', () => overCap)
 
     render(<BlobViewerDialog {...baseProps} initialBase64="" />)
@@ -433,7 +410,7 @@ describe('BlobViewerDialog', () => {
 
   it('toasts when reading the loaded file fails', async () => {
     const user = userEvent.setup()
-    ipc.override('plugin:dialog|open', () => '/tmp/x')
+    ipc.override(PLUGIN_DIALOG_OPEN, () => '/tmp/x')
     ipc.override('read_file_bytes', () => {
       throw new Error('io fail')
     })
@@ -444,15 +421,13 @@ describe('BlobViewerDialog', () => {
     await expectToast('error', 'io fail')
   })
 
-  // -- Apply tooLarge branch -------------------------------------------------
-
   it('closes without applying when the working value is tooLarge', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     const onApply = vi.fn()
     const loader = vi.fn(async (): Promise<BlobValueResponse> => ({
       base64: null,
-      byteLength: 12 * 1024 * 1024,
+      byteLength: TOO_LARGE_PREVIEW_BYTES,
       tooLarge: true,
     }))
     render(<BlobViewerDialog {...baseProps} onClose={onClose} onApply={onApply} loader={loader} />)
@@ -460,16 +435,14 @@ describe('BlobViewerDialog', () => {
     await screen.findByTestId('blob-too-large-content')
     await user.click(screen.getByTestId('blob-apply'))
 
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
     expect(onApply).not.toHaveBeenCalled()
   })
-
-  // -- Save to file edge cases ----------------------------------------------
 
   it('does nothing when the save-to-file picker is cancelled', async () => {
     const user = userEvent.setup()
     let saveCalled = false
-    ipc.override('plugin:dialog|save', () => {
+    ipc.override(PLUGIN_DIALOG_SAVE, () => {
       saveCalled = true
       return null
     })
@@ -488,7 +461,7 @@ describe('BlobViewerDialog', () => {
 
   it('toasts when writing the saved file fails', async () => {
     const user = userEvent.setup()
-    ipc.override('plugin:dialog|save', () => '/tmp/out')
+    ipc.override(PLUGIN_DIALOG_SAVE, () => '/tmp/out')
     ipc.override('write_file_bytes', () => {
       throw new Error('disk full')
     })
@@ -498,8 +471,6 @@ describe('BlobViewerDialog', () => {
 
     await expectToast('error', 'disk full')
   })
-
-  // -- Drag and drop ---------------------------------------------------------
 
   function makeFile(name: string, bytes: Uint8Array): File {
     const file = new File([bytes.slice().buffer], name)
@@ -532,7 +503,7 @@ describe('BlobViewerDialog', () => {
   it('rejects a dropped file over the 10 MB cap', async () => {
     render(<BlobViewerDialog {...baseProps} initialBase64="" />)
     const root = screen.getByTestId('blob-viewer-root')
-    const file = makeFile('big.bin', new Uint8Array(10 * 1024 * 1024 + 1))
+    const file = makeFile('big.bin', new Uint8Array(OVER_UPLOAD_CAP_BYTES))
 
     fireEvent.drop(root, { dataTransfer: { files: [file] } })
 
@@ -588,9 +559,8 @@ describe('BlobViewerDialog', () => {
     expect(onClose).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByTestId('blob-drop-overlay')).not.toBeInTheDocument())
 
-    // Second close propagates.
     await user.click(screen.getByTestId('blob-close'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
   })
 
   // -- Tab keyboard navigation ----------------------------------------------

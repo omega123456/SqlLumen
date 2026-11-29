@@ -3,6 +3,7 @@ import { ipc, expectToast } from '../../ipc-mock'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { useSchemaStore } from '../../../stores/schema-store'
 import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
 function resetStores() {
   useObjectEditorStore.setState(useObjectEditorStore.getInitialState(), true)
@@ -19,7 +20,7 @@ afterEach(() => {
 })
 
 const defaultMeta = {
-  connectionId: 'conn-1',
+  connectionId: TEST_CONNECTION_ID,
   database: 'test_db',
   objectName: 'my_proc',
   objectType: 'procedure' as const,
@@ -30,11 +31,11 @@ describe('ObjectEditorStore', () => {
   describe('initTab', () => {
     it('sets up correct initial state', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
+      store.initTab(TEST_TAB_ID, defaultMeta)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab).toBeDefined()
-      expect(tab.connectionId).toBe('conn-1')
+      expect(tab.connectionId).toBe(TEST_CONNECTION_ID)
       expect(tab.database).toBe('test_db')
       expect(tab.objectName).toBe('my_proc')
       expect(tab.objectType).toBe('procedure')
@@ -50,12 +51,12 @@ describe('ObjectEditorStore', () => {
 
     it('does not overwrite existing tab state', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      store.setContent('tab-1', 'modified content')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      store.setContent(TEST_TAB_ID, 'modified content')
 
-      store.initTab('tab-1', { ...defaultMeta, objectName: 'different' })
+      store.initTab(TEST_TAB_ID, { ...defaultMeta, objectName: 'different' })
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.content).toBe('modified content')
       expect(tab.objectName).toBe('my_proc')
     })
@@ -64,27 +65,27 @@ describe('ObjectEditorStore', () => {
   describe('setContent', () => {
     it('updates content for a tab', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      store.setContent('tab-1', 'SELECT 1')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      store.setContent(TEST_TAB_ID, 'SELECT 1')
 
-      expect(useObjectEditorStore.getState().tabs['tab-1'].content).toBe('SELECT 1')
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID].content).toBe('SELECT 1')
     })
   })
 
   describe('isDirty', () => {
     it('returns false when content equals originalContent', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
+      store.initTab(TEST_TAB_ID, defaultMeta)
 
-      expect(store.isDirty('tab-1')).toBe(false)
+      expect(store.isDirty(TEST_TAB_ID)).toBe(false)
     })
 
     it('returns true when content differs from originalContent', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      store.setContent('tab-1', 'modified')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      store.setContent(TEST_TAB_ID, 'modified')
 
-      expect(useObjectEditorStore.getState().isDirty('tab-1')).toBe(true)
+      expect(useObjectEditorStore.getState().isDirty(TEST_TAB_ID)).toBe(true)
     })
 
     it('returns false for non-existent tab', () => {
@@ -97,10 +98,10 @@ describe('ObjectEditorStore', () => {
       ipc.override('get_object_body', () => 'CREATE PROCEDURE body...')
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      await store.loadBody('tab-1')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      await store.loadBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.content).toBe('CREATE PROCEDURE body...')
       expect(tab.originalContent).toBe('CREATE PROCEDURE body...')
       expect(tab.isLoading).toBe(false)
@@ -109,10 +110,10 @@ describe('ObjectEditorStore', () => {
 
     it('loads template in create mode', async () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', { ...defaultMeta, mode: 'create' })
-      await store.loadBody('tab-1')
+      store.initTab(TEST_TAB_ID, { ...defaultMeta, mode: 'create' })
+      await store.loadBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.content).toContain('CREATE PROCEDURE')
       expect(tab.content).toContain('`test_db`')
       expect(tab.originalContent).toBe(tab.content)
@@ -126,10 +127,10 @@ describe('ObjectEditorStore', () => {
       })
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      await store.loadBody('tab-1')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      await store.loadBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.isLoading).toBe(false)
       expect(tab.error).toBe('Connection lost')
     })
@@ -137,13 +138,13 @@ describe('ObjectEditorStore', () => {
     it('sets isLoading true during fetch in alter mode', async () => {
       let loadingDuringFetch = false
       ipc.override('get_object_body', () => {
-        loadingDuringFetch = useObjectEditorStore.getState().tabs['tab-1']?.isLoading ?? false
+        loadingDuringFetch = useObjectEditorStore.getState().tabs[TEST_TAB_ID]?.isLoading ?? false
         return 'body'
       })
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      await store.loadBody('tab-1')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      await store.loadBody(TEST_TAB_ID)
 
       expect(loadingDuringFetch).toBe(true)
     })
@@ -156,15 +157,15 @@ describe('ObjectEditorStore', () => {
     it('handles tab closed during fetch', async () => {
       ipc.override('get_object_body', async () => {
         // Simulate tab being closed during IPC
-        useObjectEditorStore.getState().cleanupTab('tab-1')
+        useObjectEditorStore.getState().cleanupTab(TEST_TAB_ID)
         return 'body'
       })
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      await store.loadBody('tab-1')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      await store.loadBody(TEST_TAB_ID)
 
-      expect(useObjectEditorStore.getState().tabs['tab-1']).toBeUndefined()
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID]).toBeUndefined()
     })
   })
 
@@ -179,13 +180,13 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      await store.loadBody('tab-1')
-      store.setContent('tab-1', 'modified body')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      await store.loadBody(TEST_TAB_ID)
+      store.setContent(TEST_TAB_ID, 'modified body')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.originalContent).toBe('modified body')
       expect(tab.isSaving).toBe(false)
       await expectToast('success', 'saved successfully')
@@ -200,12 +201,12 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', { ...defaultMeta, mode: 'create' })
-      store.setContent('tab-1', 'CREATE PROCEDURE...')
+      store.initTab(TEST_TAB_ID, { ...defaultMeta, mode: 'create' })
+      store.setContent(TEST_TAB_ID, 'CREATE PROCEDURE...')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.savedObjectName).toBe('new_proc')
       expect(tab.mode).toBe('alter')
     })
@@ -219,12 +220,12 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      store.setContent('tab-1', 'modified')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      store.setContent(TEST_TAB_ID, 'modified')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.savedObjectName).toBeNull()
       expect(tab.mode).toBe('alter')
     })
@@ -238,12 +239,12 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      store.setContent('tab-1', 'bad content')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      store.setContent(TEST_TAB_ID, 'bad content')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.content).toBe('bad content')
       expect(tab.originalContent).toBe('')
       expect(tab.isSaving).toBe(false)
@@ -256,12 +257,12 @@ describe('ObjectEditorStore', () => {
       })
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      store.setContent('tab-1', 'content')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      store.setContent(TEST_TAB_ID, 'content')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.isSaving).toBe(false)
       await expectToast('error', 'Network error')
     })
@@ -278,12 +279,12 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      store.setContent('tab-1', 'content')
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      store.setContent(TEST_TAB_ID, 'content')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      expect(refreshCategorySpy).toHaveBeenCalledWith('conn-1', 'test_db', 'procedure')
+      expect(refreshCategorySpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, 'test_db', 'procedure')
       refreshCategorySpy.mockRestore()
     })
 
@@ -301,11 +302,11 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
+      store.initTab(TEST_TAB_ID, defaultMeta)
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      expect(refreshDatabaseSpy).toHaveBeenCalledWith('conn-1', 'test_db')
+      expect(refreshDatabaseSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, 'test_db')
       refreshCategorySpy.mockRestore()
       refreshDatabaseSpy.mockRestore()
     })
@@ -324,15 +325,15 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', { ...defaultMeta, objectType: 'procedure' })
-      store.setContent('tab-1', 'CREATE PROCEDURE...')
+      store.initTab(TEST_TAB_ID, { ...defaultMeta, objectType: 'procedure' })
+      store.setContent(TEST_TAB_ID, 'CREATE PROCEDURE...')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
       // The cache was invalidated — verify by checking that the underlying
       // IPC call (get_routine_parameters_with_return_type) would be re-triggered
       // on next cache access. We confirm save completed successfully instead.
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.isSaving).toBe(false)
       // Successful save for procedure should have called cache invalidation.
       // We can't directly assert on invalidateRoutineCache since it's not a spy,
@@ -351,12 +352,12 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', { ...defaultMeta, objectType: 'function' })
-      store.setContent('tab-1', 'CREATE FUNCTION...')
+      store.initTab(TEST_TAB_ID, { ...defaultMeta, objectType: 'function' })
+      store.setContent(TEST_TAB_ID, 'CREATE FUNCTION...')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.isSaving).toBe(false)
       expect(tab.originalContent).toBe('CREATE FUNCTION...')
     })
@@ -371,17 +372,17 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', { ...defaultMeta, objectType: 'view' })
-      store.setContent('tab-1', 'CREATE VIEW...')
+      store.initTab(TEST_TAB_ID, { ...defaultMeta, objectType: 'view' })
+      store.setContent(TEST_TAB_ID, 'CREATE VIEW...')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      const tab = useObjectEditorStore.getState().tabs['tab-1']
+      const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.isSaving).toBe(false)
       // Save succeeded but get_routine_parameters_with_return_type should NOT
       // have been called (views don't have routine caches to invalidate)
       const routineParamCalls = ipc.payloads('get_routine_parameters_with_return_type')
-      expect(routineParamCalls.length).toBe(0)
+      expect(routineParamCalls).toEqual([])
     })
 
     it('does not invalidate routine cache on save failure', async () => {
@@ -393,51 +394,49 @@ describe('ObjectEditorStore', () => {
       }))
 
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', { ...defaultMeta, objectType: 'procedure' })
-      store.setContent('tab-1', 'bad content')
+      store.initTab(TEST_TAB_ID, { ...defaultMeta, objectType: 'procedure' })
+      store.setContent(TEST_TAB_ID, 'bad content')
 
-      await useObjectEditorStore.getState().saveBody('tab-1')
+      await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      // On failure, no cache invalidation calls happen — the fixture for
-      // get_routine_parameters_with_return_type should not be called
       const routineParamCalls = ipc.payloads('get_routine_parameters_with_return_type')
-      expect(routineParamCalls.length).toBe(0)
+      expect(routineParamCalls).toEqual([])
     })
   })
 
   describe('cleanupTab', () => {
     it('removes tab state', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
-      expect(useObjectEditorStore.getState().tabs['tab-1']).toBeDefined()
+      store.initTab(TEST_TAB_ID, defaultMeta)
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID]).toBeDefined()
 
-      store.cleanupTab('tab-1')
-      expect(useObjectEditorStore.getState().tabs['tab-1']).toBeUndefined()
+      store.cleanupTab(TEST_TAB_ID)
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID]).toBeUndefined()
     })
   })
 
   describe('requestNavigationAction', () => {
     it('sets pendingNavigationAction', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
+      store.initTab(TEST_TAB_ID, defaultMeta)
       const action = vi.fn()
-      store.requestNavigationAction('tab-1', action)
+      store.requestNavigationAction(TEST_TAB_ID, action)
 
-      expect(useObjectEditorStore.getState().tabs['tab-1'].pendingNavigationAction).toBe(action)
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID].pendingNavigationAction).toBe(action)
     })
   })
 
   describe('clearPendingAction', () => {
     it('clears pending action and executes it', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
+      store.initTab(TEST_TAB_ID, defaultMeta)
       const action = vi.fn()
-      store.requestNavigationAction('tab-1', action)
+      store.requestNavigationAction(TEST_TAB_ID, action)
 
-      useObjectEditorStore.getState().clearPendingAction('tab-1')
+      useObjectEditorStore.getState().clearPendingAction(TEST_TAB_ID)
 
-      expect(action).toHaveBeenCalledTimes(1)
-      expect(useObjectEditorStore.getState().tabs['tab-1'].pendingNavigationAction).toBeNull()
+      expect(action.mock.calls).toEqual([[]])
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID].pendingNavigationAction).toBeNull()
     })
 
     it('does nothing for non-existent tab', () => {
@@ -447,25 +446,25 @@ describe('ObjectEditorStore', () => {
 
     it('handles tab with no pending action', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
+      store.initTab(TEST_TAB_ID, defaultMeta)
 
-      useObjectEditorStore.getState().clearPendingAction('tab-1')
+      useObjectEditorStore.getState().clearPendingAction(TEST_TAB_ID)
 
-      expect(useObjectEditorStore.getState().tabs['tab-1'].pendingNavigationAction).toBeNull()
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID].pendingNavigationAction).toBeNull()
     })
   })
 
   describe('cancelPendingAction', () => {
     it('clears pending action without executing it', () => {
       const store = useObjectEditorStore.getState()
-      store.initTab('tab-1', defaultMeta)
+      store.initTab(TEST_TAB_ID, defaultMeta)
       const action = vi.fn()
-      store.requestNavigationAction('tab-1', action)
+      store.requestNavigationAction(TEST_TAB_ID, action)
 
-      useObjectEditorStore.getState().cancelPendingAction('tab-1')
+      useObjectEditorStore.getState().cancelPendingAction(TEST_TAB_ID)
 
       expect(action).not.toHaveBeenCalled()
-      expect(useObjectEditorStore.getState().tabs['tab-1'].pendingNavigationAction).toBeNull()
+      expect(useObjectEditorStore.getState().tabs[TEST_TAB_ID].pendingNavigationAction).toBeNull()
     })
   })
 })
