@@ -10,7 +10,7 @@ import {
   PNG_B64,
   PNG_BYTES,
   TOO_LARGE_PREVIEW_BYTES,
-} from '../BlobViewerDialog.fixtures'
+} from './BlobViewerDialog.fixtures'
 import {
   PLUGIN_DIALOG_OPEN,
   PLUGIN_DIALOG_SAVE,

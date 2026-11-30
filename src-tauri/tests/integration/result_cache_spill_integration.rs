@@ -4,12 +4,16 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use crate::common::RESULT_CACHE_TTL_SECS;
 use crate::common::result_cache_expiry::wait_for_ttl_expiry;
 
 const BYTES_PER_MEBIBYTE: u64 = 1024 * 1024;
 const TOTAL_MEMORY_BYTES: u64 = 8 * 1024 * BYTES_PER_MEBIBYTE;
 const AVAILABLE_BYTES_UNDER_PRESSURE: u64 = 100 * BYTES_PER_MEBIBYTE;
 const AVAILABLE_BYTES_WITHOUT_PRESSURE: u64 = 900 * BYTES_PER_MEBIBYTE;
+const EXTENDED_CACHE_TTL_SECS: u64 = 3600;
+const RAM_PRESSURE_IDLE_THRESHOLD: Duration = Duration::from_millis(1);
+const PAST_IDLE_THRESHOLD_PAUSE: Duration = Duration::from_millis(5);
 fn stub_result(query_id: &str) -> StoredResult {
     crate::common::stored_result(query_id, vec![], vec![])
 }
@@ -202,7 +206,7 @@ fn known_key_no_spill_file_returns_expired() {
 #[test]
 fn unknown_key_returns_never_stored() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(RESULT_CACHE_TTL_SECS, cache_dir.path().to_path_buf());
 
     assert!(matches!(
         cache.get("unknown", "tab"),
@@ -268,9 +272,9 @@ fn startup_cleanup_wipes_spill_dir() {
 fn ram_pressure_eviction_triggers_spill() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = ResultCache::new_for_test_with_ram_pressure_idle(
-        3600,
+        EXTENDED_CACHE_TTL_SECS,
         cache_dir.path().to_path_buf(),
-        Duration::from_millis(1),
+        RAM_PRESSURE_IDLE_THRESHOLD,
     );
 
     cache.insert(
@@ -281,7 +285,7 @@ fn ram_pressure_eviction_triggers_spill() {
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab2"),
         vec![stub_result("q2")],
     );
-    thread::sleep(Duration::from_millis(5));
+    thread::sleep(PAST_IDLE_THRESHOLD_PAUSE);
 
     let snapshot = FakeMemorySnapshot::new(AVAILABLE_BYTES_UNDER_PRESSURE, TOTAL_MEMORY_BYTES);
 
@@ -302,9 +306,9 @@ fn ram_pressure_eviction_triggers_spill() {
 fn ram_pressure_stops_after_memory_recovers() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = ResultCache::new_for_test_with_ram_pressure_idle(
-        3600,
+        EXTENDED_CACHE_TTL_SECS,
         cache_dir.path().to_path_buf(),
-        Duration::from_millis(1),
+        RAM_PRESSURE_IDLE_THRESHOLD,
     );
 
     cache.insert(
@@ -323,7 +327,7 @@ fn ram_pressure_stops_after_memory_recovers() {
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab4"),
         vec![stub_result("q4")],
     );
-    thread::sleep(Duration::from_millis(5));
+    thread::sleep(PAST_IDLE_THRESHOLD_PAUSE);
 
     let snapshot = StepMemorySnapshot::new(
         vec![
@@ -380,7 +384,7 @@ fn stale_spill_deleted_on_overwrite() {
 #[test]
 fn replacement_does_not_leave_orphan_spill() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(3600, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(EXTENDED_CACHE_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -405,16 +409,16 @@ fn replacement_does_not_leave_orphan_spill() {
 fn stale_eviction_notification_does_not_write_outdated_spill_file() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = ResultCache::new_for_test_with_ram_pressure_idle(
-        3600,
+        EXTENDED_CACHE_TTL_SECS,
         cache_dir.path().to_path_buf(),
-        Duration::from_millis(1),
+        RAM_PRESSURE_IDLE_THRESHOLD,
     );
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
         vec![stub_result("q1")],
     );
-    thread::sleep(Duration::from_millis(5));
+    thread::sleep(PAST_IDLE_THRESHOLD_PAUSE);
 
     let low_memory = FakeMemorySnapshot::new(AVAILABLE_BYTES_UNDER_PRESSURE, TOTAL_MEMORY_BYTES);
     let mut low_memory = low_memory;
@@ -437,9 +441,9 @@ fn stale_eviction_notification_does_not_write_outdated_spill_file() {
 fn maintenance_refreshes_memory_between_passes() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
     let cache = ResultCache::new_for_test_with_ram_pressure_idle(
-        3600,
+        EXTENDED_CACHE_TTL_SECS,
         cache_dir.path().to_path_buf(),
-        Duration::from_millis(1),
+        RAM_PRESSURE_IDLE_THRESHOLD,
     );
 
     cache.insert(
@@ -458,7 +462,7 @@ fn maintenance_refreshes_memory_between_passes() {
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab4"),
         vec![stub_result("q4")],
     );
-    thread::sleep(Duration::from_millis(5));
+    thread::sleep(PAST_IDLE_THRESHOLD_PAUSE);
 
     let mut snapshot = StepMemorySnapshot::new(
         vec![
@@ -482,7 +486,7 @@ fn maintenance_refreshes_memory_between_passes() {
 #[test]
 fn ram_pressure_skips_recently_touched_entries_until_idle_threshold() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(3600, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(EXTENDED_CACHE_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -515,7 +519,7 @@ fn ram_pressure_skips_recently_touched_entries_until_idle_threshold() {
 #[test]
 fn safe_filename_no_path_separators() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(RESULT_CACHE_TTL_SECS, cache_dir.path().to_path_buf());
 
     let path = cache.spill_file_path("conn/../../etc", "tab\\..\\windows");
     let filename = path.file_name().unwrap().to_str().unwrap();
@@ -531,7 +535,7 @@ fn safe_filename_no_path_separators() {
 #[test]
 fn tab_close_cleanup_prevents_spill_recreation() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(3600, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(EXTENDED_CACHE_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),
@@ -627,7 +631,7 @@ fn spilled_file_serializes_bare_value_without_generation_metadata() {
 #[test]
 fn in_memory_hit_returns_found() {
     let cache_dir = tempfile::tempdir().expect("tempdir");
-    let cache = ResultCache::new_for_test(1800, cache_dir.path().to_path_buf());
+    let cache = ResultCache::new_for_test(RESULT_CACHE_TTL_SECS, cache_dir.path().to_path_buf());
 
     cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn1", "tab1"),

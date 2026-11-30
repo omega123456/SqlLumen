@@ -332,10 +332,11 @@ mod against_the_mock_server {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_failing_show_create_fails_the_job_with_its_error() {
-        let failing_create = MockQueryStep {
-            error: Some((ErrorKind::ER_NO_SUCH_TABLE, b"no such table")),
-            ..show_create_step("SHOW CREATE TABLE `app`.`orders`", b"")
-        };
+        let failing_create = MockQueryStep::error(
+            "SHOW CREATE TABLE `app`.`orders`",
+            ErrorKind::ER_NO_SUCH_TABLE,
+            b"no such table",
+        );
         let server = MockMySqlServer::start_script(vec![failing_create]).await;
         let state = common::test_app_state();
         let dir = tempfile::tempdir().expect("temp dir");

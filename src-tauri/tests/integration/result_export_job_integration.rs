@@ -26,6 +26,13 @@ use crate::common::log_capture::LogCaptureGuard;
 const CONN: &str = "conn-export";
 const TAB: &str = "tab-export";
 const QID: &str = "query-export";
+const ELAPSED_CHECK_DELAY_MS: u64 = 15;
+const ELAPSED_CHECK_DELAY: Duration = Duration::from_millis(ELAPSED_CHECK_DELAY_MS);
+const IN_FLIGHT_KILL_OBSERVATION_DELAY: Duration = Duration::from_millis(30);
+const STUCK_CANCEL_KILL_TIMEOUT: Duration = Duration::from_millis(20);
+const CANCEL_KILL_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+const FUTURE_COMPLETION_OFFSET: Duration = Duration::from_secs(60);
+const FROZEN_ELAPSED_RECHECK_DELAY: Duration = Duration::from_millis(5);
 
 fn truncated_result() -> StoredResult {
     let mut stored = crate::common::stored_result(
@@ -272,9 +279,13 @@ fn starting_registers_a_running_job_with_its_connection() {
 fn running_progress_reports_live_elapsed_time() {
     let state = common::test_app_state();
     register_job(&state.result_export_jobs, "job-1", CONN);
-    std::thread::sleep(Duration::from_millis(15));
+    std::thread::sleep(ELAPSED_CHECK_DELAY);
     let progress = get_result_export_progress_impl(&state, "job-1").expect("progress");
-    assert!(progress.elapsed_ms >= 15, "{}", progress.elapsed_ms);
+    assert!(
+        progress.elapsed_ms >= ELAPSED_CHECK_DELAY_MS,
+        "{}",
+        progress.elapsed_ms
+    );
 }
 
 #[test]
@@ -344,7 +355,7 @@ async fn the_job_waits_for_an_in_flight_cancel_kill_before_releasing_the_session
         Arc::clone(&cancel),
         Arc::clone(&finished),
     ));
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    tokio::time::sleep(IN_FLIGHT_KILL_OBSERVATION_DELAY).await;
     assert!(
         !finished.load(Ordering::SeqCst),
         "the session is held while the KILL is in flight"
@@ -360,7 +371,7 @@ async fn wait_for_cancel_kills_then_mark_finished(
     cancel: Arc<sqllumen_lib::state::ResultExportCancel>,
     finished: Arc<AtomicBool>,
 ) -> bool {
-    let drained = wait_for_cancel_kills(&cancel, "job-1", Duration::from_secs(2)).await;
+    let drained = wait_for_cancel_kills(&cancel, "job-1", CANCEL_KILL_DRAIN_TIMEOUT).await;
     finished.store(true, Ordering::SeqCst);
     drained
 }
@@ -375,7 +386,7 @@ async fn the_wait_for_a_stuck_cancel_kill_times_out() {
         .expect("streaming")
         .expect("a KILL target");
 
-    assert!(!wait_for_cancel_kills(&cancel, "job-1", Duration::from_millis(20)).await);
+    assert!(!wait_for_cancel_kills(&cancel, "job-1", STUCK_CANCEL_KILL_TIMEOUT).await);
     assert!(
         capture
             .contents()
@@ -423,7 +434,7 @@ fn stale_finished_jobs_are_cleaned_up_lazily() {
         recent.status = ResultExportStatus::Cancelled;
         recent.completed_at = Some(SystemTime::now());
         let mut completed_after_now = recent.clone();
-        completed_after_now.completed_at = Some(SystemTime::now() + Duration::from_secs(60));
+        completed_after_now.completed_at = Some(SystemTime::now() + FUTURE_COMPLETION_OFFSET);
         jobs.insert("future".to_string(), completed_after_now);
     }
 
@@ -523,7 +534,7 @@ fn a_completed_export_renames_the_temp_file_onto_the_target() {
     assert!(!prepared.temp_path.exists());
 
     let frozen = progress.elapsed_ms;
-    std::thread::sleep(Duration::from_millis(5));
+    std::thread::sleep(FROZEN_ELAPSED_RECHECK_DELAY);
     assert_eq!(
         get_result_export_progress_impl(&state, &prepared.job_id)
             .expect("progress")

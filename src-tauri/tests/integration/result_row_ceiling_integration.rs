@@ -20,8 +20,8 @@ use crate::common::editor_session_fixtures::{
 };
 use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{
-    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
-    STREAMED_ROW_PAUSE, StreamThrottle,
+    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep, STREAMED_ROW_PAUSE,
+    StreamThrottle,
 };
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
@@ -159,13 +159,11 @@ async fn a_failed_kill_falls_back_to_draining_and_is_still_a_truncated_success()
         script(
             vec![
                 database_step(None),
-                MockQueryStep {
-                    error: Some((
-                        ErrorKind::ER_SPECIFIC_ACCESS_DENIED_ERROR,
-                        b"KILL not allowed",
-                    )),
-                    ..single_row_step(KILL_FIRST_EDITOR_SESSION)
-                },
+                MockQueryStep::error(
+                    KILL_FIRST_EDITOR_SESSION,
+                    ErrorKind::ER_SPECIFIC_ACCESS_DENIED_ERROR,
+                    b"KILL not allowed",
+                ),
             ],
             vec![n_stream("SELECT n FROM big LIMIT 1000000", 50)],
         ),

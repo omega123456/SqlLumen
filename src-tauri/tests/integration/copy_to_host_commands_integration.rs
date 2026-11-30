@@ -1,7 +1,9 @@
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::mock_session::{
+    mock_connection_params, register_mock_connection, unreachable_pool,
+};
 use sqllumen_lib::db::ssl_mode::SslMode;
-use sqllumen_lib::mysql::pool::SslSettings;
 
 use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
 use sqllumen_lib::commands::copy_to_host::{
@@ -12,9 +14,9 @@ use sqllumen_lib::commands::copy_to_host::{
 use sqllumen_lib::export::copy_to_host::{
     CopyOptions, CopySelection, CopyToHostParams, InsertMode,
 };
-use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
 use sqllumen_lib::state::{AppState, CopyJobProgress, CopyJobStatus};
-use tokio_util::sync::CancellationToken;
+
+const DEFAULT_MYSQL_PORT: u16 = 3306;
 
 #[test]
 fn test_build_copyable_tables_keeps_base_tables_with_rows() {
@@ -244,38 +246,10 @@ fn test_is_same_host_is_case_and_whitespace_insensitive() {
     assert!(!is_same_host("10.0.0.1", "10.0.0.2"));
 }
 
-fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
-    crate::common::mock_session::unreachable_pool()
-}
-
-fn dummy_stored_params(profile_id: &str, host: &str) -> StoredConnectionParams {
-    StoredConnectionParams {
-        profile_id: profile_id.to_string(),
-        host: host.to_string(),
-        port: 3306,
-        username: "dummy".to_string(),
-        has_password: false,
-        keychain_ref: None,
-        default_database: None,
-        ssl: SslSettings::default(),
-        connect_timeout_secs: 10,
-        keepalive_interval_secs: 0,
-        session_password: None,
-    }
-}
-
 fn register_source(state: &AppState, session_id: &str, host: &str) {
-    let entry = RegistryEntry {
-        pool: dummy_lazy_pool(),
-        session_id: session_id.to_string(),
-        profile_id: format!("{session_id}-profile"),
-        status: ConnectionStatus::Connected,
-        server_version: "8.0.0".to_string(),
-        cancellation_token: CancellationToken::new(),
-        connection_params: dummy_stored_params(session_id, host),
-        read_only: false,
-    };
-    state.registry.insert(session_id.to_string(), entry);
+    let mut connection_params = mock_connection_params(session_id, DEFAULT_MYSQL_PORT);
+    connection_params.host = host.to_string();
+    register_mock_connection(state, unreachable_pool(), connection_params);
 }
 
 fn save_target(state: &AppState, name: &str, host: &str) -> String {
@@ -294,7 +268,7 @@ fn target_input(name: &str, host: &str) -> SaveConnectionInput {
     SaveConnectionInput {
         name: name.to_string(),
         host: host.to_string(),
-        port: 3306,
+        port: i64::from(DEFAULT_MYSQL_PORT),
         username: "root".to_string(),
         password: None,
         default_database: None,

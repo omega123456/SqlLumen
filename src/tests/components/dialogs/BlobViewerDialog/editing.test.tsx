@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { BlobViewerDialog } from '../../../../components/dialogs/BlobViewerDialog'
 import { ipc, expectToast } from '../../../ipc-mock'
 import type { BlobValueResponse, BlobEnvelope } from '../../../../types/schema'
-import { HI_B64, PNG_B64 } from '../BlobViewerDialog.fixtures'
+import { HI_B64, PNG_B64 } from './BlobViewerDialog.fixtures'
 import {
   PLUGIN_DIALOG_OPEN,
   PLUGIN_DIALOG_SAVE,

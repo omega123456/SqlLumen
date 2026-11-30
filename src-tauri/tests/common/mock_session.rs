@@ -1,3 +1,4 @@
+#[cfg(not(coverage))]
 use opensrv_mysql::{ColumnFlags, ColumnType};
 use sqllumen_lib::mysql::connection_options::mysql_opts;
 use sqllumen_lib::mysql::pool::{BackgroundPool, ConnectionParams, PoolSettings, SslSettings};
@@ -5,6 +6,7 @@ use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConne
 use sqllumen_lib::state::AppState;
 use std::time::Duration;
 
+#[cfg(not(coverage))]
 use crate::common::mock_mysql_server::MockColumnDef;
 
 pub const MOCK_CONNECT_TIMEOUT_SECS: u64 = 1;
@@ -88,7 +90,6 @@ pub fn register_mock_pool(state: &AppState, connection_id: &str, pool: Backgroun
     register_session_pool(state, MockSession::new(connection_id), pool);
 }
 
-#[cfg(not(coverage))]
 pub fn register_mock_connection(
     state: &AppState,
     pool: BackgroundPool,
@@ -127,6 +128,7 @@ fn connected_entry(
     }
 }
 
+#[cfg(not(coverage))]
 pub fn text_column(name: &'static str) -> MockColumnDef {
     MockColumnDef::new(
         name,
@@ -144,6 +146,7 @@ pub fn required_text_column(name: &'static str) -> MockColumnDef {
     )
 }
 
+#[cfg(not(coverage))]
 pub fn integer_column(name: &'static str) -> MockColumnDef {
     MockColumnDef::new(name, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty())
 }

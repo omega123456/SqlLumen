@@ -13,7 +13,7 @@ import {
   PNG_BYTES,
   PNG_WITH_DIMS_B64,
   TOO_LARGE_PREVIEW_BYTES,
-} from '../BlobViewerDialog.fixtures'
+} from './BlobViewerDialog.fixtures'
 import {
   TEXT_BYTES,
   LOWERCASE_A_BYTE,

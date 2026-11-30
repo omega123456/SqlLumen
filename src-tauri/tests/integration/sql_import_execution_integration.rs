@@ -30,10 +30,11 @@ fn failed_statements(progress: &ImportJobProgress) -> Vec<(usize, &str)> {
 fn import_steps() -> Vec<MockQueryStep> {
     vec![
         MockQueryStep::ok_affected("INSERT INTO t VALUES (1)", 1),
-        MockQueryStep {
-            error: Some((ErrorKind::ER_NO_SUCH_TABLE, b"Table 'broken' doesn't exist")),
-            ..MockQueryStep::ok_affected("INSERT INTO broken VALUES (2)", 0)
-        },
+        MockQueryStep::error(
+            "INSERT INTO broken VALUES (2)",
+            ErrorKind::ER_NO_SUCH_TABLE,
+            b"Table 'broken' doesn't exist",
+        ),
         MockQueryStep::ok_affected("INSERT INTO t VALUES (3)", 2),
     ]
 }

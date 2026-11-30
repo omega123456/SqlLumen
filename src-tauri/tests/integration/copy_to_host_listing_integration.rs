@@ -6,9 +6,11 @@ use crate::common;
 #[cfg(not(coverage))]
 use crate::common::log_capture::LogCaptureGuard;
 #[cfg(not(coverage))]
-use crate::common::mock_mysql_server::MockQueryKind;
-use crate::common::mock_mysql_server::{MockCell, MockMySqlServer, MockQueryStep};
-use crate::common::mock_session::{integer_column, mock_pool, register_mock_pool, text_column};
+use crate::common::mock_mysql_server::{MockCell, MockQueryKind};
+use crate::common::mock_mysql_server::{MockMySqlServer, MockQueryStep};
+#[cfg(not(coverage))]
+use crate::common::mock_session::{integer_column, text_column};
+use crate::common::mock_session::{mock_pool, register_mock_pool};
 
 const CONNECTION_ID: &str = "conn-copy";
 const TABLES_QUERY: &str = "SELECT TABLE_NAME, TABLE_TYPE, CAST(TABLE_ROWS AS SIGNED) AS TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys') AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME";
@@ -19,6 +21,7 @@ const TRIGGERS_QUERY: &str = "SELECT TRIGGER_NAME FROM information_schema.TRIGGE
 #[cfg(not(coverage))]
 const EVENTS_QUERY: &str = "SELECT EVENT_NAME FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ? AND EVENT_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys') ORDER BY EVENT_NAME";
 
+#[cfg(not(coverage))]
 fn tables_step() -> MockQueryStep {
     MockQueryStep::with_rows(
         TABLES_QUERY,
@@ -117,10 +120,8 @@ async fn listing_collects_tables_routines_triggers_and_events() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failing_query_names_the_object_kind() {
-    let failing_tables = MockQueryStep {
-        error: Some((ErrorKind::ER_DBACCESS_DENIED_ERROR, b"denied")),
-        ..tables_step()
-    };
+    let failing_tables =
+        MockQueryStep::error(TABLES_QUERY, ErrorKind::ER_DBACCESS_DENIED_ERROR, b"denied");
     let server = MockMySqlServer::start_script(vec![failing_tables]).await;
     let state = common::test_app_state();
     register_mock_pool(&state, CONNECTION_ID, mock_pool(server.port));

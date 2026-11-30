@@ -5,8 +5,10 @@ import {
   base64ToBytes,
   blobPlaceholder,
   blobTypeLabel,
+  buildEnvelopedPrimaryKeyPairs,
   bytesEnvelope,
   bytesToBase64,
+  convertBinaryPrimaryKeyValuesToEnvelopes,
   decodeUtf8BestEffort,
   detectBlobExtension,
   emptyEnvelope,
@@ -16,17 +18,23 @@ import {
   isBinaryDataType,
   isBlobEnvelope,
   isBlobPlaceholderText,
+  parseHexPrefixedBytes,
   parsePastedBytes,
   readImageDimensions,
   sniffImageMime,
 } from '../../lib/blob-utils'
+import { bytesOfBlobEnvelope } from '../helpers/blob-envelope-test-utils'
+import { makeTableColumnMeta } from '../helpers/column-meta-fixtures'
 import {
   BASE64_BYTE_LENGTH_CASES,
   BLOB_PLACEHOLDER_CASES,
   BLOB_TYPE_LABEL_CASES,
   EXPECTED_ASCII_ABC_HEX_DUMP,
+  EXPECTED_BARE_HEX_BYTES,
+  EXPECTED_BINARY_PK_BYTES,
   EXPECTED_BYTES_ENVELOPE,
   EXPECTED_IMAGE_DIMENSIONS,
+  EXPECTED_NUMERIC_PK_PAIRS,
   EXPECTED_PNG_IHDR_HEX_DUMP,
   FORMAT_BYTES_CASES,
   SAMPLE_BYTES_BASE64,
@@ -209,5 +217,89 @@ describe('base64ByteLength', () => {
     )
     const expectedLengths = BASE64_BYTE_LENGTH_CASES.map((testCase) => testCase.expectedByteLength)
     expect(actualLengths).toEqual(expectedLengths)
+  })
+})
+
+const NUMERIC_PK_ID = 42
+
+const BINARY_PK_COLUMNS = [
+  makeTableColumnMeta({
+    name: 'id',
+    dataType: 'varbinary',
+    isNullable: false,
+    isPrimaryKey: true,
+    isBinary: true,
+  }),
+]
+
+const NUMERIC_PK_COLUMNS = [
+  makeTableColumnMeta({
+    name: 'id',
+    dataType: 'int',
+    isNullable: false,
+    isPrimaryKey: true,
+    isBinary: false,
+  }),
+]
+
+describe('parseHexPrefixedBytes', () => {
+  it('parses a bare (unprefixed) hex string', () => {
+    const result = parseHexPrefixedBytes('FF00')
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(Array.from(result.bytes)).toEqual(EXPECTED_BARE_HEX_BYTES)
+  })
+
+  it('rejects an odd number of hex digits', () => {
+    const result = parseHexPrefixedBytes('0xABC')
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error).toMatch(/odd/i)
+  })
+})
+
+describe('convertBinaryPrimaryKeyValuesToEnvelopes', () => {
+  it('passes through null values', () => {
+    const result = convertBinaryPrimaryKeyValuesToEnvelopes(['id'], BINARY_PK_COLUMNS, {
+      id: null,
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.values.id).toBeNull()
+  })
+
+  it('converts an empty binary PK ("0x") into an empty envelope', () => {
+    const result = convertBinaryPrimaryKeyValuesToEnvelopes(['id'], BINARY_PK_COLUMNS, {
+      id: '0x',
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      const envelope = result.values.id
+      if (!isBlobEnvelope(envelope)) {
+        throw new Error('Expected BlobEnvelope for empty binary PK')
+      }
+      expect(envelope.kind).toBe('empty')
+    }
+  })
+})
+
+describe('buildEnvelopedPrimaryKeyPairs', () => {
+  it('converts a binary PK hex value into an enveloped pair', () => {
+    const result = buildEnvelopedPrimaryKeyPairs(['id'], BINARY_PK_COLUMNS, {
+      id: '0xABCDEF01',
+      name: 'ignored',
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      const [firstPair, ...extraPairs] = result.pairs
+      expect(extraPairs).toEqual([])
+      expect(firstPair[0]).toBe('id')
+      expect(bytesOfBlobEnvelope(firstPair[1])).toEqual(EXPECTED_BINARY_PK_BYTES)
+    }
+  })
+
+  it('passes non-binary PK values through unchanged', () => {
+    const result = buildEnvelopedPrimaryKeyPairs(['id'], NUMERIC_PK_COLUMNS, {
+      id: NUMERIC_PK_ID,
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.pairs).toEqual(EXPECTED_NUMERIC_PK_PAIRS)
   })
 })

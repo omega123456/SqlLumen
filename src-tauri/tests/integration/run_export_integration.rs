@@ -702,13 +702,11 @@ mod against_mock_server {
         let mock = open(MockScript {
             steps: vec![
                 single_row_step(FIRST),
-                MockQueryStep {
-                    error: Some((
-                        ErrorKind::ER_NO_SUCH_TABLE,
-                        b"Table 'missing' doesn't exist",
-                    )),
-                    ..single_row_step(MISSING)
-                },
+                MockQueryStep::error(
+                    MISSING,
+                    ErrorKind::ER_NO_SUCH_TABLE,
+                    b"Table 'missing' doesn't exist",
+                ),
             ],
             ..MockScript::default()
         })

@@ -11,9 +11,15 @@ use sqllumen_lib::commands::ai::{
     ai_cancel_impl, ai_chat_impl, ai_query_expand_impl, categorise_model, list_ai_models_impl,
 };
 use sqllumen_lib::state::AppState;
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::body_partial_json;
 use wiremock::{MockServer, ResponseTemplate};
+
+const SPAWNED_STREAM_SETTLE_DELAY: Duration = Duration::from_millis(50);
+const CANCEL_CLEANUP_WAIT: Duration = Duration::from_millis(200);
+const STREAM_CLEANUP_POLL_INTERVAL: Duration = Duration::from_millis(25);
+const STREAM_CLEANUP_POLL_ATTEMPTS: usize = 20;
 
 #[test]
 fn cancel_impl_removes_token_and_cancels() {
@@ -97,7 +103,7 @@ async fn chat_impl_returns_ok_before_the_spawned_stream_fails() {
     let result = ai_chat_impl(&state, app.handle().clone(), request).await;
     assert!(result.is_ok(), "ai_chat_impl should return Ok immediately");
 
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    tokio::time::sleep(SPAWNED_STREAM_SETTLE_DELAY).await;
 }
 
 #[tokio::test]
@@ -156,7 +162,7 @@ async fn chat_impl_cancel_stops_stream() {
     let cancel_result = ai_cancel_impl(&state, stream_id.to_string());
     assert!(cancel_result.is_ok());
 
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    tokio::time::sleep(CANCEL_CLEANUP_WAIT).await;
 
     let map = state.ai_requests.lock().unwrap();
     assert!(
@@ -206,12 +212,12 @@ async fn chat_impl_cleans_up_token_after_successful_stream() {
 }
 
 async fn wait_until_stream_token_removed(state: &AppState, stream_id: &str) -> bool {
-    for _ in 0..20 {
+    for _ in 0..STREAM_CLEANUP_POLL_ATTEMPTS {
         let is_removed = !state.ai_requests.lock().unwrap().contains_key(stream_id);
         if is_removed {
             return true;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        tokio::time::sleep(STREAM_CLEANUP_POLL_INTERVAL).await;
     }
     false
 }
