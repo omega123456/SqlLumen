@@ -40,7 +40,6 @@ use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 
 use crate::common;
-use crate::common::{DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID, SAMPLE_SERVER_VERSION};
 use crate::common::editor_session_fixtures::EDITOR_TAB;
 use crate::common::mock_session::{
     MOCK_HOST, MockSession, UNREACHABLE_MYSQL_PORT, register_unreachable_session, unreachable_pool,
@@ -48,6 +47,7 @@ use crate::common::mock_session::{
 use crate::common::tauri_ipc::{
     self, TestApp, build_app, invoke_tauri_command, save_input, save_input_json,
 };
+use crate::common::{DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID, SAMPLE_SERVER_VERSION};
 
 static CAPTURED_POOL_OPTIONS: Mutex<Option<mysql_async::Opts>> = Mutex::new(None);
 

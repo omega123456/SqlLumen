@@ -770,7 +770,11 @@ mod mock_success_paths {
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         let response = result.unwrap();
-        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert!(
+            response.success,
+            "expected success=true, response: {:?}",
+            response
+        );
         assert!(
             response.drop_succeeded,
             "alter mode should report drop_succeeded"
@@ -843,7 +847,11 @@ mod mock_success_paths {
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         let response = result.unwrap();
-        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert!(
+            response.success,
+            "expected success=true, response: {:?}",
+            response
+        );
         assert!(
             !response.drop_succeeded,
             "create mode should not report drop_succeeded"
@@ -868,7 +876,11 @@ mod mock_success_paths {
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         let response = result.unwrap();
-        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert!(
+            response.success,
+            "expected success=true, response: {:?}",
+            response
+        );
         assert_eq!(response.saved_object_name, Some("v1".to_string()));
     }
 
@@ -889,7 +901,11 @@ mod mock_success_paths {
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         let response = result.unwrap();
-        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert!(
+            response.success,
+            "expected success=true, response: {:?}",
+            response
+        );
         assert_eq!(response.saved_object_name, Some("v2".to_string()));
     }
 
@@ -910,7 +926,11 @@ mod mock_success_paths {
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         let response = result.unwrap();
-        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert!(
+            response.success,
+            "expected success=true, response: {:?}",
+            response
+        );
         assert_eq!(response.saved_object_name, Some("my_func".to_string()));
     }
 
@@ -931,7 +951,11 @@ mod mock_success_paths {
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         let response = result.unwrap();
-        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert!(
+            response.success,
+            "expected success=true, response: {:?}",
+            response
+        );
         assert!(
             response.drop_succeeded,
             "trigger alter should report drop_succeeded"
@@ -956,7 +980,11 @@ mod mock_success_paths {
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         let response = result.unwrap();
-        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert!(
+            response.success,
+            "expected success=true, response: {:?}",
+            response
+        );
         assert_eq!(response.saved_object_name, Some("my_event".to_string()));
     }
 
@@ -977,7 +1005,11 @@ mod mock_success_paths {
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
         let response = result.unwrap();
-        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert!(
+            response.success,
+            "expected success=true, response: {:?}",
+            response
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

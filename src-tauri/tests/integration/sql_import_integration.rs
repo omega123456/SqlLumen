@@ -324,7 +324,10 @@ fn parse_cr_only_line_endings() {
 fn parse_mixed_line_endings() {
     let input = "SELECT 1;\r\nSELECT 2;\nSELECT 3;\rSELECT 4;";
     let statements = parse_sql_statements(input);
-    assert_eq!(statements, vec!["SELECT 1", "SELECT 2", "SELECT 3", "SELECT 4"]);
+    assert_eq!(
+        statements,
+        vec!["SELECT 1", "SELECT 2", "SELECT 3", "SELECT 4"]
+    );
 }
 
 #[test]
@@ -359,7 +362,10 @@ fn parse_delimiter_with_trailing_spaces() {
 fn parse_double_quoted_with_backslash_escape() {
     let input = r#"INSERT INTO t VALUES ("he said \"hi\"");"#;
     let statements = parse_sql_statements(input);
-    assert_eq!(statements, vec![r#"INSERT INTO t VALUES ("he said \"hi\"")"#]);
+    assert_eq!(
+        statements,
+        vec![r#"INSERT INTO t VALUES ("he said \"hi\"")"#]
+    );
 }
 
 #[test]

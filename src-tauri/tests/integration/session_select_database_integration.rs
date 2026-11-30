@@ -1,9 +1,9 @@
 use crate::common;
-use crate::common::{DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID};
 use crate::common::mock_session::{
     MOCK_HOST, MockSession, REGISTERED_SERVER_VERSION, UNREACHABLE_MYSQL_PORT,
     register_unreachable_session, unreachable_pool,
 };
+use crate::common::{DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID};
 use sqllumen_lib::mysql::pool::SslSettings;
 
 use sqllumen_lib::commands::session::select_database_impl;

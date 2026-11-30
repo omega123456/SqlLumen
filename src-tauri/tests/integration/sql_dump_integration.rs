@@ -7,7 +7,8 @@ use sqllumen_lib::state::{DumpJobProgress, DumpJobStatus};
 #[test]
 fn test_write_header_includes_database_and_version() {
     let mut output_bytes = Vec::new();
-    sql_dump::write_header(&mut output_bytes, "test_db", "8.0.33").expect("write_header should succeed");
+    sql_dump::write_header(&mut output_bytes, "test_db", "8.0.33")
+        .expect("write_header should succeed");
     let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("Database: test_db"));
@@ -1077,7 +1078,10 @@ fn test_start_import_input_serde() {
 
     let json = serde_json::to_value(&input).expect("serialize");
     assert_eq!(json["connectionId"], serde_json::json!("conn-2"));
-    assert_eq!(json["filePath"], serde_json::json!(UNWRITTEN_SQL_IMPORT_PATH));
+    assert_eq!(
+        json["filePath"],
+        serde_json::json!(UNWRITTEN_SQL_IMPORT_PATH)
+    );
     assert_eq!(json["stopOnError"], serde_json::json!(true));
 }
 

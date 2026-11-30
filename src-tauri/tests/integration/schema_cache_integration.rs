@@ -123,10 +123,7 @@ fn save_schema_cache_snapshot_impl_surfaces_repository_errors() {
     )
     .expect_err("save impl should propagate db errors");
 
-    assert!(
-        error.contains("no such table"),
-        "unexpected error: {error}"
-    );
+    assert!(error.contains("no such table"), "unexpected error: {error}");
 }
 
 #[test]
@@ -141,10 +138,7 @@ fn load_schema_cache_snapshot_impl_surfaces_repository_errors() {
     let error = load_schema_cache_snapshot_impl(&state, DEFAULT_PROFILE_ID)
         .expect_err("load impl should propagate db errors");
 
-    assert!(
-        error.contains("no such table"),
-        "unexpected error: {error}"
-    );
+    assert!(error.contains("no such table"), "unexpected error: {error}");
 }
 
 #[test]

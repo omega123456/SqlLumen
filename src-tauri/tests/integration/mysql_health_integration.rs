@@ -39,7 +39,11 @@ fn test_backoff_duration_second_attempt() {
 #[test]
 fn test_backoff_duration_third_attempt_and_beyond() {
     for attempt in ATTEMPTS_AT_THE_BACKOFF_CAP {
-        assert_eq!(backoff_duration(attempt), MAX_RETRY_BACKOFF, "attempt {attempt}");
+        assert_eq!(
+            backoff_duration(attempt),
+            MAX_RETRY_BACKOFF,
+            "attempt {attempt}"
+        );
     }
 }
 

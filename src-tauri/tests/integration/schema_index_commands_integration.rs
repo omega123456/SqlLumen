@@ -1,6 +1,6 @@
 use crate::common;
-use crate::common::{DEFAULT_DATABASE, DEFAULT_PROFILE_ID};
 use crate::common::mock_session::{MockSession, register_unreachable_session};
+use crate::common::{DEFAULT_DATABASE, DEFAULT_PROFILE_ID};
 
 use sqllumen_lib::commands::schema_index::{
     IndexErrorPayload, IndexStatusResponse, IndexedTableInfo, get_index_status_impl,

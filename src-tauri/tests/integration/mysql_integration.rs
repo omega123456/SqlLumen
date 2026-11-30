@@ -423,9 +423,7 @@ fn test_create_pool_with_live_mysql() {
     let url_without_scheme = url
         .strip_prefix(MYSQL_URL_SCHEME)
         .expect("MYSQL_TEST_URL should start with mysql://");
-    let (user_info, address) = url_without_scheme
-        .split_once('@')
-        .expect("should have @");
+    let (user_info, address) = url_without_scheme.split_once('@').expect("should have @");
     let (user, password) = user_info.split_once(':').unwrap_or((user_info, ""));
     let (host_and_port, database_name) = address.split_once('/').unwrap_or((address, ""));
     let (host, port_text) = host_and_port

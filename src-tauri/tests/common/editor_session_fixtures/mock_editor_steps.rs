@@ -1,11 +1,11 @@
 use sqllumen_lib::mysql::query_executor::{ExecuteCallQueryRequest, ExecuteQueryRequest};
 use sqllumen_lib::state::AppState;
 
+use crate::common::editor_session_fixtures::EDITOR_TAB;
 use crate::common::mock_mysql_server::{
     MockCell, MockColumnDef, MockQueryStep, MockStreamRows, MockStreamStep,
 };
 use crate::common::mock_session::{integer_column, text_column};
-use crate::common::editor_session_fixtures::EDITOR_TAB;
 use crate::common::polling::{BACKGROUND_WORK_DEADLINE, wait_until_async};
 
 pub const EDITOR_ROW_LIMIT: usize = 500;

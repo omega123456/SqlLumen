@@ -2507,10 +2507,7 @@ mod coverage_stubs {
                     "id".to_string(),
                     serde_json::json!(1),
                 )]),
-                updated_values: HashMap::from([(
-                    "name".to_string(),
-                    serde_json::json!("updated"),
-                )]),
+                updated_values: HashMap::from([("name".to_string(), serde_json::json!("updated"))]),
             },
         )
         .await;
