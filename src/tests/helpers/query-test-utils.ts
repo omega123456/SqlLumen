@@ -255,9 +255,10 @@ export function makeTabState(overrides: MakeTabStateOverrides = {}): TabQuerySta
  * Get the active result from a tab state (for assertions in tests).
  */
 export function getTestActiveResult(tab: TabQueryState): SingleResultState {
-  if (tab.results.length === 0) return { ...DEFAULT_RESULT_STATE }
-  const idx = Math.min(tab.activeResultIndex, tab.results.length - 1)
-  return tab.results[idx] ?? { ...DEFAULT_RESULT_STATE }
+  const hasNoResults = tab.results.length === 0
+  if (hasNoResults) return { ...DEFAULT_RESULT_STATE }
+  const activeIndex = Math.min(tab.activeResultIndex, tab.results.length - 1)
+  return tab.results[activeIndex] ?? { ...DEFAULT_RESULT_STATE }
 }
 
 // ---------------------------------------------------------------------------
@@ -298,7 +299,8 @@ useQueryStore.subscribe((state) => {
   for (const [tabId, tab] of Object.entries(state.tabs)) {
     tab.results.forEach((result, resultIndex) => {
       const rows = pendingRowsOf(result)
-      if (!rows || seededRowArrays.has(rows)) return
+      if (!rows) return
+      if (seededRowArrays.has(rows)) return
       seededRowArrays.add(rows)
       seedResultRows({
         tabId: tabId,

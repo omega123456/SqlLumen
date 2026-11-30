@@ -81,7 +81,8 @@ function requireSlot({ tabId, resultIndex, queryId }: ResultSlotArgs): ResultSlo
   if (!state) {
     throw new Error('results_expired: Results expired. Re-run the query.')
   }
-  if (state.fixture.queryId !== queryId) {
+  const isSameQuery = state.fixture.queryId === queryId
+  if (!isSameQuery) {
     throw new Error('Results were refreshed. Re-run the query to see the latest rows.')
   }
   return state
@@ -135,15 +136,25 @@ export function reexecuteSingleResultFixture(args: ReexecuteFixtureArgs): Playwr
   })
 }
 
+function hasColumn(fixture: PlaywrightQueryResultFixture, columnName: string): boolean {
+  return fixture.columns.some((column) => column.name === columnName)
+}
+
+function assertKnownSortColumn(
+  fixture: PlaywrightQueryResultFixture,
+  sortColumn: string | undefined
+): void {
+  if (!sortColumn) return
+  if (hasColumn(fixture, sortColumn)) return
+  throw new Error(`Column '${sortColumn}' not found in result`)
+}
+
 export function setResultViewFixture(args: SetResultViewFixtureArgs): SetResultViewFixtureResult {
   const state = requireSlot(args)
   if (args.baseViewVersion !== state.viewVersion) {
     throw new Error(`view_superseded: current=${state.viewVersion}`)
   }
-  const sortColumn = args.viewSpec.sort?.column
-  if (sortColumn && !state.fixture.columns.some((column) => column.name === sortColumn)) {
-    throw new Error(`Column '${sortColumn}' not found in result`)
-  }
+  assertKnownSortColumn(state.fixture, args.viewSpec.sort?.column)
   state.spec = args.viewSpec
   state.view = buildResultView(state.fixture, args.viewSpec, state.tombstones)
   state.viewVersion += 1

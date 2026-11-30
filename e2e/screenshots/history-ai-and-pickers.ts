@@ -9,7 +9,7 @@ import {
   openTableDataTab,
 } from '../helpers'
 import { openQueryEditorTab, setActiveQueryContent } from '../query-editor-helpers'
-import { resetChromeScrollPositions, waitForAnimationsToFinish } from './helpers'
+import { blurActiveElement, resetChromeScrollPositions, waitForAnimationsToFinish } from './helpers'
 import type { ThemeName } from '../helpers'
 import { DIFF_ATTACHED_CONTEXT } from './scenarios.fixtures'
 
@@ -41,11 +41,7 @@ export async function captureFavoriteDialogCreateNew(page: Page): Promise<void> 
   // Click the "New Snippet" button to open the create dialog
   await page.getByTestId('favourites-new-snippet').click()
   await expect(page.getByTestId('favorite-dialog')).toBeVisible({ timeout: APP_READY_MS })
-  // Blur any focused element for stable screenshot
-  await page.evaluate(() => {
-    const el = document.activeElement
-    if (el && el instanceof HTMLElement) el.blur()
-  })
+  await blurActiveElement(page)
   await dismissAllToasts(page)
   // resetChromeScrollPositions targets object-browser-scroll which is
   // hidden when the favourites panel replaces the object browser.
@@ -79,10 +75,7 @@ export async function captureSettingsDialogAISection(page: Page, theme: ThemeNam
   await expect(page.getByTestId('settings-dialog')).toBeVisible({ timeout: APP_READY_MS })
   await page.getByTestId('settings-nav-ai').click()
   await expect(page.getByTestId('settings-ai')).toBeVisible({ timeout: APP_READY_MS })
-  await page.evaluate(() => {
-    const el = document.activeElement
-    if (el && el instanceof HTMLElement) el.blur()
-  })
+  await blurActiveElement(page)
   await expect(page.getByTestId('settings-dialog')).toHaveScreenshot(
     `settings-dialog-ai-${theme}.png`,
     { animations: 'disabled' }
@@ -108,11 +101,7 @@ export async function captureAIPanelMessages(page: Page, theme: ThemeName): Prom
     { timeout: APP_READY_MS }
   )
 
-  // Blur any focused element for stable screenshot
-  await page.evaluate(() => {
-    const el = document.activeElement
-    if (el && el instanceof HTMLElement) el.blur()
-  })
+  await blurActiveElement(page)
   await resetChromeScrollPositions(page)
   await expect(page.getByTestId('ai-panel')).toHaveScreenshot(
     `ai-panel-with-messages-${theme}.png`,
@@ -127,11 +116,7 @@ export async function captureAIWorkspaceRailVisibleWhenAI(
   await openQueryEditorTab(page)
   await enableAiViaStore(page)
   await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
-  // Blur any focused element for stable screenshot
-  await page.evaluate(() => {
-    const el = document.activeElement
-    if (el && el instanceof HTMLElement) el.blur()
-  })
+  await blurActiveElement(page)
   await expect(page.getByTestId('ai-workspace-rail')).toHaveScreenshot(
     `ai-workspace-rail-${theme}.png`,
     { animations: 'disabled' }
@@ -187,11 +172,7 @@ export async function captureDiffOverlayAIProposedSQLChangeReview(
   // Wait for the diff overlay to appear
   await expect(page.getByTestId('diff-overlay')).toBeVisible({ timeout: APP_READY_MS })
 
-  // Blur any focused element for stable screenshot
-  await page.evaluate(() => {
-    const el = document.activeElement
-    if (el && el instanceof HTMLElement) el.blur()
-  })
+  await blurActiveElement(page)
   await resetChromeScrollPositions(page)
   await expect(page.getByTestId('diff-overlay')).toHaveScreenshot(`diff-overlay-${theme}.png`, {
     animations: 'disabled',

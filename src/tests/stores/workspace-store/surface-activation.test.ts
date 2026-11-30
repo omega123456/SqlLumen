@@ -162,12 +162,14 @@ describe('useWorkspaceStore — visible surface activation lifecycle', () => {
     useWorkspaceStore.getState().openTab(makeSchemaTab({ objectName: 'orders', label: 'orders' }))
 
     const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
-    const tableTab = tabs.find((tab): tab is TableDataTab => tab.type === 'table-data')
-    const schemaTabId = tabs.find((tab) => tab.type === 'schema-info')?.id
-
-    if (!tableTab || !schemaTabId) {
-      throw new Error('Expected tabs')
-    }
+    const tableTab = requireDefined(
+      tabs.find((tab): tab is TableDataTab => tab.type === 'table-data'),
+      'table-data tab'
+    )
+    const schemaTabId = requireDefined(
+      tabs.find((tab) => tab.type === 'schema-info')?.id,
+      'schema-info tab id'
+    )
 
     useTableDataStore.setState({
       tabs: {

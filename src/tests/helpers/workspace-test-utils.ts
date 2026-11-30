@@ -53,12 +53,19 @@ export function requireActiveTabId(connectionId = TEST_CONNECTION_ID): string {
   )
 }
 
+function isTabOfType<TType extends WorkspaceTab['type']>(
+  tab: WorkspaceTab | undefined,
+  expectedType: TType
+): tab is Extract<WorkspaceTab, { type: TType }> {
+  return tab?.type === expectedType
+}
+
 export function requireTabOfType<TType extends WorkspaceTab['type']>(
   tab: WorkspaceTab | undefined,
   expectedType: TType
 ): Extract<WorkspaceTab, { type: TType }> {
-  if (!tab || tab.type !== expectedType) {
+  if (!isTabOfType(tab, expectedType)) {
     throw new Error(`Expected workspace tab of type "${expectedType}", got "${tab?.type}"`)
   }
-  return tab as Extract<WorkspaceTab, { type: TType }>
+  return tab
 }

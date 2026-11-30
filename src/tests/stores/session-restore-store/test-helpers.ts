@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import { ipc, payloadOfArgs } from '../../ipc-mock'
+import { ipc, requestOfArgs } from '../../ipc-mock'
 import { requireDefined } from '../../helpers/assertion-utils'
 import {
   makeActiveConnection,
@@ -107,10 +107,7 @@ export function overrideSessionCommands(
     ...overrides,
   }
   for (const [commandName, handler] of Object.entries(handlers)) {
-    ipc.override(commandName, (args) => {
-      const request = args && 'payload' in args ? payloadOfArgs(args) : args
-      return handler(request)
-    })
+    ipc.override(commandName, (args) => handler(requestOfArgs(args)))
   }
 }
 

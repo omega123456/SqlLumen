@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Locator, type Page } from '@playwright/test'
 import {
   APP_READY_MS,
   connectToSample,
@@ -14,17 +14,21 @@ const TEXT_CONTENT_READ_TIMEOUT_MS = 100
 
 export const EXPECTED_SUGGESTION_ROW_DISPLAY = 'block'
 
+function isSqlParserError(message: ConsoleMessage): boolean {
+  const isError = message.type() === 'error'
+  if (!isError) {
+    return false
+  }
+  const text = message.text()
+  return text.includes('no viable alternative at input') || text.includes('extraneous input')
+}
+
 export function trackSqlParserConsoleErrors(page: Page): string[] {
   const errors: string[] = []
 
-  page.on('console', (msg) => {
-    if (msg.type() !== 'error') {
-      return
-    }
-
-    const text = msg.text()
-    if (text.includes('no viable alternative at input') || text.includes('extraneous input')) {
-      errors.push(text)
+  page.on('console', (message) => {
+    if (isSqlParserError(message)) {
+      errors.push(message.text())
     }
   })
 
@@ -121,6 +125,8 @@ export async function clearSchemaMetadataOverride(page: Page): Promise<void> {
   }
 }
 
-export function expectAutocomplete(suggestWidget: Locator | null): asserts suggestWidget is Locator {
+export function expectAutocomplete(
+  suggestWidget: Locator | null
+): asserts suggestWidget is Locator {
   expect(suggestWidget).not.toBeNull()
 }

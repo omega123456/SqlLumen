@@ -234,38 +234,57 @@ export interface ResultCellTypingTarget {
   seed: string
 }
 
+function resultGridCanvas(page: Page): Locator {
+  return activePanel(page).getByTestId('result-grid').locator('canvas').first()
+}
+
+function gridCellEditor(page: Page): Locator {
+  return page.locator('input[data-variant="gridCell"]').first()
+}
+
+async function typeSeedAndAwaitEditor(
+  page: Page,
+  target: ResultCellTypingTarget
+): Promise<boolean> {
+  const editor = gridCellEditor(page)
+  await clickResultCellByColumnName(page, target.rowIndex, target.columnName)
+  await resultGridCanvas(page).focus()
+  await page.keyboard.type(target.seed)
+
+  try {
+    await expect(editor).toBeVisible({ timeout: TYPING_EDITOR_APPEAR_TIMEOUT_MS })
+    await expect(editor).toBeFocused()
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function resetResultCellEditor(page: Page, target: ResultCellTypingTarget): Promise<void> {
+  const editor = gridCellEditor(page)
+  await activateResultCellEditorByColumnName(page, target.rowIndex, target.columnName)
+  await expect(editor).toBeVisible({ timeout: APP_READY_MS })
+  await page.keyboard.press('Escape')
+  await expect(editor).not.toBeVisible({ timeout: APP_READY_MS })
+  await resultGridCanvas(page).focus()
+}
+
 export async function openResultCellEditorByTyping(
   page: Page,
   target: ResultCellTypingTarget
 ): Promise<Locator> {
-  const { rowIndex, columnName, seed } = target
-  const grid = activePanel(page).getByTestId('result-grid')
-  const canvas = grid.locator('canvas').first()
-  const editor = page.locator('input[data-variant="gridCell"]').first()
-
   for (let attempt = 0; attempt < MAX_TYPING_OPEN_ATTEMPTS; attempt += 1) {
-    await clickResultCellByColumnName(page, rowIndex, columnName)
-    await canvas.focus()
-    await page.keyboard.type(seed)
-
-    try {
-      await expect(editor).toBeVisible({ timeout: TYPING_EDITOR_APPEAR_TIMEOUT_MS })
-      await expect(editor).toBeFocused()
-      return editor
-    } catch {
-      if (attempt === 1) {
-        throw new Error(`Failed to open result editor by typing for column ${columnName}`)
-      }
+    if (attempt > 0) {
+      await resetResultCellEditor(page, target)
     }
 
-    await activateResultCellEditorByColumnName(page, rowIndex, columnName)
-    await expect(editor).toBeVisible({ timeout: APP_READY_MS })
-    await page.keyboard.press('Escape')
-    await expect(editor).not.toBeVisible({ timeout: APP_READY_MS })
-    await canvas.focus()
+    const opened = await typeSeedAndAwaitEditor(page, target)
+    if (opened) {
+      return gridCellEditor(page)
+    }
   }
 
-  throw new Error(`Failed to open result editor by typing for column ${columnName}`)
+  throw new Error(`Failed to open result editor by typing for column ${target.columnName}`)
 }
 
 export async function expectEditorKeepsFocusAcrossTyping(

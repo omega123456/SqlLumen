@@ -102,7 +102,8 @@ describe('CopyToHostDialog', () => {
 
     const dbTrigger = screen.getByTestId('copy-target-database')
     await waitFor(() => {
-      if (dbTrigger.getAttribute('aria-expanded') !== 'true') {
+      const isDatabaseListOpen = dbTrigger.getAttribute('aria-expanded') === 'true'
+      if (!isDatabaseListOpen) {
         fireEvent.click(dbTrigger)
       }
       expect(screen.getByTestId('copy-target-database-option-target_existing')).toBeInTheDocument()

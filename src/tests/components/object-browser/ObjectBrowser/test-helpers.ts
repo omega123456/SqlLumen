@@ -173,7 +173,9 @@ export function buildSingleObjectNodes(params: SingleObjectNodesParams) {
   return { databaseId: databaseId, categoryId: categoryId, nodes: nodes }
 }
 
-export function setupCopyableObjectNodes(nodeType: 'procedure' | 'function' | 'trigger' | 'event') {
+export type CopyableObjectNodeType = 'procedure' | 'function' | 'trigger' | 'event'
+
+export function setupCopyableObjectNodes(nodeType: CopyableObjectNodeType) {
   const objectNameMap = {
     procedure: 'sp_recalc',
     function: 'fn_total',

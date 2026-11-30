@@ -165,19 +165,19 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     rules: { 'object-shorthand': ['error', 'consistent'] },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'no-restricted-syntax': ELSE_SETTING },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'no-nested-ternary': 'error' },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { complexity: ['error', MAXIMUM_COMPLEXITY] },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'local/named-conditions': 'error' },
   },
   {
@@ -193,7 +193,7 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     rules: { '@typescript-eslint/no-non-null-assertion': 'error' },
   },
   {
-    files: [],
+    files: TEST_CODE_FILES,
     rules: { 'max-depth': ['error', MAXIMUM_BLOCK_DEPTH] },
   },
   {

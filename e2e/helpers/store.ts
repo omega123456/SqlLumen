@@ -30,27 +30,35 @@ export async function readWindowStore<TState = Record<string, unknown>>(
   return page.evaluate((name) => {
     const store = window[name]
     if (!store) throw new Error(`Window store ${name} is not available`)
-    const stripFunctions = (value: unknown, seen: WeakSet<object>): unknown => {
-      if (typeof value === 'function') return undefined
-      if (value === null || typeof value !== 'object') return value
-      if (value instanceof Date || value instanceof RegExp) return value
-      if (value instanceof Set) return Array.from(value)
-      if (value instanceof Map) return Object.fromEntries(value.entries())
+    const isObject = (value: unknown): value is object =>
+      value !== null && typeof value === 'object'
+    const isOpaqueObject = (value: object): boolean =>
+      value instanceof Date || value instanceof RegExp
+    const copyEntries = (value: object, seen: WeakSet<object>): Record<string, unknown> => {
+      const copy: Record<string, unknown> = {}
+      for (const [key, entry] of Object.entries(value)) {
+        if (typeof entry === 'function') continue
+        copy[key] = stripFunctions(entry, seen)
+      }
+      return copy
+    }
+    const copyUnseenObject = (value: object, seen: WeakSet<object>): unknown => {
       if (seen.has(value)) return undefined
       seen.add(value)
       try {
-        if (Array.isArray(value)) {
-          return value.map((item) => stripFunctions(item, seen))
-        }
-        const copy: Record<string, unknown> = {}
-        for (const [key, entry] of Object.entries(value)) {
-          if (typeof entry === 'function') continue
-          copy[key] = stripFunctions(entry, seen)
-        }
-        return copy
+        if (Array.isArray(value)) return value.map((item) => stripFunctions(item, seen))
+        return copyEntries(value, seen)
       } finally {
         seen.delete(value)
       }
+    }
+    const stripFunctions = (value: unknown, seen: WeakSet<object>): unknown => {
+      if (typeof value === 'function') return undefined
+      if (!isObject(value)) return value
+      if (isOpaqueObject(value)) return value
+      if (value instanceof Set) return Array.from(value)
+      if (value instanceof Map) return Object.fromEntries(value.entries())
+      return copyUnseenObject(value, seen)
     }
     return stripFunctions(store.getState(), new WeakSet())
   }, storeName) as Promise<TState>

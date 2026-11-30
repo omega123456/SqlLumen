@@ -6,10 +6,10 @@ import { useDataColumnDescriptors } from '../../../../components/shared/data-vie
 import { tableSurfaceRef, useTableDataStore } from '../../../../stores/table-data-store'
 import { useDataView } from '../../../../stores/data-view/use-data-view'
 import { useToastStore } from '../../../../stores/toast-store'
-import { base64ToBytes, isBlobEnvelope } from '../../../../lib/blob-utils'
 import type { PrimaryKeyInfo, TableDataColumnMeta } from '../../../../types/schema'
 import { expectToast, ipc } from '../../../ipc-mock'
 import { requireDefined } from '../../../helpers/assertion-utils'
+import { bytesOfBlobEnvelope } from '../../../helpers/blob-envelope-test-utils'
 import { loadTablePage, setupTestConnection } from '../../../helpers/table-data-test-utils'
 import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
@@ -89,13 +89,6 @@ function lastFetchKeyPairs(): [string, unknown][] {
     'fetch_blob_value payload'
   )
   return request.primaryKeyPairs
-}
-
-function bytesOfEnvelope(value: unknown): number[] {
-  if (!isBlobEnvelope(value) || value.kind !== 'bytes' || !value.base64) {
-    throw new Error(`Expected bytes blob envelope, received ${JSON.stringify(value)}`)
-  }
-  return Array.from(base64ToBytes(value.base64))
 }
 
 const ID_KEY_TABLE: StoredBlobTable = {
@@ -189,7 +182,7 @@ describe('useBlobViewer on the table route', () => {
 
     const [binaryPair] = lastFetchKeyPairs()
     expect(binaryPair[0]).toBe('hash')
-    expect(bytesOfEnvelope(binaryPair[1])).toEqual(EXPECTED_BINARY_KEY_BYTES)
+    expect(bytesOfBlobEnvelope(binaryPair[1])).toEqual(EXPECTED_BINARY_KEY_BYTES)
 
     const compositeRow = [COMPOSITE_TENANT_ID, COMPOSITE_REF_HEX, PLACEHOLDER]
     await loadStoredBlobTable({
@@ -205,7 +198,7 @@ describe('useBlobViewer on the table route', () => {
     const compositePairs = lastFetchKeyPairs()
     expect(compositePairs.map((pair) => pair[0])).toEqual(['tenant', 'ref'])
     expect(compositePairs[0][1]).toBe(COMPOSITE_TENANT_ID)
-    expect(bytesOfEnvelope(compositePairs[1][1])).toEqual(EXPECTED_COMPOSITE_REF_BYTES)
+    expect(bytesOfBlobEnvelope(compositePairs[1][1])).toEqual(EXPECTED_COMPOSITE_REF_BYTES)
   })
 
   it('shows an error and fetches nothing when the binary key cannot be converted', async () => {

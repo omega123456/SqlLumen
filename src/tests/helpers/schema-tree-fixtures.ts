@@ -8,7 +8,8 @@ function compareNodeLabels(nodes: Record<string, TreeNode>) {
   return (leftId: string, rightId: string): number => {
     const leftNode = nodes[leftId]
     const rightNode = nodes[rightId]
-    if (!leftNode || !rightNode) return 0
+    if (!leftNode) return 0
+    if (!rightNode) return 0
     return leftNode.label.localeCompare(rightNode.label)
   }
 }

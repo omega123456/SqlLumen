@@ -5,7 +5,7 @@ import { findIfElseLines } from './rust-else-scanner.mjs'
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RUST_PATHS_CHECKED_FOR_ELSE = ['src-tauri/src']
-const RUST_TEST_PATHS_CHECKED_FOR_ELSE = ['src-tauri/tests/common']
+const RUST_TEST_PATHS_CHECKED_FOR_ELSE = ['src-tauri/tests']
 const RUST_EXTENSION = '.rs'
 const SLASH = '/'
 const FAILURE_EXIT_CODE = 1

@@ -34,7 +34,8 @@ export async function waitForWorkspaceTableDataSettled(options: { waitForLoad?: 
   await waitFor(() => {
     expect(screen.getByTestId('table-data-tab')).toBeInTheDocument()
   })
-  if (waitForLoad && screen.queryByText('Loading table data...')) {
+  const isLoading = screen.queryByText('Loading table data...') !== null
+  if (waitForLoad && isLoading) {
     await waitFor(() => {
       expect(screen.queryByText('Loading table data...')).not.toBeInTheDocument()
     })

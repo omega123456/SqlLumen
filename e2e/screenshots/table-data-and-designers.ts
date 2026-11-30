@@ -11,7 +11,7 @@ import {
   SAMPLE_SESSION_ID,
 } from '../helpers'
 import { clickGlideFkEllipsis, getGlideGridGeometry } from '../glide-grid-helpers'
-import { resetChromeScrollPositions } from './helpers'
+import { blurActiveElement, resetChromeScrollPositions } from './helpers'
 import {
   openBlobViewerFromTableData,
   openProcessListTab,
@@ -176,11 +176,7 @@ export async function captureFilterDialogConditions(page: Page, theme: ThemeName
   await page.getByRole('option', { name: 'LIKE', exact: true }).click()
   await page.getByTestId('filter-value-input').fill('%test%')
 
-  // Blur any focused input for stable screenshot
-  await page.evaluate(() => {
-    const el = document.activeElement
-    if (el && el instanceof HTMLElement) el.blur()
-  })
+  await blurActiveElement(page)
 
   // Reset scroll positions for stable screenshots
   await resetChromeScrollPositions(page)

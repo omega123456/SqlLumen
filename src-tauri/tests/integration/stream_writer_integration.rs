@@ -421,6 +421,16 @@ fn cols_section(path: &Path) -> String {
     xml[start..end].to_string()
 }
 
+const NULL_SCORE_EVERY_NTH_ROW: usize = 3;
+const SCORE_DIVISOR: f64 = 4.0;
+
+fn quarter_or_null_every_third(index: usize) -> Value {
+    if index.is_multiple_of(NULL_SCORE_EVERY_NTH_ROW) {
+        return Value::Null;
+    }
+    json!(f64::from(u32::try_from(index).expect("index fits u32")) / SCORE_DIVISOR)
+}
+
 fn flat_rows(count: usize) -> Vec<Vec<Value>> {
     (0..count)
         .map(|index| {
@@ -428,11 +438,7 @@ fn flat_rows(count: usize) -> Vec<Vec<Value>> {
                 json!(index),
                 json!(format!("name-{index}")),
                 json!(index % 2 == 0),
-                if index % 3 == 0 {
-                    Value::Null
-                } else {
-                    json!(f64::from(u32::try_from(index).expect("index fits u32")) / 4.0)
-                },
+                quarter_or_null_every_third(index),
                 json!({"i": index}),
             ]
         })

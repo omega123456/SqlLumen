@@ -41,7 +41,8 @@ describe('ForeignKeyEditor', () => {
     ipc.overridePayload<{ database?: string; table?: string }>('list_columns', (args) => {
       const database = args?.database
       const table = args?.table
-      if (database === 'audit_db' && table === 'audit_roles') {
+      const isAuditRolesTable = database === 'audit_db' && table === 'audit_roles'
+      if (isAuditRolesTable) {
         return [
           {
             name: 'audit_id',

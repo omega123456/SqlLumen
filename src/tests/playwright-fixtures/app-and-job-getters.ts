@@ -20,6 +20,7 @@ import {
 import {
   getExportLogsFixture as getDefaultExportLogsFixture,
   getLogsPageFixture as getDefaultLogsPageFixture,
+  isPositivePageNumber,
 } from './logs'
 import { getOverrides, normalizeLookupKey } from './registry-state'
 import { RESULT_EXPORT_JOB_ID, RESULT_EXPORT_PROGRESS_COMPLETED } from './result-export'
@@ -75,7 +76,7 @@ function getLogsPageLookupKey(
   page: number | null | undefined,
   level: LogLevelFilter | null | undefined
 ): string {
-  const normalizedPage = Number.isFinite(page) && typeof page === 'number' && page > 0 ? page : 1
+  const normalizedPage = isPositivePageNumber(page) ? page : 1
   const normalizedLevel = normalizeLookupKey(level ?? 'all')
   return `${normalizedLevel}__${normalizedPage}`
 }

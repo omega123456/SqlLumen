@@ -198,7 +198,8 @@ describe('useSessionRestoreStore — native session reconciliation', () => {
           : [],
       open_connection: (args) => {
         const profileId = String(args?.profileId)
-        if (profileId === 'profile-2' && !retry) throw new Error('VPN unavailable')
+        const isUnreachableProfile = profileId === 'profile-2' && !retry
+        if (isUnreachableProfile) throw new Error('VPN unavailable')
         return { sessionId: `session-${profileId}`, serverVersion: '8.0.36' }
       },
     })

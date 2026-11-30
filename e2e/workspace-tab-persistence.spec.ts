@@ -126,7 +126,8 @@ async function activateWorkspaceTab(page: Page, tabId: string): Promise<void> {
 
   // Only the shown group's tabs are rendered; switch groups through the rail first.
   const memberTab = activeWorkspaceTabMembers(page).getByTestId(`workspace-tab-${tabId}`)
-  if (stackKey && (await memberTab.count()) === 0) {
+  const isMemberTabHidden = (await memberTab.count()) === 0
+  if (stackKey && isMemberTabHidden) {
     await activeGroupRailItem(page, stackKey).click()
   }
 

@@ -21,6 +21,10 @@ export function selectEditableRange(editable: HTMLElement, start: number, end: n
   selection.addRange(range)
 }
 
+export function isGlobalContextMenu(element: HTMLElement): boolean {
+  return element.getAttribute('data-testid') === 'global-context-menu'
+}
+
 export function setUpGlobalContextMenuTest(): void {
   stubClipboard({
     readText: vi.fn<() => Promise<string>>().mockResolvedValue('pasted'),

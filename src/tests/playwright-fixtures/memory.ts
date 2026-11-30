@@ -67,14 +67,18 @@ export function getSavedMemoryFixture(args: Partial<SaveMemoryRequest> | undefin
   }
 }
 
+function nonEmptyIdOrNull(id: unknown): string | null {
+  return String(id ?? '') || null
+}
+
 /** Build a moved-memory response for `move_memory` from request args. */
 export function getMovedMemoryFixture(args: Partial<MoveMemoryRequest> | undefined): AiMemory {
   const scope = args?.toScope ?? 'connection'
   return {
     id: 99,
     scope: scope,
-    connectionId: scope === 'connection' ? String(args?.toConnectionId ?? '') || null : null,
-    groupId: scope === 'group' ? String(args?.toGroupId ?? '') || null : null,
+    connectionId: scope === 'connection' ? nonEmptyIdOrNull(args?.toConnectionId) : null,
+    groupId: scope === 'group' ? nonEmptyIdOrNull(args?.toGroupId) : null,
     content: 'moved memory',
     createdAt: Math.floor(Date.now() / 1000),
     source: 'manual',

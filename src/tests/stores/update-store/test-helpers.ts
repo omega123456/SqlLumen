@@ -29,24 +29,38 @@ type MockProgressEvent =
   | { event: 'Progress'; data: { chunkLength: number } }
   | { event: 'Finished' }
 
+type ProgressListener = (event: MockProgressEvent) => void
+
+interface DownloadProgressPlan {
+  progressChunks: number[]
+  emitFinished: boolean
+}
+
+function emitDownloadProgress(listener: ProgressListener, plan: DownloadProgressPlan): void {
+  listener({ event: 'Started', data: { contentLength: COMPLETE_DOWNLOAD_PERCENT } })
+  for (const chunkLength of plan.progressChunks) {
+    listener({ event: 'Progress', data: { chunkLength } })
+  }
+  if (plan.emitFinished) {
+    listener({ event: 'Finished' })
+  }
+}
+
 export function overrideAvailableUpdate(
   version = '2.0.0',
   progressChunks: number[] = FULL_PROGRESS_CHUNKS,
   options?: { downloadError?: string; emitFinished?: boolean }
 ): void {
+  const plan: DownloadProgressPlan = {
+    progressChunks: progressChunks,
+    emitFinished: options?.emitFinished ?? true,
+  }
   ipc.override(UPDATER_CHECK_COMMAND, () => makeAvailableUpdateMetadata(version))
-  ipc.overrideArgs<{ onEvent?: { onmessage?: (event: MockProgressEvent) => void } }>(
+  ipc.overrideArgs<{ onEvent?: { onmessage?: ProgressListener } }>(
     UPDATER_DOWNLOAD_COMMAND,
     (args) => {
       const onEvent = args?.onEvent
-
-      onEvent?.onmessage?.({ event: 'Started', data: { contentLength: COMPLETE_DOWNLOAD_PERCENT } })
-      for (const chunkLength of progressChunks) {
-        onEvent?.onmessage?.({ event: 'Progress', data: { chunkLength } })
-      }
-      if (options?.emitFinished ?? true) {
-        onEvent?.onmessage?.({ event: 'Finished' })
-      }
+      emitDownloadProgress((event) => onEvent?.onmessage?.(event), plan)
 
       if (options?.downloadError) {
         throw new Error(options.downloadError)

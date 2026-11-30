@@ -83,6 +83,14 @@ fn rows(count: usize) -> Vec<Vec<Value>> {
     (0..count).map(|index| vec![json!(index)]).collect()
 }
 
+fn reported_rows_after(rows_accepted: usize, progress_step: usize) -> u64 {
+    let first_report_reached = rows_accepted >= progress_step;
+    if first_report_reached {
+        return PROGRESS_REPORT_EVERY_ROWS;
+    }
+    1
+}
+
 // ── Validation ────────────────────────────────────────────────────────────────
 
 #[test]
@@ -504,12 +512,9 @@ fn a_completed_export_renames_the_temp_file_onto_the_target() {
         let reported = get_result_export_progress_impl(&state, &prepared.job_id)
             .expect("progress")
             .rows_written;
-        let expected = if index + 1 >= progress_step {
-            PROGRESS_REPORT_EVERY_ROWS
-        } else {
-            1
-        };
-        assert_eq!(reported, expected, "after row {}", index + 1);
+        let rows_accepted = index + 1;
+        let expected = reported_rows_after(rows_accepted, progress_step);
+        assert_eq!(reported, expected, "after row {rows_accepted}");
     }
 
     assert_eq!(

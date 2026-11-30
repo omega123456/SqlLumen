@@ -13,7 +13,17 @@ import {
   expandToTable,
   openContextMenu,
   setUpObjectBrowserTest,
+  type CopyableObjectNodeType,
 } from './test-helpers'
+
+function setupNodesForCopy(nodeType: 'table' | CopyableObjectNodeType): void {
+  if (nodeType === 'table') {
+    setupDatabaseNodes()
+    expandToTable()
+    return
+  }
+  setupCopyableObjectNodes(nodeType)
+}
 
 beforeEach(() => {
   setUpObjectBrowserTest()
@@ -89,12 +99,7 @@ describe('ObjectBrowser', () => {
         }))
       }
 
-      if (nodeType === 'table') {
-        setupDatabaseNodes()
-        expandToTable()
-      } else {
-        setupCopyableObjectNodes(nodeType)
-      }
+      setupNodesForCopy(nodeType)
 
       render(
         <ObjectBrowser

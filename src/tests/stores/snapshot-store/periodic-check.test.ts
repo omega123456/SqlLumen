@@ -203,7 +203,8 @@ describe('runPeriodicCheck — local calendar boundaries', () => {
       await useSnapshotStore.getState().runPeriodicCheck()
     })
 
-    return createCalls.mock.calls.length > 0
+    const wasSnapshotCreated = createCalls.mock.calls.length > 0
+    return wasSnapshotCreated
   }
 
   it('starts a new daily period at local midnight', async () => {

@@ -62,8 +62,12 @@ function getEntrySeverity(entry: LogEntry): number {
   return LEVEL_THRESHOLD[lookup] ?? LEVEL_THRESHOLD.trace
 }
 
+export function isPositivePageNumber(page: unknown): page is number {
+  return typeof page === 'number' && Number.isFinite(page) && page > 0
+}
+
 export function getLogsPageFixture(page: number, level: LogLevelFilter): LogPage {
-  const normalizedPage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1
+  const normalizedPage = isPositivePageNumber(page) ? Math.floor(page) : 1
   const threshold = getLevelThreshold(level)
   const filteredEntries =
     threshold === null
@@ -90,12 +94,19 @@ export function getExportLogsFixture(startTimestamp: string, endTimestamp: strin
   const start = parseTimestamp(startTimestamp)
   const end = parseTimestamp(endTimestamp)
 
-  if (start === null || end === null || end < start) {
+  if (start === null) {
+    return 0
+  }
+  if (end === null) {
+    return 0
+  }
+  if (end < start) {
     return 0
   }
 
-  return DEFAULT_LOG_ENTRIES.filter((entry) => {
+  const isEntryInRange = (entry: LogEntry): boolean => {
     const timestamp = Date.parse(entry.timestamp)
     return timestamp >= start && timestamp <= end
-  }).length
+  }
+  return DEFAULT_LOG_ENTRIES.filter(isEntryInRange).length
 }

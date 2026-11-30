@@ -15,7 +15,7 @@ import {
   glideDropdownEditor,
 } from '../glide-grid-helpers'
 import { openQueryEditorWithResults } from '../query-editor-helpers'
-import { getUnionClip, resetChromeScrollPositions } from './helpers'
+import { blurActiveElement, getUnionClip, resetChromeScrollPositions } from './helpers'
 import { openQueryEditorWithMultiResults, enableQueryResultEditMode } from './setup-helpers'
 import {
   openScopedTableDataBottomPanel,
@@ -102,10 +102,7 @@ export async function captureExportDialogOpen(page: Page, theme: ThemeName): Pro
   await page.evaluate(() => {
     window.scrollTo(0, 0)
   })
-  await page.evaluate(() => {
-    const el = document.activeElement
-    if (el && el instanceof HTMLElement) el.blur()
-  })
+  await blurActiveElement(page)
   await page.mouse.move(0, 0)
   // Screenshot the dialog panel rather than the backdrop wrapper to avoid background drift.
   await expect(page.getByTestId('export-dialog-panel')).toHaveScreenshot(

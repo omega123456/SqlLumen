@@ -134,10 +134,6 @@ describe('WorkspaceTabs', () => {
     const historyTab = screen.getByTestId('workspace-pinned-tab-history')
     const processTab = screen.getByTestId('workspace-pinned-tab-processlist')
 
-    if (historyTab === null || processTab === null) {
-      throw new Error('Expected pinned tabs to be rendered')
-    }
-
     fireEvent.pointerDown(historyTab, { button: 0, clientX: 180, clientY: 15 })
     fireEvent.pointerMove(window, { clientX: 188, clientY: 15 })
     expect(historyTab).not.toHaveAttribute('data-dragging')

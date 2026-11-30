@@ -1,5 +1,9 @@
+function isMissing(value: unknown): value is null | undefined {
+  return value === null || value === undefined
+}
+
 export function requireDefined<TValue>(value: TValue | null | undefined, label = 'value'): TValue {
-  if (value === null || value === undefined) {
+  if (isMissing(value)) {
     throw new Error(`Expected ${label} to be defined`)
   }
   return value

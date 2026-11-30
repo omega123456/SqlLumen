@@ -72,11 +72,32 @@ function defaultEditingBaseIndex(fixture: DataViewFixture): number | null {
   if (fixture.editingBaseIndex !== undefined) return fixture.editingBaseIndex
   const editingRowIndex = fixture.editingRowIndex ?? null
   if (editingRowIndex === null) return null
-  return editingRowIndex < fixture.rows.length ? editingRowIndex : null
+  const isWithinRows = editingRowIndex < fixture.rows.length
+  return isWithinRows ? editingRowIndex : null
+}
+
+function fixtureEdit(fixture: DataViewFixture) {
+  return {
+    state: fixture.editState ?? null,
+    rowIndex: fixture.editingRowIndex ?? null,
+    baseIndex: defaultEditingBaseIndex(fixture),
+    draftRow: fixture.draftRow ?? null,
+  }
+}
+
+function fixtureEditTarget(fixture: DataViewFixture) {
+  const bindings = fixture.editColumnBindings ?? new Map<number, string>()
+  return {
+    tableName: fixture.editMode ?? null,
+    tables: editTablesOf(fixture),
+    foreignKeys: fixture.editForeignKeys ?? [],
+    editableColumns: fixture.editableColumnMap ?? new Map(),
+    bindings: bindings,
+    boundIndexByName: buildBoundColumnIndexMap(bindings),
+  }
 }
 
 function fixtureResult(fixture: DataViewFixture) {
-  const bindings = fixture.editColumnBindings ?? new Map<number, string>()
   const viewRowCount = fixture.viewRowCount ?? fixture.rows.length
   return resultWith({
     resultStatus: 'success',
@@ -97,20 +118,8 @@ function fixtureResult(fixture: DataViewFixture) {
       },
       checked: { ranges: fixture.checkedRanges ?? [], viewVersion: 1 },
       spec: { sort: fixture.sort ?? null },
-      edit: {
-        state: fixture.editState ?? null,
-        rowIndex: fixture.editingRowIndex ?? null,
-        baseIndex: defaultEditingBaseIndex(fixture),
-        draftRow: fixture.draftRow ?? null,
-      },
-      editTarget: {
-        tableName: fixture.editMode ?? null,
-        tables: editTablesOf(fixture),
-        foreignKeys: fixture.editForeignKeys ?? [],
-        editableColumns: fixture.editableColumnMap ?? new Map(),
-        bindings: bindings,
-        boundIndexByName: buildBoundColumnIndexMap(bindings),
-      },
+      edit: fixtureEdit(fixture),
+      editTarget: fixtureEditTarget(fixture),
     },
   })
 }

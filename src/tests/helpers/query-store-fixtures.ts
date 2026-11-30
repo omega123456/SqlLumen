@@ -40,7 +40,8 @@ export const QUERY_STORE_EDIT_COMMANDS = [
 function pendingRowsViewPatch(patch: ResultPatch, rows: unknown[][] | undefined): DataViewPatch {
   const view = patch.view ?? {}
   const hasViewRowCount = view.slot?.viewRowCount !== undefined
-  if (!rows || hasViewRowCount) return view
+  if (!rows) return view
+  if (hasViewRowCount) return view
   return mergeViewPatches(view, { slot: { viewRowCount: rows.length } })
 }
 

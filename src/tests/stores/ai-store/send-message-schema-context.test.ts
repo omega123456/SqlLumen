@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { ipc } from '../../ipc-mock'
+import { hasFrontendLog } from '../../ipc-mock'
 import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
 import { useAiStore } from '../../../stores/ai-store'
@@ -83,13 +83,7 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['First message'])
 
-      expect(
-        ipc.payloads<Record<string, unknown>>('log_frontend').some((payload) => {
-          return (
-            payload.level === 'debug' && String(payload.message ?? '').includes('"dbName":"testdb"')
-          )
-        })
-      ).toBe(true)
+      expect(hasFrontendLog({ level: 'debug', messageFragment: '"dbName":"testdb"' })).toBe(true)
     })
 
     it('updates providedChunkKeys on the tab after retrieval', async () => {

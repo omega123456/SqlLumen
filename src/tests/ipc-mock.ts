@@ -101,6 +101,22 @@ export async function expectToast(
   expect(matched).toBe(true)
 }
 
+interface FrontendLogMatch {
+  level: string
+  messageFragment: string
+}
+
+function isMatchingFrontendLog(payload: Record<string, unknown>, match: FrontendLogMatch): boolean {
+  const message = String(payload.message ?? '')
+  return payload.level === match.level && message.includes(match.messageFragment)
+}
+
+export function hasFrontendLog(match: FrontendLogMatch): boolean {
+  return ipc
+    .payloads<Record<string, unknown>>('log_frontend')
+    .some((payload) => isMatchingFrontendLog(payload, match))
+}
+
 export function overrideIpcCommands(overrides: Record<string, IpcHandler>): void {
   Object.entries(overrides).forEach(([commandName, handler]) => ipc.override(commandName, handler))
 }
@@ -123,15 +139,17 @@ export function overrideCommandsWithNullDefaults<TCommand extends string>(
   )
 }
 
-function requestOfArgs(
+export function requestOfArgs(
   args: Record<string, unknown> | undefined
 ): Record<string, unknown> | undefined {
-  if (args && 'payload' in args) return payloadOfArgs(args)
+  if (!args) return undefined
+  if ('payload' in args) return payloadOfArgs(args)
   return args
 }
 
 function isJsonArgs(payload: InvokeArgs | undefined): payload is Record<string, unknown> {
-  if (payload === null || typeof payload !== 'object') return false
+  if (payload === null) return false
+  if (typeof payload !== 'object') return false
   if (Array.isArray(payload)) return false
   if (payload instanceof ArrayBuffer) return false
   return !(payload instanceof Uint8Array)

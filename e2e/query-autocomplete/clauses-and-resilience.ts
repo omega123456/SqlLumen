@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type ConsoleMessage, type Page } from '@playwright/test'
 import { SAMPLE_DATABASE, waitForApp } from '../helpers'
 import { openQueryEditorTab, typeQuery } from '../query-editor-helpers'
 import {
@@ -88,17 +88,17 @@ export async function assertSelectStarSuggestsClauseKeywords(page: Page): Promis
   await expect(suggestWidget).not.toContainText(SAMPLE_DATABASE)
 }
 
+function isInvalidCompletionWarning(message: ConsoleMessage): boolean {
+  const isWarning = message.type() === 'warning'
+  return isWarning && message.text().includes('did IGNORE invalid completion item')
+}
+
 export async function assertMalformedSchemaMetadataIgnored(page: Page): Promise<void> {
   const invalidCompletionWarnings: string[] = []
 
-  page.on('console', (msg) => {
-    if (msg.type() !== 'warning') {
-      return
-    }
-
-    const text = msg.text()
-    if (text.includes('did IGNORE invalid completion item')) {
-      invalidCompletionWarnings.push(text)
+  page.on('console', (message) => {
+    if (isInvalidCompletionWarning(message)) {
+      invalidCompletionWarnings.push(message.text())
     }
   })
 

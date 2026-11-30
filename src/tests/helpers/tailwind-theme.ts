@@ -28,31 +28,68 @@ function findBlockEnd(css: string, openIndex: number): number {
   throw new Error('Unclosed CSS block')
 }
 
-function walkCssAtDepth(css: string, depth: number): CssWalk {
-  const walk: CssWalk = { headers: [], declarations: [] }
-  let currentDepth = 0
-  let pending = ''
-  for (const character of css) {
-    const isAtWalkedDepth = currentDepth === depth
-    if (character === '{') {
-      if (isAtWalkedDepth) walk.headers.push(pending.trim())
-      currentDepth += 1
-      pending = ''
-      continue
-    }
-    if (character === '}') {
-      currentDepth -= 1
-      pending = ''
-      continue
-    }
-    if (character === ';' && isAtWalkedDepth) {
-      walk.declarations.push(pending.trim())
-      pending = ''
-      continue
-    }
-    if (isAtWalkedDepth) pending += character
+class CssDepthWalker {
+  readonly walk: CssWalk = { headers: [], declarations: [] }
+  private currentDepth = 0
+  private pending = ''
+  private readonly walkedDepth: number
+  private readonly boundaryHandlers: Partial<Record<string, () => void>> = {
+    '{': () => this.openBlock(),
+    '}': () => this.closeBlock(),
+    ';': () => this.endDeclaration(),
   }
-  return walk
+
+  constructor(walkedDepth: number) {
+    this.walkedDepth = walkedDepth
+  }
+
+  consume(character: string): void {
+    const boundaryHandler = this.boundaryHandlers[character]
+    if (boundaryHandler) {
+      boundaryHandler()
+      return
+    }
+    this.appendCharacter(character)
+  }
+
+  private isAtWalkedDepth(): boolean {
+    return this.currentDepth === this.walkedDepth
+  }
+
+  private openBlock(): void {
+    if (this.isAtWalkedDepth()) {
+      this.walk.headers.push(this.pending.trim())
+    }
+    this.currentDepth += 1
+    this.pending = ''
+  }
+
+  private closeBlock(): void {
+    this.currentDepth -= 1
+    this.pending = ''
+  }
+
+  private endDeclaration(): void {
+    if (!this.isAtWalkedDepth()) {
+      return
+    }
+    this.walk.declarations.push(this.pending.trim())
+    this.pending = ''
+  }
+
+  private appendCharacter(character: string): void {
+    if (this.isAtWalkedDepth()) {
+      this.pending += character
+    }
+  }
+}
+
+function walkCssAtDepth(css: string, depth: number): CssWalk {
+  const walker = new CssDepthWalker(depth)
+  for (const character of css) {
+    walker.consume(character)
+  }
+  return walker.walk
 }
 
 export function topLevelStatements(css: string): string[] {

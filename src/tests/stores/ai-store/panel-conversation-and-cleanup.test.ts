@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { ipc } from '../../ipc-mock'
+import { hasFrontendLog } from '../../ipc-mock'
 import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import { useAiStore } from '../../../stores/ai-store'
@@ -98,11 +98,9 @@ describe('useAiStore', () => {
       await vi.waitFor(() => {
         expect(mockCancelAiStream).toHaveBeenCalledExactlyOnceWith(streamId)
         expect(
-          ipc.payloads<Record<string, unknown>>('log_frontend').some((payload) => {
-            return (
-              payload.level === 'warn' &&
-              String(payload.message ?? '').includes('AI cancel during clearConversation failed:')
-            )
+          hasFrontendLog({
+            level: 'warn',
+            messageFragment: 'AI cancel during clearConversation failed:',
           })
         ).toBe(true)
       })

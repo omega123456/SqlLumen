@@ -9,6 +9,7 @@ import {
   CUT_SELECTION_END,
   COPY_SELECTION_END,
   selectEditableRange,
+  isGlobalContextMenu,
   setUpGlobalContextMenuTest,
   cleanUpGlobalContextMenuTest,
 } from './test-helpers'
@@ -207,7 +208,7 @@ describe('GlobalContextMenu', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement
     ) {
-      if (this.getAttribute('data-testid') === 'global-context-menu') {
+      if (isGlobalContextMenu(this)) {
         return domRect({ width: 160, height: 48 })
       }
       return domRect()

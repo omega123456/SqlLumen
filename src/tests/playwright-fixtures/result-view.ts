@@ -14,16 +14,28 @@ import type {
 // View model (mirrors src-tauri/src/mysql/result_view.rs closely enough for E2E)
 // ---------------------------------------------------------------------------
 
-/** `compare_json_values`: NULLs last (ascending), numbers numeric, strings by code unit. */
-export function compareResultValues(left: unknown, right: unknown): number {
-  if (left === null || left === undefined) return right === null || right === undefined ? 0 : 1
-  if (right === null || right === undefined) return -1
-  if (typeof left === 'number' && typeof right === 'number') return left - right
+function isNullValue(value: unknown): value is null | undefined {
+  return value === null || value === undefined
+}
+
+function compareAsText(left: unknown, right: unknown): number {
   const leftAsText = typeof left === 'string' ? left : JSON.stringify(left)
   const rightAsText = typeof right === 'string' ? right : JSON.stringify(right)
   if (leftAsText < rightAsText) return -1
   if (leftAsText > rightAsText) return 1
   return 0
+}
+
+/** `compare_json_values`: NULLs last (ascending), numbers numeric, strings by code unit. */
+export function compareResultValues(left: unknown, right: unknown): number {
+  const isLeftNull = isNullValue(left)
+  const isRightNull = isNullValue(right)
+  if (isLeftNull && isRightNull) return 0
+  if (isLeftNull) return 1
+  if (isRightNull) return -1
+  const areBothNumbers = typeof left === 'number' && typeof right === 'number'
+  if (areBothNumbers) return left - right
+  return compareAsText(left, right)
 }
 
 const LIKE_WILDCARD_PATTERN: Record<string, string> = {
@@ -67,21 +79,40 @@ const CONDITION_COMPARATORS: Record<string, ConditionComparator> = {
   'NOT LIKE': ({ text, conditionValue }) => !likeToRegExp(conditionValue).test(text),
 }
 
-function matchesCondition(value: unknown, operator: string, conditionValue: string): boolean {
-  if (operator === 'IS NULL') return value === null || value === undefined
-  if (operator === 'IS NOT NULL') return value !== null && value !== undefined
-  if (value === null || value === undefined) return false
+function isNumericPair(text: string, conditionValue: string): boolean {
+  const hasText = text.trim() !== ''
+  const hasConditionValue = conditionValue.trim() !== ''
+  return (
+    hasText &&
+    hasConditionValue &&
+    Number.isFinite(Number(text)) &&
+    Number.isFinite(Number(conditionValue))
+  )
+}
+
+function conditionOperands(value: unknown, conditionValue: string): ConditionOperands {
   const text = String(value)
-  const numeric = Number(text)
-  const target = Number(conditionValue)
-  const bothNumeric =
-    text.trim() !== '' &&
-    conditionValue.trim() !== '' &&
-    Number.isFinite(numeric) &&
-    Number.isFinite(target)
+  return {
+    text: text,
+    conditionValue: conditionValue,
+    numeric: Number(text),
+    target: Number(conditionValue),
+    bothNumeric: isNumericPair(text, conditionValue),
+  }
+}
+
+const NULL_CHECK_OPERATORS: Record<string, (value: unknown) => boolean> = {
+  'IS NULL': (value) => isNullValue(value),
+  'IS NOT NULL': (value) => !isNullValue(value),
+}
+
+function matchesCondition(value: unknown, operator: string, conditionValue: string): boolean {
+  const nullCheck = NULL_CHECK_OPERATORS[operator]
+  if (nullCheck) return nullCheck(value)
+  if (isNullValue(value)) return false
   const comparator = CONDITION_COMPARATORS[operator]
   if (!comparator) return true
-  return comparator({ text, conditionValue, numeric, target, bothNumeric })
+  return comparator(conditionOperands(value, conditionValue))
 }
 
 /**
@@ -107,18 +138,20 @@ export function buildResultView(
       indices.push(base)
     }
   })
-  const sortIndex = spec?.sort ? columnIndex(spec.sort.column) : -1
-  if (spec?.sort && sortIndex >= 0) {
-    const direction = spec.sort.direction === 'desc' ? -1 : 1
-    indices.sort(
-      (leftIndex, rightIndex) =>
-        direction *
-          compareResultValues(
-            fixture.rows[leftIndex][sortIndex],
-            fixture.rows[rightIndex][sortIndex]
-          ) || leftIndex - rightIndex
-    )
-  }
+  const sort = spec?.sort
+  if (!sort) return indices
+  const sortIndex = columnIndex(sort.column)
+  if (sortIndex < 0) return indices
+  const isDescending = sort.direction === 'desc'
+  const direction = isDescending ? -1 : 1
+  indices.sort(
+    (leftIndex, rightIndex) =>
+      direction *
+        compareResultValues(
+          fixture.rows[leftIndex][sortIndex],
+          fixture.rows[rightIndex][sortIndex]
+        ) || leftIndex - rightIndex
+  )
   return indices
 }
 

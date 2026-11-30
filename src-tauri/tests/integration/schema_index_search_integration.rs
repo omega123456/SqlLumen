@@ -560,14 +560,17 @@ fn test_result_ordering() {
     .expect("search should succeed");
 
     // Find the boundary between table and FK chunks
-    let mut saw_fk = false;
-    for result in &results {
-        if result.chunk_type == "fk" {
-            saw_fk = true;
-        } else if saw_fk {
-            panic!("Table chunk found after FK chunk — ordering violated");
-        }
-    }
+    let first_fk_position = results
+        .iter()
+        .position(|result| result.chunk_type == "fk")
+        .unwrap_or(results.len());
+    let only_fk_chunks_follow = results[first_fk_position..]
+        .iter()
+        .all(|result| result.chunk_type == "fk");
+    assert!(
+        only_fk_chunks_follow,
+        "Table chunk found after FK chunk — ordering violated"
+    );
 
     // Table chunks should be sorted by score descending
     let table_chunks: Vec<&SearchResult> = results

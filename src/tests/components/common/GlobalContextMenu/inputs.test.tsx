@@ -10,6 +10,7 @@ import {
   HELLO_SELECTION_END,
   INSERT_CARET_OFFSET,
   LINE_SELECTION_END,
+  isGlobalContextMenu,
   setUpGlobalContextMenuTest,
   cleanUpGlobalContextMenuTest,
 } from './test-helpers'
@@ -104,7 +105,7 @@ describe('GlobalContextMenu', () => {
     const rectSpy = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
-        if (this.getAttribute('data-testid') === 'global-context-menu') {
+        if (isGlobalContextMenu(this)) {
           return domRect({ width: 280, height: 40 })
         }
         return domRect()

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  base64ToBytes,
   buildEnvelopedPrimaryKeyPairs,
   convertBinaryPrimaryKeyValuesToEnvelopes,
   isBlobEnvelope,
@@ -13,6 +12,7 @@ import {
   EXPECTED_BINARY_PK_BYTES,
   EXPECTED_NUMERIC_PK_PAIRS,
 } from './blob-utils.pk.expected'
+import { bytesOfBlobEnvelope } from '../helpers/blob-envelope-test-utils'
 
 const NUMERIC_PK_ID = 42
 
@@ -29,13 +29,6 @@ function column(name: string, isBinary: boolean): TableDataColumnMeta {
     isBinary: isBinary,
     isAutoIncrement: false,
   }
-}
-
-function expectBytes(value: unknown): Uint8Array {
-  if (!isBlobEnvelope(value) || value.kind !== 'bytes' || typeof value.base64 !== 'string') {
-    throw new Error('Expected a bytes BlobEnvelope with base64 payload')
-  }
-  return base64ToBytes(value.base64)
 }
 
 describe('parseHexPrefixedBytes', () => {
@@ -86,7 +79,7 @@ describe('buildEnvelopedPrimaryKeyPairs', () => {
       const [firstPair, ...extraPairs] = result.pairs
       expect(extraPairs).toEqual([])
       expect(firstPair[0]).toBe('id')
-      expect(Array.from(expectBytes(firstPair[1]))).toEqual(EXPECTED_BINARY_PK_BYTES)
+      expect(bytesOfBlobEnvelope(firstPair[1])).toEqual(EXPECTED_BINARY_PK_BYTES)
     }
   })
 
