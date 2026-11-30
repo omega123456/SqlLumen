@@ -12,12 +12,12 @@ import {
   atEndOf,
   buildSuggestions,
   callService,
-  READY_CACHE,
   mockGetCache,
   mockUseSchemaStoreGetState,
   setActiveConnectionDatabase,
   setUpCompletionServiceTest,
 } from './test-helpers'
+import { READY_CACHE } from './completion-service.fixtures'
 
 beforeEach(() => {
   setUpCompletionServiceTest()

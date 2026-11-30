@@ -58,9 +58,9 @@ describe('BaseFormView — BLOB field', () => {
 
   it('renders a View/Edit button for binary fields when onBlobView is provided', () => {
     renderForm({ onBlobView: vi.fn() })
-    const btn = screen.getByTestId('btn-blob-view-avatar')
-    expect(btn).toBeInTheDocument()
-    expect(btn).toHaveTextContent('View/Edit')
+    const blobViewButton = screen.getByTestId('btn-blob-view-avatar')
+    expect(blobViewButton).toBeInTheDocument()
+    expect(blobViewButton).toHaveTextContent('View/Edit')
   })
 
   it('does not render the View/Edit button for non-binary fields', () => {
@@ -88,9 +88,9 @@ describe('BaseFormView — BLOB field', () => {
       blobViewDisabled: true,
       blobViewDisabledReason: 'Cannot view BLOB — table has no primary key',
     })
-    const btn = screen.getByTestId('btn-blob-view-avatar')
-    expect(btn).toBeDisabled()
-    expect(btn).toHaveAttribute('title', 'Cannot view BLOB — table has no primary key')
+    const blobViewButton = screen.getByTestId('btn-blob-view-avatar')
+    expect(blobViewButton).toBeDisabled()
+    expect(blobViewButton).toHaveAttribute('title', 'Cannot view BLOB — table has no primary key')
   })
 
   it('does not invoke onBlobView when the disabled View/Edit button is clicked', async () => {
@@ -120,8 +120,8 @@ describe('BaseFormView — NULL toggle', () => {
 
   it('NULL toggle text shows "Set NULL" when value is not null', () => {
     renderForm({ onSave: vi.fn() })
-    const btn = screen.getByTestId('btn-null-name')
-    expect(btn).toHaveTextContent('Set NULL')
+    const nullToggleButton = screen.getByTestId('btn-null-name')
+    expect(nullToggleButton).toHaveTextContent('Set NULL')
   })
 
   it('NULL toggle text shows "Set value" when value is null', () => {
@@ -135,8 +135,8 @@ describe('BaseFormView — NULL toggle', () => {
       editState: editState,
       currentRow: [1, 'Alice', null],
     })
-    const btn = screen.getByTestId('btn-null-name')
-    expect(btn).toHaveTextContent('Set value')
+    const nullToggleButton = screen.getByTestId('btn-null-name')
+    expect(nullToggleButton).toHaveTextContent('Set value')
   })
 
   it('clicking NULL toggle calls onUpdateCell with null when value is not null', () => {

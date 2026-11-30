@@ -7,12 +7,9 @@ import {
   cancelCopy,
   sanitizeCopyToHostParams,
 } from '../../lib/copy-to-host-commands'
-import type {
-  CopyableObjects,
-  CopyToHostParams,
-  CopyProgress,
-} from '../../lib/copy-to-host-commands'
+import type { CopyToHostParams } from '../../lib/copy-to-host-commands'
 import { TEST_CONNECTION_ID } from '../helpers/test-constants'
+import { RUNNING_COPY_PROGRESS, SAMPLE_COPYABLE_OBJECTS } from './copy-to-host-commands.fixtures'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -20,24 +17,14 @@ beforeEach(() => {
 
 describe('listCopyableObjects', () => {
   it('calls invoke with correct command and returns grouped objects', async () => {
-    const mockResponse: CopyableObjects = {
-      tables: [
-        { name: 'users', estimatedRows: 100 },
-        { name: 'orders', estimatedRows: 500 },
-      ],
-      procedures: ['sp_recalc', 'sp_purge'],
-      functions: ['fn_total'],
-      triggers: ['trg_audit'],
-      events: ['ev_nightly'],
-    }
-    ipc.override('list_copyable_objects', () => mockResponse)
+    ipc.override('list_copyable_objects', () => SAMPLE_COPYABLE_OBJECTS)
 
     const result = await listCopyableObjects(TEST_CONNECTION_ID, 'shop')
     expect(ipc.payloads('list_copyable_objects')).toEqual([
       { connectionId: TEST_CONNECTION_ID, database: 'shop' },
     ])
-    expect(result).toEqual(mockResponse)
-    expect(result.tables).toEqual(mockResponse.tables)
+    expect(result).toEqual(SAMPLE_COPYABLE_OBJECTS)
+    expect(result.tables).toEqual(SAMPLE_COPYABLE_OBJECTS.tables)
     expect(result.procedures).toEqual(['sp_recalc', 'sp_purge'])
   })
 
@@ -126,25 +113,13 @@ describe('startCopyToHost', () => {
 
 describe('getCopyProgress', () => {
   it('calls invoke with the job id and returns progress', async () => {
-    const mockProgress: CopyProgress = {
-      jobId: 'copy-job-1',
-      status: 'running',
-      objectsTotal: 12,
-      objectsDone: 3,
-      currentObject: 'orders',
-      currentObjectType: 'table',
-      rowsTotal: 50000,
-      rowsDone: 15420,
-      errorMessage: null,
-      cancelRequested: false,
-    }
-    ipc.override('get_copy_progress', () => mockProgress)
+    ipc.override('get_copy_progress', () => RUNNING_COPY_PROGRESS)
 
     const result = await getCopyProgress('copy-job-1')
     expect(ipc.calls('get_copy_progress')).toEqual([{ jobId: 'copy-job-1' }])
-    expect(result).toEqual(mockProgress)
+    expect(result).toEqual(RUNNING_COPY_PROGRESS)
     expect(result.status).toBe('running')
-    expect(result.rowsDone).toBe(mockProgress.rowsDone)
+    expect(result.rowsDone).toBe(RUNNING_COPY_PROGRESS.rowsDone)
   })
 
   it('returns the completed default-fixture shape', async () => {

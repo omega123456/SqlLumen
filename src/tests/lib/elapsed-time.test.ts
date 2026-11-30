@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { elapsedParts, formatElapsedTime, formatSpacedDuration } from '../../lib/elapsed-time'
+import { EXPECTED_ONE_HOUR_TWO_MIN_THREE_SEC } from './elapsed-time.expected'
 
 const NEGATIVE_DURATION_MS = -100
 const NEGATIVE_ONE_MS = -1
@@ -24,12 +25,9 @@ describe('formatElapsedTime', () => {
 
 describe('elapsedParts', () => {
   it('splits elapsed time into hours, minutes of the hour and seconds of the minute', () => {
-    expect(elapsedParts(ONE_HOUR_TWO_MINUTES_THREE_SECONDS_ALMOST_FOUR_MS)).toEqual({
-      hours: 1,
-      minutesOfHour: 2,
-      totalMinutes: 62,
-      secondsOfMinute: 3,
-    })
+    expect(elapsedParts(ONE_HOUR_TWO_MINUTES_THREE_SECONDS_ALMOST_FOUR_MS)).toEqual(
+      EXPECTED_ONE_HOUR_TWO_MIN_THREE_SEC
+    )
   })
 
   it('clamps negative values to zero', () => {

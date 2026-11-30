@@ -10,9 +10,7 @@ import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants
 import { queryTab } from '../../../helpers/workspace-tab-fixtures'
 import { setUpAppLayoutTest, setActiveQueryEditorTab, setObjectEditorTab } from './test-helpers'
 import type { WorkspaceStore, QueryStore } from './test-helpers'
-
-const END_OF_FIRST_STATEMENT = { lineNumber: 1, column: 9 }
-const START_OF_SECOND_STATEMENT = { lineNumber: 2, column: 1 }
+import { END_OF_FIRST_STATEMENT, START_OF_SECOND_STATEMENT } from './AppLayout.fixtures'
 
 beforeEach(() => {
   setUpAppLayoutTest()

@@ -6,10 +6,12 @@ import {
 } from '../../../../components/shared/glide/grid-row-source'
 import {
   BEFORE_FIRST_ROW_INDEX,
+  EXPECTED_FIRST_THREE_ROWS,
   FIRST_THREE_ROWS_RANGE,
   FIRST_THREE_ROW_INDICES,
   FIRST_TWO_ROWS_RANGE,
   OUT_OF_RANGE_ROW_INDEX,
+  TWO_ARRAY_ROWS,
   WINDOWED_ROW_COUNT,
 } from './grid-row-source.fixtures'
 
@@ -29,7 +31,7 @@ function windowedSource(loaded: Set<number>, rowCount: number): GridRowSource<Ro
 
 describe('createArrayRowSource', () => {
   it('serves every row of the array and reports them loaded', () => {
-    const rows = [{ id: 1 }, { id: 2 }]
+    const rows = TWO_ARRAY_ROWS
     const source = createArrayRowSource(rows)
     expect(source.kind).toBe('array')
     expect(source.rowCount).toBe(rows.length)
@@ -44,11 +46,9 @@ describe('createArrayRowSource', () => {
 describe('resolveRowRange', () => {
   it('returns loaded rows without fetching', async () => {
     const source = windowedSource(new Set(FIRST_THREE_ROW_INDICES), WINDOWED_ROW_COUNT)
-    await expect(resolveRowRange(source, FIRST_THREE_ROWS_RANGE)).resolves.toEqual([
-      { id: 0 },
-      { id: 1 },
-      { id: 2 },
-    ])
+    await expect(resolveRowRange(source, FIRST_THREE_ROWS_RANGE)).resolves.toEqual(
+      EXPECTED_FIRST_THREE_ROWS
+    )
     expect(source.readRange).not.toHaveBeenCalled()
   })
 

@@ -4,6 +4,7 @@ import { useQueryStore } from '../../../stores/query-store'
 import { firstWindowFor } from '../../helpers/query-test-utils'
 import { act } from '@testing-library/react'
 import { registerQueryStoreSetup, resultWith } from '../../helpers/query-store-fixtures'
+import { FAST_EXECUTION_TIME_MS, FIRST_STATEMENT_CURSOR } from './store.fixtures'
 import {
   TAB_ID,
   setupTabWithResult,
@@ -68,6 +69,7 @@ describe('expired results', () => {
     })
 
     it('resets restoring status back to evicted when restore fetch throws', async () => {
+      const evictedInactiveSince = 999
       setupTabWithResult()
 
       act(() => {
@@ -87,7 +89,7 @@ describe('expired results', () => {
                           rows: {
                             status: 'evicted',
                             isActive: false,
-                            inactiveSince: 999,
+                            inactiveSince: evictedInactiveSince,
                           },
                         },
                       },
@@ -140,7 +142,7 @@ describe('expired results', () => {
                 ...tab,
                 content: 'SELECT * FROM users;\nSELECT * FROM orders WHERE id = 9;',
                 selectedText: 'SELECT * FROM orders WHERE id = 9',
-                cursorPosition: { lineNumber: 1, column: 10 },
+                cursorPosition: FIRST_STATEMENT_CURSOR,
                 results: results,
               },
             },
@@ -152,7 +154,7 @@ describe('expired results', () => {
         queryId: 'q-retried',
         columns: [{ name: 'id', dataType: 'INT' }],
         totalRows: 1,
-        executionTimeMs: 5,
+        executionTimeMs: FAST_EXECUTION_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor([[1]]),
 

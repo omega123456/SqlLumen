@@ -17,7 +17,6 @@ import {
   buildSuggestions,
   buildEntity,
   callService,
-  READY_CACHE,
   mockGetCache,
   mockGetPendingLoad,
   mockLoadCache,
@@ -26,6 +25,7 @@ import {
   setActiveConnectionDatabase,
   setUpCompletionServiceTest,
 } from './test-helpers'
+import { READY_CACHE, MULTI_SCHEMA_CACHE } from './completion-service.fixtures'
 
 beforeEach(() => {
   setUpCompletionServiceTest()
@@ -35,32 +35,6 @@ afterEach(() => {
 })
 
 describe('completionService — dot notation prefers activeDatabase for unqualified tables', () => {
-  const MULTI_SCHEMA_CACHE = {
-    status: 'ready' as const,
-    databases: ['db_alpha', 'db_beta'],
-    tables: {
-      db_alpha: [
-        { name: 'users', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 100, dataSize: 1024 },
-      ],
-      db_beta: [
-        { name: 'users', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 200, dataSize: 2048 },
-      ],
-    },
-    columns: {
-      'db_alpha.users': [
-        { name: 'alpha_id', dataType: 'int' },
-        { name: 'alpha_email', dataType: 'varchar(255)' },
-      ],
-      'db_beta.users': [
-        { name: 'beta_id', dataType: 'int' },
-        { name: 'beta_name', dataType: 'varchar(100)' },
-      ],
-    },
-    routines: {},
-    foreignKeys: {},
-    indexes: {},
-  }
-
   it('unqualified table dot-notation prefers activeDatabase over other databases', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(MULTI_SCHEMA_CACHE)

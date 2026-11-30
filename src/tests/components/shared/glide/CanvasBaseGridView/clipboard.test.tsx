@@ -5,6 +5,7 @@ import { CanvasBaseGridView } from '../../../../../components/shared/glide/Canva
 import { expectToast } from '../../../../ipc-mock'
 import { lastGridProps } from '../../../../helpers/component-stub-utils'
 import { stubClipboard } from '../../../../helpers/dom-test-utils'
+import { THREE_SAMPLE_ROWS } from './CanvasBaseGridView.fixtures'
 import { mockGlideDataGrid, rows, columns, installGlideDataGridStub } from './test-helpers'
 
 beforeEach(() => {
@@ -140,11 +141,7 @@ describe('CanvasBaseGridView', () => {
 
   it('clearing a range copies only the changed rows', () => {
     const onRowsChange = vi.fn()
-    const threeRows = [
-      { id: 1, name: 'alpha', info: 'SELECT 1' },
-      { id: 2, name: 'beta', info: 'SELECT 2' },
-      { id: 3, name: 'gamma', info: 'SELECT 3' },
-    ]
+    const threeRows = THREE_SAMPLE_ROWS.map((row) => ({ ...row }))
     render(
       <CanvasBaseGridView
         rows={threeRows}

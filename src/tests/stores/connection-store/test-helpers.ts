@@ -1,3 +1,4 @@
+import { DEFAULT_KEEPALIVE_INTERVAL_SECONDS } from '../../../components/connections-page/profile/connection-editor-state'
 import { resultWith } from '../../helpers/query-store-fixtures'
 import { _resetListenersSetup } from '../../../stores/connection-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
@@ -28,7 +29,7 @@ export function makeActiveConnection(
       host: 'localhost',
       defaultDatabase: TEST_DATABASE,
       color: null,
-      keepaliveIntervalSecs: 60,
+      keepaliveIntervalSecs: DEFAULT_KEEPALIVE_INTERVAL_SECONDS,
     }),
     sessionDatabase: TEST_DATABASE,
     serverVersion: '8.0.0',
@@ -78,7 +79,7 @@ export const mockSavedConnection: SavedConnection = makeSavedConnection({
   host: 'localhost',
   defaultDatabase: 'mydb',
   color: null,
-  keepaliveIntervalSecs: 60,
+  keepaliveIntervalSecs: DEFAULT_KEEPALIVE_INTERVAL_SECONDS,
 })
 
 export const mockSavedConnection2: SavedConnection = {

@@ -10,6 +10,7 @@ import {
   cleanUpStatusBarTest,
   resetSchemaIndexingIndicator,
 } from './test-helpers'
+import { SCHEMA_INDEX_FIXTURES } from './StatusBar.fixtures'
 
 beforeEach(() => {
   setUpStatusBarTest()
@@ -29,13 +30,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          [TEST_CONNECTION_ID]: {
-            status: 'building',
-            phase: 'embedding',
-            tablesDone: 3,
-            tablesTotal: 10,
-            lastBuildTimestamp: 0,
-          },
+          [TEST_CONNECTION_ID]: SCHEMA_INDEX_FIXTURES.embeddingThreeOfTen,
         },
       })
 
@@ -70,13 +65,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          [TEST_CONNECTION_ID]: {
-            status: 'building',
-            phase: 'loading_schema',
-            tablesDone: 12,
-            tablesTotal: 0,
-            lastBuildTimestamp: 0,
-          },
+          [TEST_CONNECTION_ID]: SCHEMA_INDEX_FIXTURES.loadingTwelveTables,
         },
       })
 
@@ -90,13 +79,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          [TEST_CONNECTION_ID]: {
-            status: 'building',
-            phase: 'finalizing',
-            tablesDone: 20,
-            tablesTotal: 20,
-            lastBuildTimestamp: 0,
-          },
+          [TEST_CONNECTION_ID]: SCHEMA_INDEX_FIXTURES.finalizingTwenty,
         },
       })
 
@@ -133,13 +116,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          [TEST_CONNECTION_ID]: {
-            status: 'building',
-            phase: 'loading_schema',
-            tablesDone: 4,
-            tablesTotal: 0,
-            lastBuildTimestamp: 0,
-          },
+          [TEST_CONNECTION_ID]: SCHEMA_INDEX_FIXTURES.loadingFourTables,
         },
       })
 
@@ -181,13 +158,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          [TEST_CONNECTION_ID]: {
-            status: 'building',
-            phase: 'embedding',
-            tablesDone: 7,
-            tablesTotal: 15,
-            lastBuildTimestamp: 0,
-          },
+          [TEST_CONNECTION_ID]: SCHEMA_INDEX_FIXTURES.embeddingSevenOfFifteen,
         },
       })
 
@@ -205,13 +176,7 @@ describe('StatusBar', () => {
       setupActiveConnection()
       useSchemaIndexStore.setState({
         connections: {
-          [TEST_CONNECTION_ID]: {
-            status: 'building',
-            phase: 'embedding',
-            tablesDone: 1,
-            tablesTotal: 5,
-            lastBuildTimestamp: 0,
-          },
+          [TEST_CONNECTION_ID]: SCHEMA_INDEX_FIXTURES.embeddingOneOfFive,
         },
       })
 

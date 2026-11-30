@@ -1,4 +1,4 @@
-import type { ColumnMeta } from '../../../../../types/schema'
+import type { ColumnMeta, RowEditState } from '../../../../../types/schema'
 
 export const FORM_COLUMNS: ColumnMeta[] = [
   { name: 'id', dataType: 'INT' },
@@ -15,6 +15,7 @@ export const FORM_ROWS: unknown[][] = [
 ]
 
 export const FORM_ROW_COUNT = 5
+export const FORM_EXECUTION_TIME_MS = 10
 export const THIRD_ROW_INDEX = 2
 export const FOURTH_ROW_INDEX = 3
 export const EMAIL_COLUMN_INDEX = 2
@@ -74,3 +75,19 @@ export const PAGED_ROWS = [
 ]
 export const PAGED_PAGE_SIZE = 2
 export const SECOND_PAGE = 2
+
+export const ALIASED_ID_EDIT_STATE: RowEditState = {
+  rowKey: { id: 1 },
+  originalValues: { id: 1, name: 'Alice', email: 'alice@example.com' },
+  currentValues: { id: 5, name: 'Alice', email: 'alice@example.com' },
+  modifiedColumns: new Set(['id']),
+  isNewRow: false,
+}
+
+export const JOINED_ID_EDIT_STATE: RowEditState = {
+  rowKey: { id: 1 },
+  originalValues: { id: 1, name: 'Alice' },
+  currentValues: { id: 5, name: 'Alice' },
+  modifiedColumns: new Set(['id']),
+  isNewRow: false,
+}

@@ -10,6 +10,7 @@ import { NEXT_DIRTY_RESULT_INDEX } from './store.fixtures'
 import { setUpWorkspaceStoreTest, tabSummaries } from './test-helpers'
 
 function seedDirtyFirstAndLastResults(tabId: string): void {
+  const secondRowId = 2
   useQueryStore.setState({
     tabs: {
       [tabId]: makeTabState({
@@ -44,7 +45,7 @@ function seedDirtyFirstAndLastResults(tabId: string): void {
               slot: { queryId: 'q3' },
               edit: {
                 state: {
-                  rowKey: { id: 2 },
+                  rowKey: { id: secondRowId },
                   originalValues: { email: 'a@b.com' },
                   currentValues: { email: 'x@y.com' },
                   modifiedColumns: new Set(['email']),

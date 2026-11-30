@@ -15,6 +15,7 @@ import {
 } from '../../../helpers/workspace-tab-fixtures'
 import { WorkspaceTabRail } from '../../../../components/workspace/WorkspaceTabRail'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+import { TAB_CONTEXT_MENU_POINT } from '../../../helpers/tab-pointer-fixtures'
 import { setUpWorkspaceTabsTest } from './test-helpers'
 
 beforeEach(() => {
@@ -90,7 +91,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
   describe('Reveal in object browser', () => {
     function seedUsersTree() {
       const dbId = makeNodeId('database', 'mydb', 'mydb')
-      const catId = makeNodeId('category', 'mydb', 'table')
+      const categoryId = makeNodeId('category', 'mydb', 'table')
       const usersId = makeNodeId('table', 'mydb', 'users')
       const nodes: Record<string, TreeNodeType> = {
         [dbId]: {
@@ -101,8 +102,8 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
           hasChildren: true,
           isLoaded: true,
         },
-        [catId]: {
-          id: catId,
+        [categoryId]: {
+          id: categoryId,
           label: 'Tables',
           type: 'category',
           parentId: dbId,
@@ -113,7 +114,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
           id: usersId,
           label: 'users',
           type: 'table',
-          parentId: catId,
+          parentId: categoryId,
           hasChildren: true,
           isLoaded: false,
         },
@@ -123,7 +124,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
         connectionStates: {
           [CONNECTION_ID]: connectionStateWith({
             nodes: nodes,
-            childIdsByParentId: { __root__: [dbId], [dbId]: [catId], [catId]: [usersId] },
+            childIdsByParentId: { __root__: [dbId], [dbId]: [categoryId], [categoryId]: [usersId] },
           }),
         },
       })
@@ -141,10 +142,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
       render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
-      fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), {
-        clientX: 100,
-        clientY: 120,
-      })
+      fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), TAB_CONTEXT_MENU_POINT)
 
       const item = screen.getByTestId('tab-context-menu-item-reveal-in-object-browser')
       expect(item).toBeEnabled()
@@ -177,10 +175,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
       render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
-      fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), {
-        clientX: 100,
-        clientY: 120,
-      })
+      fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), TAB_CONTEXT_MENU_POINT)
 
       const item = screen.getByTestId('tab-context-menu-item-reveal-in-object-browser')
       expect(item).toHaveTextContent(/^Reveal in object browser$/)
@@ -198,10 +193,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       const tabId = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID][0].id
 
       render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
-      fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), {
-        clientX: 100,
-        clientY: 120,
-      })
+      fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), TAB_CONTEXT_MENU_POINT)
 
       expect(screen.getByTestId('tab-context-menu-item-reveal-in-object-browser')).toBeDisabled()
     })
@@ -210,10 +202,7 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query A')
 
       render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
-      fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), {
-        clientX: 100,
-        clientY: 120,
-      })
+      fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), TAB_CONTEXT_MENU_POINT)
 
       expect(screen.getByTestId('tab-context-menu')).toBeInTheDocument()
       expect(

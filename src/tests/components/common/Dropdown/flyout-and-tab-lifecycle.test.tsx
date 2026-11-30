@@ -11,6 +11,7 @@ import {
   cleanUpDropdownTest,
   options,
 } from './test-helpers'
+import { BOTTOM_EDGE_TRIGGER_RECT, COMPACT_TRIGGER_RECT } from './Dropdown.fixtures'
 
 describe('Dropdown', () => {
   afterEach(() => {
@@ -52,9 +53,7 @@ describe('Dropdown', () => {
     )
 
     const trigger = screen.getByRole('combobox', { name: 'Pick' })
-    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 0, top: 660, width: 240, height: 40 })
-    )
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(domRect(BOTTOM_EDGE_TRIGGER_RECT))
 
     await user.click(trigger)
 
@@ -92,7 +91,7 @@ describe('Dropdown', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
         const isTrigger = this.getAttribute('role') === 'combobox'
-        return isTrigger ? domRect({ left: 100, top: 22, width: 60, height: 28 }) : domRect()
+        return isTrigger ? domRect(COMPACT_TRIGGER_RECT) : domRect()
       })
 
     try {
@@ -129,7 +128,7 @@ describe('Dropdown', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
         const isTrigger = this.getAttribute('role') === 'combobox'
-        return isTrigger ? domRect({ left: 100, top: 22, width: 60, height: 28 }) : domRect()
+        return isTrigger ? domRect(COMPACT_TRIGGER_RECT) : domRect()
       })
 
     try {
@@ -170,9 +169,7 @@ describe('Dropdown', () => {
         const isTrigger = this.getAttribute('role') === 'combobox'
         const isMeasuringLabelWidth = this.style.width === 'min-content'
         const labelWidth = isMeasuringLabelWidth ? MEASURED_LONG_OPTION_WIDTH_PX : 0
-        return isTrigger
-          ? domRect({ left: 100, top: 22, width: 60, height: 28 })
-          : domRect({ width: labelWidth })
+        return isTrigger ? domRect(COMPACT_TRIGGER_RECT) : domRect({ width: labelWidth })
       })
 
     try {

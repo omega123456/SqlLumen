@@ -7,6 +7,12 @@ import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import {
+  MEMORY_CONTEXT_TRANSCRIPT_MESSAGES,
+  ORDERED_CONVERSATION_MESSAGES,
+  PROMPT_ONLY_TRANSCRIPT_MESSAGES,
+  STREAMING_CONVERSATION_MESSAGES,
+} from './AiChatMessages.fixtures'
 
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
@@ -94,34 +100,7 @@ describe('AiChatMessages', () => {
     useAiStore.setState({
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
-          messages: [
-            {
-              id: 'm1',
-              role: 'system',
-              content: 'Base system prompt',
-              timestamp: 1,
-            },
-            {
-              id: 'm2',
-              role: 'user',
-              kind: 'schema-context',
-              content: 'Database schema:\nCREATE TABLE ...',
-              timestamp: 2,
-            },
-            {
-              id: 'm2b',
-              role: 'user',
-              kind: 'attached-context',
-              content: 'Attached SQL snippet',
-              timestamp: 2.5,
-            },
-            {
-              id: 'm3',
-              role: 'user',
-              content: 'Hello AI',
-              timestamp: 3,
-            },
-          ],
+          messages: PROMPT_ONLY_TRANSCRIPT_MESSAGES,
         }),
       },
     })
@@ -166,11 +145,7 @@ describe('AiChatMessages', () => {
     useAiStore.setState({
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
-          messages: [
-            { id: 'm1', role: 'user', content: 'Question 1', timestamp: 1 },
-            { id: 'm2', role: 'assistant', content: 'Answer 1', timestamp: 2 },
-            { id: 'm3', role: 'user', content: 'Question 2', timestamp: 3 },
-          ],
+          messages: ORDERED_CONVERSATION_MESSAGES,
         }),
       },
     })
@@ -278,28 +253,7 @@ describe('AiChatMessages', () => {
     useAiStore.setState({
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
-          messages: [
-            {
-              id: 'm1',
-              role: 'system',
-              content: 'Base system prompt',
-              timestamp: 1,
-            },
-            {
-              id: 'm2',
-              role: 'user',
-              kind: 'memory-context',
-              content: '## User Notes (from memory)\n- Secret memory content',
-              timestamp: 2,
-              memoryIds: ['connection-1'],
-            },
-            {
-              id: 'm3',
-              role: 'user',
-              content: 'Hello AI',
-              timestamp: 3,
-            },
-          ],
+          messages: MEMORY_CONTEXT_TRANSCRIPT_MESSAGES,
         }),
       },
     })
@@ -317,10 +271,7 @@ describe('AiChatMessages', () => {
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
           isGenerating: true,
-          messages: [
-            { id: 'm1', role: 'user', content: 'Hello', timestamp: 1 },
-            { id: 'm2', role: 'assistant', content: 'Thinking...', timestamp: 2 },
-          ],
+          messages: STREAMING_CONVERSATION_MESSAGES,
         }),
       },
     })

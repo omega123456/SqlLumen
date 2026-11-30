@@ -2,30 +2,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRef } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { GridCellKind, type GridCell } from '@glideapps/glide-data-grid'
-import * as useElementSizeModule from '../../../../../hooks/use-element-size'
 import { GlideDataGrid } from '../../../../../components/shared/glide/GlideDataGrid'
 import type { GridHandle } from '../../../../../components/shared/glide/glide-grid-types'
 import { installGlideTestViewport, mountGlidePortal } from '../../../../helpers/glide-grid-harness'
 import {
-  mockMutationObserverObserve,
-  mockMutationObserverDisconnect,
   cleanUpGlideDataGridTest,
+  setStubbedHostSize,
+  stubGlideDataGridEnvironment,
 } from './test-helpers'
+import {
+  DEFAULT_HOST_SIZE,
+  ZERO_HOST_SIZE,
+  ID_COLUMNS,
+  ID_NAME_ACTIVE_COLUMNS,
+  SINGLE_ROW,
+  TWO_ROWS,
+} from './GlideDataGrid.fixtures'
 import { OverlayEditorProbe } from './test-components'
-import { FIRST_CELL, EDITABLE_TEXT_CELL, MockMutationObserver } from './test-constants'
-
-// Glide's DataEditor is a sealed ESM export that cannot be mocked, so these tests render the real one
-
-let mockSize = { width: 400, height: 300 }
+import { FIRST_CELL, EDITABLE_TEXT_CELL } from './test-constants'
 
 beforeEach(() => {
-  mockMutationObserverObserve.mockClear()
-  mockMutationObserverDisconnect.mockClear()
-  mockSize = { width: 400, height: 300 }
-  vi.stubGlobal('MutationObserver', MockMutationObserver)
-
-  // jsdom has no layout, so the element size is stubbed for GlideDataGrid to mount DataEditor
-  vi.spyOn(useElementSizeModule, 'useElementSize').mockImplementation(() => mockSize)
+  stubGlideDataGridEnvironment()
 })
 afterEach(() => {
   cleanUpGlideDataGridTest()
@@ -34,10 +31,10 @@ afterEach(() => {
 describe('GlideDataGrid', () => {
   it('renders host container with column width and row marker data attributes', () => {
     render(
-      <div style={{ width: 400, height: 300 }}>
+      <div style={DEFAULT_HOST_SIZE}>
         <GlideDataGrid
-          columns={[{ title: 'Id', width: 80 }]}
-          rows={[{ id: 1 }, { id: 2 }]}
+          columns={ID_COLUMNS}
+          rows={TWO_ROWS}
           getCellContent={vi.fn()}
           data-testid="glide-host"
         />
@@ -51,7 +48,7 @@ describe('GlideDataGrid', () => {
   })
 
   it('renders a placeholder when host size is zero', () => {
-    mockSize = { width: 0, height: 0 }
+    setStubbedHostSize(ZERO_HOST_SIZE)
     render(
       <GlideDataGrid columns={[]} rows={[]} getCellContent={vi.fn()} data-testid="zero-grid" />
     )
@@ -61,11 +58,7 @@ describe('GlideDataGrid', () => {
   it('emits column and row marker widths on the grid container', () => {
     render(
       <GlideDataGrid
-        columns={[
-          { title: 'Id', width: 80 },
-          { title: 'Name', width: 160 },
-          { title: 'Active', width: 96 },
-        ]}
+        columns={ID_NAME_ACTIVE_COLUMNS}
         rows={[]}
         getCellContent={vi.fn()}
         rowMarkers="checkbox"
@@ -84,10 +77,10 @@ describe('GlideDataGrid', () => {
     const onCellClicked = vi.fn()
     const onKeyDown = vi.fn()
     render(
-      <div style={{ width: 400, height: 300 }}>
+      <div style={DEFAULT_HOST_SIZE}>
         <GlideDataGrid
-          columns={[{ title: 'Id', width: 80 }]}
-          rows={[{ id: 1 }]}
+          columns={ID_COLUMNS}
+          rows={SINGLE_ROW}
           getCellContent={vi.fn()}
           onColumnResize={onColumnResize}
           onHeaderClicked={onHeaderClicked}
@@ -109,8 +102,8 @@ describe('GlideDataGrid', () => {
     render(
       <GlideDataGrid
         ref={ref}
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
+        columns={ID_COLUMNS}
+        rows={SINGLE_ROW}
         getCellContent={vi.fn()}
         data-testid="handle-grid"
       />
@@ -132,8 +125,8 @@ describe('GlideDataGrid', () => {
     render(
       <GlideDataGrid
         ref={ref}
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
+        columns={ID_COLUMNS}
+        rows={SINGLE_ROW}
         getCellContent={vi.fn()}
         onSelectionChange={onSelectionChange}
       />
@@ -160,8 +153,8 @@ describe('GlideDataGrid', () => {
     render(
       <GlideDataGrid
         ref={gridHandle}
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
+        columns={ID_COLUMNS}
+        rows={SINGLE_ROW}
         getCellContent={() => EDITABLE_TEXT_CELL}
         provideEditor={() => ({ editor: OverlayEditorProbe })}
       />
@@ -193,8 +186,8 @@ describe('GlideDataGrid', () => {
     }))
     render(
       <GlideDataGrid
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
+        columns={ID_COLUMNS}
+        rows={SINGLE_ROW}
         getCellContent={getCellContent}
         data-testid="content-grid"
       />
@@ -204,7 +197,7 @@ describe('GlideDataGrid', () => {
 
   it('uses DEFAULT_COLUMN_WIDTH (120) for columns without an explicit numeric width', () => {
     render(
-      <div style={{ width: 400, height: 300 }}>
+      <div style={DEFAULT_HOST_SIZE}>
         <GlideDataGrid
           columns={[{ id: 'name', title: 'Name' }]}
           rows={[]}

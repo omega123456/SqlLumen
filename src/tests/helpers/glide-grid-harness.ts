@@ -1,7 +1,13 @@
 import { vi } from 'vitest'
 import * as useElementSizeModule from '../../hooks/use-element-size'
 
-export const GLIDE_TEST_VIEWPORT = { width: 400, height: 300 }
+const GLIDE_TEST_VIEWPORT_WIDTH_PX = 400
+const GLIDE_TEST_VIEWPORT_HEIGHT_PX = 300
+
+export const GLIDE_TEST_VIEWPORT = {
+  width: GLIDE_TEST_VIEWPORT_WIDTH_PX,
+  height: GLIDE_TEST_VIEWPORT_HEIGHT_PX,
+}
 
 const GLIDE_PORTAL_ID = 'portal'
 

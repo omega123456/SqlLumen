@@ -71,7 +71,9 @@ describe('EditorMySQLParser', () => {
 
   describe('after an unfinished statement earlier in the editor', () => {
     const sql = "-- note\n\nSELECT 1\n\nselect\n\nSELECT * FROM t WHERE t.name = '';\n\nca"
-    const caretPosition = { lineNumber: 9, column: 3 }
+    const caretLineNumber = 9
+    const caretColumn = 3
+    const caretPosition = { lineNumber: caretLineNumber, column: caretColumn }
 
     it('suggests statement keywords for the next statement', () => {
       const parser = new EditorMySQLParser()

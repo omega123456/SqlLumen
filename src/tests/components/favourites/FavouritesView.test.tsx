@@ -9,6 +9,8 @@ import { useQueryStore } from '../../../stores/query-store'
 import type { FavoriteEntry } from '../../../types/schema'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
+const SECOND_FAVOURITE_ID = 2
+
 function makeFavourite(overrides: Partial<FavoriteEntry> = {}): FavoriteEntry {
   return {
     id: 1,
@@ -66,7 +68,10 @@ describe('FavouritesView', () => {
 
   it('renders favourite cards when entries exist', () => {
     useFavoritesStore.setState({
-      entries: [makeFavourite({ id: 1 }), makeFavourite({ id: 2, name: 'Second Query' })],
+      entries: [
+        makeFavourite({ id: 1 }),
+        makeFavourite({ id: SECOND_FAVOURITE_ID, name: 'Second Query' }),
+      ],
       loadFavorites: loadFavoritesKeepingPresetState,
     })
 
@@ -81,7 +86,7 @@ describe('FavouritesView', () => {
     useFavoritesStore.setState({
       entries: [
         makeFavourite({ id: 1, name: 'Alpha Query' }),
-        makeFavourite({ id: 2, name: 'Beta Query' }),
+        makeFavourite({ id: SECOND_FAVOURITE_ID, name: 'Beta Query' }),
       ],
       loadFavorites: loadFavoritesKeepingPresetState,
     })
@@ -99,7 +104,11 @@ describe('FavouritesView', () => {
     useFavoritesStore.setState({
       entries: [
         makeFavourite({ id: 1, name: 'Alpha', description: 'Finds all users' }),
-        makeFavourite({ id: 2, name: 'Beta', description: 'Finds all orders' }),
+        makeFavourite({
+          id: SECOND_FAVOURITE_ID,
+          name: 'Beta',
+          description: 'Finds all orders',
+        }),
       ],
       loadFavorites: loadFavoritesKeepingPresetState,
     })

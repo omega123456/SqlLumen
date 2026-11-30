@@ -20,10 +20,16 @@ describe('buildForeignKeyLookup', () => {
   })
 })
 
+const DIFFERENT_SELECTED_VALUE = 2
+
 describe('isUnchangedForeignKeySelection', () => {
   it('is false when a different value was picked', () => {
     expect(
-      isUnchangedForeignKeySelection({ selectedValue: 2, currentValue: 1, rowEditState: null })
+      isUnchangedForeignKeySelection({
+        selectedValue: DIFFERENT_SELECTED_VALUE,
+        currentValue: 1,
+        rowEditState: null,
+      })
     ).toBe(false)
   })
 })

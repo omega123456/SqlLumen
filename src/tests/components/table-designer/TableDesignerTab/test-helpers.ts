@@ -9,6 +9,7 @@ import type {
   TableDesignerTab as TableDesignerTabType,
 } from '../../../../types/schema'
 import { TEST_TAB_ID } from '../../../helpers/test-constants'
+import { UTF8MB4_UNICODE_CHARSET } from '../encoding.fixtures'
 
 export function makeColumn(name: string): TableDesignerColumnDef {
   return {
@@ -52,14 +53,7 @@ export function setUpTableDesignerTabTest(): void {
   ipc.override('apply_table_ddl', () => undefined)
   ipc.override('list_schema_objects', () => ['roles', 'teams'])
   ipc.override('list_columns', () => [])
-  ipc.override('list_charsets', () => [
-    {
-      charset: 'utf8mb4',
-      description: 'UTF-8 Unicode',
-      defaultCollation: 'utf8mb4_unicode_ci',
-      maxLength: 4,
-    },
-  ])
+  ipc.override('list_charsets', () => [UTF8MB4_UNICODE_CHARSET])
   ipc.override('list_collations', () => [
     { name: 'utf8mb4_unicode_ci', charset: 'utf8mb4', isDefault: true },
   ])

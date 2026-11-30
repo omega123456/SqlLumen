@@ -5,28 +5,34 @@ import {
   materializeRow,
   toCachedRow,
 } from '../../lib/result-row-materializer'
+import {
+  EXPECTED_DRAFT_CACHED_ROW,
+  EXPECTED_MATERIALIZED_ROW,
+} from './result-row-materializer.expected'
 
 const TWO_COLUMNS = 2
+const MATERIALIZED_POSITION = 4
+const MATERIALIZED_BASE_INDEX = 17
+const DRAFT_ROW_POSITION = 3
 
 describe('materializeRow', () => {
   it('builds a { __rowIdx, __baseIdx, col_N } object with null for missing cells', () => {
     expect(
-      materializeRow({ position: 4, baseIndex: 17, row: ['a'], columnCount: TWO_COLUMNS })
-    ).toEqual({
-      __rowIdx: 4,
-      __baseIdx: 17,
-      col_0: 'a',
-      col_1: null,
-    })
+      materializeRow({
+        position: MATERIALIZED_POSITION,
+        baseIndex: MATERIALIZED_BASE_INDEX,
+        row: ['a'],
+        columnCount: TWO_COLUMNS,
+      })
+    ).toEqual(EXPECTED_MATERIALIZED_ROW)
   })
 })
 
 describe('toCachedRow', () => {
   it('uses -1 when the object has no base index (the clone draft)', () => {
-    expect(toCachedRow({ __rowIdx: 3, col_0: 'draft' }, TWO_COLUMNS)).toEqual({
-      row: ['draft', null],
-      baseIndex: -1,
-    })
+    expect(toCachedRow({ __rowIdx: DRAFT_ROW_POSITION, col_0: 'draft' }, TWO_COLUMNS)).toEqual(
+      EXPECTED_DRAFT_CACHED_ROW
+    )
   })
 })
 

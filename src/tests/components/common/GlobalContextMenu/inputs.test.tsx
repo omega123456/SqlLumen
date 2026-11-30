@@ -14,6 +14,12 @@ import {
   setUpGlobalContextMenuTest,
   cleanUpGlobalContextMenuTest,
 } from './test-helpers'
+import {
+  CLAMP_CLICK_POINT,
+  CLAMP_MENU_RECT,
+  INPUT_CONTEXT_MENU_EVENT,
+  SURFACE_CONTEXT_MENU_EVENT,
+} from './GlobalContextMenu.fixtures'
 
 describe('GlobalContextMenu', () => {
   beforeEach(() => {
@@ -37,7 +43,7 @@ describe('GlobalContextMenu', () => {
     })
     surface.addEventListener('contextmenu', spy)
 
-    fireEvent.contextMenu(surface, { clientX: 12, clientY: 34, bubbles: true })
+    fireEvent.contextMenu(surface, SURFACE_CONTEXT_MENU_EVENT)
 
     expect(spy).toHaveBeenCalled()
     expect(screen.queryByTestId('global-context-menu')).not.toBeInTheDocument()
@@ -53,7 +59,7 @@ describe('GlobalContextMenu', () => {
       </div>
     )
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 50, clientY: 60, bubbles: true })
+    fireEvent.contextMenu(screen.getByTestId('field'), INPUT_CONTEXT_MENU_EVENT)
 
     expect(onParentMenu).not.toHaveBeenCalled()
     const menu = screen.getByTestId('global-context-menu')
@@ -106,7 +112,7 @@ describe('GlobalContextMenu', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
         if (isGlobalContextMenu(this)) {
-          return domRect({ width: 280, height: 40 })
+          return domRect(CLAMP_MENU_RECT)
         }
         return domRect()
       })
@@ -118,7 +124,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 300, clientY: 200 })
+    fireEvent.contextMenu(screen.getByTestId('field'), CLAMP_CLICK_POINT)
 
     const menu = screen.getByTestId('global-context-menu')
     expect(menu).toHaveStyle({ left: '36px', top: '196px' })

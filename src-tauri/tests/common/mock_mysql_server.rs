@@ -1,3 +1,6 @@
+// Coverage builds skip the script, stream, TLS and kill suites, yet live suites still build these step types.
+#![cfg_attr(coverage, allow(dead_code))]
+
 use async_trait::async_trait;
 use jiff::SignedDuration;
 use jiff::civil;
@@ -25,6 +28,8 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 
 pub const MOCK_SERVER_VERSION: &str = "8.0.36-mock";
+pub const STREAMED_ROW_PAUSE: Duration = Duration::from_millis(5);
+pub const BRIEF_STREAMED_ROW_PAUSE: Duration = Duration::from_millis(2);
 const VERSION_QUERY: &str = "SELECT VERSION()";
 
 #[derive(Debug, Clone)]

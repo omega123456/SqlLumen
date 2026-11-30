@@ -25,6 +25,7 @@ import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 const CONFIGURED_TIMEOUT_SECS = 25
 const DEFAULT_KEEPALIVE_SECS = 60
 const DEFAULT_MYSQL_PORT = 3306
+const NEGATIVE_KEEPALIVE_SECS = -1
 
 function validFormData(overrides: Partial<ConnectionFormData> = {}): ConnectionFormData {
   return {
@@ -66,7 +67,7 @@ describe('validate', () => {
         username: '',
         port: 0,
         connectTimeoutSecs: 0,
-        keepaliveIntervalSecs: -1,
+        keepaliveIntervalSecs: NEGATIVE_KEEPALIVE_SECS,
       })
     )
     expect(Object.keys(errors).sort()).toEqual([

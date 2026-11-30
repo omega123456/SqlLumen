@@ -80,5 +80,6 @@ fn unix_seconds_now_matches_the_current_timestamp() {
     let seconds = unix_seconds_now();
     let after = Timestamp::now().as_second();
 
-    assert!(before <= seconds && seconds <= after);
+    let seconds_between_samples = before..=after;
+    assert!(seconds_between_samples.contains(&seconds));
 }

@@ -2,10 +2,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { WorkspaceTabs } from '../../../../components/workspace/WorkspaceTabs'
 import { useWorkspaceStore } from '../../../../stores/workspace-store'
-import { domRect } from '../../../helpers/dom-test-utils'
 import { queryTab, tableTab } from '../../../helpers/workspace-tab-fixtures'
 import { WorkspaceTabRail } from '../../../../components/workspace/WorkspaceTabRail'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+import { TAB_DRAG_SCENARIOS } from '../../../helpers/tab-pointer-fixtures'
 import { setUpWorkspaceTabsTest } from './test-helpers'
 
 beforeEach(() => {
@@ -16,72 +16,71 @@ describe('WorkspaceTabs', () => {
   it('reorders movable tabs via drag and drop and keeps pinned tabs fixed', () => {
     useWorkspaceStore.getState().openHistoryTab(TEST_CONNECTION_ID, false)
     useWorkspaceStore.getState().openProcessListTab(TEST_CONNECTION_ID)
-    const q1 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
-    const q2 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
-    const q3 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q3')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
+    const thirdQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q3')
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
-    const draggingTab = screen.getByTestId(`workspace-tab-${q3}`)
-    const targetTab = screen.getByTestId(`workspace-tab-${q1}`)
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 100, top: 0, width: 100, height: 30 })
-    )
+    const draggingTab = screen.getByTestId(`workspace-tab-${thirdQueryTabId}`)
+    const targetTab = screen.getByTestId(`workspace-tab-${firstQueryTabId}`)
+    const drag = TAB_DRAG_SCENARIOS.dropOnRightHalfOfEarlierTab
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(drag.targetRect)
 
-    fireEvent.pointerDown(draggingTab, { button: 0, clientX: 260, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 198, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 198, clientY: 15 })
+    fireEvent.pointerDown(draggingTab, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
+    fireEvent.pointerUp(window, drag.end)
 
     const ordered = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     expect(ordered.map((tab) => (tab.type === 'query-editor' ? tab.id : tab.type))).toEqual([
       'history',
       'processlist',
-      q1,
-      q3,
-      q2,
+      firstQueryTabId,
+      thirdQueryTabId,
+      secondQueryTabId,
     ])
   })
 
   it('does not reorder when pointer drag starts from the close button', () => {
-    const q1 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
-    const q2 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
     const closeButton = screen.getByLabelText('Close Q2')
-    fireEvent.pointerDown(closeButton, { button: 0, clientX: 210, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 120, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 120, clientY: 15 })
+    const drag = TAB_DRAG_SCENARIOS.dragFromCloseButton
+    fireEvent.pointerDown(closeButton, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
+    fireEvent.pointerUp(window, drag.end)
 
     expect(
       useWorkspaceStore
         .getState()
         .tabsByConnection[TEST_CONNECTION_ID].filter((entry) => entry.type === 'query-editor')
         .map((entry) => entry.id)
-    ).toEqual([q1, q2])
+    ).toEqual([firstQueryTabId, secondQueryTabId])
   })
 
   it('starts pointer reorder from the tab container body (not only label hotspot)', async () => {
-    const q1 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
-    const q2 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
-    const tab = screen.getByTestId(`workspace-tab-${q1}`)
-    const targetTab = screen.getByTestId(`workspace-tab-${q2}`)
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 220, top: 0, width: 100, height: 30 })
-    )
+    const tab = screen.getByTestId(`workspace-tab-${firstQueryTabId}`)
+    const targetTab = screen.getByTestId(`workspace-tab-${secondQueryTabId}`)
+    const drag = TAB_DRAG_SCENARIOS.dropAtLeftEdgeOfNextTab
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(drag.targetRect)
 
-    fireEvent.pointerDown(tab, { button: 0, clientX: 180, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 222, clientY: 15 })
+    fireEvent.pointerDown(tab, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
 
     await waitFor(() => expect(tab).toHaveAttribute('data-dragging', 'true'))
-    fireEvent.pointerUp(window, { clientX: 222, clientY: 15 })
+    fireEvent.pointerUp(window, drag.end)
 
     expect(
       useWorkspaceStore
         .getState()
         .tabsByConnection[TEST_CONNECTION_ID].filter((entry) => entry.type === 'query-editor')
         .map((entry) => entry.id)
-    ).toEqual([q1, q2])
+    ).toEqual([firstQueryTabId, secondQueryTabId])
   })
 
   it('with hideTableDataTabs=true, only scoped table-data tabs are excluded from the top rail', () => {
@@ -133,13 +132,14 @@ describe('WorkspaceTabs', () => {
 
     const historyTab = screen.getByTestId('workspace-pinned-tab-history')
     const processTab = screen.getByTestId('workspace-pinned-tab-processlist')
+    const drag = TAB_DRAG_SCENARIOS.shortDragOnPinnedTab
 
-    fireEvent.pointerDown(historyTab, { button: 0, clientX: 180, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 188, clientY: 15 })
+    fireEvent.pointerDown(historyTab, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
     expect(historyTab).not.toHaveAttribute('data-dragging')
 
-    fireEvent.pointerDown(processTab, { button: 0, clientX: 180, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 188, clientY: 15 })
+    fireEvent.pointerDown(processTab, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
     expect(processTab).not.toHaveAttribute('data-dragging')
   })
 })
@@ -166,13 +166,12 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const draggingTab = screen.getByTestId(`workspace-tab-${tabCId}`)
     const targetTab = screen.getByTestId(`workspace-tab-${tabAId}`)
 
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 100, top: 0, width: 100, height: 30 })
-    )
+    const drag = TAB_DRAG_SCENARIOS.dropOnLeftHalfOfEarlierTab
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(drag.targetRect)
 
-    fireEvent.pointerDown(draggingTab, { button: 0, clientX: 260, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 130, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 130, clientY: 15 })
+    fireEvent.pointerDown(draggingTab, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
+    fireEvent.pointerUp(window, drag.end)
 
     const ordered = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const movableOrder = ordered
@@ -201,13 +200,12 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const draggingTab = screen.getByTestId(`workspace-tab-${tabAId}`)
     const targetTab = screen.getByTestId(`workspace-tab-${tabBId}`)
 
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 200, top: 0, width: 100, height: 30 })
-    )
+    const drag = TAB_DRAG_SCENARIOS.dropOnRightHalfOfLaterTab
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(drag.targetRect)
 
-    fireEvent.pointerDown(draggingTab, { button: 0, clientX: 120, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 270, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 270, clientY: 15 })
+    fireEvent.pointerDown(draggingTab, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
+    fireEvent.pointerUp(window, drag.end)
 
     const ordered = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const movableOrder = ordered
@@ -238,13 +236,12 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const draggingTab = screen.getByTestId(`workspace-tab-${tabCId}`)
     const targetTab = screen.getByTestId(`workspace-tab-${tabAId}`)
 
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 100, top: 0, width: 100, height: 30 })
-    )
+    const drag = TAB_DRAG_SCENARIOS.dropOnLeftHalfOfEarlierTab
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(drag.targetRect)
 
-    fireEvent.pointerDown(draggingTab, { button: 0, clientX: 260, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 130, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 130, clientY: 15 })
+    fireEvent.pointerDown(draggingTab, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
+    fireEvent.pointerUp(window, drag.end)
 
     expect(onRequestReorderTab).toHaveBeenCalledWith(tabCId, 0)
   })

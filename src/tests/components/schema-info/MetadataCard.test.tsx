@@ -2,18 +2,13 @@ import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MetadataCard } from '../../../components/schema-info/MetadataCard'
 import type { TableMetadata } from '../../../types/schema'
+import { METADATA_CARD_DEFAULT } from './schema-info.fixtures'
 
 const SAMPLE_AUTO_INCREMENT = 1001
 
 function makeMetadata(overrides: Partial<TableMetadata> = {}): TableMetadata {
   return {
-    engine: 'InnoDB',
-    collation: 'utf8mb4_general_ci',
-    autoIncrement: 1001,
-    createTime: '2023-01-15T00:00:00',
-    tableRows: 1000,
-    dataLength: 16384,
-    indexLength: 8192,
+    ...METADATA_CARD_DEFAULT,
     ...overrides,
   }
 }

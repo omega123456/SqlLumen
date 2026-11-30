@@ -1,4 +1,5 @@
 use crate::common;
+use crate::common::DEFAULT_PROFILE_ID;
 
 use sqllumen_lib::commands::schema_cache::{
     load_schema_cache_snapshot_impl, save_schema_cache_snapshot_impl,
@@ -25,9 +26,10 @@ fn save_and_load_schema_cache_snapshot_round_trips_json() {
     let conn = common::migrated_test_db_without_foreign_keys();
     let json = r#"{"databases":["app"],"tables":{"app":[{"name":"users"}]},"columns":{},"routines":{},"foreignKeys":{},"indexes":{}}"#;
 
-    schema_cache::save_schema_cache_snapshot(&conn, "profile-1", json).expect("save should work");
-    let loaded =
-        schema_cache::load_schema_cache_snapshot(&conn, "profile-1").expect("load should work");
+    schema_cache::save_schema_cache_snapshot(&conn, DEFAULT_PROFILE_ID, json)
+        .expect("save should work");
+    let loaded = schema_cache::load_schema_cache_snapshot(&conn, DEFAULT_PROFILE_ID)
+        .expect("load should work");
 
     assert_eq!(loaded, Some(json.to_string()));
 }
@@ -36,13 +38,13 @@ fn save_and_load_schema_cache_snapshot_round_trips_json() {
 fn save_schema_cache_snapshot_upserts_existing_profile() {
     let conn = common::migrated_test_db_without_foreign_keys();
 
-    schema_cache::save_schema_cache_snapshot(&conn, "profile-1", r#"{"databases":["old"]}"#)
+    schema_cache::save_schema_cache_snapshot(&conn, DEFAULT_PROFILE_ID, r#"{"databases":["old"]}"#)
         .expect("initial save should work");
-    schema_cache::save_schema_cache_snapshot(&conn, "profile-1", r#"{"databases":["new"]}"#)
+    schema_cache::save_schema_cache_snapshot(&conn, DEFAULT_PROFILE_ID, r#"{"databases":["new"]}"#)
         .expect("upsert should work");
 
-    let loaded =
-        schema_cache::load_schema_cache_snapshot(&conn, "profile-1").expect("load should work");
+    let loaded = schema_cache::load_schema_cache_snapshot(&conn, DEFAULT_PROFILE_ID)
+        .expect("load should work");
     assert_eq!(loaded, Some(r#"{"databases":["new"]}"#.to_string()));
 }
 
@@ -64,14 +66,14 @@ fn save_and_load_schema_cache_snapshot_impl_round_trip() {
     save_schema_cache_snapshot_impl(
         &state,
         &sqllumen_lib::commands::schema_cache::SaveSchemaCacheSnapshotRequest {
-            connection_id: "profile-1".to_string(),
+            connection_id: DEFAULT_PROFILE_ID.to_string(),
             snapshot_json: json.to_string(),
         },
     )
     .expect("save impl should work");
 
     let loaded =
-        load_schema_cache_snapshot_impl(&state, "profile-1").expect("load impl should work");
+        load_schema_cache_snapshot_impl(&state, DEFAULT_PROFILE_ID).expect("load impl should work");
 
     assert_eq!(loaded, Some(json.to_string()));
 }
@@ -83,7 +85,7 @@ fn save_schema_cache_snapshot_impl_upserts_existing_profile() {
     save_schema_cache_snapshot_impl(
         &state,
         &sqllumen_lib::commands::schema_cache::SaveSchemaCacheSnapshotRequest {
-            connection_id: "profile-1".to_string(),
+            connection_id: DEFAULT_PROFILE_ID.to_string(),
             snapshot_json: r#"{"databases":["old"]}"#.to_string(),
         },
     )
@@ -91,14 +93,14 @@ fn save_schema_cache_snapshot_impl_upserts_existing_profile() {
     save_schema_cache_snapshot_impl(
         &state,
         &sqllumen_lib::commands::schema_cache::SaveSchemaCacheSnapshotRequest {
-            connection_id: "profile-1".to_string(),
+            connection_id: DEFAULT_PROFILE_ID.to_string(),
             snapshot_json: r#"{"databases":["new"]}"#.to_string(),
         },
     )
     .expect("upsert save impl should work");
 
     let loaded =
-        load_schema_cache_snapshot_impl(&state, "profile-1").expect("load impl should work");
+        load_schema_cache_snapshot_impl(&state, DEFAULT_PROFILE_ID).expect("load impl should work");
 
     assert_eq!(loaded, Some(r#"{"databases":["new"]}"#.to_string()));
 }
@@ -115,14 +117,14 @@ fn save_schema_cache_snapshot_impl_surfaces_repository_errors() {
     let error = save_schema_cache_snapshot_impl(
         &state,
         &sqllumen_lib::commands::schema_cache::SaveSchemaCacheSnapshotRequest {
-            connection_id: "profile-1".to_string(),
+            connection_id: DEFAULT_PROFILE_ID.to_string(),
             snapshot_json: r#"{"databases":[]}"#.to_string(),
         },
     )
     .expect_err("save impl should propagate db errors");
 
     assert!(
-        error.contains("no such table") || error.contains("no such table: schema_cache"),
+        error.contains("no such table"),
         "unexpected error: {error}"
     );
 }
@@ -136,11 +138,11 @@ fn load_schema_cache_snapshot_impl_surfaces_repository_errors() {
             .expect("drop table should succeed");
     }
 
-    let error = load_schema_cache_snapshot_impl(&state, "profile-1")
+    let error = load_schema_cache_snapshot_impl(&state, DEFAULT_PROFILE_ID)
         .expect_err("load impl should propagate db errors");
 
     assert!(
-        error.contains("no such table") || error.contains("no such table: schema_cache"),
+        error.contains("no such table"),
         "unexpected error: {error}"
     );
 }
@@ -150,7 +152,7 @@ fn schema_cache_impls_surface_poisoned_db_lock_errors() {
     common::ensure_fake_backend_once();
     let state = common::test_app_state_with_db(common::poisoned_db());
 
-    let load_error = load_schema_cache_snapshot_impl(&state, "profile-1")
+    let load_error = load_schema_cache_snapshot_impl(&state, DEFAULT_PROFILE_ID)
         .expect_err("load impl should fail on poisoned mutex");
     assert!(
         load_error.contains("poison"),
@@ -160,7 +162,7 @@ fn schema_cache_impls_surface_poisoned_db_lock_errors() {
     let save_error = save_schema_cache_snapshot_impl(
         &state,
         &sqllumen_lib::commands::schema_cache::SaveSchemaCacheSnapshotRequest {
-            connection_id: "profile-1".to_string(),
+            connection_id: DEFAULT_PROFILE_ID.to_string(),
             snapshot_json: r#"{"databases":[]}"#.to_string(),
         },
     )

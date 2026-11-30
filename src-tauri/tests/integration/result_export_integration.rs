@@ -25,7 +25,8 @@ use crate::common::editor_session_fixtures::{
 };
 use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{
-    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep, StreamThrottle,
+    BRIEF_STREAMED_ROW_PAUSE, MockMySqlServer, MockQueryStep, MockScript, MockStreamRows,
+    MockStreamStep, StreamThrottle,
 };
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
@@ -174,7 +175,7 @@ async fn a_truncated_result_is_rerun_in_full_with_monotonic_progress() {
             vec![killable_stream(
                 sql,
                 STREAMED_ROW_COUNT,
-                Duration::from_millis(2),
+                BRIEF_STREAMED_ROW_PAUSE,
             )],
         ),
         SMALL_CEILING,
@@ -372,7 +373,7 @@ async fn cancel_kills_the_rerun_deletes_the_temp_file_and_restores_the_database(
             vec![killable_stream(
                 "SELECT n FROM big",
                 5_000,
-                Duration::from_millis(2),
+                BRIEF_STREAMED_ROW_PAUSE,
             )],
         ),
         5,
@@ -436,7 +437,7 @@ async fn a_late_cancel_kill_is_absorbed_before_the_session_is_released() {
             single_row_step("SELECT 1 AS ok LIMIT 1"),
         ],
         vec![MockStreamStep {
-            throttle: Some(StreamThrottle::after_every_row(Duration::from_millis(2))),
+            throttle: Some(StreamThrottle::after_every_row(BRIEF_STREAMED_ROW_PAUSE)),
             ..n_stream("SELECT n FROM big", 200)
         }],
     );
@@ -613,7 +614,7 @@ async fn closing_the_connection_cancels_a_running_export() {
             vec![killable_stream(
                 "SELECT n FROM big",
                 5_000,
-                Duration::from_millis(2),
+                BRIEF_STREAMED_ROW_PAUSE,
             )],
         ),
         5,

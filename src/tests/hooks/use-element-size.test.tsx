@@ -3,6 +3,9 @@ import { useRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { useElementSize } from '../../hooks/use-element-size'
 
+const OBSERVED_WIDTH_PX = 123
+const OBSERVED_HEIGHT_PX = 45
+
 let resizeCallback: ResizeObserverCallback | null = null
 
 class TestResizeObserver implements ResizeObserver {
@@ -36,7 +39,11 @@ describe('useElementSize', () => {
     render(<SizeProbe />)
     act(() => {
       resizeCallback?.(
-        [{ contentRect: { width: 123, height: 45 } } as ResizeObserverEntry],
+        [
+          {
+            contentRect: { width: OBSERVED_WIDTH_PX, height: OBSERVED_HEIGHT_PX },
+          } as ResizeObserverEntry,
+        ],
         {} as ResizeObserver
       )
     })

@@ -241,3 +241,15 @@ export const COMPOSITE_DEDUP_MEMORIES = [
 export const MEMORY_SEARCH_LIMIT = 5
 export const DEDUP_MEMORY_IDS = ['connection-1', 'connection-2', 'connection-3']
 export const NOVEL_DEDUP_MEMORY_IDS = ['connection-4']
+
+export const ATTACHED_USERS_RANGE = {
+  startLineNumber: 1,
+  endLineNumber: 1,
+  startColumn: 1,
+  endColumn: 20,
+}
+
+export const ATTACHED_USERS_CONTEXT = {
+  sql: 'SELECT * FROM users',
+  range: ATTACHED_USERS_RANGE,
+}

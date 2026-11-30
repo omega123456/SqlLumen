@@ -7,6 +7,12 @@ import {
   startResultExport,
 } from '../../lib/export-commands'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../helpers/test-constants'
+import {
+  COMPLETED_STREAM_EXPORT_PROGRESS,
+  CSV_EXPORT_RESPONSE,
+  SINGLE_ROW_EXPORT_RESPONSE,
+  SQL_INSERT_EXPORT_RESPONSE,
+} from './export-commands.fixtures'
 
 const CSV_EXPORT_PATH = '/tmp/export.csv'
 const SQL_EXPORT_PATH = '/tmp/export.sql'
@@ -19,8 +25,7 @@ beforeEach(() => {
 
 describe('exportResults', () => {
   it('calls invoke with correct command and parameters', async () => {
-    const mockResponse = { bytesWritten: 2048, rowsExported: 10 }
-    ipc.override('export_results', () => mockResponse)
+    ipc.override('export_results', () => CSV_EXPORT_RESPONSE)
 
     const result = await exportResults({
       connectionId: TEST_CONNECTION_ID,
@@ -40,12 +45,11 @@ describe('exportResults', () => {
       filePath: CSV_EXPORT_PATH,
       includeHeaders: true,
     })
-    expect(result).toEqual(mockResponse)
+    expect(result).toEqual(CSV_EXPORT_RESPONSE)
   })
 
   it('passes tableName for sql-insert format', async () => {
-    const expectedResponse = { bytesWritten: 512, rowsExported: 5 }
-    ipc.override('export_results', () => expectedResponse)
+    ipc.override('export_results', () => SQL_INSERT_EXPORT_RESPONSE)
 
     const result = await exportResults({
       connectionId: TEST_CONNECTION_ID,
@@ -65,11 +69,11 @@ describe('exportResults', () => {
       includeHeaders: true,
       tableName: 'my_table',
     })
-    expect(result).toEqual(expectedResponse)
+    expect(result).toEqual(SQL_INSERT_EXPORT_RESPONSE)
   })
 
   it('does not include resultIndex when omitted', async () => {
-    ipc.override('export_results', () => ({ bytesWritten: 100, rowsExported: 1 }))
+    ipc.override('export_results', () => SINGLE_ROW_EXPORT_RESPONSE)
 
     await exportResults({
       connectionId: TEST_CONNECTION_ID,
@@ -86,7 +90,7 @@ describe('exportResults', () => {
   })
 
   it('includes resultIndex when provided', async () => {
-    ipc.override('export_results', () => ({ bytesWritten: 100, rowsExported: 1 }))
+    ipc.override('export_results', () => SINGLE_ROW_EXPORT_RESPONSE)
 
     await exportResults({
       connectionId: TEST_CONNECTION_ID,
@@ -105,7 +109,7 @@ describe('exportResults', () => {
   })
 
   it('never sends rowIndices: the backend exports the current view', async () => {
-    ipc.override('export_results', () => ({ bytesWritten: 100, rowsExported: 1 }))
+    ipc.override('export_results', () => SINGLE_ROW_EXPORT_RESPONSE)
 
     await exportResults({
       connectionId: TEST_CONNECTION_ID,
@@ -165,17 +169,11 @@ describe('streaming full export wrappers', () => {
   })
 
   it('getResultExportProgress returns the job progress', async () => {
-    const progress = {
-      status: 'completed',
-      rowsWritten: 10,
-      bytesWritten: 100,
-      elapsedMs: 5,
-      stoppedAtSheetLimit: true,
-      error: null,
-    }
-    ipc.override('get_result_export_progress', () => progress)
+    ipc.override('get_result_export_progress', () => COMPLETED_STREAM_EXPORT_PROGRESS)
 
-    await expect(getResultExportProgress(STREAM_JOB_ID)).resolves.toEqual(progress)
+    await expect(getResultExportProgress(STREAM_JOB_ID)).resolves.toEqual(
+      COMPLETED_STREAM_EXPORT_PROGRESS
+    )
     expect(ipc.calls('get_result_export_progress')[0]).toEqual({ jobId: STREAM_JOB_ID })
   })
 

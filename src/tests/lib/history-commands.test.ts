@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ipc } from '../ipc-mock'
 import { listHistory, deleteHistoryEntry, clearHistory } from '../../lib/history-commands'
 import { TEST_CONNECTION_ID } from '../helpers/test-constants'
+import {
+  EMPTY_HISTORY_RESPONSE,
+  HISTORY_PAGE_SIZE,
+  SAMPLE_HISTORY_RESPONSE,
+} from './history-commands.fixtures'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -9,46 +14,40 @@ beforeEach(() => {
 
 describe('listHistory', () => {
   it('calls invoke with correct parameters', async () => {
-    const mockResponse = {
-      entries: [
-        {
-          id: 1,
-          connectionId: TEST_CONNECTION_ID,
-          databaseName: 'db1',
-          sqlText: 'SELECT 1',
-          timestamp: '2025-01-01T00:00:00Z',
-          durationMs: 10,
-          rowCount: 1,
-          affectedRows: 0,
-          success: true,
-          errorMessage: null,
-        },
-      ],
-      total: 1,
+    ipc.override('list_history', () => SAMPLE_HISTORY_RESPONSE)
+
+    const result = await listHistory({
+      connectionId: TEST_CONNECTION_ID,
       page: 1,
-      pageSize: 50,
-    }
-
-    ipc.override('list_history', () => mockResponse)
-
-    const result = await listHistory({ connectionId: TEST_CONNECTION_ID, page: 1, pageSize: 50 })
+      pageSize: HISTORY_PAGE_SIZE,
+    })
     expect(ipc.payloads('list_history')).toEqual([
-      { connectionId: TEST_CONNECTION_ID, page: 1, pageSize: 50 },
+      { connectionId: TEST_CONNECTION_ID, page: 1, pageSize: HISTORY_PAGE_SIZE },
     ])
-    expect(result).toEqual(mockResponse)
+    expect(result).toEqual(SAMPLE_HISTORY_RESPONSE)
   })
 
   it('passes search parameter when provided', async () => {
-    ipc.override('list_history', () => ({ entries: [], total: 0, page: 1, pageSize: 50 }))
+    ipc.override('list_history', () => EMPTY_HISTORY_RESPONSE)
 
-    await listHistory({ connectionId: TEST_CONNECTION_ID, page: 1, pageSize: 50, search: 'SELECT' })
+    await listHistory({
+      connectionId: TEST_CONNECTION_ID,
+      page: 1,
+      pageSize: HISTORY_PAGE_SIZE,
+      search: 'SELECT',
+    })
     expect(ipc.payloadOf<Record<string, unknown>>('list_history')?.search).toBe('SELECT')
   })
 
   it('omits search parameter when null', async () => {
-    ipc.override('list_history', () => ({ entries: [], total: 0, page: 1, pageSize: 50 }))
+    ipc.override('list_history', () => EMPTY_HISTORY_RESPONSE)
 
-    await listHistory({ connectionId: TEST_CONNECTION_ID, page: 1, pageSize: 50, search: null })
+    await listHistory({
+      connectionId: TEST_CONNECTION_ID,
+      page: 1,
+      pageSize: HISTORY_PAGE_SIZE,
+      search: null,
+    })
     const args = ipc.requirePayload<Record<string, unknown>>('list_history')
     expect('search' in args).toBe(false)
   })

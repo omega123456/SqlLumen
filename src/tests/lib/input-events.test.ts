@@ -35,11 +35,13 @@ describe('isPlainEnterKey', () => {
   })
 })
 
+const SECONDARY_MOUSE_BUTTON = 2
+
 describe('isMiddleMouseButton', () => {
   it('is true only for the middle button', () => {
     expect(isMiddleMouseButton({ button: 1 })).toBe(true)
     expect(isMiddleMouseButton({ button: 0 })).toBe(false)
-    expect(isMiddleMouseButton({ button: 2 })).toBe(false)
+    expect(isMiddleMouseButton({ button: SECONDARY_MOUSE_BUTTON })).toBe(false)
   })
 })
 

@@ -284,7 +284,7 @@ fn update_result_cell_result_index_out_of_range_error_unchanged() {
     let state = test_app_state();
     insert_three_row_result(&state);
 
-    let err = update_result_cell_impl(
+    let error = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -296,7 +296,7 @@ fn update_result_cell_result_index_out_of_range_error_unchanged() {
         },
     )
     .expect_err("result index 3 does not exist");
-    assert_eq!(err, "Result index 3 out of range (total: 1)");
+    assert_eq!(error, "Result index 3 out of range (total: 1)");
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn update_result_cell_row_index_out_of_bounds_leaves_cache_unchanged() {
 
     let mut updates = HashMap::new();
     updates.insert(1, serde_json::json!("ignored"));
-    let err = update_result_cell_impl(
+    let error = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -319,7 +319,7 @@ fn update_result_cell_row_index_out_of_bounds_leaves_cache_unchanged() {
         },
     )
     .expect_err("row 3 does not exist");
-    assert_eq!(err, "Row index 3 out of bounds (total rows: 3)");
+    assert_eq!(error, "Row index 3 out of bounds (total rows: 3)");
 
     let after = cached_rows(&state);
     assert!(Arc::ptr_eq(&before, &after), "failed edit must not write");
@@ -331,7 +331,7 @@ fn update_result_cell_expired_results_error_unchanged() {
     insert_three_row_result(&state);
     state.result_cache.remove(DEFAULT_CONNECTION_ID, EDITOR_TAB);
 
-    let err = update_result_cell_impl(
+    let error = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -343,7 +343,7 @@ fn update_result_cell_expired_results_error_unchanged() {
         },
     )
     .expect_err("removed results are expired");
-    assert!(err.starts_with("results_expired:"), "{err}");
+    assert!(error.starts_with("results_expired:"), "{error}");
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn update_result_cell_refuses_a_save_for_a_replaced_query() {
 
     let mut updates = HashMap::new();
     updates.insert(1, serde_json::json!("Bobby"));
-    let err = update_result_cell_impl(
+    let error = update_result_cell_impl(
         &state,
         sqllumen_lib::mysql::query_executor::UpdateResultCellRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -380,7 +380,7 @@ fn update_result_cell_refuses_a_save_for_a_replaced_query() {
         },
     )
     .expect_err("the save belongs to the replaced query");
-    assert_eq!(err, "Results were refreshed during edit");
+    assert_eq!(error, "Results were refreshed during edit");
 
     let after = cached_rows(&state);
     assert!(Arc::ptr_eq(&before, &after), "the new result is untouched");

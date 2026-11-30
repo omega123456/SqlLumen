@@ -2,10 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SqlDumpDialog from '../../../../components/dialogs/SqlDumpDialog'
-import type { ExportableDatabase } from '../../../../lib/sql-dump-commands'
 import { ipc, expectToast } from '../../../ipc-mock'
 import { silenceConsole } from '../../../helpers/console-test-utils'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+import {
+  makeMutableExportableDatabases,
+  MOCK_PROGRESS_FAILED,
+  MOCK_PROGRESS_RUNNING,
+  ORDERS_EXPORTABLE_TABLE,
+} from './SqlDumpDialog.fixtures'
 import {
   setFilePath,
   waitForDumpDialogLoaded,
@@ -64,15 +69,7 @@ describe('SqlDumpDialog', () => {
   it('blocks export when selected metadata is missing and does not call start_sql_dump', async () => {
     const user = userEvent.setup()
 
-    const databasesSharedWithDialogState: ExportableDatabase[] = [
-      {
-        name: 'test_db',
-        tables: [
-          { name: 'users', objectType: 'table', estimatedRows: 1000 },
-          { name: 'orders', objectType: 'table', estimatedRows: 5000 },
-        ],
-      },
-    ]
+    const databasesSharedWithDialogState = makeMutableExportableDatabases()
     ipc.override('list_exportable_objects', () => databasesSharedWithDialogState)
 
     render(<SqlDumpDialog {...defaultProps} initialDatabase="test_db" />)
@@ -83,9 +80,7 @@ describe('SqlDumpDialog', () => {
 
     setFilePath('/tmp/dump.sql')
 
-    databasesSharedWithDialogState[0].tables = [
-      { name: 'orders', objectType: 'table', estimatedRows: 5000 },
-    ]
+    databasesSharedWithDialogState[0].tables = [{ ...ORDERS_EXPORTABLE_TABLE }]
 
     await user.click(screen.getByTestId('dump-submit-button'))
 
@@ -155,17 +150,7 @@ describe('SqlDumpDialog', () => {
 
   it('shows cancel export button while export is in progress', async () => {
     const user = userEvent.setup()
-    ipc.override('get_dump_progress', () => ({
-      jobId: 'mock-dump-job-1',
-      status: 'running',
-      tablesTotal: 2,
-      tablesDone: 0,
-      currentTable: 'test_db.users',
-      bytesWritten: 0,
-      rowsExported: 1000,
-      errorMessage: null,
-      cancelRequested: false,
-    }))
+    ipc.override('get_dump_progress', () => MOCK_PROGRESS_RUNNING)
     render(<SqlDumpDialog {...defaultProps} />)
     await waitForDumpDialogLoaded()
 
@@ -181,17 +166,7 @@ describe('SqlDumpDialog', () => {
 
   it('cannot be dismissed while export is in progress', async () => {
     const user = userEvent.setup()
-    ipc.override('get_dump_progress', () => ({
-      jobId: 'mock-dump-job-1',
-      status: 'running',
-      tablesTotal: 2,
-      tablesDone: 0,
-      currentTable: 'test_db.users',
-      bytesWritten: 0,
-      rowsExported: 1000,
-      errorMessage: null,
-      cancelRequested: false,
-    }))
+    ipc.override('get_dump_progress', () => MOCK_PROGRESS_RUNNING)
     const onClose = vi.fn()
     render(<SqlDumpDialog {...defaultProps} onClose={onClose} />)
     await waitForDumpDialogLoaded()
@@ -227,15 +202,7 @@ describe('SqlDumpDialog', () => {
   it('shows error toast when dump fails', async () => {
     const user = userEvent.setup()
     silenceConsole()
-    ipc.override('get_dump_progress', () => ({
-      jobId: 'job-1',
-      status: 'failed',
-      tablesTotal: 3,
-      tablesDone: 1,
-      currentTable: null,
-      bytesWritten: 0,
-      errorMessage: 'Disk full',
-    }))
+    ipc.override('get_dump_progress', () => MOCK_PROGRESS_FAILED)
     render(<SqlDumpDialog {...defaultProps} />)
     await waitForDumpDialogLoaded()
     await user.click(screen.getByTestId('dump-db-test_db'))

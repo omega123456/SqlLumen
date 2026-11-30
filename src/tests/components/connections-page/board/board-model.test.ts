@@ -18,6 +18,9 @@ const GROUP_ASSIGNMENT_STRIDE = 2
 const RECENT_HISTORY_COUNT = 5
 const AT_RECENT_THRESHOLD_COUNT = 6
 const ABOVE_RECENT_THRESHOLD_COUNT = 7
+const SAMPLE_BOARD_SERVER_COUNT = 2
+const DEFAULT_MYSQL_PORT = 3306
+const CUSTOM_MYSQL_PORT = 3307
 
 function group(id: string, name: string, sortOrder: number): ConnectionGroup {
   return { id: id, name: name, parentId: null, sortOrder: sortOrder, createdAt: '', color: null }
@@ -36,7 +39,12 @@ function profiles(count: number): SavedConnection[] {
 
 describe('boardStateOf', () => {
   it('picks loading, failure, URL, empty, no-match or sections', () => {
-    const inputs = { load: READY, composer: SEARCH, savedCount: 2, visibleCount: 2 }
+    const inputs = {
+      load: READY,
+      composer: SEARCH,
+      savedCount: SAMPLE_BOARD_SERVER_COUNT,
+      visibleCount: SAMPLE_BOARD_SERVER_COUNT,
+    }
     expect(boardStateOf({ ...inputs, load: { status: 'idle' } })).toBe('loading')
     expect(boardStateOf({ ...inputs, load: { status: 'failed', message: 'x' } })).toBe('failed')
     expect(boardStateOf({ ...inputs, composer: { kind: 'rejected', reason: 'x' } })).toBe('url')
@@ -98,8 +106,8 @@ describe('buildBoardSections', () => {
 
 describe('labels and lookups', () => {
   it('shows the port only when it is not the default, and counts servers', () => {
-    expect(hostLabel(makeSavedConnection({ host: 'db', port: 3306 }))).toBe('db')
-    expect(hostLabel(makeSavedConnection({ host: 'db', port: 3307 }))).toBe('db:3307')
+    expect(hostLabel(makeSavedConnection({ host: 'db', port: DEFAULT_MYSQL_PORT }))).toBe('db')
+    expect(hostLabel(makeSavedConnection({ host: 'db', port: CUSTOM_MYSQL_PORT }))).toBe('db:3307')
     expect(savedServersLabel(1)).toBe('1 saved server')
     expect(savedServersLabel(AT_RECENT_THRESHOLD_COUNT)).toBe('6 saved servers')
   })

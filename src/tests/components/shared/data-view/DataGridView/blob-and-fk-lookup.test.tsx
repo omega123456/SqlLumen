@@ -8,8 +8,11 @@ import { dataViewResult, type DataViewFixture } from '../../../../helpers/data-v
 import {
   APPLIED_ROLE_ID,
   BLOB_ROWS,
+  DIRTY_LOOKUP_EDIT_STATE,
+  FIRST_LOOKUP_ROW,
   LOOKUP_DIRTY_ROW_SAVE,
   LOOKUP_ROWS,
+  NULL_BLOB_ROW,
 } from './DataGridView.fixtures'
 import {
   capturedBlobDialogProps,
@@ -55,7 +58,7 @@ describe('DataGridView BLOB cells', () => {
     expect(capturedBlobDialogProps()?.loader).toBeUndefined()
 
     act(() => {
-      props.onCellDoubleClick?.({ col_0: 2, col_1: null, __rowIdx: 1 }, 'col_1')
+      props.onCellDoubleClick?.(NULL_BLOB_ROW, 'col_1')
     })
     expect(capturedBlobDialogProps()).toMatchObject({ mode: 'view', initialBase64: null })
   })
@@ -138,7 +141,7 @@ describe('DataGridView foreign-key lookup', () => {
       await gridProps().onFkCellAction({
         rowIdx: 0,
         columnKey: columnKey,
-        rowData: { __rowIdx: 0, __baseIdx: 0, col_0: 1, col_1: 5 },
+        rowData: FIRST_LOOKUP_ROW,
         source: source,
       })
     })
@@ -203,13 +206,7 @@ describe('DataGridView foreign-key lookup', () => {
     renderGrid({
       ...lookupFixture,
       editingRowIndex: 1,
-      editState: {
-        rowKey: { id: 2 },
-        originalValues: { id: 2, role_id: 6 },
-        currentValues: { id: 2, role_id: 8 },
-        modifiedColumns: new Set(['role_id']),
-        isNewRow: false,
-      },
+      editState: DIRTY_LOOKUP_EDIT_STATE,
     })
 
     await openLookup()

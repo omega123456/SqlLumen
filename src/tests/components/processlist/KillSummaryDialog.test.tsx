@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react'
 import { KillSummaryDialog } from '../../../components/processlist/KillSummaryDialog'
 import type { KillResult } from '../../../lib/processlist-commands'
 
+const FAILED_PROCESS_ID = 2
+
 describe('KillSummaryDialog', () => {
   it('renders nothing when results is null', () => {
     const { container } = render(<KillSummaryDialog results={null} onClose={vi.fn()} />)
@@ -12,7 +14,7 @@ describe('KillSummaryDialog', () => {
   it('shows failures', () => {
     const results: KillResult[] = [
       { id: 1, success: true, error: null },
-      { id: 2, success: false, error: 'Process not found' },
+      { id: FAILED_PROCESS_ID, success: false, error: 'Process not found' },
     ]
     render(<KillSummaryDialog results={results} onClose={vi.fn()} />)
     expect(screen.getByText('1 process killed successfully')).toBeInTheDocument()

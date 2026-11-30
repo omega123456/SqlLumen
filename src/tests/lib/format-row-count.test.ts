@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { formatCount, formatRowCountParts, type RowCountInput } from '../../lib/format-row-count'
 
+const SAMPLE_ROW_COUNT = 12_340
+
 const base: RowCountInput = {
-  viewRowCount: 12340,
-  totalRows: 12340,
+  viewRowCount: SAMPLE_ROW_COUNT,
+  totalRows: SAMPLE_ROW_COUNT,
   isFiltered: false,
   truncated: false,
   autoLimitApplied: false,

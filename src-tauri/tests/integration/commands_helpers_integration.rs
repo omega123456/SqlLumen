@@ -1,4 +1,5 @@
 use crate::common;
+use crate::common::DEFAULT_PROFILE_ID;
 use crate::common::mock_session::{MockSession, register_unreachable_session};
 
 use sqllumen_lib::commands::helpers::resolve_session_profile;
@@ -6,10 +7,10 @@ use sqllumen_lib::commands::helpers::resolve_session_profile;
 #[test]
 fn resolve_session_profile_returns_mapping_from_session_profile_map() {
     let state = common::test_app_state();
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     let resolved = resolve_session_profile(&state, "sess-1").expect("profile should resolve");
-    assert_eq!(resolved, "profile-1");
+    assert_eq!(resolved, DEFAULT_PROFILE_ID);
 }
 
 #[test]

@@ -4,6 +4,7 @@ import { ipc } from '../../ipc-mock'
 import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { CATEGORY_LABELS, setUpSchemaStoreTest } from './test-helpers'
+import { USERS_TABLE_COLUMNS } from './tree-state.fixtures'
 
 beforeEach(() => {
   setUpSchemaStoreTest()
@@ -172,26 +173,7 @@ describe('useSchemaStore — loadChildren for table node', () => {
   it('loads columns from backend', async () => {
     ipc.override('list_databases', () => ['mydb'])
     ipc.override('list_schema_objects', () => ['users'])
-    ipc.override('list_columns', () => [
-      {
-        name: 'id',
-        dataType: 'int',
-        nullable: false,
-        columnKey: 'PRI',
-        defaultValue: null,
-        extra: '',
-        ordinalPosition: 1,
-      },
-      {
-        name: 'email',
-        dataType: 'varchar',
-        nullable: true,
-        columnKey: '',
-        defaultValue: null,
-        extra: '',
-        ordinalPosition: 2,
-      },
-    ])
+    ipc.override('list_columns', () => USERS_TABLE_COLUMNS)
 
     await useSchemaStore.getState().loadDatabases(TEST_CONNECTION_ID)
 

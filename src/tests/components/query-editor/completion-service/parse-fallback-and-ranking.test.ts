@@ -16,13 +16,12 @@ import {
   buildSuggestions,
   buildEntity,
   callService,
-  READY_CACHE,
-  READY_CACHE_WITH_SCOPED_OBJECTS,
   mockGetCache,
   mockUseSchemaStoreGetState,
   setActiveConnectionDatabase,
   setUpCompletionServiceTest,
 } from './test-helpers'
+import { READY_CACHE, READY_CACHE_WITH_SCOPED_OBJECTS } from './completion-service.fixtures'
 
 beforeEach(() => {
   setUpCompletionServiceTest()
@@ -163,16 +162,16 @@ describe('completionService — context-aware ranking', () => {
       entities: [buildEntity(EntityContextType.TABLE, 'users', true)],
     })
 
-    const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
-    expect(colItems.map(getLabel)).toEqual(USERS_COLUMN_LABELS)
-    for (const col of colItems) {
-      expect(col.sortText).toMatch(/^0_/)
+    const columnItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
+    expect(columnItems.map(getLabel)).toEqual(USERS_COLUMN_LABELS)
+    for (const columnItem of columnItems) {
+      expect(columnItem.sortText).toMatch(/^0_/)
     }
 
-    const kwItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
-    expect(kwItems.map(getLabel)).toEqual(WHERE_KEYWORD_LABELS)
-    for (const kw of kwItems) {
-      expect(kw.sortText).toMatch(/^2_/)
+    const keywordItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
+    expect(keywordItems.map(getLabel)).toEqual(WHERE_KEYWORD_LABELS)
+    for (const keywordItem of keywordItems) {
+      expect(keywordItem.sortText).toMatch(/^2_/)
     }
   })
 
@@ -201,10 +200,10 @@ describe('completionService — context-aware ranking', () => {
       expect(table.sortText).toMatch(/^0_/)
     }
 
-    const kwItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
-    expect(kwItems.map(getLabel)).toEqual(TABLE_REFERENCE_KEYWORD_LABELS)
-    for (const kw of kwItems) {
-      expect(kw.sortText).toMatch(/^2_/)
+    const keywordItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
+    expect(keywordItems.map(getLabel)).toEqual(TABLE_REFERENCE_KEYWORD_LABELS)
+    for (const keywordItem of keywordItems) {
+      expect(keywordItem.sortText).toMatch(/^2_/)
     }
   })
 
@@ -224,16 +223,16 @@ describe('completionService — context-aware ranking', () => {
     const keywordLabels = ['ARCHIVE', 'CONNECT', 'COUNT']
 
     const schemaItems = items.filter((item) => schemaLabels.includes(getLabel(item)))
-    const kwItems = items.filter((item) => keywordLabels.includes(getLabel(item)))
+    const keywordItems = items.filter((item) => keywordLabels.includes(getLabel(item)))
 
     expect(schemaItems.map(getLabel)).toEqual(expect.arrayContaining(schemaLabels))
-    expect(kwItems.map(getLabel)).toEqual(expect.arrayContaining(keywordLabels))
+    expect(keywordItems.map(getLabel)).toEqual(expect.arrayContaining(keywordLabels))
 
     for (const item of schemaItems) {
       expect(item.sortText).toMatch(/^0_/)
     }
 
-    for (const item of kwItems) {
+    for (const item of keywordItems) {
       expect(item.sortText).toMatch(/^2_/)
     }
   })
@@ -280,19 +279,21 @@ describe('completionService — context-aware ranking', () => {
       entities: [buildEntity(EntityContextType.TABLE, 'users', true)],
     })
 
-    const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
-    for (const col of colItems) {
-      expect(col.sortText).toMatch(/^0_/)
+    const columnItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
+    for (const columnItem of columnItems) {
+      expect(columnItem.sortText).toMatch(/^0_/)
     }
 
-    const fnItems = items.filter((item) => item.kind === languages.CompletionItemKind.Function)
-    for (const fn of fnItems) {
-      expect(fn.sortText).toMatch(/^1_/)
+    const functionItems = items.filter(
+      (item) => item.kind === languages.CompletionItemKind.Function
+    )
+    for (const functionItem of functionItems) {
+      expect(functionItem.sortText).toMatch(/^1_/)
     }
 
-    const kwItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
-    for (const kw of kwItems) {
-      expect(kw.sortText).toMatch(/^2_/)
+    const keywordItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
+    for (const keywordItem of keywordItems) {
+      expect(keywordItem.sortText).toMatch(/^2_/)
     }
   })
 

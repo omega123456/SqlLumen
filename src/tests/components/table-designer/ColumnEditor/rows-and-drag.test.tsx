@@ -10,6 +10,7 @@ import {
   renderEditor,
 } from './test-helpers'
 import {
+  COLUMN_ROW_HEIGHT_PX,
   GRAB_Y,
   DRAG_Y,
   PAST_LAST_ROW_Y,
@@ -78,7 +79,7 @@ describe('ColumnEditor', () => {
     const getRows = () => {
       const rows = [screen.getByTestId('column-row-0'), screen.getByTestId('column-row-1')]
       for (const row of rows) {
-        Object.defineProperty(row, 'offsetHeight', { value: 30 })
+        Object.defineProperty(row, 'offsetHeight', { value: COLUMN_ROW_HEIGHT_PX })
       }
       return rows
     }

@@ -6,6 +6,7 @@ import type { TemporalColumnType } from '../../../lib/date-utils'
 import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-activity-events'
 import { domRect } from '../../helpers/dom-test-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { ANCHOR_BOUNDS } from './DateTimePicker.fixtures'
 
 const AUTO_FOCUS_SETTLE_MS = 60
 const SAMPLE_DATETIME = '2023-11-24 14:30:00'
@@ -16,7 +17,7 @@ const WORKSPACE_TAB_TWO = 'workspace-tab-2'
 
 function createAnchorEl() {
   const div = document.createElement('div')
-  div.getBoundingClientRect = () => domRect({ left: 100, top: 100, width: 200, height: 50 })
+  div.getBoundingClientRect = () => domRect(ANCHOR_BOUNDS)
   document.body.appendChild(div)
   return div
 }

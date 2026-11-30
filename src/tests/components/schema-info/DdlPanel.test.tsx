@@ -7,19 +7,14 @@ import { requireDefined } from '../../helpers/assertion-utils'
 import { useToastStore } from '../../../stores/toast-store'
 import * as contextMenuUtils from '../../../lib/context-menu-utils'
 import type { TableMetadata } from '../../../types/schema'
+import { DEFAULT_TABLE_METADATA } from './schema-info.fixtures'
 
 let clipboardWriteTextSpy: ReturnType<typeof vi.spyOn>
 let writeClipboardTextSpy: ReturnType<typeof vi.spyOn>
 
 function makeMetadata(overrides: Partial<TableMetadata> = {}): TableMetadata {
   return {
-    engine: 'InnoDB',
-    collation: 'utf8mb4_general_ci',
-    autoIncrement: 101,
-    createTime: '2023-01-01',
-    tableRows: 1000,
-    dataLength: 16384,
-    indexLength: 8192,
+    ...DEFAULT_TABLE_METADATA,
     ...overrides,
   }
 }

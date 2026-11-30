@@ -289,10 +289,11 @@ fn ram_pressure_eviction_triggers_spill() {
     cache.run_maintenance(&mut snapshot);
     cache.flush_spill_jobs();
 
-    let spill1 = cache.spill_file_path("conn1", "tab1");
-    let spill2 = cache.spill_file_path("conn1", "tab2");
+    let first_tab_spill = cache.spill_file_path("conn1", "tab1");
+    let second_tab_spill = cache.spill_file_path("conn1", "tab2");
+    let any_tab_spilled = first_tab_spill.exists() || second_tab_spill.exists();
     assert!(
-        spill1.exists() || spill2.exists(),
+        any_tab_spilled,
         "at least one spill file should exist after RAM pressure eviction"
     );
 }
@@ -497,10 +498,11 @@ fn ram_pressure_skips_recently_touched_entries_until_idle_threshold() {
     cache.run_maintenance(&mut snapshot);
     cache.flush_spill_jobs();
 
-    let spill1 = cache.spill_file_path("conn1", "tab1");
-    let spill2 = cache.spill_file_path("conn1", "tab2");
+    let first_tab_spill = cache.spill_file_path("conn1", "tab1");
+    let second_tab_spill = cache.spill_file_path("conn1", "tab2");
+    let any_tab_spilled = first_tab_spill.exists() || second_tab_spill.exists();
     assert!(
-        !spill1.exists() && !spill2.exists(),
+        !any_tab_spilled,
         "recently touched entries should not spill under RAM pressure before the idle threshold"
     );
     assert_eq!(
@@ -518,8 +520,9 @@ fn safe_filename_no_path_separators() {
     let path = cache.spill_file_path("conn/../../etc", "tab\\..\\windows");
     let filename = path.file_name().unwrap().to_str().unwrap();
 
+    let has_path_separator = filename.contains('/') || filename.contains('\\');
     assert!(
-        !filename.contains('/') && !filename.contains('\\'),
+        !has_path_separator,
         "filename should not contain path separators: {filename}"
     );
     assert!(filename.ends_with(".msgpack"));

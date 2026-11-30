@@ -21,10 +21,9 @@ fn test_vec_table_uses_cosine_distance_metric() {
         )
         .expect("should find vec table in sqlite_master");
 
-    let sql_lower = sql.to_lowercase();
+    let normalized_sql = sql.to_lowercase().replace(' ', "");
     assert!(
-        sql_lower.contains("distance_metric=cosine")
-            || sql_lower.contains("distance_metric = cosine"),
+        normalized_sql.contains("distance_metric=cosine"),
         "vec0 table should be created with distance_metric=cosine for bge-m3 compatibility, \
          but the CREATE TABLE SQL is: {sql}"
     );

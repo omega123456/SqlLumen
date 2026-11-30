@@ -8,6 +8,7 @@ import { ipc } from '../../ipc-mock'
 import type { SchemaInfoTab as SchemaInfoTabType, SchemaInfoResponse } from '../../../types/schema'
 import { schemaInfoTab, schemaInfoTabInput } from '../../helpers/workspace-tab-fixtures'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
+import { DEFAULT_SCHEMA_INFO_RESPONSE } from './schema-info.fixtures'
 
 function makeTab(overrides: Partial<SchemaInfoTabType> = {}): SchemaInfoTabType {
   return schemaInfoTab(TEST_TAB_ID, { databaseName: 'mydb', ...overrides })
@@ -15,47 +16,7 @@ function makeTab(overrides: Partial<SchemaInfoTabType> = {}): SchemaInfoTabType 
 
 function makeSchemaInfoResponse(overrides: Partial<SchemaInfoResponse> = {}): SchemaInfoResponse {
   return {
-    columns: [
-      {
-        name: 'id',
-        dataType: 'bigint',
-        nullable: false,
-        columnKey: 'PRI',
-        defaultValue: null,
-        extra: 'auto_increment',
-        ordinalPosition: 1,
-      },
-      {
-        name: 'name',
-        dataType: 'varchar',
-        nullable: false,
-        columnKey: '',
-        defaultValue: null,
-        extra: '',
-        ordinalPosition: 2,
-      },
-    ],
-    indexes: [
-      {
-        name: 'PRIMARY',
-        indexType: 'BTREE',
-        cardinality: 1000,
-        columns: ['id'],
-        isVisible: true,
-        isUnique: true,
-      },
-    ],
-    foreignKeys: [],
-    ddl: 'CREATE TABLE `users` (`id` bigint NOT NULL)',
-    metadata: {
-      engine: 'InnoDB',
-      collation: 'utf8mb4_general_ci',
-      autoIncrement: 101,
-      createTime: '2023-01-01',
-      tableRows: 1000,
-      dataLength: 16384,
-      indexLength: 8192,
-    },
+    ...DEFAULT_SCHEMA_INFO_RESPONSE,
     ...overrides,
   }
 }

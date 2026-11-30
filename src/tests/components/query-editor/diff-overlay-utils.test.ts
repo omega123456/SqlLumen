@@ -14,6 +14,7 @@ import { requireDefined } from '../../helpers/assertion-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { TEST_TAB_ID } from '../../helpers/test-constants'
 import type * as MonacoType from 'monaco-editor'
+import { FIRST_LINE_RANGE } from './diff-overlay-utils.fixtures'
 
 beforeEach(() => {
   silenceConsole()
@@ -165,7 +166,7 @@ describe('restoreTabAfterDiff', () => {
 describe('handleDiffAccept flow — attachedContext staleness', () => {
   it('updates attachedContext.sql to finalSql after applyDiff + restoreTabAfterDiff', () => {
     const originalSql = 'SELECT * FROM users'
-    const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
+    const range = FIRST_LINE_RANGE
 
     useAiStore.getState().setAttachedContext(TEST_TAB_ID, { sql: originalSql, range: range })
     expect(useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext?.sql).toBe(originalSql)
@@ -197,7 +198,7 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
 
 describe('computeUpdatedRange', () => {
   it('handles single-line replacement: end col = startColumn + sql.length', () => {
-    const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
+    const range = FIRST_LINE_RANGE
     const result = computeUpdatedRange(range, 'SELECT 1')
     expect(result.startLineNumber).toBe(1)
     expect(result.startColumn).toBe(1)
@@ -208,7 +209,7 @@ describe('computeUpdatedRange', () => {
 
 describe('applyDiff — attachedContext sync edge cases', () => {
   it('does NOT update attachedContext when tab has no context set', () => {
-    const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
+    const range = FIRST_LINE_RANGE
     const editor = makeMockEditor()
     const state: DiffOverlayState = {
       visible: true,
@@ -227,7 +228,7 @@ describe('applyDiff — attachedContext sync edge cases', () => {
   })
 
   it('updates attachedContext range for multi-line finalSql', () => {
-    const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
+    const range = FIRST_LINE_RANGE
     useAiStore
       .getState()
       .setAttachedContext('tab-multi', { sql: 'SELECT * FROM users', range: range })

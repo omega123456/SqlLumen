@@ -28,9 +28,12 @@ export const LOWERED_ROW_LIMIT = 50
 export const REEXECUTED_TOTAL_ROWS = 100
 
 export const FRESH_EXECUTION_TIME_MS = 10
+export const FAST_EXECUTION_TIME_MS = 5
+export const REEXECUTE_EXECUTION_TIME_MS = 3
 export const FRESH_TOTAL_TIME_MS = 45
 export const SORT_PRESERVED_TOTAL_TIME_MS = 33
 export const ROW_LIMIT_TOTAL_TIME_MS = 27
+export const FIRST_STATEMENT_CURSOR = { lineNumber: 1, column: 10 }
 
 export const EXPORT_BYTES_PER_ROW = 10
 export const EXPORT_POLL_ROWS_WRITTEN = 1_500

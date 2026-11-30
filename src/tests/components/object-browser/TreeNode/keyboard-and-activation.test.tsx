@@ -107,9 +107,9 @@ describe('TreeNode', () => {
   })
 
   it('renders column type annotation for column nodes', () => {
-    const colId = makeNodeId('column', TEST_DATABASE, 'users.id')
-    const colNode: TreeNodeType = {
-      id: colId,
+    const columnId = makeNodeId('column', TEST_DATABASE, 'users.id')
+    const columnNode: TreeNodeType = {
+      id: columnId,
       label: 'id',
       type: 'column',
       parentId: null,
@@ -117,11 +117,11 @@ describe('TreeNode', () => {
       isLoaded: true,
       metadata: { columnType: 'bigint' },
     }
-    setNodes({ [colId]: colNode })
+    setNodes({ [columnId]: columnNode })
 
     render(
       <div role="tree">
-        <TreeNode nodeId={colId} connectionId={CONN_ID} level={0} />
+        <TreeNode nodeId={columnId} connectionId={CONN_ID} level={0} />
       </div>
     )
     expect(screen.getByText('bigint')).toBeInTheDocument()

@@ -177,10 +177,10 @@ async fn fk_batch_error() {
     let pool = mock_pool(server.port);
 
     let dbs = vec!["bad_db".to_string()];
-    let err = query_all_foreign_keys_batch(&pool, &dbs)
+    let error = query_all_foreign_keys_batch(&pool, &dbs)
         .await
         .expect_err("should fail");
-    assert!(err.contains("Failed to get batch foreign keys"));
+    assert!(error.contains("Failed to get batch foreign keys"));
 }
 
 #[cfg(not(coverage))]
@@ -411,8 +411,8 @@ async fn index_batch_error() {
     let pool = mock_pool(server.port);
 
     let dbs = vec!["bad_db".to_string()];
-    let err = query_all_indexes_batch(&pool, &dbs)
+    let error = query_all_indexes_batch(&pool, &dbs)
         .await
         .expect_err("should fail");
-    assert!(err.contains("Failed to get batch indexes"));
+    assert!(error.contains("Failed to get batch indexes"));
 }

@@ -1,5 +1,7 @@
 use crate::common;
-use crate::common::mock_session::{MOCK_HOST, REGISTERED_SERVER_VERSION, UNREACHABLE_MYSQL_PORT};
+use crate::common::mock_session::{
+    MOCK_HOST, REGISTERED_SERVER_VERSION, UNREACHABLE_MYSQL_PORT, unreachable_pool,
+};
 use sqllumen_lib::mysql::pool::SslSettings;
 
 use sqllumen_lib::credentials;
@@ -12,15 +14,13 @@ use tokio_util::sync::CancellationToken;
 
 const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 10;
 const DEFAULT_KEEPALIVE_INTERVAL_SECS: u64 = 60;
+const MYSQL_URL_SCHEME: &str = "mysql://";
+const DEFAULT_MYSQL_PORT: &str = "3306";
 
 const LIVE_POOL_SETTINGS: PoolSettings = PoolSettings {
     connect_timeout: Duration::from_secs(DEFAULT_CONNECT_TIMEOUT_SECS),
     max_connections: 1,
 };
-
-fn dummy_pool() -> BackgroundPool {
-    common::mock_session::unreachable_pool()
-}
 
 fn live_pool(url: &str) -> BackgroundPool {
     let opts = mysql_async::Opts::from_url(url).expect("MYSQL_TEST_URL should parse");
@@ -73,7 +73,7 @@ fn test_stored_connection_params_to_connection_params() {
 
 fn dummy_entry(id: &str) -> RegistryEntry {
     RegistryEntry {
-        pool: dummy_pool(),
+        pool: unreachable_pool(),
         session_id: id.to_string(),
         profile_id: "profile-dummy".to_string(),
         status: ConnectionStatus::Connected,
@@ -229,7 +229,7 @@ async fn test_registry_replace_pool() {
     let entry = dummy_entry("test-pool-replace");
     registry.insert("test-pool-replace".to_string(), entry);
 
-    let new_pool = dummy_pool();
+    let new_pool = unreachable_pool();
     registry.replace_pool("test-pool-replace", new_pool);
 
     assert!(registry.get_pool("test-pool-replace").is_some());
@@ -238,7 +238,7 @@ async fn test_registry_replace_pool() {
 #[tokio::test]
 async fn test_registry_replace_pool_noop_for_missing() {
     let registry = ConnectionRegistry::new();
-    registry.replace_pool("nonexistent", dummy_pool());
+    registry.replace_pool("nonexistent", unreachable_pool());
 }
 
 #[tokio::test]
@@ -393,8 +393,8 @@ fn test_pool_creation_with_live_mysql() {
         }
     };
 
-    let rt = tokio::runtime::Runtime::new().expect("should create tokio runtime");
-    rt.block_on(async {
+    let runtime = tokio::runtime::Runtime::new().expect("should create tokio runtime");
+    runtime.block_on(async {
         use sqllumen_lib::mysql::logged_query::{LoggedStatement, fetch_first_decoded_pooled};
 
         let pool = live_pool(&url);
@@ -420,25 +420,29 @@ fn test_create_pool_with_live_mysql() {
         }
     };
 
-    let url_str = url
-        .strip_prefix("mysql://")
+    let url_without_scheme = url
+        .strip_prefix(MYSQL_URL_SCHEME)
         .expect("MYSQL_TEST_URL should start with mysql://");
-    let (auth, rest) = url_str.split_once('@').expect("should have @");
-    let (user, pass) = auth.split_once(':').unwrap_or((auth, ""));
-    let (host_port, db) = rest.split_once('/').unwrap_or((rest, ""));
-    let (host, port_str) = host_port.split_once(':').unwrap_or((host_port, "3306"));
-    let port: u16 = port_str.parse().expect("should parse port");
-    let database = (!db.is_empty()).then(|| db.to_string());
+    let (user_info, address) = url_without_scheme
+        .split_once('@')
+        .expect("should have @");
+    let (user, password) = user_info.split_once(':').unwrap_or((user_info, ""));
+    let (host_and_port, database_name) = address.split_once('/').unwrap_or((address, ""));
+    let (host, port_text) = host_and_port
+        .split_once(':')
+        .unwrap_or((host_and_port, DEFAULT_MYSQL_PORT));
+    let parsed_port: u16 = port_text.parse().expect("should parse port");
+    let database = (!database_name.is_empty()).then(|| database_name.to_string());
 
-    let rt = tokio::runtime::Runtime::new().expect("should create tokio runtime");
-    rt.block_on(async {
+    let runtime = tokio::runtime::Runtime::new().expect("should create tokio runtime");
+    runtime.block_on(async {
         use sqllumen_lib::mysql::pool::{ConnectionParams, create_pool};
 
         let params = ConnectionParams {
             host: host.to_string(),
-            port,
+            port: parsed_port,
             username: user.to_string(),
-            password: pass.to_string(),
+            password: password.to_string(),
             default_database: database,
             ssl: SslSettings::default(),
             connect_timeout_secs: DEFAULT_CONNECT_TIMEOUT_SECS,

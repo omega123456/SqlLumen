@@ -4,12 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { useProcessListStore } from '../../../../stores/processlist-store'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import { ipc, expectToast } from '../../../ipc-mock'
+import { renderProcessListToolbar, resetProcessListToolbarState } from './test-helpers'
 import {
   PRIMARY_PROCESS_ID,
   SECONDARY_PROCESS_ID,
-  renderProcessListToolbar,
-  resetProcessListToolbarState,
-} from './test-helpers'
+  TWO_ACTIVE_PROCESS_ROWS,
+} from './ProcessListToolbar.fixtures'
 
 beforeEach(() => {
   resetProcessListToolbarState()
@@ -120,28 +120,7 @@ describe('ProcessListToolbar kill flow', () => {
     act(() => {
       useProcessListStore.setState({
         rowsByConnection: {
-          [TEST_CONNECTION_ID]: [
-            {
-              id: PRIMARY_PROCESS_ID,
-              user: 'root',
-              host: 'localhost',
-              db: 'test',
-              command: 'Query',
-              time: 5,
-              state: 'running',
-              info: 'SELECT 1',
-            },
-            {
-              id: SECONDARY_PROCESS_ID,
-              user: 'app',
-              host: 'localhost',
-              db: 'test',
-              command: 'Query',
-              time: 1,
-              state: 'running',
-              info: 'SELECT 2',
-            },
-          ],
+          [TEST_CONNECTION_ID]: TWO_ACTIVE_PROCESS_ROWS,
         },
         selectedIdsByConnection: {
           [TEST_CONNECTION_ID]: new Set([PRIMARY_PROCESS_ID, SECONDARY_PROCESS_ID]),

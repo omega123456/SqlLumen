@@ -489,7 +489,8 @@ mod against_mock_server {
         EDITOR_TAB, database_step, n_column, n_row, n_stream, single_row_step,
     };
     use crate::common::mock_mysql_server::{
-        MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep, StreamThrottle,
+        MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
+        STREAMED_ROW_PAUSE, StreamThrottle,
     };
     use crate::common::test_app_state;
 
@@ -645,7 +646,7 @@ mod against_mock_server {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_cancel_while_writing_keeps_the_partial_file() {
         let killable = MockStreamStep {
-            throttle: Some(StreamThrottle::after_every_row(Duration::from_millis(5))),
+            throttle: Some(StreamThrottle::after_every_row(STREAMED_ROW_PAUSE)),
             stops_on_kill: true,
             ..MockStreamStep::new(
                 BIG,

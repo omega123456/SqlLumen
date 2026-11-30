@@ -16,15 +16,17 @@ function idsOf(tabs: WorkspaceTab[]): string[] {
 
 beforeEach(() => setTableTabsInBottomPanel(false))
 
+const END_OF_THREE_TABS_INDEX = 3
+const END_OF_FOUR_TABS_INDEX = 4
+const BEYOND_END_INSERT_INDEX = 99
+const NEGATIVE_INSERT_INDEX = -5
+
 describe('workspace tab order', () => {
   it('moves a tab forward and backward among the movable tabs', () => {
     const tabs = [historyTab(), queryTab('q1'), queryTab('q2'), queryTab('q3')]
-    expect(idsOf(tabsWithTabMoved(tabs, { tabId: 'q1', insertIndex: 3 }))).toEqual([
-      'history',
-      'q2',
-      'q3',
-      'q1',
-    ])
+    expect(
+      idsOf(tabsWithTabMoved(tabs, { tabId: 'q1', insertIndex: END_OF_THREE_TABS_INDEX }))
+    ).toEqual(['history', 'q2', 'q3', 'q1'])
     expect(idsOf(tabsWithTabMoved(tabs, { tabId: 'q3', insertIndex: 0 }))).toEqual([
       'history',
       'q3',
@@ -35,8 +37,12 @@ describe('workspace tab order', () => {
 
   it('clamps the insert position to the movable range', () => {
     const tabs = [queryTab('q1'), queryTab('q2')]
-    expect(idsOf(tabsWithTabMoved(tabs, { tabId: 'q1', insertIndex: 99 }))).toEqual(['q2', 'q1'])
-    expect(idsOf(tabsWithTabMoved(tabs, { tabId: 'q2', insertIndex: -5 }))).toEqual(['q2', 'q1'])
+    expect(
+      idsOf(tabsWithTabMoved(tabs, { tabId: 'q1', insertIndex: BEYOND_END_INSERT_INDEX }))
+    ).toEqual(['q2', 'q1'])
+    expect(
+      idsOf(tabsWithTabMoved(tabs, { tabId: 'q2', insertIndex: NEGATIVE_INSERT_INDEX }))
+    ).toEqual(['q2', 'q1'])
   })
 
   it('leaves the list alone for a pinned or unknown tab', () => {
@@ -53,12 +59,9 @@ describe('workspace tab order', () => {
       queryTab('q2'),
       tableTab('t2'),
     ]
-    expect(idsOf(tabsWithTabMoved(tabs, { tabId: 'q1', insertIndex: 4 }))).toEqual([
-      'q2',
-      't2',
-      'q1',
-      't1',
-    ])
+    expect(
+      idsOf(tabsWithTabMoved(tabs, { tabId: 'q1', insertIndex: END_OF_FOUR_TABS_INDEX }))
+    ).toEqual(['q2', 't2', 'q1', 't1'])
     expect(idsOf(tabsWithTabMoved(tabs, { tabId: 'q2', insertIndex: 0 }))).toEqual([
       'q2',
       'q1',

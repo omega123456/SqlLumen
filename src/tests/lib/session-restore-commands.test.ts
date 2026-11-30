@@ -6,6 +6,7 @@ import { saveSessionState, loadSessionState } from '../../lib/session-restore-co
 import { TEST_TAB_ID } from '../helpers/test-constants'
 
 const SESSION_STATE_SETTING_KEY = 'session.state'
+const UNSUPPORTED_SESSION_VERSION = 99
 
 let getSettingReturn: string | null = null
 
@@ -95,7 +96,7 @@ describe('loadSessionState', () => {
 
   it('returns null for wrong version', async () => {
     silenceConsole('warn')
-    getSettingReturn = JSON.stringify({ version: 99, connections: [] })
+    getSettingReturn = JSON.stringify({ version: UNSUPPORTED_SESSION_VERSION, connections: [] })
     const result = await loadSessionState()
     expect(result).toBeNull()
   })

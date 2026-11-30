@@ -4,6 +4,8 @@ import { GridCellKind } from '@glideapps/glide-data-grid'
 import { CanvasBaseGridView } from '../../../../../components/shared/glide/CanvasBaseGridView'
 import { lastGridProps } from '../../../../helpers/component-stub-utils'
 import {
+  FK_CLICK_BOUNDS,
+  FK_RIGHT_EDGE_CLICK_X,
   OUT_OF_RANGE_PASTE_TARGET,
   SCROLLED_REGION,
   SCROLL_TRANSLATE_X,
@@ -131,8 +133,8 @@ describe('CanvasBaseGridView', () => {
     const preventDefault = vi.fn()
     act(() =>
       grid.props.onCellClicked([0, 0], {
-        bounds: { x: 0, y: 0, width: 100, height: 20 },
-        localEventX: 90,
+        bounds: FK_CLICK_BOUNDS,
+        localEventX: FK_RIGHT_EDGE_CLICK_X,
         preventDefault: preventDefault,
       })
     )

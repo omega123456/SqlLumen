@@ -1,4 +1,13 @@
 import { getUnixTime } from 'date-fns'
+import {
+  COMPLETED_COPY_PROGRESS,
+  DEFAULT_COPYABLE_OBJECTS,
+  DEFAULT_LOG_PAGE,
+  DEFAULT_SESSION_SNAPSHOT_SUMMARIES,
+  EMPTY_HISTORY_PAGE,
+  MOCK_CONNECTION_PROFILE,
+  MOCK_CONNECTION_TEST_RESULT,
+} from './helpers/default-ipc-data-fixtures'
 import { DEFAULT_IPC_QUERY_FIXTURES, type IpcHandler } from './helpers/default-ipc-query-fixtures'
 import {
   COPY_TO_HOST_START_JOB_ID,
@@ -6,6 +15,7 @@ import {
   SQL_DUMP_JOB_ID,
   SQL_IMPORT_JOB_ID,
 } from './helpers/shared-ipc-fixtures'
+import { PLUGIN_DIALOG_OPEN_COMMAND } from './helpers/test-constants'
 
 const MOCK_UPDATER_BYTES_RID = 201
 const DEFAULT_EXPORTED_LOG_COUNT = 2
@@ -30,33 +40,13 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   'plugin:clipboard-manager|write-text': () => null,
   'plugin:clipboard-manager|read-text': () => '',
 
-  'plugin:dialog|open': () => null,
+  [PLUGIN_DIALOG_OPEN_COMMAND]: () => null,
   'plugin:dialog|save': () => null,
 
   'plugin:resources|close': () => null,
 
   log_frontend: () => undefined,
-  list_logs: () => ({
-    entries: [
-      {
-        id: 101,
-        timestamp: '2026-06-06T12:00:00.000Z',
-        level: 'ERROR',
-        target: 'sqllumen::tests',
-        message: 'Primary log fixture entry',
-      },
-      {
-        id: 102,
-        timestamp: '2026-06-06T11:58:30.000Z',
-        level: 'INFO',
-        target: 'sqllumen::tests',
-        message: 'Background refresh fixture entry',
-      },
-    ],
-    total: 2,
-    page: 1,
-    pageSize: 20,
-  }),
+  list_logs: () => structuredClone(DEFAULT_LOG_PAGE),
   export_logs: () => DEFAULT_EXPORTED_LOG_COUNT,
 
   get_setting: () => null,
@@ -70,28 +60,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   get_window_backdrop: () => 'solid',
 
   save_connection: () => 'conn-mock-new',
-  get_connection: () => ({
-    id: 'conn-mock-1',
-    name: 'Mock Connection',
-    host: '127.0.0.1',
-    port: 3306,
-    username: 'root',
-    hasPassword: false,
-    defaultDatabase: null,
-    sslMode: 'disabled',
-    lastConnectedAt: null,
-    sslCaPath: null,
-    sslCertPath: null,
-    sslKeyPath: null,
-    color: '#2563eb',
-    groupId: null,
-    readOnly: false,
-    sortOrder: 0,
-    connectTimeoutSecs: 10,
-    keepaliveIntervalSecs: 60,
-    createdAt: '2025-01-01T00:00:00.000Z',
-    updatedAt: '2025-01-01T00:00:00.000Z',
-  }),
+  get_connection: () => ({ ...MOCK_CONNECTION_PROFILE }),
   list_connections: () => [],
   update_connection: () => undefined,
   delete_connection: () => undefined,
@@ -101,14 +70,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   update_connection_group: () => undefined,
   delete_connection_group: () => undefined,
 
-  test_connection: () => ({
-    success: true,
-    serverVersion: '8.0.33-mock',
-    authMethod: 'caching_sha2_password',
-    sslStatus: 'Disabled',
-    connectionTimeMs: 12,
-    errorMessage: null,
-  }),
+  test_connection: () => ({ ...MOCK_CONNECTION_TEST_RESULT }),
   open_connection: () => ({
     sessionId: 'session-mock-1',
     serverVersion: '8.0.33-mock',
@@ -207,35 +169,15 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   }),
   cancel_import: () => undefined,
 
-  list_copyable_objects: () => ({
-    tables: [
-      { name: 'users', estimatedRows: 100 },
-      { name: 'orders', estimatedRows: 500 },
-    ],
-    procedures: ['sp_recalc'],
-    functions: ['fn_total'],
-    triggers: ['trg_audit'],
-    events: [],
-  }),
+  list_copyable_objects: () => structuredClone(DEFAULT_COPYABLE_OBJECTS),
   start_copy_to_host: () => COPY_TO_HOST_START_JOB_ID,
-  get_copy_progress: () => ({
-    jobId: COPY_TO_HOST_START_JOB_ID,
-    status: 'completed',
-    objectsTotal: 5,
-    objectsDone: 5,
-    currentObject: null,
-    currentObjectType: null,
-    rowsTotal: null,
-    rowsDone: null,
-    errorMessage: null,
-    cancelRequested: false,
-  }),
+  get_copy_progress: () => ({ ...COMPLETED_COPY_PROGRESS }),
   cancel_copy: () => null,
 
   get_processlist: () => [],
   kill_queries: () => [],
 
-  list_history: () => ({ entries: [], total: 0, page: 1, pageSize: 50 }),
+  list_history: () => structuredClone(EMPTY_HISTORY_PAGE),
   delete_history_entry: () => true,
   clear_history: () => 0,
 
@@ -282,27 +224,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   reembed_all_memories: () => null,
 
   create_session_snapshot: () => 1,
-  list_session_snapshots: () => [
-    {
-      id: 2,
-      createdAt: '2026-06-05T14:32:00.000Z',
-      triggerType: 'manual',
-      connectionCount: 2,
-      tabCount: 5,
-      connections: [
-        { name: 'ProdDB', tabCount: 3 },
-        { name: 'Staging', tabCount: 2 },
-      ],
-    },
-    {
-      id: 1,
-      createdAt: '2026-06-04T18:11:00.000Z',
-      triggerType: 'onClose',
-      connectionCount: 1,
-      tabCount: 2,
-      connections: [{ name: 'ProdDB', tabCount: 2 }],
-    },
-  ],
+  list_session_snapshots: () => structuredClone(DEFAULT_SESSION_SNAPSHOT_SUMMARIES),
   get_session_snapshot: () =>
     JSON.stringify({
       version: 1,

@@ -3,7 +3,14 @@ import { act, render, waitFor } from '@testing-library/react'
 import { CompactSelection, GridCellKind, type GridSelection } from '@glideapps/glide-data-grid'
 import { CanvasBaseGridView } from '../../../../../components/shared/glide/CanvasBaseGridView'
 import { lastGridProps } from '../../../../helpers/component-stub-utils'
-import { BOTH_CHECKED_ROW_INDICES } from './CanvasBaseGridView.fixtures'
+import {
+  BOTH_CHECKED_ROW_INDICES,
+  INFO_AFFORDANCE_BOUNDS,
+  INFO_AFFORDANCE_CLICK_X,
+  INFO_CELL_BOUNDS,
+  PREFIX_CHECKBOX_COLUMN_WIDTH,
+  TWO_SAMPLE_ROWS,
+} from './CanvasBaseGridView.fixtures'
 import { mockGlideDataGrid, rows, columns, installGlideDataGridStub } from './test-helpers'
 
 beforeEach(() => {
@@ -112,7 +119,7 @@ describe('CanvasBaseGridView', () => {
         event: { bounds: { x: number; y: number; width: number; height: number } }
       ) => void
     }>(mockGlideDataGrid)
-    act(() => props.onCellClicked([1, 0], { bounds: { x: 1, y: 2, width: 3, height: 4 } }))
+    act(() => props.onCellClicked([1, 0], { bounds: INFO_CELL_BOUNDS }))
     expect(onInfoCellClick).toHaveBeenCalledWith(rows[0], expect.any(DOMRect))
   })
 
@@ -147,8 +154,8 @@ describe('CanvasBaseGridView', () => {
 
     act(() =>
       props.onCellClicked([1, 0], {
-        bounds: { x: 1, y: 2, width: 120, height: 32 },
-        localEventX: 110,
+        bounds: INFO_AFFORDANCE_BOUNDS,
+        localEventX: INFO_AFFORDANCE_CLICK_X,
       })
     )
 
@@ -170,7 +177,7 @@ describe('CanvasBaseGridView', () => {
           {
             key: '__selected',
             name: '',
-            width: 34,
+            width: PREFIX_CHECKBOX_COLUMN_WIDTH,
             resizable: false,
             sortable: false,
             cellKind: 'checkbox',
@@ -291,10 +298,7 @@ describe('CanvasBaseGridView', () => {
 
   it('clears row-marker checkmarks when resetSelectionKey changes', () => {
     const onRowMarkersChange = vi.fn()
-    const multiRow = [
-      { id: 1, name: 'alpha' },
-      { id: 2, name: 'beta' },
-    ]
+    const multiRow = TWO_SAMPLE_ROWS
     const { rerender } = render(
       <CanvasBaseGridView
         rows={multiRow}

@@ -156,7 +156,7 @@ describe('multi-result actions', () => {
                 ...withRows(TWO_ID_ROWS),
                 view: {
                   mode: 'grid',
-                  slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: 2 },
+                  slot: { queryId: 'q1', columns: ID_INT_COLUMNS, totalRows: TWO_ID_ROWS.length },
                 },
               }),
               resultWith({

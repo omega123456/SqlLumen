@@ -4,7 +4,12 @@ import { useQueryStore, activeQuerySurfaceRef } from '../../../stores/query-stor
 import { firstWindowFor } from '../../helpers/query-test-utils'
 import { act } from '@testing-library/react'
 import { registerQueryStoreSetup, resultWith } from '../../helpers/query-store-fixtures'
-import { LOWERED_ROW_LIMIT, RETRIED_REEXECUTE_ROWS } from './store.fixtures'
+import {
+  FAST_EXECUTION_TIME_MS,
+  LOWERED_ROW_LIMIT,
+  REEXECUTE_EXECUTION_TIME_MS,
+  RETRIED_REEXECUTE_ROWS,
+} from './store.fixtures'
 import {
   TAB_ID,
   CONN_ID,
@@ -70,7 +75,7 @@ describe('expired results', () => {
           columns: [{ name: 'id', dataType: 'INT' }],
           firstWindow: firstWindowFor(RETRIED_REEXECUTE_ROWS),
           totalRows: 1,
-          executionTimeMs: 3,
+          executionTimeMs: REEXECUTE_EXECUTION_TIME_MS,
           affectedRows: 0,
 
           autoLimitApplied: false,
@@ -126,6 +131,7 @@ describe('expired results', () => {
     })
 
     it('saveCurrentRow marks the whole tab expired when cache sync reports results_expired', async () => {
+      const editedIdValue = 2
       setupTabWithResult()
 
       act(() => {
@@ -150,7 +156,7 @@ describe('expired results', () => {
                   state: {
                     rowKey: { id: 1 },
                     originalValues: { id: 1 },
-                    currentValues: { id: 2 },
+                    currentValues: { id: editedIdValue },
                     modifiedColumns: new Set(['id']),
                     isNewRow: false,
                     insertEligibleColumns: new Set<string>(),
@@ -203,7 +209,7 @@ describe('expired results', () => {
         queryId: 'q-fresh',
         columns: [{ name: 'id', dataType: 'INT' }],
         totalRows: 1,
-        executionTimeMs: 5,
+        executionTimeMs: FAST_EXECUTION_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor([[1]]),
 

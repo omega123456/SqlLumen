@@ -6,16 +6,11 @@ import {
   useRegisterAiDiffHandler,
   useAiDiffTrigger,
 } from '../../../components/query-editor/ai-diff-bridge-context'
+import { FIRST_LINE_SELECTION_RANGE } from './ai-diff-bridge-context.fixtures'
 
 describe('AiDiffBridgeProvider', () => {
   it('invokes the registered handler when trigger is called', async () => {
     const handler = vi.fn()
-    const range = {
-      startLineNumber: 1,
-      endLineNumber: 1,
-      startColumn: 1,
-      endColumn: 5,
-    }
 
     function Inner() {
       const trigger = useAiDiffTrigger()
@@ -25,7 +20,7 @@ describe('AiDiffBridgeProvider', () => {
           type="button"
           data-testid="go"
           onClick={() => {
-            trigger('t1', 'SELECT 1', range)
+            trigger('t1', 'SELECT 1', FIRST_LINE_SELECTION_RANGE)
           }}
         >
           go
@@ -41,6 +36,6 @@ describe('AiDiffBridgeProvider', () => {
     )
 
     await user.click(screen.getByTestId('go'))
-    expect(handler).toHaveBeenCalledWith('SELECT 1', range)
+    expect(handler).toHaveBeenCalledWith('SELECT 1', FIRST_LINE_SELECTION_RANGE)
   })
 })

@@ -10,12 +10,11 @@ import {
   buildSuggestions,
   buildEntity,
   callService,
-  READY_CACHE,
-  READY_CACHE_WITH_EMPTY_DB,
   mockGetCache,
   setActiveConnectionDatabase,
   setUpCompletionServiceTest,
 } from './test-helpers'
+import { READY_CACHE, READY_CACHE_WITH_EMPTY_DB } from './completion-service.fixtures'
 
 beforeEach(() => {
   setUpCompletionServiceTest()

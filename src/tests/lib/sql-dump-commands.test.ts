@@ -8,13 +8,13 @@ import {
   getImportProgress,
   cancelImport,
 } from '../../lib/sql-dump-commands'
-import type {
-  ExportableDatabase,
-  DumpJobProgress,
-  ImportJobProgress,
-  StartDumpInput,
-} from '../../lib/sql-dump-commands'
+import type { StartDumpInput } from '../../lib/sql-dump-commands'
 import { TEST_CONNECTION_ID, TEST_DATABASE } from '../helpers/test-constants'
+import {
+  COMPLETED_IMPORT_PROGRESS,
+  RUNNING_DUMP_PROGRESS,
+  SAMPLE_EXPORTABLE_DATABASES,
+} from './sql-dump-commands.fixtures'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -22,20 +22,11 @@ beforeEach(() => {
 
 describe('listExportableObjects', () => {
   it('calls invoke with correct command and returns databases', async () => {
-    const mockResponse: ExportableDatabase[] = [
-      {
-        name: TEST_DATABASE,
-        tables: [
-          { name: 'users', objectType: 'table', estimatedRows: 100 },
-          { name: 'orders', objectType: 'table', estimatedRows: 500 },
-        ],
-      },
-    ]
-    ipc.override('list_exportable_objects', () => mockResponse)
+    ipc.override('list_exportable_objects', () => SAMPLE_EXPORTABLE_DATABASES)
 
     const result = await listExportableObjects(TEST_CONNECTION_ID)
     expect(ipc.calls('list_exportable_objects')).toEqual([{ connectionId: TEST_CONNECTION_ID }])
-    expect(result).toEqual(mockResponse)
+    expect(result).toEqual(SAMPLE_EXPORTABLE_DATABASES)
   })
 })
 
@@ -73,22 +64,11 @@ describe('startSqlDump', () => {
 
 describe('getDumpProgress', () => {
   it('calls invoke with correct command and returns progress', async () => {
-    const mockProgress: DumpJobProgress = {
-      jobId: 'job-123',
-      status: 'running',
-      tablesTotal: 5,
-      tablesDone: 2,
-      currentTable: 'orders',
-      bytesWritten: 1024,
-      rowsExported: 2000,
-      errorMessage: null,
-      cancelRequested: false,
-    }
-    ipc.override('get_dump_progress', () => mockProgress)
+    ipc.override('get_dump_progress', () => RUNNING_DUMP_PROGRESS)
 
     const result = await getDumpProgress('job-123')
     expect(ipc.calls('get_dump_progress')).toEqual([{ jobId: 'job-123' }])
-    expect(result).toEqual(mockProgress)
+    expect(result).toEqual(RUNNING_DUMP_PROGRESS)
     expect(result.status).toBe('running')
   })
 })
@@ -109,20 +89,11 @@ describe('startSqlImport', () => {
 
 describe('getImportProgress', () => {
   it('calls invoke with correct command and returns progress', async () => {
-    const mockProgress: ImportJobProgress = {
-      jobId: 'import-job-456',
-      status: 'completed',
-      statementsTotal: 100,
-      statementsDone: 100,
-      errors: [],
-      stopOnError: false,
-      cancelRequested: false,
-    }
-    ipc.override('get_import_progress', () => mockProgress)
+    ipc.override('get_import_progress', () => COMPLETED_IMPORT_PROGRESS)
 
     const result = await getImportProgress('import-job-456')
     expect(ipc.calls('get_import_progress')).toEqual([{ jobId: 'import-job-456' }])
-    expect(result).toEqual(mockProgress)
+    expect(result).toEqual(COMPLETED_IMPORT_PROGRESS)
     expect(result.status).toBe('completed')
   })
 })

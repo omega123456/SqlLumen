@@ -13,6 +13,13 @@ import {
   setUpGlobalContextMenuTest,
   cleanUpGlobalContextMenuTest,
 } from './test-helpers'
+import {
+  DIALOG_MENU_RECT,
+  DIALOG_PORTAL_CLICK_POINT,
+  TRANSFORM_WRAPPER_CLICK_POINT,
+  TRANSFORMED_DIALOG_CLICK_POINT,
+  TRANSFORMED_DIALOG_RECT,
+} from './GlobalContextMenu.fixtures'
 
 describe('GlobalContextMenu', () => {
   beforeEach(() => {
@@ -184,7 +191,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 100, clientY: 120 })
+    fireEvent.contextMenu(screen.getByTestId('field'), DIALOG_PORTAL_CLICK_POINT)
 
     const menu = screen.getByTestId('global-context-menu')
     expect(screen.getByTestId('modal-dlg').contains(menu)).toBe(true)
@@ -201,20 +208,18 @@ describe('GlobalContextMenu', () => {
     )
 
     const dlg = screen.getByTestId('modal-dlg')
-    vi.spyOn(dlg, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 50, top: 40, width: 800, height: 600 })
-    )
+    vi.spyOn(dlg, 'getBoundingClientRect').mockReturnValue(domRect(TRANSFORMED_DIALOG_RECT))
 
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement
     ) {
       if (isGlobalContextMenu(this)) {
-        return domRect({ width: 160, height: 48 })
+        return domRect(DIALOG_MENU_RECT)
       }
       return domRect()
     })
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 300, clientY: 220 })
+    fireEvent.contextMenu(screen.getByTestId('field'), TRANSFORMED_DIALOG_CLICK_POINT)
 
     const menu = screen.getByTestId('global-context-menu')
     expect(menu).toHaveStyle({ left: '250px', top: '180px', position: 'absolute' })
@@ -232,7 +237,7 @@ describe('GlobalContextMenu', () => {
       </>
     )
 
-    fireEvent.contextMenu(screen.getByTestId('field'), { clientX: 200, clientY: 100 })
+    fireEvent.contextMenu(screen.getByTestId('field'), TRANSFORM_WRAPPER_CLICK_POINT)
 
     expect(screen.getByTestId('global-context-menu').parentElement).toBe(document.body)
   })

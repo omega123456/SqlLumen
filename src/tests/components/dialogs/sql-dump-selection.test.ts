@@ -6,15 +6,9 @@ import {
   toggleDatabaseSelection,
   toggleTableSelection,
 } from '../../../components/dialogs/sql-dump-selection'
-import type { ExportableDatabase } from '../../../lib/sql-dump-commands'
+import { SHOP_EXPORTABLE_DATABASE } from './sql-dump-selection.fixtures'
 
-const shopDatabase: ExportableDatabase = {
-  name: 'shop',
-  tables: [
-    { name: 'orders', objectType: 'table', estimatedRows: 10 },
-    { name: 'customers', objectType: 'table', estimatedRows: 5 },
-  ],
-}
+const shopDatabase = SHOP_EXPORTABLE_DATABASE
 
 describe('buildInitialTableSelection', () => {
   it('selects nothing without an initial database', () => {

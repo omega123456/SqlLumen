@@ -13,8 +13,6 @@ const DML_AFFECTED_ROWS = 5
 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
-  // jsdom does not implement scrollIntoView
-  Element.prototype.scrollIntoView = vi.fn()
 })
 
 function makeResult(overrides: ResultPatch = {}): SingleResultState {

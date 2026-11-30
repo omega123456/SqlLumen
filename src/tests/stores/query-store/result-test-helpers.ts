@@ -15,7 +15,7 @@ import { useSettingsStore } from '../../../stores/settings-store'
 import type { FilterCondition } from '../../../types/schema'
 import { overrideCommands, resultWith } from '../../helpers/query-store-fixtures'
 import { FIRST_WINDOW_ROWS } from '../../helpers/shared-ipc-fixtures'
-import { MULTI_QUERY_RESULT, SECOND_RESULT_ROWS } from './store.fixtures'
+import { FIRST_STATEMENT_CURSOR, MULTI_QUERY_RESULT, SECOND_RESULT_ROWS } from './store.fixtures'
 
 export function resultSummary(result: SingleResultState) {
   return { queryId: result.view.slot.queryId, resultStatus: result.resultStatus }
@@ -125,7 +125,7 @@ export function setupMultiResultTab() {
         [TAB_ID]: makeTabState({
           content: 'SELECT * FROM users; SELECT * FROM orders;',
           tabStatus: 'success',
-          cursorPosition: { lineNumber: 1, column: 10 },
+          cursorPosition: FIRST_STATEMENT_CURSOR,
           connectionId: CONN_ID,
           results: [
             resultWith({

@@ -6,6 +6,8 @@ import { JsonFormField } from '../../../components/shared/JsonFormField'
 import { applyResolvedTheme } from '../../../lib/theme-tokens'
 import { useThemeStore } from '../../../stores/theme-store'
 
+const MONACO_F1_KEY_CODE = 59
+
 const mockDefineTheme = vi.fn()
 const mockSetTheme = vi.fn()
 const mockEditorComponent = vi.fn()
@@ -64,7 +66,7 @@ function createMonacoEditorMock() {
                   defineTheme: mockDefineTheme,
                   setTheme: mockSetTheme,
                 },
-                KeyCode: { F1: 59 },
+                KeyCode: { F1: MONACO_F1_KEY_CODE },
               },
             ])
           }

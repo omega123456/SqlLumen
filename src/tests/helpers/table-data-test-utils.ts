@@ -96,6 +96,8 @@ export interface TablePageFixture {
   queryId?: string
 }
 
+const DEFAULT_EXECUTION_TIME_MS = 5
+
 export function tablePageResponse(fixture: TablePageFixture): TablePageResult {
   return {
     queryId: fixture.queryId ?? 'table-page-1',
@@ -103,7 +105,7 @@ export function tablePageResponse(fixture: TablePageFixture): TablePageResult {
     primaryKey: fixture.primaryKey ?? null,
     currentPage: fixture.currentPage ?? 1,
     pageSize: fixture.pageSize ?? DEFAULT_PAGE_SIZE,
-    executionTimeMs: 5,
+    executionTimeMs: DEFAULT_EXECUTION_TIME_MS,
     viewRowCount: fixture.rows.length,
     viewVersion: 1,
     totalRows: fixture.rows.length,

@@ -5,6 +5,8 @@ import {
 } from '../../../../components/shared/data-view/grid-column-descriptor'
 import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
 
+const STATUS_COLUMN_WIDTH_PX = 120
+
 describe('resolveGridEditorType', () => {
   it('returns none when no table column is bound', () => {
     expect(resolveGridEditorType(undefined, undefined)).toBe('none')
@@ -44,7 +46,7 @@ describe('buildGridColumnDescriptor', () => {
       foreignKey: undefined,
       editable: true,
       blobViewerEditable: true,
-      width: 120,
+      width: STATUS_COLUMN_WIDTH_PX,
     })
 
     expect(descriptor).toMatchObject({
@@ -61,7 +63,7 @@ describe('buildGridColumnDescriptor', () => {
       editorType: 'enum',
       blobViewer: false,
       blobViewerEditable: false,
-      width: 120,
+      width: STATUS_COLUMN_WIDTH_PX,
     })
   })
 

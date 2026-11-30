@@ -26,3 +26,5 @@ export const KEYLESS_PAGE: TablePageFixture = {
 }
 
 export const FAILED_WINDOW_RANGE: [number, number] = [0, 2]
+export const EXPORT_TARGET_PAGE = 3
+export const DEFAULT_EXPORT_PAGE_SIZE = 1000

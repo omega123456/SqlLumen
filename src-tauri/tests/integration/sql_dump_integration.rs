@@ -1,14 +1,14 @@
 use crate::common;
-use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::{DEFAULT_CONNECTION_ID, UNWRITTEN_SQL_DUMP_PATH, UNWRITTEN_SQL_IMPORT_PATH};
 
 use sqllumen_lib::export::sql_dump::{self, DumpOptions, INSERT_BATCH_SIZE, SqlDumpValue};
 use sqllumen_lib::state::{DumpJobProgress, DumpJobStatus};
 
 #[test]
 fn test_write_header_includes_database_and_version() {
-    let mut buf = Vec::new();
-    sql_dump::write_header(&mut buf, "test_db", "8.0.33").expect("write_header should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let mut output_bytes = Vec::new();
+    sql_dump::write_header(&mut output_bytes, "test_db", "8.0.33").expect("write_header should succeed");
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("Database: test_db"));
     assert!(output.contains("Server version: 8.0.33"));
@@ -20,9 +20,9 @@ fn test_write_header_includes_database_and_version() {
 
 #[test]
 fn test_write_footer_restores_settings() {
-    let mut buf = Vec::new();
-    sql_dump::write_footer(&mut buf).expect("write_footer should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let mut output_bytes = Vec::new();
+    sql_dump::write_footer(&mut output_bytes).expect("write_footer should succeed");
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT"));
     assert!(output.contains("SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS"));
@@ -71,10 +71,10 @@ async fn a_dump_whose_connection_fails_ends_failed() {
 
 #[test]
 fn test_write_structure_table_with_drop() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let create_sql = "CREATE TABLE `users` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  `name` varchar(255) DEFAULT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB";
     sql_dump::write_structure(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpStructure {
             table_name: "users",
             create_sql,
@@ -83,7 +83,7 @@ fn test_write_structure_table_with_drop() {
         },
     )
     .expect("write_structure should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("Table structure for `users`"));
     assert!(output.contains("DROP TABLE IF EXISTS `users`;"));
@@ -93,10 +93,10 @@ fn test_write_structure_table_with_drop() {
 
 #[test]
 fn test_write_structure_view_with_drop() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let create_sql = "CREATE VIEW `user_stats` AS SELECT id, name FROM users";
     sql_dump::write_structure(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpStructure {
             table_name: "user_stats",
             create_sql,
@@ -105,7 +105,7 @@ fn test_write_structure_view_with_drop() {
         },
     )
     .expect("write_structure should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("View for `user_stats`"));
     assert!(output.contains("DROP VIEW IF EXISTS `user_stats`;"));
@@ -114,10 +114,10 @@ fn test_write_structure_view_with_drop() {
 
 #[test]
 fn test_write_structure_without_drop() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let create_sql = "CREATE TABLE `orders` (\n  `id` int NOT NULL\n)";
     sql_dump::write_structure(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpStructure {
             table_name: "orders",
             create_sql,
@@ -126,7 +126,7 @@ fn test_write_structure_without_drop() {
         },
     )
     .expect("write_structure should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(!output.contains("DROP TABLE IF EXISTS"));
     assert!(output.contains("CREATE TABLE `orders`"));
@@ -134,10 +134,10 @@ fn test_write_structure_without_drop() {
 
 #[test]
 fn test_write_structure_strips_trailing_semicolon() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let create_sql = "CREATE TABLE `t` (`id` int);";
     sql_dump::write_structure(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpStructure {
             table_name: "t",
             create_sql,
@@ -146,7 +146,7 @@ fn test_write_structure_strips_trailing_semicolon() {
         },
     )
     .expect("write_structure should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(`id` int);"));
     assert!(!output.contains("(`id` int);;"));
@@ -154,7 +154,7 @@ fn test_write_structure_strips_trailing_semicolon() {
 
 #[test]
 fn test_write_data_inserts_basic() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["id".to_string(), "name".to_string()];
     let rows = vec![
         vec![
@@ -168,7 +168,7 @@ fn test_write_data_inserts_basic() {
     ];
 
     let count = sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "users",
             columns: &columns,
@@ -176,7 +176,7 @@ fn test_write_data_inserts_basic() {
         },
     )
     .expect("write_data_inserts should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert_eq!(count, 2);
     assert!(output.contains("Data for `users`"));
@@ -189,7 +189,7 @@ fn test_write_data_inserts_basic() {
 
 #[test]
 fn test_write_data_inserts_multi_row_values() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["id".to_string()];
     let rows = vec![
         vec![SqlDumpValue::Int(1)],
@@ -198,7 +198,7 @@ fn test_write_data_inserts_multi_row_values() {
     ];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -206,19 +206,19 @@ fn test_write_data_inserts_multi_row_values() {
         },
     )
     .expect("write_data_inserts should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("VALUES\n(1),\n(2),\n(3);"));
 }
 
 #[test]
 fn test_write_data_inserts_empty_rows() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["id".to_string()];
     let rows: Vec<Vec<SqlDumpValue>> = vec![];
 
     let count = sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -226,7 +226,7 @@ fn test_write_data_inserts_empty_rows() {
         },
     )
     .expect("write_data_inserts should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert_eq!(count, 0);
     assert!(output.is_empty());
@@ -234,12 +234,12 @@ fn test_write_data_inserts_empty_rows() {
 
 #[test]
 fn test_write_data_inserts_empty_columns() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns: Vec<String> = vec![];
     let rows = vec![vec![SqlDumpValue::Int(1)]];
 
     let count = sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -253,7 +253,7 @@ fn test_write_data_inserts_empty_columns() {
 
 #[test]
 fn test_write_data_inserts_batching() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["id".to_string()];
 
     let row_count = INSERT_BATCH_SIZE + 5;
@@ -266,7 +266,7 @@ fn test_write_data_inserts_batching() {
         .collect();
 
     let count = sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -274,7 +274,7 @@ fn test_write_data_inserts_batching() {
         },
     )
     .expect("write_data_inserts should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert_eq!(count, u64::try_from(row_count).expect("row count fits u64"));
     let insert_count = output.matches("INSERT INTO `t`").count();
@@ -283,12 +283,12 @@ fn test_write_data_inserts_batching() {
 
 #[test]
 fn test_write_data_inserts_null_values() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["id".to_string(), "name".to_string()];
     let rows = vec![vec![SqlDumpValue::Int(1), SqlDumpValue::Null]];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -296,14 +296,14 @@ fn test_write_data_inserts_null_values() {
         },
     )
     .expect("should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(1, NULL)"));
 }
 
 #[test]
 fn test_write_data_inserts_boolean_values() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["flag".to_string()];
     let rows = vec![
         vec![SqlDumpValue::Bool(true)],
@@ -311,7 +311,7 @@ fn test_write_data_inserts_boolean_values() {
     ];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -319,7 +319,7 @@ fn test_write_data_inserts_boolean_values() {
         },
     )
     .expect("should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(1)"));
     assert!(output.contains("(0)"));
@@ -327,7 +327,7 @@ fn test_write_data_inserts_boolean_values() {
 
 #[test]
 fn test_write_data_inserts_string_escaping() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["val".to_string()];
     let rows = vec![
         vec![SqlDumpValue::QuotedString("it's a test".to_string())],
@@ -335,7 +335,7 @@ fn test_write_data_inserts_string_escaping() {
     ];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -343,7 +343,7 @@ fn test_write_data_inserts_string_escaping() {
         },
     )
     .expect("should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("'it''s a test'"));
     assert!(output.contains("'C:\\\\Users\\\\test'"));
@@ -351,12 +351,12 @@ fn test_write_data_inserts_string_escaping() {
 
 #[test]
 fn test_write_data_inserts_backtick_in_names() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["col`name".to_string()];
     let rows = vec![vec![SqlDumpValue::Int(42)]];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "table`name",
             columns: &columns,
@@ -364,7 +364,7 @@ fn test_write_data_inserts_backtick_in_names() {
         },
     )
     .expect("should succeed");
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("`table``name`"));
     assert!(output.contains("`col``name`"));
@@ -393,15 +393,15 @@ fn test_escape_string_value_basic() {
 
 #[test]
 fn test_transaction_wrappers() {
-    let mut buf = Vec::new();
-    sql_dump::write_transaction_start(&mut buf).expect("should succeed");
-    let start = String::from_utf8(buf).unwrap();
+    let mut output_bytes = Vec::new();
+    sql_dump::write_transaction_start(&mut output_bytes).expect("should succeed");
+    let start = String::from_utf8(output_bytes).unwrap();
     assert!(start.contains("SET AUTOCOMMIT = 0;"));
     assert!(start.contains("SET FOREIGN_KEY_CHECKS = 0;"));
 
-    let mut buf = Vec::new();
-    sql_dump::write_transaction_end(&mut buf).expect("should succeed");
-    let end = String::from_utf8(buf).unwrap();
+    let mut output_bytes = Vec::new();
+    sql_dump::write_transaction_end(&mut output_bytes).expect("should succeed");
+    let end = String::from_utf8(output_bytes).unwrap();
     assert!(end.contains("SET FOREIGN_KEY_CHECKS = 1;"));
     assert!(end.contains("COMMIT;"));
 }
@@ -559,7 +559,7 @@ fn test_exportable_database_serde() {
 fn test_start_dump_input_serde_with_object_entries() {
     let input_json = serde_json::json!({
         "connectionId": DEFAULT_CONNECTION_ID,
-        "filePath": "/tmp/dump.sql",
+        "filePath": UNWRITTEN_SQL_DUMP_PATH,
         "databases": ["db1"],
         "tables": {
             "db1": [
@@ -580,7 +580,7 @@ fn test_start_dump_input_serde_with_object_entries() {
         serde_json::from_value(input_json).expect("deserialize StartDumpInput");
 
     assert_eq!(input.connection_id, DEFAULT_CONNECTION_ID);
-    assert_eq!(input.file_path, "/tmp/dump.sql");
+    assert_eq!(input.file_path, UNWRITTEN_SQL_DUMP_PATH);
     assert_eq!(input.databases, vec!["db1"]);
 
     let entries = input.tables.get("db1").unwrap();
@@ -607,7 +607,7 @@ fn test_start_dump_input_serde_with_object_entries() {
 fn test_start_dump_input_invalid_object_type_rejected() {
     let input_json = serde_json::json!({
         "connectionId": DEFAULT_CONNECTION_ID,
-        "filePath": "/tmp/dump.sql",
+        "filePath": UNWRITTEN_SQL_DUMP_PATH,
         "databases": ["db1"],
         "tables": {
             "db1": [
@@ -654,15 +654,15 @@ fn test_dump_object_type_serde_round_trip() {
 
 #[test]
 fn test_full_dump_output_structure() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
 
-    sql_dump::write_header(&mut buf, "mydb", "8.0.33").unwrap();
-    sql_dump::write_transaction_start(&mut buf).unwrap();
+    sql_dump::write_header(&mut output_bytes, "mydb", "8.0.33").unwrap();
+    sql_dump::write_transaction_start(&mut output_bytes).unwrap();
 
     let create_sql =
         "CREATE TABLE `users` (\n  `id` int NOT NULL,\n  `name` varchar(255)\n) ENGINE=InnoDB";
     sql_dump::write_structure(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpStructure {
             table_name: "users",
             create_sql,
@@ -684,7 +684,7 @@ fn test_full_dump_output_structure() {
         ],
     ];
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "users",
             columns: &columns,
@@ -693,10 +693,10 @@ fn test_full_dump_output_structure() {
     )
     .unwrap();
 
-    sql_dump::write_transaction_end(&mut buf).unwrap();
-    sql_dump::write_footer(&mut buf).unwrap();
+    sql_dump::write_transaction_end(&mut output_bytes).unwrap();
+    sql_dump::write_footer(&mut output_bytes).unwrap();
 
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     let header_pos = output.find("SQL Dump").expect("header present");
     let tx_start_pos = output.find("SET AUTOCOMMIT = 0").expect("tx start present");
@@ -720,12 +720,12 @@ fn test_full_dump_output_structure() {
 
 #[test]
 fn test_sql_dump_value_uint() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["id".to_string()];
     let rows = vec![vec![SqlDumpValue::UInt(18446744073709551615)]];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -733,19 +733,19 @@ fn test_sql_dump_value_uint() {
         },
     )
     .unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(18446744073709551615)"));
 }
 
 #[test]
 fn test_sql_dump_value_float() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["price".to_string()];
     let rows = vec![vec![SqlDumpValue::Float(1.25)]];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -753,19 +753,19 @@ fn test_sql_dump_value_float() {
         },
     )
     .unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(1.25)"));
 }
 
 #[test]
 fn test_sql_dump_value_float_nan_becomes_null() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["val".to_string()];
     let rows = vec![vec![SqlDumpValue::Float(f64::NAN)]];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -773,14 +773,14 @@ fn test_sql_dump_value_float_nan_becomes_null() {
         },
     )
     .unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(NULL)"));
 }
 
 #[test]
 fn test_sql_dump_value_decimal_preserves_exact_string() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["amount".to_string()];
     let rows = vec![
         vec![SqlDumpValue::Decimal("00123.4500".to_string())],
@@ -788,7 +788,7 @@ fn test_sql_dump_value_decimal_preserves_exact_string() {
     ];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -796,7 +796,7 @@ fn test_sql_dump_value_decimal_preserves_exact_string() {
         },
     )
     .unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(00123.4500)"));
     assert!(output.contains("(99999999999999999.99)"));
@@ -804,7 +804,7 @@ fn test_sql_dump_value_decimal_preserves_exact_string() {
 
 #[test]
 fn test_sql_dump_value_hex_bytes() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["data".to_string()];
     let rows = vec![
         vec![SqlDumpValue::HexBytes(vec![0xDE, 0xAD, 0xBE, 0xEF])],
@@ -812,7 +812,7 @@ fn test_sql_dump_value_hex_bytes() {
     ];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -820,7 +820,7 @@ fn test_sql_dump_value_hex_bytes() {
         },
     )
     .unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(0xDEADBEEF)"));
     assert!(output.contains("(0x)"));
@@ -828,7 +828,7 @@ fn test_sql_dump_value_hex_bytes() {
 
 #[test]
 fn test_sql_dump_value_quoted_string_with_special_chars() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["text".to_string()];
     let rows = vec![
         vec![SqlDumpValue::QuotedString("00123".to_string())],
@@ -839,7 +839,7 @@ fn test_sql_dump_value_quoted_string_with_special_chars() {
     ];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -847,7 +847,7 @@ fn test_sql_dump_value_quoted_string_with_special_chars() {
         },
     )
     .unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("('00123')"));
     assert!(output.contains("('a\\0b\\nc\\rd')"));
@@ -856,7 +856,7 @@ fn test_sql_dump_value_quoted_string_with_special_chars() {
 
 #[test]
 fn test_sql_dump_value_mixed_types_in_row() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec![
         "id".to_string(),
         "name".to_string(),
@@ -875,7 +875,7 @@ fn test_sql_dump_value_mixed_types_in_row() {
     ]];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -883,7 +883,7 @@ fn test_sql_dump_value_mixed_types_in_row() {
         },
     )
     .unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     assert!(output.contains("(42, 'Alice', 1234.56, 0xFF00, 1, NULL)"));
 }
@@ -1064,7 +1064,7 @@ fn test_stale_import_job_cleanup() {
 fn test_start_import_input_serde() {
     let input_json = serde_json::json!({
         "connectionId": "conn-2",
-        "filePath": "/tmp/import.sql",
+        "filePath": UNWRITTEN_SQL_IMPORT_PATH,
         "stopOnError": true
     });
 
@@ -1072,18 +1072,18 @@ fn test_start_import_input_serde() {
         serde_json::from_value(input_json).expect("deserialize StartImportInput");
 
     assert_eq!(input.connection_id, "conn-2");
-    assert_eq!(input.file_path, "/tmp/import.sql");
+    assert_eq!(input.file_path, UNWRITTEN_SQL_IMPORT_PATH);
     assert!(input.stop_on_error);
 
     let json = serde_json::to_value(&input).expect("serialize");
     assert_eq!(json["connectionId"], serde_json::json!("conn-2"));
-    assert_eq!(json["filePath"], serde_json::json!("/tmp/import.sql"));
+    assert_eq!(json["filePath"], serde_json::json!(UNWRITTEN_SQL_IMPORT_PATH));
     assert_eq!(json["stopOnError"], serde_json::json!(true));
 }
 
 #[test]
 fn test_sql_dump_value_float_infinity_becomes_null() {
-    let mut buf = Vec::new();
+    let mut output_bytes = Vec::new();
     let columns = vec!["val".to_string()];
     let rows = vec![
         vec![SqlDumpValue::Float(f64::INFINITY)],
@@ -1091,7 +1091,7 @@ fn test_sql_dump_value_float_infinity_becomes_null() {
     ];
 
     sql_dump::write_data_inserts(
-        &mut buf,
+        &mut output_bytes,
         &sqllumen_lib::export::sql_dump::DumpTableRows {
             table_name: "t",
             columns: &columns,
@@ -1099,7 +1099,7 @@ fn test_sql_dump_value_float_infinity_becomes_null() {
         },
     )
     .unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    let output = String::from_utf8(output_bytes).unwrap();
 
     let null_count = output.matches("(NULL)").count();
     assert_eq!(null_count, 2);
@@ -1131,7 +1131,7 @@ fn test_dump_job_progress_with_error() {
 fn test_start_dump_input_empty_tables_is_no_work() {
     let input_json = serde_json::json!({
         "connectionId": DEFAULT_CONNECTION_ID,
-        "filePath": "/tmp/dump.sql",
+        "filePath": UNWRITTEN_SQL_DUMP_PATH,
         "databases": ["db1", "db2"],
         "tables": {},
         "options": {

@@ -8,31 +8,14 @@ import type { SchemaCache } from '../../components/query-editor/schema-metadata-
 import type { CellEditorBaseProps } from '../../components/shared/grid-cell-editors'
 import type { TableDataColumnMeta } from '../../types/schema'
 import { makeTableColumnMeta } from './column-meta-fixtures'
+import { MONACO_KEY_CODES, MONACO_KEY_MODS } from './monaco-enum-fixtures'
+
+export { MONACO_KEY_CODES, MONACO_KEY_MODS }
 
 const DEFAULT_MODEL_URI = 'inmemory://model/1'
 const DEFAULT_STATEMENT_END_INDEX = 100
 const DEFAULT_SCROLL_LINE_HEIGHT_PX = 20
 const ALIAS_START_COLUMN_OFFSET = 2
-
-export const MONACO_KEY_CODES = {
-  F1: 59,
-  F9: 78,
-  F12: 81,
-  KeyH: 38,
-  KeyN: 49,
-  KeyR: 48,
-  KeyT: 52,
-  Enter: 3,
-  Tab: 2,
-  Comma: 6,
-} as const
-
-export const MONACO_KEY_MODS = {
-  CtrlCmd: 2048,
-  Shift: 1024,
-  Alt: 512,
-  WinCtrl: 256,
-} as const
 
 export const DEFAULT_MONACO_SELECTION: {
   startLineNumber: number

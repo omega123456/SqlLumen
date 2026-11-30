@@ -2,16 +2,15 @@ import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { ColumnsPanel } from '../../../components/schema-info/ColumnsPanel'
 import type { ColumnInfo } from '../../../types/schema'
+import {
+  DEFAULT_COLUMN_INFO,
+  SECOND_ORDINAL_POSITION,
+  THIRD_ORDINAL_POSITION,
+} from './schema-info.fixtures'
 
 function makeColumn(overrides: Partial<ColumnInfo> = {}): ColumnInfo {
   return {
-    name: 'id',
-    dataType: 'bigint',
-    nullable: false,
-    columnKey: '',
-    defaultValue: null,
-    extra: '',
-    ordinalPosition: 1,
+    ...DEFAULT_COLUMN_INFO,
     ...overrides,
   }
 }
@@ -32,8 +31,8 @@ describe('ColumnsPanel', () => {
   it('renders correct column count', () => {
     const columns = [
       makeColumn({ name: 'id', ordinalPosition: 1 }),
-      makeColumn({ name: 'name', dataType: 'varchar', ordinalPosition: 2 }),
-      makeColumn({ name: 'email', dataType: 'varchar', ordinalPosition: 3 }),
+      makeColumn({ name: 'name', dataType: 'varchar', ordinalPosition: SECOND_ORDINAL_POSITION }),
+      makeColumn({ name: 'email', dataType: 'varchar', ordinalPosition: THIRD_ORDINAL_POSITION }),
     ]
 
     render(<ColumnsPanel columns={columns} />)
@@ -50,8 +49,8 @@ describe('ColumnsPanel', () => {
   it('shows the PRI, MUL and UNI key badges', () => {
     const columns = [
       makeColumn({ name: 'id', columnKey: 'PRI' }),
-      makeColumn({ name: 'user_id', columnKey: 'MUL', ordinalPosition: 2 }),
-      makeColumn({ name: 'email', columnKey: 'UNI', ordinalPosition: 3 }),
+      makeColumn({ name: 'user_id', columnKey: 'MUL', ordinalPosition: SECOND_ORDINAL_POSITION }),
+      makeColumn({ name: 'email', columnKey: 'UNI', ordinalPosition: THIRD_ORDINAL_POSITION }),
     ]
 
     render(<ColumnsPanel columns={columns} />)
@@ -64,7 +63,7 @@ describe('ColumnsPanel', () => {
   it('shows null indicator correctly', () => {
     const columns = [
       makeColumn({ name: 'id', nullable: false }),
-      makeColumn({ name: 'bio', nullable: true, ordinalPosition: 2 }),
+      makeColumn({ name: 'bio', nullable: true, ordinalPosition: SECOND_ORDINAL_POSITION }),
     ]
 
     render(<ColumnsPanel columns={columns} />)

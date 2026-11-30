@@ -11,6 +11,7 @@ import { makeActiveConnection } from '../../../helpers/connection-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
 import { queryTab, schemaInfoTab } from '../../../helpers/workspace-tab-fixtures'
 import { setUpStatusBarTest, cleanUpStatusBarTest } from './test-helpers'
+import { QUERY_INFO_FIXTURES } from './StatusBar.fixtures'
 
 beforeEach(() => {
   setUpStatusBarTest()
@@ -24,9 +25,15 @@ describe('StatusBar', () => {
     const successQueryState = makeTabState({
       content: 'SELECT * FROM users',
       status: 'success',
-      view: { slot: { totalRows: 42, viewRowCount: 42, queryId: 'q1' } },
-      executionTimeMs: 12,
-      totalTimeMs: 150,
+      view: {
+        slot: {
+          totalRows: QUERY_INFO_FIXTURES.success.totalRows,
+          viewRowCount: QUERY_INFO_FIXTURES.success.viewRowCount,
+          queryId: 'q1',
+        },
+      },
+      executionTimeMs: QUERY_INFO_FIXTURES.success.executionTimeMs,
+      totalTimeMs: QUERY_INFO_FIXTURES.success.totalTimeMs,
     })
 
     function setupQueryEditorTab() {
@@ -63,10 +70,16 @@ describe('StatusBar', () => {
         tabs: {
           [TEST_TAB_ID]: makeTabState({
             status: 'success',
-            view: { slot: { totalRows: 100000, viewRowCount: 100000, queryId: 'q1' } },
+            view: {
+              slot: {
+                totalRows: QUERY_INFO_FIXTURES.truncated.totalRows,
+                viewRowCount: QUERY_INFO_FIXTURES.truncated.viewRowCount,
+                queryId: 'q1',
+              },
+            },
             truncated: true,
-            executionTimeMs: 42,
-            totalTimeMs: 51,
+            executionTimeMs: QUERY_INFO_FIXTURES.truncated.executionTimeMs,
+            totalTimeMs: QUERY_INFO_FIXTURES.truncated.totalTimeMs,
           }),
         },
       })
@@ -89,7 +102,11 @@ describe('StatusBar', () => {
           [TEST_TAB_ID]: makeTabState({
             status: 'success',
             view: {
-              slot: { totalRows: 12340, viewRowCount: 2340, queryId: 'q1' },
+              slot: {
+                totalRows: QUERY_INFO_FIXTURES.filtered.totalRows,
+                viewRowCount: QUERY_INFO_FIXTURES.filtered.viewRowCount,
+                queryId: 'q1',
+              },
               spec: { filters: [{ column: 'id', operator: '>', value: '1' }] },
             },
           }),
@@ -105,9 +122,15 @@ describe('StatusBar', () => {
           tabs: {
             [TEST_TAB_ID]: makeTabState({
               status: 'success',
-              view: { slot: { totalRows: 1000, viewRowCount: 1000, queryId: 'q1' } },
+              view: {
+                slot: {
+                  totalRows: QUERY_INFO_FIXTURES.autoLimited.totalRows,
+                  viewRowCount: QUERY_INFO_FIXTURES.autoLimited.viewRowCount,
+                  queryId: 'q1',
+                },
+              },
               autoLimitApplied: true,
-              appliedRowLimit: 1000,
+              appliedRowLimit: QUERY_INFO_FIXTURES.autoLimited.appliedRowLimit,
             }),
           },
         })

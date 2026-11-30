@@ -5,6 +5,9 @@ import { BaseFormView } from '../../../../components/shared/BaseFormView'
 import { makeTableColumnMeta } from '../../../helpers/column-meta-fixtures'
 import { mockColumns, mockRow, renderForm, setUpBaseFormViewTest } from './test-helpers'
 
+const THOUSANDTH_RECORD_INDEX = 999
+const TEN_THOUSAND_ROWS = 10000
+
 beforeEach(() => {
   setUpBaseFormViewTest()
 })
@@ -21,7 +24,7 @@ describe('BaseFormView — basic rendering', () => {
   })
 
   it('formats record position with toLocaleString for large numbers', () => {
-    renderForm({ currentAbsoluteIndex: 999, totalRows: 10000 })
+    renderForm({ currentAbsoluteIndex: THOUSANDTH_RECORD_INDEX, totalRows: TEN_THOUSAND_ROWS })
     const title = screen.getByTestId('form-record-label')
     expect(title.textContent).toContain('1,000')
     expect(title.textContent).toContain('10,000')

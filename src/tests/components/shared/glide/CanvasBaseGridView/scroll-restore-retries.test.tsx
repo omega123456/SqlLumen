@@ -3,7 +3,9 @@ import { act, render } from '@testing-library/react'
 import { CanvasBaseGridView } from '../../../../../components/shared/glide/CanvasBaseGridView'
 import { lastGridProps } from '../../../../helpers/component-stub-utils'
 import {
+  ECHOED_USER_SCROLL_CELL,
   ECHOED_USER_SCROLLED_REGION,
+  INITIAL_RESTORED_SCROLL_CELL,
   RESTORED_ROW_REGION,
   RESTORED_SCROLL_CELL,
   RETRY_USER_SCROLLED_REGION,
@@ -43,7 +45,7 @@ describe('CanvasBaseGridView', () => {
           rows={manyRows}
           columns={columns}
           editState={null}
-          initialScrollCell={{ scrollRow: 7, scrollCol: 0 }}
+          initialScrollCell={INITIAL_RESTORED_SCROLL_CELL}
           onScrollCellChange={onScrollCellChange}
         />
       )
@@ -98,7 +100,7 @@ describe('CanvasBaseGridView', () => {
           rows={manyRows}
           columns={columns}
           editState={null}
-          initialScrollCell={{ scrollRow: 7, scrollCol: 0 }}
+          initialScrollCell={INITIAL_RESTORED_SCROLL_CELL}
           onScrollCellChange={onScrollCellChange}
         />
       )
@@ -161,7 +163,7 @@ describe('CanvasBaseGridView', () => {
           rows={manyRows}
           columns={wideColumns}
           editState={null}
-          initialScrollCell={{ scrollRow: 7, scrollCol: 0 }}
+          initialScrollCell={INITIAL_RESTORED_SCROLL_CELL}
           onScrollCellChange={onScrollCellChange}
         />
       )
@@ -191,7 +193,7 @@ describe('CanvasBaseGridView', () => {
           rows={manyRows}
           columns={wideColumns}
           editState={null}
-          initialScrollCell={{ scrollRow: 11, scrollCol: 4 }}
+          initialScrollCell={ECHOED_USER_SCROLL_CELL}
           onScrollCellChange={onScrollCellChange}
         />
       )

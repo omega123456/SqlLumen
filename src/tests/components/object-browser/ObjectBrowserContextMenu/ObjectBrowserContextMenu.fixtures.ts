@@ -3,14 +3,14 @@ import type { TreeNode as TreeNodeType } from '../../../../types/schema'
 import { TEST_DATABASE } from '../../../helpers/test-constants'
 
 const dbId = makeNodeId('database', TEST_DATABASE, TEST_DATABASE)
-const catId = makeNodeId('category', TEST_DATABASE, 'table')
+const categoryId = makeNodeId('category', TEST_DATABASE, 'table')
 const tableId = makeNodeId('table', TEST_DATABASE, 'users')
 const viewId = makeNodeId('view', TEST_DATABASE, 'user_stats')
-const procId = makeNodeId('procedure', TEST_DATABASE, 'sp_example')
-const funcId = makeNodeId('function', TEST_DATABASE, 'calc_total')
+const procedureId = makeNodeId('procedure', TEST_DATABASE, 'sp_example')
+const functionId = makeNodeId('function', TEST_DATABASE, 'calc_total')
 const triggerId = makeNodeId('trigger', TEST_DATABASE, 'before_insert')
 const eventId = makeNodeId('event', TEST_DATABASE, 'cleanup_job')
-const colId = makeNodeId('column', TEST_DATABASE, 'users.id')
+const columnId = makeNodeId('column', TEST_DATABASE, 'users.id')
 
 export const CONTEXT_MENU_NODES: Record<string, TreeNodeType> = {
   [dbId]: {
@@ -21,8 +21,8 @@ export const CONTEXT_MENU_NODES: Record<string, TreeNodeType> = {
     hasChildren: true,
     isLoaded: true,
   },
-  [catId]: {
-    id: catId,
+  [categoryId]: {
+    id: categoryId,
     label: 'Tables',
     type: 'category',
     parentId: dbId,
@@ -34,7 +34,7 @@ export const CONTEXT_MENU_NODES: Record<string, TreeNodeType> = {
     id: tableId,
     label: 'users',
     type: 'table',
-    parentId: catId,
+    parentId: categoryId,
     hasChildren: true,
     isLoaded: false,
     metadata: { databaseName: TEST_DATABASE },
@@ -48,8 +48,8 @@ export const CONTEXT_MENU_NODES: Record<string, TreeNodeType> = {
     isLoaded: true,
     metadata: { databaseName: TEST_DATABASE },
   },
-  [procId]: {
-    id: procId,
+  [procedureId]: {
+    id: procedureId,
     label: 'sp_example',
     type: 'procedure',
     parentId: null,
@@ -57,8 +57,8 @@ export const CONTEXT_MENU_NODES: Record<string, TreeNodeType> = {
     isLoaded: true,
     metadata: { databaseName: TEST_DATABASE },
   },
-  [funcId]: {
-    id: funcId,
+  [functionId]: {
+    id: functionId,
     label: 'calc_total',
     type: 'function',
     parentId: null,
@@ -84,8 +84,8 @@ export const CONTEXT_MENU_NODES: Record<string, TreeNodeType> = {
     isLoaded: true,
     metadata: { databaseName: TEST_DATABASE },
   },
-  [colId]: {
-    id: colId,
+  [columnId]: {
+    id: columnId,
     label: 'id',
     type: 'column',
     parentId: tableId,
@@ -97,12 +97,12 @@ export const CONTEXT_MENU_NODES: Record<string, TreeNodeType> = {
 
 export const CONTEXT_MENU_NODE_IDS = {
   dbId,
-  catId,
+  categoryId,
   tableId,
   viewId,
-  procId,
-  funcId,
+  procedureId,
+  functionId,
   triggerId,
   eventId,
-  colId,
+  columnId,
 }

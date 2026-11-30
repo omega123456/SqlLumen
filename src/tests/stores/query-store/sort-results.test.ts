@@ -17,12 +17,17 @@ import {
 } from '../../helpers/query-store-fixtures'
 import {
   ASCENDING_SORT_BASE_INDICES,
-  ASCENDING_SORT_WINDOW,
-  BASE_ORDER_WINDOW,
   DEFAULT_QUERY_ROWS,
+  DEFAULT_QUERY_TOTAL_ROWS,
   SORTABLE_CHECKED_RANGES,
   UNSORTED_ID_ROWS,
 } from './store.fixtures'
+import {
+  ASCENDING_SORT_VIEW_RESPONSE,
+  BOOLEAN_SORT_VIEW_RESPONSE,
+  CALL_CLEARED_SORT_VIEW_RESPONSE,
+  CLEARED_SORT_VIEW_RESPONSE,
+} from './sort-results.fixtures'
 
 registerQueryStoreSetup()
 
@@ -43,7 +48,7 @@ describe('useQueryStore — sortResults', () => {
                 slot: {
                   columns: [{ name: 'id', dataType: 'INT' }],
                   queryId: 'q-sort',
-                  totalRows: 3,
+                  totalRows: DEFAULT_QUERY_TOTAL_ROWS,
                   viewVersion: 1,
                 },
                 checked: { ranges: SORTABLE_CHECKED_RANGES, viewVersion: 1 },
@@ -73,7 +78,7 @@ describe('useQueryStore — sortResults', () => {
                   slot: {
                     queryId: 'q1',
                     columns: ID_INT_COLUMNS,
-                    totalRows: 3,
+                    totalRows: DEFAULT_QUERY_TOTAL_ROWS,
                   },
                   spec: { sort: { column: 'id', direction: 'asc' as const } },
                 },
@@ -90,12 +95,7 @@ describe('useQueryStore — sortResults', () => {
 
   it('sorts through set_result_view and paints the sorted first window', async () => {
     seedSortable(TEST_TAB_ID)
-    ipc.override('set_result_view', () => ({
-      viewVersion: 2,
-      viewRowCount: 3,
-      totalRows: 3,
-      firstWindow: ASCENDING_SORT_WINDOW,
-    }))
+    ipc.override('set_result_view', () => ASCENDING_SORT_VIEW_RESPONSE)
 
     await useQueryStore
       .getState()
@@ -116,12 +116,7 @@ describe('useQueryStore — sortResults', () => {
 
   it('clearing the sort restores base order in Rust with no execute command', async () => {
     seedSortable(TEST_TAB_ID)
-    ipc.override('set_result_view', () => ({
-      viewVersion: 3,
-      viewRowCount: 3,
-      totalRows: 3,
-      firstWindow: BASE_ORDER_WINDOW,
-    }))
+    ipc.override('set_result_view', () => CLEARED_SORT_VIEW_RESPONSE)
 
     await useQueryStore
       .getState()
@@ -162,12 +157,7 @@ describe('useQueryStore — sortResults', () => {
         },
       },
     }))
-    ipc.override('set_result_view', () => ({
-      viewVersion: 2,
-      viewRowCount: 1,
-      totalRows: 1,
-      firstWindow: { offset: 0, rows: [[true, false, 'x']], baseIndices: [0] },
-    }))
+    ipc.override('set_result_view', () => BOOLEAN_SORT_VIEW_RESPONSE)
 
     await useQueryStore
       .getState()
@@ -190,13 +180,7 @@ describe('useQueryStore — sortResults', () => {
       'set_result_view',
       () =>
         new Promise((resolve) => {
-          release = () =>
-            resolve({
-              viewVersion: 2,
-              viewRowCount: 3,
-              totalRows: 3,
-              firstWindow: ASCENDING_SORT_WINDOW,
-            })
+          release = () => resolve(ASCENDING_SORT_VIEW_RESPONSE)
         })
     )
     const sortPromise = useQueryStore
@@ -210,12 +194,7 @@ describe('useQueryStore — sortResults', () => {
 
   it('clears the sort of a non-re-executable (CALL) result in Rust without a re-run', async () => {
     setupSortableTab({ reExecutable: false })
-    ipc.override('set_result_view', () => ({
-      viewVersion: 2,
-      viewRowCount: 3,
-      totalRows: 3,
-      firstWindow: BASE_ORDER_WINDOW,
-    }))
+    ipc.override('set_result_view', () => CALL_CLEARED_SORT_VIEW_RESPONSE)
 
     await useQueryStore
       .getState()

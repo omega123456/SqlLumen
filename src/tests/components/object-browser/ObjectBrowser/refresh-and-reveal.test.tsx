@@ -5,7 +5,7 @@ import { ObjectBrowser } from '../../../../components/object-browser/ObjectBrows
 import { useSchemaStore, makeNodeId } from '../../../../stores/schema-store'
 import { requireDefined } from '../../../helpers/assertion-utils'
 import { domRect, requireElement } from '../../../helpers/dom-test-utils'
-import { ECOMMERCE_DB } from './ObjectBrowser.fixtures'
+import { ECOMMERCE_DB, PINNED_SCROLL_GEOMETRY } from './ObjectBrowser.fixtures'
 import {
   CONN_ID,
   setupConnectedState,
@@ -222,11 +222,11 @@ describe('ObjectBrowser pinned database row and reveal requests', () => {
       HTMLElement,
       'sticky section'
     )
-    scroller.getBoundingClientRect = () => domRect({ top: 100, bottom: 400, height: 300 })
-    section.getBoundingClientRect = () => domRect({ top: 40, bottom: 300, height: 260 })
+    scroller.getBoundingClientRect = () => domRect(PINNED_SCROLL_GEOMETRY.scrollerRect)
+    section.getBoundingClientRect = () => domRect(PINNED_SCROLL_GEOMETRY.sectionRect)
     const scrollTo = vi.fn()
     scroller.scrollTo = scrollTo
-    scroller.scrollTop = 200
+    scroller.scrollTop = PINNED_SCROLL_GEOMETRY.initialScrollTop
 
     act(() => {
       scroller.dispatchEvent(new Event('scroll'))
@@ -237,7 +237,7 @@ describe('ObjectBrowser pinned database row and reveal requests', () => {
 
     await user.click(screen.getByTestId(`tree-node-${databaseId}`))
 
-    expect(scrollTo).toHaveBeenCalledWith({ top: 140, behavior: 'smooth' })
+    expect(scrollTo).toHaveBeenCalledWith(PINNED_SCROLL_GEOMETRY.expectedScrollToOptions)
     expect(useSchemaStore.getState().connectionStates[CONN_ID].expandedNodes.has(databaseId)).toBe(
       true
     )

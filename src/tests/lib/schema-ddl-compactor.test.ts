@@ -3,6 +3,8 @@ import { compactSchemaDdl, quoteIdentifier } from '../../lib/schema-ddl-compacto
 import type { TableInfo, ColumnMeta, ForeignKeyInfo, IndexInfo } from '../../types/schema'
 
 const CHARS_PER_TOKEN_ESTIMATE = 4
+const SAMPLE_TABLE_ROW_COUNT = 100
+const SAMPLE_TABLE_DATA_SIZE = 1024
 
 describe('quoteIdentifier', () => {
   it('wraps a plain name in backticks', () => {
@@ -58,7 +60,13 @@ describe('compactSchemaDdl', () => {
   it('includes a UNIQUE INDEX in the DDL output', () => {
     const tables: Record<string, TableInfo[]> = {
       mydb: [
-        { name: 'users', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 100, dataSize: 1024 },
+        {
+          name: 'users',
+          engine: 'InnoDB',
+          charset: 'utf8mb4',
+          rowCount: SAMPLE_TABLE_ROW_COUNT,
+          dataSize: SAMPLE_TABLE_DATA_SIZE,
+        },
       ],
     }
     const columns: Record<string, ColumnMeta[]> = {

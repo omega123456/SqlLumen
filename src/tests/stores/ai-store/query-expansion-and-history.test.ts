@@ -166,9 +166,15 @@ describe('useAiStore', () => {
     })
 
     it('includes attached SQL in expansion request', async () => {
+      const attachedSqlEndColumn = 26
       useAiStore.getState().setAttachedContext('tab-sql', {
         sql: 'SELECT id FROM customers',
-        range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 26 },
+        range: {
+          startLineNumber: 1,
+          endLineNumber: 1,
+          startColumn: 1,
+          endColumn: attachedSqlEndColumn,
+        },
       })
 
       useAiStore.getState().sendMessage('tab-sql', {

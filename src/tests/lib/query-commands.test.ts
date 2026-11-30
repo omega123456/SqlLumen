@@ -1,13 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ipc } from '../ipc-mock'
 import { makeEditTable, makePrimaryKey, makeTableColumnMeta } from '../helpers/column-meta-fixtures'
-import {
-  firstWindowFor,
-  ID_INT_COLUMNS,
-  viewSpec,
-  windowedResponse,
-} from '../helpers/query-test-utils'
+import { ID_INT_COLUMNS, viewSpec, windowedResponse } from '../helpers/query-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../helpers/test-constants'
+import {
+  CALL_QUERY_RESPONSE,
+  DEFAULT_ROW_LIMIT,
+  FETCH_WINDOW_VIEW_VERSION,
+  MEDIUM_ROW_LIMIT,
+  MULTI_QUERY_RESPONSE,
+  REEXECUTE_SINGLE_RESPONSE,
+  REMOVE_ROWS_BASE_VERSION,
+  SCHEMA_METADATA_RESPONSE,
+  SET_RESULT_VIEW_RESPONSE,
+  SET_VIEW_BASE_VERSION,
+  SMALL_ROW_LIMIT,
+  USERS_TABLE_INFO,
+  WINDOW_LIMIT,
+  WINDOW_OFFSET,
+} from './query-commands.fixtures'
 import {
   executeQuery,
   evictResults,
@@ -37,14 +48,7 @@ const COMMAND_MOCKS = {
     windowedResponse({ queryId: 'q1', columns: ID_INT_COLUMNS, rows: [[1]] })
   ),
   evict_results: vi.fn(() => null),
-  fetch_schema_metadata: vi.fn(() => ({
-    databases: ['mydb'],
-    tables: {
-      mydb: [{ name: 'users', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 10, dataSize: 1024 }],
-    },
-    columns: { 'mydb.users': ID_INT_COLUMNS },
-    routines: {},
-  })),
+  fetch_schema_metadata: vi.fn(() => SCHEMA_METADATA_RESPONSE),
   read_file: vi.fn(() => 'SELECT 1;'),
   write_file: vi.fn(() => null),
   select_database: vi.fn(() => null),
@@ -65,50 +69,9 @@ const COMMAND_MOCKS = {
     }),
   ]),
   update_result_cell: vi.fn(() => null),
-  execute_multi_query: vi.fn(() => ({
-    results: [
-      {
-        queryId: 'mq1',
-        sourceSql: 'SELECT 1',
-        columns: ID_INT_COLUMNS,
-        totalRows: 1,
-        executionTimeMs: 5,
-        affectedRows: 0,
-        firstWindow: firstWindowFor([[1]]),
-        autoLimitApplied: false,
-        error: null,
-        reExecutable: true,
-      },
-    ],
-  })),
-  execute_call_query: vi.fn(() => ({
-    results: [
-      {
-        queryId: 'cq1',
-        sourceSql: 'CALL sp_test()',
-        columns: ID_INT_COLUMNS,
-        totalRows: 1,
-        executionTimeMs: 10,
-        affectedRows: 0,
-        firstWindow: firstWindowFor([[1]]),
-        autoLimitApplied: false,
-        error: null,
-        reExecutable: false,
-      },
-    ],
-  })),
-  reexecute_single_result: vi.fn(() => ({
-    queryId: 'rq1',
-    sourceSql: 'SELECT 1',
-    columns: ID_INT_COLUMNS,
-    totalRows: 1,
-    executionTimeMs: 3,
-    affectedRows: 0,
-    firstWindow: firstWindowFor([[1]]),
-    autoLimitApplied: false,
-    error: null,
-    reExecutable: true,
-  })),
+  execute_multi_query: vi.fn(() => MULTI_QUERY_RESPONSE),
+  execute_call_query: vi.fn(() => CALL_QUERY_RESPONSE),
+  reexecute_single_result: vi.fn(() => REEXECUTE_SINGLE_RESPONSE),
   touch_results: vi.fn(() => ({ status: 'available' as const })),
 }
 
@@ -121,7 +84,11 @@ beforeEach(() => {
 
 describe('query-commands', () => {
   it('executeQuery invokes execute_query command', async () => {
-    const result = await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 1000 })
+    const result = await executeQuery({
+      ...QUERY_TAB,
+      sql: 'SELECT 1',
+      rowLimit: DEFAULT_ROW_LIMIT,
+    })
     expect(result.queryId).toBe('q1')
     expect(result.columns).toEqual(ID_INT_COLUMNS)
     expect(result.firstWindow.rows).toEqual([[1]])
@@ -130,13 +97,18 @@ describe('query-commands', () => {
   })
 
   it('executeQuery omits viewSpec by default and sends it when given', async () => {
-    await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 1000 })
+    await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: DEFAULT_ROW_LIMIT })
     expect('viewSpec' in ipc.requirePayload<Record<string, unknown>>('execute_query')).toBe(false)
 
     const spec = viewSpec({ column: 'id', direction: 'desc' })
-    await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 500, viewSpec: spec })
+    await executeQuery({
+      ...QUERY_TAB,
+      sql: 'SELECT 1',
+      rowLimit: MEDIUM_ROW_LIMIT,
+      viewSpec: spec,
+    })
     expect(ipc.payloadOf<Record<string, unknown>>('execute_query', 1)).toMatchObject({
-      rowLimit: 500,
+      rowLimit: MEDIUM_ROW_LIMIT,
       viewSpec: spec,
     })
   })
@@ -149,9 +121,7 @@ describe('query-commands', () => {
   it('fetchSchemaMetadata invokes fetch_schema_metadata command', async () => {
     const result = await fetchSchemaMetadata(TEST_CONNECTION_ID)
     expect(result.databases).toEqual(['mydb'])
-    expect(result.tables['mydb']).toEqual([
-      { name: 'users', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 10, dataSize: 1024 },
-    ])
+    expect(result.tables['mydb']).toEqual([USERS_TABLE_INFO])
   })
 
   it('readFile invokes read_file command', async () => {
@@ -167,39 +137,42 @@ describe('query-commands', () => {
   const slot = { ...QUERY_TAB, resultIndex: 1, queryId: 'q1' }
 
   it('setResultView sends the slot, base view version and spec', async () => {
-    const response = {
-      viewVersion: 4,
-      viewRowCount: 2,
-      totalRows: 3,
-      firstWindow: { offset: 0, rows: [[SECOND_ROW_ID], [1]], baseIndices: [1, 0] },
-    }
-    ipc.override('set_result_view', () => response)
+    ipc.override('set_result_view', () => SET_RESULT_VIEW_RESPONSE)
     const spec = viewSpec({ column: 'id', direction: 'desc' })
-    await expect(setResultView({ ...slot, baseViewVersion: 3, viewSpec: spec })).resolves.toEqual(
-      response
-    )
+    await expect(
+      setResultView({ ...slot, baseViewVersion: SET_VIEW_BASE_VERSION, viewSpec: spec })
+    ).resolves.toEqual(SET_RESULT_VIEW_RESPONSE)
     expect(ipc.payloadOf('set_result_view')).toEqual({
       ...slot,
-      baseViewVersion: 3,
+      baseViewVersion: SET_VIEW_BASE_VERSION,
       viewSpec: spec,
     })
   })
 
   it('fetchResultWindow sends the slot, view version, offset and limit', async () => {
-    await fetchResultWindow({ ...slot, viewVersion: 2, offset: 500, limit: 500 })
+    await fetchResultWindow({
+      ...slot,
+      viewVersion: FETCH_WINDOW_VIEW_VERSION,
+      offset: WINDOW_OFFSET,
+      limit: WINDOW_LIMIT,
+    })
     expect(ipc.payloadOf('fetch_result_window')).toEqual({
       ...slot,
-      viewVersion: 2,
-      offset: 500,
-      limit: 500,
+      viewVersion: FETCH_WINDOW_VIEW_VERSION,
+      offset: WINDOW_OFFSET,
+      limit: WINDOW_LIMIT,
     })
   })
 
   it('removeResultRows sends the base view version and base indices', async () => {
-    await removeResultRows({ ...slot, baseViewVersion: 5, baseIndices: REMOVED_BASE_INDICES })
+    await removeResultRows({
+      ...slot,
+      baseViewVersion: REMOVE_ROWS_BASE_VERSION,
+      baseIndices: REMOVED_BASE_INDICES,
+    })
     expect(ipc.payloadOf('remove_result_rows')).toEqual({
       ...slot,
-      baseViewVersion: 5,
+      baseViewVersion: REMOVE_ROWS_BASE_VERSION,
       baseIndices: REMOVED_BASE_INDICES,
     })
   })
@@ -236,7 +209,7 @@ describe('query-commands', () => {
     const result = await executeMultiQuery({
       ...QUERY_TAB,
       statements: ['SELECT 1', 'SELECT 2'],
-      rowLimit: 1000,
+      rowLimit: DEFAULT_ROW_LIMIT,
     })
     expect(result.results).toEqual([
       expect.objectContaining({
@@ -249,22 +222,26 @@ describe('query-commands', () => {
     expect(ipc.payloadOf('execute_multi_query')).toMatchObject({
       ...QUERY_TAB,
       statements: ['SELECT 1', 'SELECT 2'],
-      rowLimit: 1000,
+      rowLimit: DEFAULT_ROW_LIMIT,
     })
   })
 
   it('passes rowLimit to executeQuery IPC', async () => {
-    await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: 250 })
+    await executeQuery({ ...QUERY_TAB, sql: 'SELECT 1', rowLimit: SMALL_ROW_LIMIT })
     expect(COMMAND_MOCKS.execute_query).toHaveBeenCalled()
     expect(ipc.payloadOf('execute_query')).toMatchObject({
       ...QUERY_TAB,
       sql: 'SELECT 1',
-      rowLimit: 250,
+      rowLimit: SMALL_ROW_LIMIT,
     })
   })
 
   it('executeCallQuery invokes execute_call_query command', async () => {
-    const result = await executeCallQuery({ ...QUERY_TAB, sql: 'CALL sp_test()', rowLimit: 1000 })
+    const result = await executeCallQuery({
+      ...QUERY_TAB,
+      sql: 'CALL sp_test()',
+      rowLimit: DEFAULT_ROW_LIMIT,
+    })
     expect(result.results).toEqual([
       expect.objectContaining({
         queryId: 'cq1',
@@ -276,7 +253,7 @@ describe('query-commands', () => {
     expect(ipc.payloadOf('execute_call_query')).toMatchObject({
       ...QUERY_TAB,
       sql: 'CALL sp_test()',
-      rowLimit: 1000,
+      rowLimit: DEFAULT_ROW_LIMIT,
     })
   })
 
@@ -285,7 +262,7 @@ describe('query-commands', () => {
       ...QUERY_TAB,
       resultIndex: 0,
       sql: 'SELECT 1',
-      rowLimit: 1000,
+      rowLimit: DEFAULT_ROW_LIMIT,
     })
     expect(result.queryId).toBe('rq1')
     expect(result.sourceSql).toBe('SELECT 1')
@@ -295,7 +272,7 @@ describe('query-commands', () => {
       ...QUERY_TAB,
       resultIndex: 0,
       sql: 'SELECT 1',
-      rowLimit: 1000,
+      rowLimit: DEFAULT_ROW_LIMIT,
     })
   })
 
@@ -311,7 +288,7 @@ describe('query-commands', () => {
       ...QUERY_TAB,
       resultIndex: 0,
       sql: 'SELECT 1',
-      rowLimit: 1000,
+      rowLimit: DEFAULT_ROW_LIMIT,
       viewSpec: spec,
     })
     expect(ipc.payloadOf('reexecute_single_result')).toMatchObject({ viewSpec: spec })

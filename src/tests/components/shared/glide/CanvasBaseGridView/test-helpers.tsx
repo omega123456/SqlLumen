@@ -152,7 +152,7 @@ export type GridProps = {
   onPaste: (target: [number, number], values: string[][]) => boolean
   onSelectionChange: (selection: GridSelection) => void
   selection: GridSelection
-  drawCell: (args: Record<string, unknown>, drawContent: () => void) => void
+  drawCell: (drawing: Record<string, unknown>, drawContent: () => void) => void
 }
 
 export function gridProps(): GridProps {

@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { BlobPastePopover } from '../../../components/dialogs/BlobPastePopover'
 import { bytesToBase64 } from '../../../lib/blob-utils'
 import { domRect } from '../../helpers/dom-test-utils'
+import { PASTE_ANCHOR_RECT, PASTE_POPOVER_RECT } from './BlobPastePopover.fixtures'
 
 const TEXT_BYTES = new TextEncoder().encode('hello world')
 const TEXT_B64 = bytesToBase64(TEXT_BYTES)
@@ -52,10 +53,10 @@ beforeEach(() => {
   ) {
     const testId = this.getAttribute('data-testid')
     if (testId === 'anchor') {
-      return domRect({ left: 0, top: 220, width: 80, height: 32 })
+      return domRect(PASTE_ANCHOR_RECT)
     }
     if (testId === 'blob-paste-popover') {
-      return domRect({ left: 0, top: 140, width: 320, height: 180 })
+      return domRect(PASTE_POPOVER_RECT)
     }
     return domRect()
   })

@@ -4,12 +4,14 @@ import { useDatabaseEncoding } from '../../hooks/useDatabaseEncoding'
 import { ipc } from '../ipc-mock'
 import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
+const UTF8MB4_MAX_LENGTH = 4
+
 const CHARSETS = [
   {
     charset: 'utf8mb4',
     description: 'UTF-8 Unicode',
     defaultCollation: 'utf8mb4_general_ci',
-    maxLength: 4,
+    maxLength: UTF8MB4_MAX_LENGTH,
   },
   {
     charset: 'latin1',

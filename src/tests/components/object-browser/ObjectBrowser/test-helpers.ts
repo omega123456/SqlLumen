@@ -71,23 +71,23 @@ export function setBottomPanelSetting(enabled: boolean) {
 }
 
 export function setupDatabaseNodes() {
-  const databaseId = makeNodeId('database', ECOMMERCE_DB, ECOMMERCE_DB)
-  const db2Id = makeNodeId('database', ANALYTICS_DB, ANALYTICS_DB)
+  const ecommerceDatabaseId = makeNodeId('database', ECOMMERCE_DB, ECOMMERCE_DB)
+  const analyticsDatabaseId = makeNodeId('database', ANALYTICS_DB, ANALYTICS_DB)
   const tablesCategoryId = makeNodeId('category', ECOMMERCE_DB, 'table')
-  const viewsCatId = makeNodeId('category', ECOMMERCE_DB, 'view')
+  const viewsCategoryId = makeNodeId('category', ECOMMERCE_DB, 'view')
   const tableId = makeNodeId('table', ECOMMERCE_DB, 'users')
 
   const nodes: Record<string, TreeNodeType> = {
-    [databaseId]: {
-      id: databaseId,
+    [ecommerceDatabaseId]: {
+      id: ecommerceDatabaseId,
       label: ECOMMERCE_DB,
       type: 'database',
       parentId: null,
       hasChildren: true,
       isLoaded: true,
     },
-    [db2Id]: {
-      id: db2Id,
+    [analyticsDatabaseId]: {
+      id: analyticsDatabaseId,
       label: ANALYTICS_DB,
       type: 'database',
       parentId: null,
@@ -98,16 +98,16 @@ export function setupDatabaseNodes() {
       id: tablesCategoryId,
       label: 'Tables',
       type: 'category',
-      parentId: databaseId,
+      parentId: ecommerceDatabaseId,
       hasChildren: true,
       isLoaded: true,
       metadata: { categoryType: 'table', databaseName: ECOMMERCE_DB },
     },
-    [viewsCatId]: {
-      id: viewsCatId,
+    [viewsCategoryId]: {
+      id: viewsCategoryId,
       label: 'Views',
       type: 'category',
-      parentId: databaseId,
+      parentId: ecommerceDatabaseId,
       hasChildren: false,
       isLoaded: false,
       metadata: { categoryType: 'view', databaseName: ECOMMERCE_DB },
@@ -210,7 +210,7 @@ export function setupCopyableObjectNodes(nodeType: CopyableObjectNodeType) {
 }
 
 export function setupFilteredTableNodes() {
-  const { dbId, tablesId, usersId, ordersId, userIdColumnId } = FILTERED_TABLE_NODE_IDS
+  const { databaseId, tablesId, usersId, ordersId, userIdColumnId } = FILTERED_TABLE_NODE_IDS
   const nodes = structuredClone(FILTERED_TABLE_NODES)
 
   act(() => {
@@ -218,7 +218,7 @@ export function setupFilteredTableNodes() {
       connectionStates: {
         [CONN_ID]: connectionStateWith({
           nodes: nodes,
-          expandedNodes: new Set([dbId, tablesId]),
+          expandedNodes: new Set([databaseId, tablesId]),
           selectedNodeId: tablesId,
           filterText: 'user',
         }),
@@ -226,7 +226,7 @@ export function setupFilteredTableNodes() {
     })
   })
 
-  return { dbId, tablesId, usersId, ordersId, userIdColumnId }
+  return { databaseId, tablesId, usersId, ordersId, userIdColumnId }
 }
 
 export function expandToUsersTable() {

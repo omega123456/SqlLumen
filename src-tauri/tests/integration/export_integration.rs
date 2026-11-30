@@ -1,3 +1,4 @@
+use crate::common::{UNWRITTEN_CSV_PATH, UNWRITTEN_JSON_PATH, UNWRITTEN_XLSX_PATH};
 use sqllumen_lib::commands::export::{export_results_impl, export_with_data};
 use sqllumen_lib::export::csv_writer::write_csv;
 use sqllumen_lib::export::json_writer::write_json;
@@ -558,7 +559,7 @@ fn export_format_debug_and_clone() {
 fn export_options_serde_round_trip() {
     let options = ExportOptions {
         format: ExportFormat::Json,
-        file_path: "/tmp/export.json".to_string(),
+        file_path: UNWRITTEN_JSON_PATH.to_string(),
         include_headers: true,
         table_name: Some("my_table".to_string()),
     };
@@ -570,7 +571,7 @@ fn export_options_serde_round_trip() {
 
     let deserialized: ExportOptions = serde_json::from_str(&json).unwrap();
     assert_eq!(deserialized.format, ExportFormat::Json);
-    assert_eq!(deserialized.file_path, "/tmp/export.json");
+    assert_eq!(deserialized.file_path, UNWRITTEN_JSON_PATH);
     assert!(deserialized.include_headers);
     assert_eq!(deserialized.table_name, Some("my_table".to_string()));
 }
@@ -579,7 +580,7 @@ fn export_options_serde_round_trip() {
 fn export_options_debug_and_clone() {
     let options = ExportOptions {
         format: ExportFormat::Xlsx,
-        file_path: "/tmp/test.xlsx".to_string(),
+        file_path: UNWRITTEN_XLSX_PATH.to_string(),
         include_headers: false,
         table_name: None,
     };
@@ -706,14 +707,14 @@ fn test_export_format_serde_sql_insert() {
 fn test_export_options_serde_round_trip() {
     let options = ExportOptions {
         format: ExportFormat::Csv,
-        file_path: "/tmp/test.csv".to_string(),
+        file_path: UNWRITTEN_CSV_PATH.to_string(),
         include_headers: true,
         table_name: Some("my_table".to_string()),
     };
     let json = serde_json::to_string(&options).unwrap();
     let deser: ExportOptions = serde_json::from_str(&json).unwrap();
     assert_eq!(deser.format, ExportFormat::Csv);
-    assert_eq!(deser.file_path, "/tmp/test.csv");
+    assert_eq!(deser.file_path, UNWRITTEN_CSV_PATH);
     assert!(deser.include_headers);
     assert_eq!(deser.table_name, Some("my_table".to_string()));
 }
@@ -722,7 +723,7 @@ fn test_export_options_serde_round_trip() {
 fn test_export_options_serde_camel_case() {
     let options = ExportOptions {
         format: ExportFormat::Json,
-        file_path: "/tmp/test.json".to_string(),
+        file_path: UNWRITTEN_JSON_PATH.to_string(),
         include_headers: false,
         table_name: None,
     };
@@ -890,13 +891,13 @@ fn test_export_format_debug() {
 fn test_export_options_clone() {
     let options = ExportOptions {
         format: ExportFormat::Json,
-        file_path: "/tmp/test.json".to_string(),
+        file_path: UNWRITTEN_JSON_PATH.to_string(),
         include_headers: false,
         table_name: Some("tbl".to_string()),
     };
     let cloned = options.clone();
     assert_eq!(cloned.format, ExportFormat::Json);
-    assert_eq!(cloned.file_path, "/tmp/test.json");
+    assert_eq!(cloned.file_path, UNWRITTEN_JSON_PATH);
     assert!(!cloned.include_headers);
     assert_eq!(cloned.table_name, Some("tbl".to_string()));
 }

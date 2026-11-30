@@ -20,6 +20,7 @@ import {
   FORM_COLUMNS,
   FORM_ROWS,
   FORM_ROW_COUNT,
+  FORM_EXECUTION_TIME_MS,
   NAME_AND_EMAIL_EDITABLE,
   TEMPORAL_COLUMN_BINDINGS,
   TEMPORAL_EDITABLE_COLUMNS,
@@ -85,7 +86,7 @@ export function buildTabState(overrides: MakeTabStateOverrides = {}) {
           selection: { rowIndex: 0 },
         },
         rows: rows,
-        executionTimeMs: 10,
+        executionTimeMs: FORM_EXECUTION_TIME_MS,
         affectedRows: 0,
       },
       overrides

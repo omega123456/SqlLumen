@@ -3,6 +3,7 @@ import type { SchemaCache } from '../../../../components/query-editor/schema-met
 import { findSchemaProblems } from '../../../../components/query-editor/semantic-highlighting/schema-problems'
 import { EditorMySQLParser } from '../../../../workers/editor-mysql-parser'
 import { classifySqlIdentifiers } from '../../../../workers/sql-identifier-classifier'
+import { UNKNOWN_DATABASE_QUALIFIER_PROBLEMS } from './schema-problems.expected'
 
 function readyCache(): SchemaCache {
   return {
@@ -52,12 +53,7 @@ describe('findSchemaProblems', () => {
   })
 
   it('reports an unknown database qualifier on its range', () => {
-    expect(problemsFor('SELECT * FROM shopp.users')).toEqual([
-      {
-        message: 'Unknown database `shopp`',
-        range: { lineNumber: 1, startColumn: 15, length: 5 },
-      },
-    ])
+    expect(problemsFor('SELECT * FROM shopp.users')).toEqual(UNKNOWN_DATABASE_QUALIFIER_PROBLEMS)
   })
 
   it('does not report system databases the schema cache leaves out', () => {

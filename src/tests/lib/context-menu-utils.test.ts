@@ -9,19 +9,15 @@ import {
   resolveEditableFieldFromTarget,
   writeClipboardText,
 } from '../../lib/context-menu-utils'
+import {
+  EXPECTED_CLAMPED_PORTAL_POSITION,
+  EXPECTED_FITTING_MENU_POSITION,
+} from './context-menu-utils.expected'
+import { FITTING_MENU_BOUNDS, PORTAL_CLAMP_INPUT } from './context-menu-utils.fixtures'
 
 describe('clampContextMenuPosition', () => {
   it('keeps position when menu fits', () => {
-    expect(
-      clampContextMenuPosition({
-        requestedX: 10,
-        requestedY: 20,
-        menuWidth: 100,
-        menuHeight: 50,
-        viewportWidth: 800,
-        viewportHeight: 600,
-      })
-    ).toEqual({ x: 10, y: 20 })
+    expect(clampContextMenuPosition(FITTING_MENU_BOUNDS)).toEqual(EXPECTED_FITTING_MENU_POSITION)
   })
 })
 
@@ -77,12 +73,9 @@ describe('positionContextMenuInPortal', () => {
     expect(
       positionContextMenuInPortal({
         portalRoot: document.body,
-        clientX: 300,
-        clientY: 200,
-        menuWidth: 280,
-        menuHeight: 40,
+        ...PORTAL_CLAMP_INPUT,
       })
-    ).toEqual({ x: 36, y: 196 })
+    ).toEqual(EXPECTED_CLAMPED_PORTAL_POSITION)
     innerWidth.mockRestore()
     innerHeight.mockRestore()
   })

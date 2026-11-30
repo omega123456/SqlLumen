@@ -3,16 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CommandPaletteResults } from '../../../components/command-palette/CommandPaletteResults'
 import type { PaletteSearchResult } from '../../../lib/command-palette-search'
-import { USERS_FUZZY_MATCH_INDICES } from './CommandPaletteResults.fixtures'
+import { DEFAULT_PALETTE_RESULT, USERS_FUZZY_MATCH_INDICES } from './CommandPaletteResults.fixtures'
 
 function makeResult(overrides: Partial<PaletteSearchResult> = {}): PaletteSearchResult {
   return {
-    database: 'analytics',
-    objectType: 'table',
-    name: 'users',
-    score: 0.1,
-    matchIndices: [],
-    recentRank: null,
+    ...DEFAULT_PALETTE_RESULT,
     ...overrides,
   }
 }

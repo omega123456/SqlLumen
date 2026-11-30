@@ -44,9 +44,10 @@ describe('useWorkspaceStore — forceCloseTab', () => {
   })
 
   it('runs activation lifecycle for the tab revealed by forceCloseTab', async () => {
+    const evictedInactiveSince = 456
     const { queryTabId, tableTabId } = seedEvictedQueryBehindTableTab({
       queryId: 'query-restore-on-force-close',
-      inactiveSince: 456,
+      inactiveSince: evictedInactiveSince,
       restoredRows: VISIBLE_SESSION_RESTORED_ROWS,
     })
 

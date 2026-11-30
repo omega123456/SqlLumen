@@ -17,6 +17,8 @@ import {
   setUpConnectionSessionsTest,
 } from './test-helpers'
 
+const QUERY_ROW_LIMIT = 1000
+
 const QUERY_EDITOR_WORKSPACE_TAB: WorkspaceTab = {
   id: 'qt-1',
   type: 'query-editor',
@@ -202,7 +204,7 @@ describe('connection store sessions', () => {
               edit: pendingNameEdit('Updated'),
             },
             rows: [[1, 'Alice']],
-            rowLimit: 1000,
+            rowLimit: QUERY_ROW_LIMIT,
           }),
         },
       })

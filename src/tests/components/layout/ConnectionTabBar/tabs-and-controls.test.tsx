@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
-import { dispatchAuxClick } from '../../../helpers/dispatch-aux-click'
+import {
+  dispatchAuxClick,
+  dispatchSecondaryButtonAuxClick,
+} from '../../../helpers/dispatch-aux-click'
 import userEvent from '@testing-library/user-event'
 import { ConnectionTabBar } from '../../../../components/layout/ConnectionTabBar'
 import { currentTheme } from '../../../../lib/theme-tokens'
@@ -57,12 +60,12 @@ describe('ConnectionTabBar tabs and controls', () => {
   })
 
   it('renders a tab for each active connection with correct name and color', () => {
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
     const profile2 = makeSavedConnection({ id: 'conn-2', name: 'Staging DB', color: '#ef4444' })
-    const conn2 = makeActiveConnection({ id: 'sess-2', profile: profile2 })
+    const secondConnection = makeActiveConnection({ id: 'sess-2', profile: profile2 })
 
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2 },
+      activeConnections: { 'sess-1': firstConnection, 'sess-2': secondConnection },
       activeConnectionOrder: ['sess-1', 'sess-2'],
       activeTabId: 'sess-1',
     })
@@ -94,12 +97,12 @@ describe('ConnectionTabBar tabs and controls', () => {
 
   it('clicking a tab switches to it, and over the connections page it asks before leaving edits', async () => {
     const user = userEvent.setup()
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
     const profile2 = makeSavedConnection({ id: 'conn-2', name: 'Staging DB' })
-    const conn2 = makeActiveConnection({ id: 'sess-2', profile: profile2 })
+    const secondConnection = makeActiveConnection({ id: 'sess-2', profile: profile2 })
 
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2 },
+      activeConnections: { 'sess-1': firstConnection, 'sess-2': secondConnection },
       activeConnectionOrder: ['sess-1', 'sess-2'],
       activeTabId: 'sess-1',
     })
@@ -122,10 +125,10 @@ describe('ConnectionTabBar tabs and controls', () => {
 
   it('clicking close button calls closeConnection(id)', async () => {
     const user = userEvent.setup()
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
 
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1 },
+      activeConnections: { 'sess-1': firstConnection },
       activeTabId: 'sess-1',
     })
 
@@ -140,9 +143,9 @@ describe('ConnectionTabBar tabs and controls', () => {
   })
 
   it('middle-click on a connection tab opens close confirmation', async () => {
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1 },
+      activeConnections: { 'sess-1': firstConnection },
       activeTabId: 'sess-1',
     })
 
@@ -158,13 +161,13 @@ describe('ConnectionTabBar tabs and controls', () => {
 
   it('middle-click confirm dialog Cancel does not call closeConnection', async () => {
     const user = userEvent.setup()
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
     const closeSpy = vi
       .spyOn(useConnectionStore.getState(), 'closeConnection')
       .mockResolvedValue(true)
 
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1 },
+      activeConnections: { 'sess-1': firstConnection },
       activeTabId: 'sess-1',
     })
 
@@ -183,13 +186,13 @@ describe('ConnectionTabBar tabs and controls', () => {
 
   it('middle-click confirm dialog Close connection calls closeConnection(id)', async () => {
     const user = userEvent.setup()
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
     const closeSpy = vi
       .spyOn(useConnectionStore.getState(), 'closeConnection')
       .mockResolvedValue(true)
 
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1 },
+      activeConnections: { 'sess-1': firstConnection },
       activeTabId: 'sess-1',
     })
 
@@ -206,9 +209,9 @@ describe('ConnectionTabBar tabs and controls', () => {
   })
 
   it('renders a 3x16 colour marker on every tab whose profile or group has a colour', () => {
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
     const profile2 = makeSavedConnection({ id: 'conn-2', name: 'Staging DB', color: '#ef4444' })
-    const conn2 = makeActiveConnection({ id: 'sess-2', profile: profile2 })
+    const secondConnection = makeActiveConnection({ id: 'sess-2', profile: profile2 })
     const profile3 = makeSavedConnection({ id: 'conn-3', name: 'Plain DB', color: null })
     const conn3 = makeActiveConnection({ id: 'sess-3', profile: profile3 })
     const profile4 = makeSavedConnection({ id: 'conn-4', name: 'Team DB', groupId: 'grp-team' })
@@ -226,7 +229,12 @@ describe('ConnectionTabBar tabs and controls', () => {
           color: '#22c55e',
         },
       ],
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2, 'sess-3': conn3, 'sess-4': conn4 },
+      activeConnections: {
+        'sess-1': firstConnection,
+        'sess-2': secondConnection,
+        'sess-3': conn3,
+        'sess-4': conn4,
+      },
       activeConnectionOrder: ['sess-1', 'sess-2', 'sess-3', 'sess-4'],
       activeTabId: 'sess-1',
     })
@@ -249,12 +257,12 @@ describe('ConnectionTabBar tabs and controls', () => {
   })
 
   it("paints the workspace edge in the active connection's colour", () => {
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
     const profile2 = makeSavedConnection({ id: 'conn-2', name: 'Plain DB', color: null })
-    const conn2 = makeActiveConnection({ id: 'sess-2', profile: profile2 })
+    const secondConnection = makeActiveConnection({ id: 'sess-2', profile: profile2 })
 
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1, 'sess-2': conn2 },
+      activeConnections: { 'sess-1': firstConnection, 'sess-2': secondConnection },
       activeConnectionOrder: ['sess-1', 'sess-2'],
       activeTabId: 'sess-1',
     })
@@ -326,9 +334,9 @@ describe('ConnectionTabBar tabs and controls', () => {
   })
 
   it('right-click (auxclick button 2) on a tab does NOT open close confirmation', async () => {
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const firstConnection = makeActiveConnection({ id: 'sess-1' })
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1 },
+      activeConnections: { 'sess-1': firstConnection },
       activeTabId: 'sess-1',
     })
 
@@ -336,7 +344,7 @@ describe('ConnectionTabBar tabs and controls', () => {
 
     const tab = screen.getByTestId('connection-session-tab-sess-1')
     await act(async () => {
-      tab.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 2 }))
+      dispatchSecondaryButtonAuxClick(tab)
     })
 
     expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()

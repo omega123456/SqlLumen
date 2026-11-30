@@ -39,12 +39,15 @@ describe('useCommandPaletteStore', () => {
   })
 })
 
+const SECOND_OPEN_INSTANCE = 2
+const THIRD_OPEN_INSTANCE = 3
+
 describe('command palette reducers', () => {
   describe('command palette reducers', () => {
     it('opens a new palette instance with the requested scope', () => {
-      expect(openPalette({ openInstance: 2 }, true)).toEqual({
+      expect(openPalette({ openInstance: SECOND_OPEN_INSTANCE }, true)).toEqual({
         isOpen: true,
-        openInstance: 3,
+        openInstance: THIRD_OPEN_INSTANCE,
         scopeToTable: true,
       })
     })
@@ -53,7 +56,7 @@ describe('command palette reducers', () => {
       expect(togglePalette({ isOpen: true, openInstance: 1 }, false)).toEqual({ isOpen: false })
       expect(togglePalette({ isOpen: false, openInstance: 1 }, false)).toEqual({
         isOpen: true,
-        openInstance: 2,
+        openInstance: SECOND_OPEN_INSTANCE,
         scopeToTable: false,
       })
     })

@@ -13,6 +13,11 @@ import {
   NARROW_CELL_WITH_ONE_MARKER,
   WIDE_CELL_WITH_ONE_MARKER,
 } from './glide-editors.expected'
+import {
+  MIN_WIDTH_OVERLAY_OPTIONS,
+  NARROW_EDITOR_TARGET,
+  STANDARD_EDITOR_TARGET,
+} from './glide-editors.fixtures'
 
 describe('computeRequestedEditorWidth', () => {
   function requestedWidthFor(cell: { cellWidth: number; markerCount: number }): number {
@@ -65,7 +70,7 @@ describe('wrapEditorAsGlideOverlay', () => {
 
     render(
       <Editor
-        target={{ x: 0, y: 0, width: 80, height: 32 }}
+        target={NARROW_EDITOR_TARGET}
         value={value}
         onChange={onChange}
         onFinishedEditing={vi.fn()}
@@ -107,7 +112,7 @@ describe('wrapEditorAsGlideOverlay', () => {
 
     const { rerender } = render(
       <Editor
-        target={{ x: 0, y: 0, width: 80, height: 32 }}
+        target={NARROW_EDITOR_TARGET}
         value={buildValue()}
         onChange={vi.fn()}
         onFinishedEditing={onFinishedEditing}
@@ -117,7 +122,7 @@ describe('wrapEditorAsGlideOverlay', () => {
     requireDefined<(nextValue: string) => void>(changeRow, 'changeRow')('1234')
     rerender(
       <Editor
-        target={{ x: 0, y: 0, width: 80, height: 32 }}
+        target={NARROW_EDITOR_TARGET}
         value={buildValue()}
         onChange={vi.fn()}
         onFinishedEditing={onFinishedEditing}
@@ -159,7 +164,7 @@ describe('wrapEditorAsGlideOverlay', () => {
 
     render(
       <Editor
-        target={{ x: 0, y: 0, width: 80, height: 32 }}
+        target={NARROW_EDITOR_TARGET}
         value={value}
         onChange={onChange}
         onFinishedEditing={vi.fn()}
@@ -196,7 +201,7 @@ describe('wrapEditorAsGlideOverlay', () => {
 
     const { getByTestId } = render(
       <Editor
-        target={{ x: 0, y: 0, width: 80, height: 32 }}
+        target={NARROW_EDITOR_TARGET}
         value={value}
         onChange={vi.fn()}
         onFinishedEditing={vi.fn()}
@@ -207,12 +212,7 @@ describe('wrapEditorAsGlideOverlay', () => {
   })
 
   it('applies a minimum overlay width when configured', () => {
-    const Editor = wrapEditorAsGlideOverlay(() => null, {
-      testId: 'test-editor',
-      overlayExtraWidth: 20,
-      overlayMinWidth: 380,
-      reserveMarkerWidth: false,
-    })
+    const Editor = wrapEditorAsGlideOverlay(() => null, MIN_WIDTH_OVERLAY_OPTIONS)
 
     const value: GlideEditableTextCell = {
       kind: GridCellKind.Text,
@@ -230,7 +230,7 @@ describe('wrapEditorAsGlideOverlay', () => {
 
     render(
       <Editor
-        target={{ x: 0, y: 0, width: 120, height: 32 }}
+        target={STANDARD_EDITOR_TARGET}
         value={value}
         onChange={vi.fn()}
         onFinishedEditing={vi.fn()}

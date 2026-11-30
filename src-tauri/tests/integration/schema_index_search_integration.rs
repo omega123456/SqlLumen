@@ -35,6 +35,13 @@ fn chunk_keys(results: &[SearchResult]) -> Vec<&str> {
         .collect()
 }
 
+fn table_names(results: &[SearchResult]) -> Vec<&str> {
+    results
+        .iter()
+        .map(|result| result.table_name.as_str())
+        .collect()
+}
+
 fn insert_fk_chunk(conn: &Connection, fixture: FkChunkFixture<'_>) -> i64 {
     let FkChunkFixture {
         connection_id,
@@ -1844,16 +1851,12 @@ fn lexical_dotted_identifier_in_natural_text() {
     );
 }
 
-#[test]
-fn extended_search_graph_walk_with_lexical_and_hints() {
-    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
-
-    insert_conn1_table_chunk(&conn, "db1.A", unit_vec(0));
-    insert_conn1_table_chunk(&conn, "db1.B", unit_vec(1));
-    insert_conn1_table_chunk(&conn, "db1.C", unit_vec(2));
-
+fn seed_abc_fk_chain(conn: &Connection) {
+    insert_conn1_table_chunk(conn, "db1.A", unit_vec(0));
+    insert_conn1_table_chunk(conn, "db1.B", unit_vec(1));
+    insert_conn1_table_chunk(conn, "db1.C", unit_vec(2));
     insert_conn1_fk_edge(
-        &conn,
+        conn,
         QualifiedForeignKey {
             from: "db1.A.b_id",
             to: "db1.B.id",
@@ -1861,13 +1864,19 @@ fn extended_search_graph_walk_with_lexical_and_hints() {
         },
     );
     insert_conn1_fk_edge(
-        &conn,
+        conn,
         QualifiedForeignKey {
             from: "db1.B.c_id",
             to: "db1.C.id",
             constraint_name: "fk_b_c",
         },
     );
+}
+
+#[test]
+fn extended_search_graph_walk_with_lexical_and_hints() {
+    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
+    seed_abc_fk_chain(&conn);
 
     let query_texts = vec!["SELECT * FROM A".to_string()];
     let query_vecs = vec![unit_vec(0)];
@@ -1903,13 +1912,11 @@ fn extended_search_graph_walk_with_lexical_and_hints() {
     )
     .unwrap();
 
-    let names: Vec<&str> = results
-        .iter()
-        .map(|result| result.table_name.as_str())
-        .collect();
+    let names = table_names(&results);
     assert!(names.contains(&"A"), "A should appear as direct match");
+    let graph_walk_reached_a_neighbour = names.contains(&"B") || names.contains(&"C");
     assert!(
-        names.contains(&"B") || names.contains(&"C"),
+        graph_walk_reached_a_neighbour,
         "Graph walk should bring in B or C"
     );
 }

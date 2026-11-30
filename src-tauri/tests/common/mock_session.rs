@@ -88,6 +88,7 @@ pub fn register_mock_pool(state: &AppState, connection_id: &str, pool: Backgroun
     register_session_pool(state, MockSession::new(connection_id), pool);
 }
 
+#[cfg(not(coverage))]
 pub fn register_mock_connection(
     state: &AppState,
     pool: BackgroundPool,
@@ -134,6 +135,7 @@ pub fn text_column(name: &'static str) -> MockColumnDef {
     )
 }
 
+#[cfg(not(coverage))]
 pub fn required_text_column(name: &'static str) -> MockColumnDef {
     MockColumnDef::new(
         name,

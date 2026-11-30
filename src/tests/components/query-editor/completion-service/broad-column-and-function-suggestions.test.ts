@@ -9,13 +9,12 @@ import {
   atEndOf,
   buildSuggestions,
   callService,
-  READY_CACHE,
-  READY_CACHE_WITH_SCOPED_OBJECTS,
   mockGetCache,
   mockUseSchemaStoreGetState,
   setActiveConnectionDatabase,
   setUpCompletionServiceTest,
 } from './test-helpers'
+import { READY_CACHE, READY_CACHE_WITH_SCOPED_OBJECTS } from './completion-service.fixtures'
 
 beforeEach(() => {
   setUpCompletionServiceTest()

@@ -4,18 +4,10 @@ import {
   selectionWithPreselectedObject,
   toggledSetMember,
 } from '../../../components/dialogs/copy-to-host-selection'
-import { createEmptyCopySelection, type CopyableObjects } from '../../../lib/copy-to-host-commands'
+import { createEmptyCopySelection } from '../../../lib/copy-to-host-commands'
+import { SAMPLE_COPYABLE_OBJECTS } from './copy-to-host-selection.fixtures'
 
-const OBJECTS: CopyableObjects = {
-  tables: [
-    { name: 'users', estimatedRows: 10 },
-    { name: 'orders', estimatedRows: 20 },
-  ],
-  procedures: ['refresh_totals'],
-  functions: [],
-  triggers: [],
-  events: [],
-}
+const OBJECTS = SAMPLE_COPYABLE_OBJECTS
 
 describe('copy to host selection', () => {
   it('toggles a set member without mutating the source set', () => {

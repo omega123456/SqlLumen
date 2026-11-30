@@ -275,6 +275,9 @@ export function firstWindowFor(rows: unknown[][], baseIndices?: number[]) {
   }
 }
 
+const DEFAULT_EXECUTION_TIME_MS = 5
+const DEFAULT_TOTAL_TIME_MS = 6
+
 export function windowedResponse(
   overrides: Partial<ExecuteQueryResult> & { rows?: unknown[][] } = {}
 ): ExecuteQueryResult {
@@ -283,8 +286,8 @@ export function windowedResponse(
     queryId: 'q-1',
     columns: [],
     totalRows: rows.length,
-    executionTimeMs: 5,
-    totalTimeMs: 6,
+    executionTimeMs: DEFAULT_EXECUTION_TIME_MS,
+    totalTimeMs: DEFAULT_TOTAL_TIME_MS,
     affectedRows: 0,
     autoLimitApplied: false,
     viewRowCount: rest.totalRows ?? rows.length,

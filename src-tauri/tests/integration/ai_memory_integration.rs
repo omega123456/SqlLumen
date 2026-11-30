@@ -1,4 +1,4 @@
-use crate::common::insert_memory_vector_or_panic;
+use crate::common::{DEFAULT_PROFILE_ID, insert_memory_vector_or_panic};
 use rusqlite::{Connection, params};
 use sqllumen_lib::ai_memory::storage;
 use sqllumen_lib::ai_memory::types::{AiMemory, MemoryScope, MemoryVector};
@@ -495,7 +495,7 @@ fn save_memory_impl_errors_without_embedding_config() {
     use sqllumen_lib::commands::ai_memory::save_memory_impl;
 
     let state = common::test_app_state();
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     let result = save_memory_impl(
         &state,
@@ -515,7 +515,7 @@ fn save_memory_impl_succeeds_with_config() {
     use sqllumen_lib::commands::ai_memory::save_memory_impl;
 
     let state = common::test_app_state();
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     common::configure_embedding(
         &state.db.lock().unwrap(),
@@ -539,7 +539,7 @@ fn save_memory_impl_succeeds_with_config() {
     )
     .unwrap();
     assert_eq!(memory.content, "Remember this");
-    assert_eq!(owner_id.as_deref(), Some("profile-1"));
+    assert_eq!(owner_id.as_deref(), Some(DEFAULT_PROFILE_ID));
     assert_eq!(endpoint, "http://localhost:1234");
     assert_eq!(model, "test-model");
 }

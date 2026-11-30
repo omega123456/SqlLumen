@@ -251,10 +251,10 @@ async fn embed_texts_returns_error_on_malformed_json() {
     .await;
 
     assert!(result.is_err());
-    let err = format!("{}", result.unwrap_err());
+    let error = format!("{}", result.unwrap_err());
     assert!(
-        err.contains("parse"),
-        "error should mention parse failure: {err}"
+        error.contains("parse"),
+        "error should mention parse failure: {error}"
     );
 }
 
@@ -293,11 +293,11 @@ async fn embed_texts_returns_error_on_timeout() {
     .await;
 
     assert!(result.is_err());
-    let err = format!("{}", result.unwrap_err());
-    assert!(
-        err.contains("request") || err.contains("timeout") || err.contains("timed out"),
-        "error should indicate timeout: {err}"
-    );
+    let error = format!("{}", result.unwrap_err());
+    let describes_timeout = ["request", "timeout", "timed out"]
+        .iter()
+        .any(|fragment| error.contains(fragment));
+    assert!(describes_timeout, "error should indicate timeout: {error}");
 }
 
 #[tokio::test]
@@ -326,10 +326,10 @@ async fn embed_texts_returns_error_on_http_500() {
     .await;
 
     assert!(result.is_err());
-    let err = format!("{}", result.unwrap_err());
+    let error = format!("{}", result.unwrap_err());
     assert!(
-        err.contains("500"),
-        "error should mention status 500: {err}"
+        error.contains("500"),
+        "error should mention status 500: {error}"
     );
 }
 
@@ -351,10 +351,13 @@ async fn embed_texts_returns_error_on_connection_refused() {
     .await;
 
     assert!(result.is_err());
-    let err = format!("{}", result.unwrap_err());
+    let error = format!("{}", result.unwrap_err());
+    let describes_connection_failure = ["request failed", "error"]
+        .iter()
+        .any(|fragment| error.contains(fragment));
     assert!(
-        err.contains("request failed") || err.contains("error"),
-        "error should describe connection failure: {err}"
+        describes_connection_failure,
+        "error should describe connection failure: {error}"
     );
 }
 
@@ -377,10 +380,10 @@ async fn embed_texts_empty_base_url_returns_clear_error() {
         result.is_err(),
         "embed_texts with empty base_url should fail"
     );
-    let err = format!("{}", result.unwrap_err());
-    assert!(
-        err.contains("endpoint") || err.contains("configured") || err.contains("empty"),
-        "error should clearly indicate the endpoint is not configured, got: {err}"
+    let error = format!("{}", result.unwrap_err());
+    assert_eq!(
+        error,
+        "Embedding HTTP request failed: endpoint not configured: base_url is empty"
     );
 }
 
@@ -450,11 +453,8 @@ async fn detect_dimension_returns_error_on_empty_response() {
     let result = detect_embedding_dimension(&client, &base_url, "empty-model").await;
     assert!(result.is_err());
 
-    let err = format!("{}", result.unwrap_err());
-    assert!(
-        err.contains("no data") || err.contains("contained no data"),
-        "error should indicate an empty embedding response: {err}"
-    );
+    let error = format!("{}", result.unwrap_err());
+    assert_eq!(error, "Embedding response contained no data");
 }
 
 #[tokio::test]
@@ -483,23 +483,23 @@ async fn embed_texts_returns_error_when_retries_exhausted() {
     .await;
 
     assert!(result.is_err());
-    let err = format!("{}", result.unwrap_err());
+    let error = format!("{}", result.unwrap_err());
     assert!(
-        err.contains("retries") || err.contains("Retries") || err.contains("exhausted"),
-        "error should mention retries exhausted: {err}"
+        error.starts_with("Embedding retries exhausted:"),
+        "error should mention retries exhausted: {error}"
     );
 }
 
 #[test]
 fn embedding_request_serializes_truncate_true() {
-    let req = EmbeddingApiRequest {
+    let request = EmbeddingApiRequest {
         model: "bge-m3".to_string(),
         input: vec!["hello".to_string()],
         truncate: true,
         encoding_format: "float".to_string(),
         dimensions: None,
     };
-    let json = serde_json::to_value(&req).unwrap();
+    let json = serde_json::to_value(&request).unwrap();
     assert_eq!(json["truncate"], serde_json::json!(true));
 }
 
@@ -537,14 +537,14 @@ async fn embed_texts_sends_truncate_true_in_request_body() {
 
 #[test]
 fn test_embedding_api_request_lacks_encoding_format() {
-    let req = EmbeddingApiRequest {
+    let request = EmbeddingApiRequest {
         model: "bge-m3".to_string(),
         input: vec!["hello".to_string()],
         truncate: true,
         encoding_format: "float".to_string(),
         dimensions: None,
     };
-    let json = serde_json::to_value(&req).unwrap();
+    let json = serde_json::to_value(&request).unwrap();
     assert!(
         json.get("truncate").is_some(),
         "EmbeddingApiRequest should have 'truncate' field"

@@ -10,7 +10,12 @@ import {
   foreignKey,
   installGlideDataGridStub,
 } from './test-helpers'
-import { ID_NAME_EMAIL_COLUMNS, ID_NAME_EMAIL_ROWS } from './CanvasBaseGridView.fixtures'
+import {
+  BETA_ROW,
+  ID_NAME_EMAIL_COLUMNS,
+  ID_NAME_EMAIL_ROWS,
+  THIRD_COLUMN_CELL,
+} from './CanvasBaseGridView.fixtures'
 
 type ColumnNavigationGridProps = {
   onKeyDown: (event: {
@@ -109,7 +114,7 @@ describe('CanvasBaseGridView', () => {
     act(() =>
       props.onKeyDown({ key: 'ArrowRight', preventDefault: preventDefault, cancel: cancel })
     )
-    expect(onSelectedCellChange).toHaveBeenCalledWith({ rowIdx: 0, idx: 2 })
+    expect(onSelectedCellChange).toHaveBeenCalledWith(THIRD_COLUMN_CELL)
     expect(preventDefault).toHaveBeenCalled()
     expect(cancel).toHaveBeenCalled()
 
@@ -132,7 +137,7 @@ describe('CanvasBaseGridView', () => {
         cancel: cancel,
       })
     )
-    expect(onSelectedCellChange).toHaveBeenLastCalledWith({ rowIdx: 0, idx: 2 })
+    expect(onSelectedCellChange).toHaveBeenLastCalledWith(THIRD_COLUMN_CELL)
     expect(cancel).toHaveBeenCalled()
     act(() =>
       props.onKeyDown({
@@ -151,7 +156,7 @@ describe('CanvasBaseGridView', () => {
     act(() => finishEditing(undefined, [0, 0]))
     expect(onSelectedCellChange).not.toHaveBeenCalled()
     act(() => finishEditing(undefined, [1, 0]))
-    expect(onSelectedCellChange).toHaveBeenCalledWith({ rowIdx: 0, idx: 2 })
+    expect(onSelectedCellChange).toHaveBeenCalledWith(THIRD_COLUMN_CELL)
   })
 
   it('ArrowLeft at first column and ArrowRight at last column clamp to boundaries', () => {
@@ -201,7 +206,7 @@ describe('CanvasBaseGridView', () => {
 
     render(
       <CanvasBaseGridView
-        rows={[...rows, { id: 2, name: 'beta', info: 'SELECT 2' }]}
+        rows={[...rows, BETA_ROW]}
         columns={[{ ...columns[0], editable: true }]}
         editState={null}
         selectedCellPosition={{ rowIdx: 0, idx: 0 }}
@@ -224,7 +229,7 @@ describe('CanvasBaseGridView', () => {
       expect(onCellClickGuard).toHaveBeenCalledWith({
         rowIdx: 1,
         columnKey: 'name',
-        rowData: { id: 2, name: 'beta', info: 'SELECT 2' },
+        rowData: BETA_ROW,
         source: 'keyboard',
       })
     )

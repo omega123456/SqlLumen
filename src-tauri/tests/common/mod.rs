@@ -1,6 +1,3 @@
-// Coverage builds skip the mock-server suites, so the helpers only they use are unused there.
-#![cfg_attr(coverage, allow(dead_code))]
-
 pub mod ai_fixtures;
 pub mod blob_step_helpers;
 pub mod column_definition_patch;
@@ -42,6 +39,13 @@ use std::sync::{Arc, Mutex};
 
 pub const DEFAULT_CONNECTION_ID: &str = "conn-1";
 pub const DEFAULT_DATABASE: &str = "testdb";
+pub const DEFAULT_PROFILE_ID: &str = "profile-1";
+pub const SAMPLE_SERVER_VERSION: &str = "8.0.36";
+pub const UNWRITTEN_CSV_PATH: &str = "/tmp/export.csv";
+pub const UNWRITTEN_JSON_PATH: &str = "/tmp/export.json";
+pub const UNWRITTEN_XLSX_PATH: &str = "/tmp/export.xlsx";
+pub const UNWRITTEN_SQL_DUMP_PATH: &str = "/tmp/dump.sql";
+pub const UNWRITTEN_SQL_IMPORT_PATH: &str = "/tmp/import.sql";
 pub const RESULT_CACHE_TTL_SECS: u64 = 1800;
 const STORED_RESULT_ELAPSED_MS: u64 = 1;
 

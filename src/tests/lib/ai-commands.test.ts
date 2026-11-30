@@ -8,9 +8,7 @@ import {
   listAiModels,
   aiQueryExpand,
 } from '../../lib/ai-commands'
-import type { AiChatParams } from '../../lib/ai-commands'
-
-const OLLAMA_ENDPOINT = 'http://localhost:11434/v1'
+import { FULL_AI_CHAT_PARAMS, MINIMAL_AI_CHAT_PARAMS } from './ai-commands.fixtures'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -18,31 +16,17 @@ beforeEach(() => {
 
 describe('sendAiChat', () => {
   it('invokes ai_chat with correct parameter mapping', async () => {
-    const params: AiChatParams = {
-      messages: [
-        { role: 'system', content: 'You are a SQL assistant.' },
-        { role: 'user', content: 'Show me all users' },
-      ],
-      endpoint: OLLAMA_ENDPOINT,
-      model: 'llama3',
-      temperature: 0.5,
-      maxTokens: 1024,
-      streamId: 'stream-123',
-      previousResponseId: 'resp_prev',
-      preferResponsesApi: true,
-    }
-
-    await sendAiChat(params)
+    await sendAiChat(FULL_AI_CHAT_PARAMS)
 
     expect(ipc.calls('ai_chat')).toEqual([
       {
         request: {
-          messages: params.messages,
-          endpoint: params.endpoint,
-          model: params.model,
-          temperature: params.temperature,
-          maxTokens: params.maxTokens,
-          streamId: params.streamId,
+          messages: FULL_AI_CHAT_PARAMS.messages,
+          endpoint: FULL_AI_CHAT_PARAMS.endpoint,
+          model: FULL_AI_CHAT_PARAMS.model,
+          temperature: FULL_AI_CHAT_PARAMS.temperature,
+          maxTokens: FULL_AI_CHAT_PARAMS.maxTokens,
+          streamId: FULL_AI_CHAT_PARAMS.streamId,
           previousResponseId: 'resp_prev',
           preferResponsesApi: true,
           enableReasoning: true,
@@ -52,14 +36,7 @@ describe('sendAiChat', () => {
   })
 
   it('defaults preferResponsesApi to false when omitted', async () => {
-    await sendAiChat({
-      messages: [{ role: 'user', content: 'Hello' }],
-      endpoint: 'http://localhost:11434/v1',
-      model: 'llama3',
-      temperature: 0.3,
-      maxTokens: 256,
-      streamId: 'stream-defaults',
-    })
+    await sendAiChat(MINIMAL_AI_CHAT_PARAMS)
 
     expect(ipc.calls('ai_chat')).toEqual([
       {

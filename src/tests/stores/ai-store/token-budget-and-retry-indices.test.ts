@@ -1,11 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { useAiStore } from '../../../stores/ai-store'
+import { DEFAULT_SCHEMA_TOKEN_BUDGET, DEFAULT_SEMANTIC_CHUNKS } from './store.fixtures'
 import {
-  DEFAULT_SCHEMA_TOKEN_BUDGET,
-  DEFAULT_SEMANTIC_CHUNKS,
-  LARGE_DDL_LENGTH,
-} from './store.fixtures'
+  CLEAR_CONVERSATION_MEMORIES,
+  CUMULATIVE_BUDGET_CHUNKS,
+  LARGE_DDL_TEXT,
+  RETRY_TURN_ONE_RETRIEVAL,
+  RETRY_TURN_TWO_RETRIEVAL,
+} from './token-budget-and-retry-indices.fixtures'
 import {
   mockSendAiChat,
   mockSemanticSearch,
@@ -16,43 +19,6 @@ import {
   cleanUpAiStoreTest,
   setUpAiStoreTest,
 } from './test-helpers'
-
-interface TableChunkParams {
-  chunkId: number
-  tableName: string
-  ddlText: string
-  score: number
-}
-
-function tableChunk(params: TableChunkParams) {
-  return {
-    chunkId: params.chunkId,
-    chunkKey: `db.${params.tableName}:table`,
-    dbName: 'db',
-    tableName: params.tableName,
-    chunkType: 'table',
-    ddlText: params.ddlText,
-    refDbName: null,
-    refTableName: null,
-    score: params.score,
-  }
-}
-
-interface ManualMemoryParams {
-  id: number
-  content: string
-  createdAt: number
-}
-
-function manualMemory(params: ManualMemoryParams) {
-  return {
-    id: params.id,
-    connectionId: TEST_CONNECTION_ID,
-    content: params.content,
-    createdAt: params.createdAt,
-    source: 'manual',
-  }
-}
 
 interface TurnParams {
   tabId: string
@@ -79,28 +45,9 @@ function completeActiveStream(tabId: string, content: string): void {
   })
 }
 
-interface TurnRetrievalParams {
-  turn: number
-  createdAt: number
-  score: number
-}
-
-function mockTurnRetrieval(params: TurnRetrievalParams): void {
-  mockSearchMemories.mockResolvedValueOnce([
-    manualMemory({
-      id: params.turn,
-      content: `Memory turn ${params.turn}`,
-      createdAt: params.createdAt,
-    }),
-  ])
-  mockSemanticSearch.mockResolvedValueOnce([
-    tableChunk({
-      chunkId: params.turn,
-      tableName: `t${params.turn}`,
-      ddlText: `CREATE TABLE t${params.turn} (id INT);`,
-      score: params.score,
-    }),
-  ])
+function mockTurnRetrieval(retrieval: typeof RETRY_TURN_ONE_RETRIEVAL): void {
+  mockSearchMemories.mockResolvedValueOnce(retrieval.memories)
+  mockSemanticSearch.mockResolvedValueOnce(retrieval.chunks)
 }
 
 function messagesBeforeLastUserMessage<TMessage extends { role: string }>(
@@ -120,33 +67,25 @@ afterEach(() => {
 describe('useAiStore', () => {
   describe('cross-turn cumulative token budget enforcement', () => {
     it('stops appending schema-context once cumulative budget is exhausted across turns', async () => {
-      const largeDdl = 'X'.repeat(LARGE_DDL_LENGTH)
-
-      mockSemanticSearch.mockResolvedValueOnce([
-        tableChunk({ chunkId: 1, tableName: 'a', ddlText: largeDdl, score: 0.9 }),
-      ])
+      mockSemanticSearch.mockResolvedValueOnce(CUMULATIVE_BUDGET_CHUNKS.turnOne)
 
       await sendTurn({ tabId: 'tab-cum', message: 'Turn 1', expectedPrompts: ['Turn 1'] })
 
       const tab1 = requireTab('tab-cum')
       expect(tab1.cumulativeSchemaTokens).toBeGreaterThan(0)
       expect(tab1.messages.filter((message) => message.kind === 'schema-context')).toEqual([
-        expect.objectContaining({ content: largeDdl }),
+        expect.objectContaining({ content: LARGE_DDL_TEXT }),
       ])
 
       completeActiveStream('tab-cum', 'Answer')
 
-      mockSemanticSearch.mockResolvedValueOnce([
-        tableChunk({ chunkId: 2, tableName: 'b', ddlText: largeDdl, score: 0.85 }),
-      ])
+      mockSemanticSearch.mockResolvedValueOnce(CUMULATIVE_BUDGET_CHUNKS.turnTwo)
 
       await sendTurn({ tabId: 'tab-cum', message: 'Turn 2', expectedPrompts: ['Turn 1', 'Turn 2'] })
 
       completeActiveStream('tab-cum', 'Answer')
 
-      mockSemanticSearch.mockResolvedValueOnce([
-        tableChunk({ chunkId: 3, tableName: 'c', ddlText: largeDdl, score: 0.8 }),
-      ])
+      mockSemanticSearch.mockResolvedValueOnce(CUMULATIVE_BUDGET_CHUNKS.turnThree)
 
       await sendTurn({
         tabId: 'tab-cum',
@@ -159,8 +98,8 @@ describe('useAiStore', () => {
         (message) => message.kind === 'schema-context'
       )
       expect(allSchemaContexts).toEqual([
-        expect.objectContaining({ content: largeDdl }),
-        expect.objectContaining({ content: largeDdl }),
+        expect.objectContaining({ content: LARGE_DDL_TEXT }),
+        expect.objectContaining({ content: LARGE_DDL_TEXT }),
       ])
       expect(tabFinal.cumulativeSchemaTokens).toBeLessThanOrEqual(DEFAULT_SCHEMA_TOKEN_BUDGET)
     })
@@ -168,9 +107,7 @@ describe('useAiStore', () => {
 
   describe('clearConversation resets all dedup indices', () => {
     it('resets providedChunkKeys, providedMemoryIds, and cumulativeSchemaTokens', async () => {
-      mockSearchMemories.mockResolvedValueOnce([
-        manualMemory({ id: 1, content: 'A memory', createdAt: 1000 }),
-      ])
+      mockSearchMemories.mockResolvedValueOnce(CLEAR_CONVERSATION_MEMORIES)
 
       await sendTurn({ tabId: 'tab-clr', message: 'Hello', expectedPrompts: ['Hello'] })
 
@@ -190,7 +127,7 @@ describe('useAiStore', () => {
 
   describe('retryLastMessage removes contiguous context and adjusts dedup indices', () => {
     it('removes turn 2 context and preserves turn 1 indices', async () => {
-      mockTurnRetrieval({ turn: 1, createdAt: 1000, score: 0.9 })
+      mockTurnRetrieval(RETRY_TURN_ONE_RETRIEVAL)
 
       await sendTurn({ tabId: 'tab-retry2', message: 'Turn 1', expectedPrompts: ['Turn 1'] })
 
@@ -199,7 +136,7 @@ describe('useAiStore', () => {
       const tokenAfterTurn1 = requireTab('tab-retry2').cumulativeSchemaTokens
       expect(tokenAfterTurn1).toBeGreaterThan(0)
 
-      mockTurnRetrieval({ turn: 2, createdAt: 2000, score: 0.85 })
+      mockTurnRetrieval(RETRY_TURN_TWO_RETRIEVAL)
 
       await sendTurn({
         tabId: 'tab-retry2',

@@ -12,7 +12,14 @@ import {
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import { registerQueryStoreSetup, resultWith } from '../../helpers/query-store-fixtures'
-import { LOWERED_ROW_LIMIT, NEWER_REPLACEMENT_ROWS, REEXECUTED_PAGE_ROWS } from './store.fixtures'
+import {
+  FAST_EXECUTION_TIME_MS,
+  LOWERED_ROW_LIMIT,
+  MULTI_QUERY_NAME_TOTAL_ROWS,
+  NEWER_REPLACEMENT_ROWS,
+  REEXECUTED_PAGE_ROWS,
+} from './store.fixtures'
+import { SORTED_NAMES_VIEW_RESPONSE } from './multi-result-sort-and-row-limit.fixtures'
 import {
   registerQueryTab,
   QUERY_STORE_MULTI_COMMANDS,
@@ -50,7 +57,7 @@ describe('multi-result actions', () => {
                   slot: {
                     queryId: 'q2',
                     columns: [{ name: 'name', dataType: 'VARCHAR' }],
-                    totalRows: 2,
+                    totalRows: MULTI_QUERY_NAME_TOTAL_ROWS,
                   },
                 },
               }),
@@ -58,12 +65,7 @@ describe('multi-result actions', () => {
           }),
         },
       })
-      ipc.override('set_result_view', () => ({
-        viewVersion: 2,
-        viewRowCount: 2,
-        totalRows: 2,
-        firstWindow: { offset: 0, rows: [['Alice'], ['Bob']], baseIndices: [1, 0] },
-      }))
+      ipc.override('set_result_view', () => SORTED_NAMES_VIEW_RESPONSE)
 
       await useQueryStore
         .getState()
@@ -147,7 +149,7 @@ describe('multi-result actions', () => {
             sourceSql: 'SELECT 1',
             columns: [{ name: 'id', dataType: 'INT' }],
             totalRows: 1,
-            executionTimeMs: 5,
+            executionTimeMs: FAST_EXECUTION_TIME_MS,
             affectedRows: 0,
             firstWindow: firstWindowFor(REEXECUTED_PAGE_ROWS),
 
@@ -178,7 +180,7 @@ describe('multi-result actions', () => {
             sourceSql: 'SELECT 1',
             columns: [{ name: 'id', dataType: 'INT' }],
             totalRows: 1,
-            executionTimeMs: 5,
+            executionTimeMs: FAST_EXECUTION_TIME_MS,
             affectedRows: 0,
             firstWindow: firstWindowFor(REEXECUTED_PAGE_ROWS),
 

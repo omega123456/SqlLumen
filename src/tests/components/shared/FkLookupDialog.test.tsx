@@ -4,31 +4,12 @@ import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as canvasGridModule from '../../../components/shared/glide/CanvasBaseGridView'
 import { FkLookupDialog } from '../../../components/shared/FkLookupDialog'
-import { makePrimaryKey, makeTableColumnMeta } from '../../helpers/column-meta-fixtures'
 import { requireDefined } from '../../helpers/assertion-utils'
 import { replaceModuleExport } from '../../helpers/dom-test-utils'
 import { ipc } from '../../ipc-mock'
+import { FK_LOOKUP_RESPONSE } from './FkLookupDialog.fixtures'
 
 const originalCanvasBaseGridView = canvasGridModule.CanvasBaseGridView
-
-const response = {
-  columns: [
-    makeTableColumnMeta({
-      name: 'id',
-      dataType: 'int',
-      isNullable: false,
-      isPrimaryKey: true,
-      isUniqueKey: true,
-    }),
-    makeTableColumnMeta({ name: 'label', dataType: 'varchar' }),
-    makeTableColumnMeta({ name: 'enabled', dataType: 'tinyint', isNullable: false }),
-  ],
-  rows: [[1, 'One', '\u0001']],
-  currentPage: 1,
-  pageSize: 100,
-  primaryKey: makePrimaryKey(['id']),
-  executionTimeMs: 12,
-}
 
 const props = {
   isOpen: true,
@@ -51,7 +32,7 @@ const canvasCalls: CanvasGridProps[] = []
 
 describe('FkLookupDialog', () => {
   beforeEach(() => {
-    ipc.override('fetch_table_data', () => response)
+    ipc.override('fetch_table_data', () => FK_LOOKUP_RESPONSE)
     canvasCalls.length = 0
     replaceModuleExport(
       canvasGridModule,

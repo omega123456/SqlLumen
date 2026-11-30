@@ -13,6 +13,8 @@ import {
   resetConnectionStore,
 } from '../../../helpers/connection-test-utils'
 
+const CUSTOM_MYSQL_PORT = 3307
+
 const ORDERS = makeSavedConnection({
   id: 'orders',
   name: 'Orders primary',
@@ -222,7 +224,10 @@ describe('ConnectionsBoard', () => {
     await user.click(screen.getByRole('button', { name: 'Review all settings' }))
     expect(useConnectionsPageStore.getState().view).toMatchObject({
       kind: 'profile',
-      target: { kind: 'new', seed: { data: { host: 'shop-db.acme.io', port: 3307 } } },
+      target: {
+        kind: 'new',
+        seed: { data: { host: 'shop-db.acme.io', port: CUSTOM_MYSQL_PORT } },
+      },
     })
   })
 

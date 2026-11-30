@@ -1,5 +1,5 @@
 use crate::common;
-use crate::common::DEFAULT_DATABASE;
+use crate::common::{DEFAULT_DATABASE, DEFAULT_PROFILE_ID};
 use crate::common::mock_session::{MockSession, register_unreachable_session};
 
 use sqllumen_lib::commands::schema_index::{
@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 fn get_index_status_not_configured_when_no_embedding_model() {
     let state = crate::common::test_app_state();
 
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
     assert!(result.is_ok());
@@ -51,7 +51,7 @@ fn get_index_status_stale_when_no_meta_exists() {
         },
     );
 
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
     assert!(result.is_ok());
@@ -74,7 +74,7 @@ fn get_index_status_stale_when_model_changed() {
     {
         let conn = state.db.lock().unwrap();
         let meta = IndexMeta {
-            connection_id: "profile-1".to_string(),
+            connection_id: DEFAULT_PROFILE_ID.to_string(),
             model_id: "old-model".to_string(),
             embedding_dimension: 384,
             last_build_at: Some("2024-01-01T00:00:00Z".to_string()),
@@ -84,7 +84,7 @@ fn get_index_status_stale_when_model_changed() {
         storage::upsert_index_meta(&conn, &meta).unwrap();
     }
 
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
     assert!(result.is_ok());
@@ -107,7 +107,7 @@ fn get_index_status_ready_when_model_matches() {
     {
         let conn = state.db.lock().unwrap();
         let meta = IndexMeta {
-            connection_id: "profile-1".to_string(),
+            connection_id: DEFAULT_PROFILE_ID.to_string(),
             model_id: "nomic-embed-text".to_string(),
             embedding_dimension: 384,
             last_build_at: Some("2024-01-01T00:00:00Z".to_string()),
@@ -117,7 +117,7 @@ fn get_index_status_ready_when_model_matches() {
         storage::upsert_index_meta(&conn, &meta).unwrap();
     }
 
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
     assert!(result.is_ok());
@@ -137,11 +137,11 @@ fn get_index_status_building_when_token_present() {
         },
     );
 
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     {
         let mut tokens = state.index_build_tokens.lock().unwrap();
-        tokens.insert("profile-1".to_string(), CancellationToken::new());
+        tokens.insert(DEFAULT_PROFILE_ID.to_string(), CancellationToken::new());
     }
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
@@ -165,7 +165,7 @@ fn get_index_status_error_when_meta_status_is_error() {
     {
         let conn = state.db.lock().unwrap();
         let meta = IndexMeta {
-            connection_id: "profile-1".to_string(),
+            connection_id: DEFAULT_PROFILE_ID.to_string(),
             model_id: "nomic-embed-text".to_string(),
             embedding_dimension: 384,
             last_build_at: None,
@@ -175,7 +175,7 @@ fn get_index_status_error_when_meta_status_is_error() {
         storage::upsert_index_meta(&conn, &meta).unwrap();
     }
 
-    common::map_session(&state, "sess-1", "profile-1");
+    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
     assert!(result.is_ok());
@@ -521,13 +521,13 @@ async fn semantic_search_with_queries_hits_coverage_stub() {
     .await;
 
     assert!(result.is_err());
-    let err = result.unwrap_err();
+    let error = result.unwrap_err();
+    let describes_search_failure = ["stub", "Embedding", "search", "failed"]
+        .iter()
+        .any(|fragment| error.contains(fragment));
     assert!(
-        err.contains("stub")
-            || err.contains("Embedding")
-            || err.contains("search")
-            || err.contains("failed"),
-        "Expected an error about stub, embedding, or search, got: {err}"
+        describes_search_failure,
+        "Expected an error about stub, embedding, or search, got: {error}"
     );
 }
 
@@ -621,14 +621,14 @@ fn indexed_table_info_debug_and_clone() {
 #[test]
 fn index_error_payload_serde_round_trip() {
     let payload = IndexErrorPayload {
-        profile_id: "profile-1".to_string(),
+        profile_id: DEFAULT_PROFILE_ID.to_string(),
         error: "Embedding service timeout".to_string(),
     };
 
     let json = serde_json::to_string(&payload).unwrap();
     let deserialized: IndexErrorPayload = serde_json::from_str(&json).unwrap();
 
-    assert_eq!(deserialized.profile_id, "profile-1");
+    assert_eq!(deserialized.profile_id, DEFAULT_PROFILE_ID);
     assert_eq!(deserialized.error, "Embedding service timeout");
 }
 

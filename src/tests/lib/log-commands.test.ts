@@ -3,6 +3,7 @@ import { exportLogs, listLogs } from '../../lib/log-commands'
 import { ipc } from '../ipc-mock'
 
 const SECOND_PAGE = 2
+const LOG_PAGE_SIZE = 50
 const EXPORTED_LOG_COUNT = 42
 const LOG_EXPORT_PATH = '/tmp/logs.csv'
 
@@ -24,7 +25,7 @@ describe('log-commands', () => {
       ],
       total: 1,
       page: SECOND_PAGE,
-      pageSize: 50,
+      pageSize: LOG_PAGE_SIZE,
     }
     ipc.override('list_logs', () => response)
 

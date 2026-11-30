@@ -54,11 +54,14 @@ describe('full export job', () => {
   }
   let progress: Progress
 
+  const EXPORT_ELAPSED_MS = 1_000
+  const TRUNCATED_ROW_CEILING = 5
+
   const running = (rowsWritten: number): Progress => ({
     status: 'running',
     rowsWritten: rowsWritten,
     bytesWritten: rowsWritten * EXPORT_BYTES_PER_ROW,
-    elapsedMs: 1_000,
+    elapsedMs: EXPORT_ELAPSED_MS,
     stoppedAtSheetLimit: false,
     error: null,
   })
@@ -73,11 +76,15 @@ describe('full export job', () => {
             resultWith({
               resultStatus: 'success',
               view: {
-                slot: { queryId: 'q-truncated', totalRows: 5, viewRowCount: 5 },
+                slot: {
+                  queryId: 'q-truncated',
+                  totalRows: TRUNCATED_ROW_CEILING,
+                  viewRowCount: TRUNCATED_ROW_CEILING,
+                },
                 prompts: { isExportOpen: exportDialogOpen, exportScope: 'allRows' },
               },
               truncated: true,
-              rowCeiling: 5,
+              rowCeiling: TRUNCATED_ROW_CEILING,
             }),
           ],
         },

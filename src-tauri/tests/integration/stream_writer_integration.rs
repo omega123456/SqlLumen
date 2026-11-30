@@ -504,8 +504,8 @@ fn xlsx_stream_has_the_slice_writers_cells_bold_header_and_freeze_pane() {
 
     let header_style = &stream_cells["A1"].style;
     assert!(!header_style.is_empty(), "header cells are styled");
-    for col in ["B1", "C1", "D1", "E1"] {
-        assert_eq!(&stream_cells[col].style, header_style);
+    for header_cell in ["B1", "C1", "D1", "E1"] {
+        assert_eq!(&stream_cells[header_cell].style, header_style);
     }
     let styles = zip_entry(&stream_path, "xl/styles.xml").expect("styles.xml");
     assert!(styles.contains("<b/>"), "a bold font is defined");
@@ -518,12 +518,8 @@ fn xlsx_stream_has_the_slice_writers_cells_bold_header_and_freeze_pane() {
         "{xml}"
     );
     assert!(sheet_xml(&slice_path).contains(r#"state="frozen""#));
-    assert!(
-        xml.contains("Query Results")
-            || zip_entry(&stream_path, "xl/workbook.xml")
-                .expect("wb")
-                .contains("Query Results")
-    );
+    let workbook = zip_entry(&stream_path, "xl/workbook.xml").expect("workbook.xml");
+    assert!(workbook.contains(r#"name="Query Results""#), "{workbook}");
     assert_eq!(cols_section(&stream_path), cols_section(&slice_path));
 }
 

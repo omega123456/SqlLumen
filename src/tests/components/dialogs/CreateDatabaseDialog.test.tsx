@@ -5,21 +5,7 @@ import { CreateDatabaseDialog } from '../../../components/dialogs/CreateDatabase
 import { ipc } from '../../ipc-mock'
 import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
-
-const MOCK_CHARSETS = [
-  {
-    charset: 'utf8mb4',
-    description: 'UTF-8 Unicode',
-    defaultCollation: 'utf8mb4_general_ci',
-    maxLength: 4,
-  },
-  {
-    charset: 'latin1',
-    description: 'Latin 1',
-    defaultCollation: 'latin1_swedish_ci',
-    maxLength: 1,
-  },
-]
+import { MOCK_CHARSETS } from './encoding.fixtures'
 
 const MOCK_COLLATIONS = [
   { name: 'utf8mb4_general_ci', charset: 'utf8mb4', isDefault: true },

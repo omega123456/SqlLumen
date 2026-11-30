@@ -1,21 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import { buildExecuteTemplate } from '../../lib/execute-template-builder'
-import type { RoutineParameter } from '../../types/schema'
+import { MIXED_MODE_PARAMETERS } from './execute-template-builder.fixtures'
 
 describe('buildExecuteTemplate', () => {
   it('builds CALL template for procedure with IN, OUT, INOUT parameters', () => {
-    const params: RoutineParameter[] = [
-      { name: 'p_id', dataType: 'INT', mode: 'IN', ordinalPosition: 1 },
-      { name: 'p_name', dataType: 'VARCHAR(255)', mode: 'IN', ordinalPosition: 2 },
-      { name: 'p_count', dataType: 'INT', mode: 'OUT', ordinalPosition: 3 },
-      { name: 'p_total', dataType: 'DECIMAL(10,2)', mode: 'INOUT', ordinalPosition: 4 },
-    ]
-
     const result = buildExecuteTemplate({
       databaseName: 'mydb',
       routineName: 'my_proc',
       routineType: 'procedure',
-      parameters: params,
+      parameters: MIXED_MODE_PARAMETERS,
     })
 
     expect(result).toBe(

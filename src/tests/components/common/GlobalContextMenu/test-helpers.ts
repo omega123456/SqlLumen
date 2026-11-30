@@ -2,7 +2,7 @@ import { vi } from 'vitest'
 import { requireDefined } from '../../../helpers/assertion-utils'
 import { stubClipboard } from '../../../helpers/dom-test-utils'
 
-export const CONTEXT_MENU_POINT = { clientX: 1, clientY: 2 }
+export { CONTEXT_MENU_POINT } from './GlobalContextMenu.fixtures'
 export const NARROW_VIEWPORT_WIDTH_PX = 320
 export const NARROW_VIEWPORT_HEIGHT_PX = 240
 export const HELLO_SELECTION_END = 5

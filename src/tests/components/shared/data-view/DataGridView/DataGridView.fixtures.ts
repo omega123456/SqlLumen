@@ -82,3 +82,18 @@ export const BLOB_ROWS = [
   [1, 'SGVsbG8='],
   [2, null],
 ]
+export const NULL_BLOB_ROW = { col_0: 2, col_1: null, __rowIdx: 1 }
+export const FIRST_LOOKUP_ROW = { __rowIdx: 0, __baseIdx: 0, col_0: 1, col_1: 5 }
+export const DIRTY_LOOKUP_EDIT_STATE = {
+  rowKey: { id: 2 },
+  originalValues: { id: 2, role_id: 6 },
+  currentValues: { id: 2, role_id: 8 },
+  modifiedColumns: new Set(['role_id']),
+  isNewRow: false,
+}
+export const EXPECTED_DRAFT_GRID_ROW = {
+  __rowIdx: DRAFT_ROW_INDEX,
+  __baseIdx: -1,
+  col_1: 'Edited draft',
+}
+export const OUT_OF_BOUNDS_CELL_POSITION = { rowIdx: 99, idx: 99 }

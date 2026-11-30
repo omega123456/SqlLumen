@@ -9,6 +9,10 @@ const SCROLL_INTO_SECOND_SECTION_ROWS = 10
 const FIRST_SECTION_TOTAL_ROWS = 4
 const COLLAPSED_SCROLL_OFFSET_PX = 10
 const MID_SECTION_SCROLL_ROWS = 5
+const SHORT_SECTION_CHILD_ROWS = 3
+const MEDIUM_SECTION_CHILD_ROWS = 20
+const TALL_SECTION_CHILD_ROWS = 30
+const EXTRA_TALL_SECTION_CHILD_ROWS = 40
 
 interface SectionSpec {
   id: string
@@ -52,14 +56,16 @@ function Probe({ container }: { container: HTMLElement | null }) {
 
 describe('findPinnedDatabaseSection', () => {
   it('returns null when nothing has scrolled', () => {
-    const container = buildContainerWithStubbedLayout([{ id: 'db-a', childRowCount: 20 }])
+    const container = buildContainerWithStubbedLayout([
+      { id: 'db-a', childRowCount: MEDIUM_SECTION_CHILD_ROWS },
+    ])
     expect(findPinnedDatabaseSection(container)).toBeNull()
   })
 
   it('returns the expanded section crossing the top edge', () => {
     const container = buildContainerWithStubbedLayout([
-      { id: 'db-a', childRowCount: 3 },
-      { id: 'db-b', childRowCount: 30 },
+      { id: 'db-a', childRowCount: SHORT_SECTION_CHILD_ROWS },
+      { id: 'db-b', childRowCount: TALL_SECTION_CHILD_ROWS },
     ])
     container.scrollTop = ROW_HEIGHT_PX * SCROLL_INTO_SECOND_SECTION_ROWS
     expect(findPinnedDatabaseSection(container)).toBe('db-b')
@@ -67,7 +73,7 @@ describe('findPinnedDatabaseSection', () => {
 
   it('releases at the end of the section', () => {
     const container = buildContainerWithStubbedLayout([
-      { id: 'db-a', childRowCount: 3 },
+      { id: 'db-a', childRowCount: SHORT_SECTION_CHILD_ROWS },
       { id: 'db-b', childRowCount: 0 },
     ])
     container.scrollTop = ROW_HEIGHT_PX * FIRST_SECTION_TOTAL_ROWS
@@ -95,7 +101,9 @@ describe('usePinnedDatabase', () => {
   })
 
   it('updates on scroll', async () => {
-    const container = buildContainerWithStubbedLayout([{ id: 'db-a', childRowCount: 40 }])
+    const container = buildContainerWithStubbedLayout([
+      { id: 'db-a', childRowCount: EXTRA_TALL_SECTION_CHILD_ROWS },
+    ])
     document.body.appendChild(container)
 
     render(<Probe container={container} />)
@@ -111,7 +119,9 @@ describe('usePinnedDatabase', () => {
   })
 
   it('updates when the rows change without scrolling', async () => {
-    const container = buildContainerWithStubbedLayout([{ id: 'db-a', childRowCount: 40 }])
+    const container = buildContainerWithStubbedLayout([
+      { id: 'db-a', childRowCount: EXTRA_TALL_SECTION_CHILD_ROWS },
+    ])
     container.scrollTop = ROW_HEIGHT_PX * MID_SECTION_SCROLL_ROWS
     document.body.appendChild(container)
 
@@ -126,7 +136,9 @@ describe('usePinnedDatabase', () => {
   })
 
   it('stops listening after unmount', async () => {
-    const container = buildContainerWithStubbedLayout([{ id: 'db-a', childRowCount: 40 }])
+    const container = buildContainerWithStubbedLayout([
+      { id: 'db-a', childRowCount: EXTRA_TALL_SECTION_CHILD_ROWS },
+    ])
     document.body.appendChild(container)
     const removeSpy = vi.spyOn(container, 'removeEventListener')
 

@@ -6,6 +6,7 @@ import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toas
 import { flat, firstWindowFor } from '../../helpers/query-test-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { overrideCommands, registerQueryStoreSetup } from '../../helpers/query-store-fixtures'
+import { FRESH_EXECUTION_TIME_MS } from './store.fixtures'
 import { seedRunningTab } from './test-helpers'
 
 registerQueryStoreSetup()
@@ -35,7 +36,7 @@ describe('useQueryStore — executeQuery execution timing', () => {
       queryId: 'q-mock',
       columns: [{ name: 'id', dataType: 'INT' }],
       totalRows: 1,
-      executionTimeMs: 10,
+      executionTimeMs: FRESH_EXECUTION_TIME_MS,
       affectedRows: 0,
       firstWindow: firstWindowFor([[1]]),
       autoLimitApplied: false,
@@ -129,7 +130,7 @@ describe('useQueryStore — cancelQuery', () => {
         queryId: 'q-mock',
         columns: [{ name: 'id', dataType: 'INT' }],
         totalRows: 1,
-        executionTimeMs: 10,
+        executionTimeMs: FRESH_EXECUTION_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor([[1]]),
         autoLimitApplied: false,

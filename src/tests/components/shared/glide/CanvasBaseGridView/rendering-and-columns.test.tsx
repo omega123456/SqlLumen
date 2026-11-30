@@ -8,7 +8,11 @@ import {
   AUTO_SIZED_COLUMN_WIDTH,
   FOREIGN_KEY_CELL_RECT,
   FOREIGN_KEY_TEXT_CLIP_RECT_ARGS,
+  HEADER_DRAW_RECT,
+  HEADER_DRAW_THEME,
   HEADER_TITLE_TEXT_POSITION,
+  MISSING_COLUMN_INDEX,
+  MULTILINE_EDITOR_TARGET,
   RESIZED_COLUMN_WIDTH,
   SEARCH_HIGHLIGHT_CELL_RECT,
   SEARCH_HIGHLIGHT_FILL_RECT_ARGS,
@@ -137,7 +141,7 @@ describe('CanvasBaseGridView', () => {
 
     render(
       <Editor
-        target={{ x: 0, y: 0, width: 120, height: 32 }}
+        target={MULTILINE_EDITOR_TARGET}
         value={props.getCellContent([0, 0])}
         onChange={vi.fn()}
         onFinishedEditing={vi.fn()}
@@ -185,23 +189,23 @@ describe('CanvasBaseGridView', () => {
         drawContent: () => void
       ) => void
     }>(mockGlideDataGrid)
-    const ctx = mockCanvasContext()
+    const canvasContext = mockCanvasContext()
     const drawContent = vi.fn()
 
     props.drawCell(
       {
         row: 0,
         col: 1,
-        ctx: ctx,
+        ctx: canvasContext,
         rect: FOREIGN_KEY_CELL_RECT,
         theme: { linkColor: 'link', bgBubbleSelected: 'selected', accentColor: 'accent' },
       },
       drawContent
     )
 
-    expect(ctx.save).toHaveBeenCalled()
-    expect(ctx.rect).toHaveBeenCalledWith(...FOREIGN_KEY_TEXT_CLIP_RECT_ARGS)
-    expect(ctx.clip).toHaveBeenCalled()
+    expect(canvasContext.save).toHaveBeenCalled()
+    expect(canvasContext.rect).toHaveBeenCalledWith(...FOREIGN_KEY_TEXT_CLIP_RECT_ARGS)
+    expect(canvasContext.clip).toHaveBeenCalled()
     expect(drawContent).toHaveBeenCalled()
   })
 
@@ -239,12 +243,12 @@ describe('CanvasBaseGridView', () => {
       kind: GridCellKind.Text,
       displayData: 'alpha',
     })
-    const ctx = mockCanvasContext()
+    const canvasContext = mockCanvasContext()
     props.drawCell(
       {
         row: 0,
         col: 0,
-        ctx: ctx,
+        ctx: canvasContext,
         rect: SEARCH_HIGHLIGHT_CELL_RECT,
         theme: {
           bgSearchResult: 'highlight',
@@ -255,7 +259,7 @@ describe('CanvasBaseGridView', () => {
       },
       vi.fn()
     )
-    expect(ctx.fillRect).toHaveBeenCalledWith(...SEARCH_HIGHLIGHT_FILL_RECT_ARGS)
+    expect(canvasContext.fillRect).toHaveBeenCalledWith(...SEARCH_HIGHLIGHT_FILL_RECT_ARGS)
   })
 
   it('draws headers for known and unknown columns', () => {
@@ -270,37 +274,29 @@ describe('CanvasBaseGridView', () => {
       />
     )
     const props = lastGridProps<HeaderDrawingGridProps>(mockGlideDataGrid)
-    const ctx = mockCanvasContext()
-    const theme = {
-      bgSearchResult: 'highlight',
-      textHeaderSelected: 'selected-text',
-      textHeader: 'text',
-      headerFontStyle: '12px',
-      fontFamily: 'sans-serif',
-      cellHorizontalPadding: 8,
-    }
+    const canvasContext = mockCanvasContext()
     const fallbackDraw = vi.fn()
 
     props.drawHeader(
       {
         columnIndex: 0,
         column: { title: 'Name' },
-        ctx: ctx,
-        rect: { x: 0, y: 0, width: 100, height: 30 },
-        theme: theme,
+        ctx: canvasContext,
+        rect: HEADER_DRAW_RECT,
+        theme: HEADER_DRAW_THEME,
       },
       fallbackDraw
     )
-    expect(ctx.fillText).toHaveBeenCalledWith('Name', ...HEADER_TITLE_TEXT_POSITION)
+    expect(canvasContext.fillText).toHaveBeenCalledWith('Name', ...HEADER_TITLE_TEXT_POSITION)
     expect(fallbackDraw).not.toHaveBeenCalled()
 
     props.drawHeader(
       {
-        columnIndex: 99,
+        columnIndex: MISSING_COLUMN_INDEX,
         column: { title: 'Missing' },
-        ctx: ctx,
-        rect: { x: 0, y: 0, width: 100, height: 30 },
-        theme: theme,
+        ctx: canvasContext,
+        rect: HEADER_DRAW_RECT,
+        theme: HEADER_DRAW_THEME,
       },
       fallbackDraw
     )

@@ -135,7 +135,7 @@ describe('row drag and selection', () => {
 
 describe('cell traversal', () => {
   it('keys edit baselines by row and cell', () => {
-    expect(editStartKey({ rowIndex: 2, cellKey: 'comment' })).toBe('2:comment')
+    expect(editStartKey({ rowIndex: LAST_OF_THREE_INDEX, cellKey: 'comment' })).toBe('2:comment')
   })
 
   it('walks forward across rows', () => {

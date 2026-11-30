@@ -3,6 +3,11 @@ import { render, screen } from '@testing-library/react'
 import { StatsRow } from '../../../components/schema-info/StatsRow'
 import type { TableMetadata } from '../../../types/schema'
 import { BYTES_PER_GIGABYTE, BYTES_PER_MEGABYTE } from '../../../lib/units'
+import {
+  SMALL_INDEX_BYTES,
+  SMALL_TABLE_ROWS,
+  STATS_ROW_DEFAULT_METADATA,
+} from './schema-info.fixtures'
 
 const SAMPLE_TABLE_ROWS = 45000
 const SAMPLE_COLUMN_COUNT = 12
@@ -10,13 +15,7 @@ const EIGHT_KILOBYTES = 8192
 
 function makeMetadata(overrides: Partial<TableMetadata> = {}): TableMetadata {
   return {
-    engine: 'InnoDB',
-    collation: 'utf8mb4_general_ci',
-    autoIncrement: 101,
-    createTime: '2023-01-01',
-    tableRows: 45000,
-    dataLength: 1048576,
-    indexLength: 524288,
+    ...STATS_ROW_DEFAULT_METADATA,
     ...overrides,
   }
 }
@@ -68,7 +67,7 @@ describe('StatsRow', () => {
   })
 
   it('shows formatted index size in B for small values', () => {
-    render(<StatsRow metadata={makeMetadata({ indexLength: 512 })} />)
+    render(<StatsRow metadata={makeMetadata({ indexLength: SMALL_INDEX_BYTES })} />)
 
     expect(screen.getByText('512 B')).toBeInTheDocument()
   })
@@ -83,7 +82,10 @@ describe('StatsRow', () => {
 
   it('renders column count card next to row count when columnCount is set', () => {
     const { container } = render(
-      <StatsRow metadata={makeMetadata({ tableRows: 100 })} columnCount={SAMPLE_COLUMN_COUNT} />
+      <StatsRow
+        metadata={makeMetadata({ tableRows: SMALL_TABLE_ROWS })}
+        columnCount={SAMPLE_COLUMN_COUNT}
+      />
     )
 
     expect(screen.getByTestId('stats-columns-card')).toBeInTheDocument()

@@ -8,6 +8,7 @@ import {
   pickDropdownOptionByName,
 } from '../../../helpers/dropdown-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
+import { DEFAULT_EXPORT_RESULTS_RESPONSE } from './ExportDialog.fixtures'
 
 export const EXPORT_CSV_PATH = '/tmp/export.csv'
 export const EXPORT_SQL_PATH = '/tmp/export.sql'
@@ -26,7 +27,7 @@ export interface ExportResultsCallPayload {
 }
 
 export function setUpExportDialogTest(): void {
-  ipc.override('export_results', () => ({ bytesWritten: 1024, rowsExported: 5 }))
+  ipc.override('export_results', () => DEFAULT_EXPORT_RESULTS_RESPONSE)
   ipc.override('plugin:dialog|save', () => '/mock/path/export.csv')
   useQueryStore.setState({ tabs: {} })
 }

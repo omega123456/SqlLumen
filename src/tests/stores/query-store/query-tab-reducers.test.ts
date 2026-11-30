@@ -24,9 +24,11 @@ import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
 const EVICTED_AT = 1_700_000_000_000
 const MISSING_RESULT_INDEX = 5
+const THREE_ROW_COUNT = 3
+const EDITED_ROW_INDEX = 2
 
 function threeRowResultWith(patch: ResultPatch = {}): SingleResultState {
-  return resultWith(patch, resultWith({ view: { slot: { viewRowCount: 3 } } }))
+  return resultWith(patch, resultWith({ view: { slot: { viewRowCount: THREE_ROW_COUNT } } }))
 }
 
 function tabWith(results: SingleResultState[]): TabQueryState {
@@ -109,7 +111,7 @@ describe('query tab reducers', () => {
   it('evicts the rows of an inactive resident result', () => {
     const inactive = threeRowResultWith({
       view: {
-        edit: { rowIndex: 2 },
+        edit: { rowIndex: EDITED_ROW_INDEX },
         residency: { rows: { status: 'resident', isActive: false, inactiveSince: 1 } },
       },
     })

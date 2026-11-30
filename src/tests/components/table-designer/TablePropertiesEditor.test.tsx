@@ -7,6 +7,7 @@ import { ipc } from '../../ipc-mock'
 import type { TableDesignerTabState } from '../../../stores/table-designer-store'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import { makeDesignerTabState, seedDesignerTab } from '../../helpers/table-designer-test-utils'
+import { TABLE_PROPERTIES_CHARSETS } from './encoding.fixtures'
 
 const AUTO_INCREMENT_START = 42
 
@@ -37,20 +38,7 @@ describe('TablePropertiesEditor', () => {
   beforeEach(() => {
     useTableDesignerStore.getState().cleanupTab(TEST_TAB_ID)
     useTableDesignerStore.setState({ tabs: {} })
-    ipc.override('list_charsets', () => [
-      {
-        charset: 'utf8mb4',
-        description: 'UTF-8 Unicode',
-        defaultCollation: 'utf8mb4_unicode_ci',
-        maxLength: 4,
-      },
-      {
-        charset: 'latin1',
-        description: 'cp1252 West European',
-        defaultCollation: 'latin1_swedish_ci',
-        maxLength: 1,
-      },
-    ])
+    ipc.override('list_charsets', () => TABLE_PROPERTIES_CHARSETS)
 
     ipc.override('list_collations', () => [
       { name: 'utf8mb4_unicode_ci', charset: 'utf8mb4', isDefault: true },

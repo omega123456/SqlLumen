@@ -61,62 +61,109 @@ fn finish_claimed_run(
 }
 
 #[cfg(coverage)]
+struct CoverageBatchLimits {
+    is_read_only: bool,
+    row_limit: usize,
+    ceiling: usize,
+}
+
+#[cfg(coverage)]
+enum CoverageStatementOutcome {
+    Executed(StoredResult, MultiQueryResultItem),
+    BlockedReadOnly(StoredResult, MultiQueryResultItem),
+}
+
+#[cfg(coverage)]
+fn build_coverage_statement(
+    statement_index: usize,
+    sql: &str,
+    limits: &CoverageBatchLimits,
+) -> CoverageStatementOutcome {
+    let is_statement_blocked = limits.is_read_only && !is_read_only_allowed(sql);
+    if is_statement_blocked {
+        let mut stored = StoredResult::empty(uuid::Uuid::new_v4().to_string());
+        stored.source_sql = sql.to_string();
+        let item = MultiQueryResultItem::from_stored(
+            &stored,
+            Some(READ_ONLY_VIOLATION_MESSAGE.to_string()),
+            false,
+        );
+        return CoverageStatementOutcome::BlockedReadOnly(stored, item);
+    }
+
+    let is_call = crate::mysql::multi_result::is_call_statement(sql);
+    let _is_result_set = returns_result_set(&strip_non_executable_comments(sql));
+    let auto_limit_applied = needs_auto_limit(sql);
+    let _sql_to_execute = sql_with_auto_limit(sql, auto_limit_applied, limits.row_limit);
+
+    let mut stored = StoredResult::empty(uuid::Uuid::new_v4().to_string());
+    stored.statement_index = statement_index;
+    stored.auto_limit_applied = auto_limit_applied;
+    stored.applied_row_limit = auto_limit_applied.then_some(limits.row_limit);
+    stored.row_ceiling = limits.ceiling;
+    stored.source_sql = sql.to_string();
+    stored.full_export_blocked_reason = statement_blocked_reason(sql, is_call);
+    let item = MultiQueryResultItem::from_stored(&stored, None, !is_call);
+    CoverageStatementOutcome::Executed(stored, item)
+}
+
+#[cfg(coverage)]
+fn run_coverage_batch(
+    statements: &[String],
+    run_claim: Option<&RunClaim<'_>>,
+    limits: &CoverageBatchLimits,
+) -> crate::mysql::multi_result::BatchResults {
+    let mut stored_results: Vec<StoredResult> = Vec::new();
+    let mut result_items: Vec<MultiQueryResultItem> = Vec::new();
+
+    for (statement_index, raw_sql) in statements.iter().enumerate() {
+        let sql = raw_sql.trim();
+        if sql.is_empty() {
+            continue;
+        }
+        if let Some(claim) = run_claim {
+            claim.session().begin_statement(statement_index);
+        }
+
+        match build_coverage_statement(statement_index, sql, limits) {
+            CoverageStatementOutcome::BlockedReadOnly(stored, item) => {
+                result_items.push(item);
+                stored_results.push(stored);
+                break;
+            }
+            CoverageStatementOutcome::Executed(stored, item) => {
+                result_items.push(item);
+                stored_results.push(stored);
+            }
+        }
+    }
+
+    crate::mysql::multi_result::BatchResults {
+        stored_results,
+        result_items,
+    }
+}
+
+#[cfg(coverage)]
 pub async fn execute_multi_query_impl(
     state: &AppState,
     request: &ExecuteMultiQueryRequest,
 ) -> Result<MultiQueryResult, String> {
     let connection_id = request.connection_id.as_str();
     let tab_id = request.tab_id.as_str();
-    let statements = &request.statements;
     let run_claim = claim_run(state, request.run_export.as_ref())?;
     state
         .registry
         .get_pool(connection_id)
         .ok_or_else(|| format!("Connection '{connection_id}' not found"))?;
 
-    let is_read_only = state.registry.is_read_only(connection_id);
     let ceiling = state.result_cache.row_ceiling();
-    let row_limit = effective_row_limit(row_limit_or_default(request.row_limit), ceiling);
-    let mut stored_results: Vec<StoredResult> = Vec::new();
-    let mut result_items: Vec<MultiQueryResultItem> = Vec::new();
-
-    for (statement_index, sql) in statements.iter().enumerate() {
-        let sql = sql.trim();
-        if sql.is_empty() {
-            continue;
-        }
-        if let Some(claim) = run_claim.as_ref() {
-            claim.session().begin_statement(statement_index);
-        }
-
-        let is_statement_blocked = is_read_only && !is_read_only_allowed(sql);
-        if is_statement_blocked {
-            let mut stored = StoredResult::empty(uuid::Uuid::new_v4().to_string());
-            stored.source_sql = sql.to_string();
-            result_items.push(MultiQueryResultItem::from_stored(
-                &stored,
-                Some(READ_ONLY_VIOLATION_MESSAGE.to_string()),
-                false,
-            ));
-            stored_results.push(stored);
-            break;
-        }
-
-        let is_call = crate::mysql::multi_result::is_call_statement(sql);
-        let _is_result_set = returns_result_set(&strip_non_executable_comments(sql));
-        let auto_limit_applied = needs_auto_limit(sql);
-        let _sql_to_execute = sql_with_auto_limit(sql, auto_limit_applied, row_limit);
-
-        let mut stored = StoredResult::empty(uuid::Uuid::new_v4().to_string());
-        stored.statement_index = statement_index;
-        stored.auto_limit_applied = auto_limit_applied;
-        stored.applied_row_limit = auto_limit_applied.then_some(row_limit);
-        stored.row_ceiling = ceiling;
-        stored.source_sql = sql.to_string();
-        stored.full_export_blocked_reason = statement_blocked_reason(sql, is_call);
-        result_items.push(MultiQueryResultItem::from_stored(&stored, None, !is_call));
-        stored_results.push(stored);
-    }
+    let limits = CoverageBatchLimits {
+        is_read_only: state.registry.is_read_only(connection_id),
+        row_limit: effective_row_limit(row_limit_or_default(request.row_limit), ceiling),
+        ceiling,
+    };
+    let batch = run_coverage_batch(&request.statements, run_claim.as_ref(), &limits);
 
     let key = (connection_id.to_string(), tab_id.to_string());
     state
@@ -126,11 +173,7 @@ pub async fn execute_multi_query_impl(
         .insert(key.clone(), 42u64);
     state.running_queries.write().await.remove(&key);
 
-    let batch_outcome: Result<crate::mysql::multi_result::BatchResults, String> =
-        Ok(crate::mysql::multi_result::BatchResults {
-            stored_results,
-            result_items,
-        });
+    let batch_outcome: Result<crate::mysql::multi_result::BatchResults, String> = Ok(batch);
     let run_export = finish_claimed_run(run_claim, &batch_outcome);
     let crate::mysql::multi_result::BatchResults {
         stored_results,

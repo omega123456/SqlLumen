@@ -58,6 +58,8 @@ function expectPayloadCall(commandName: string, payload: object) {
   expect(ipc.calls(commandName)).toEqual([{ payload }])
 }
 
+const UTF8MB4_MAX_LENGTH = 4
+
 describe('schema commands', () => {
   it('sends the connection id for the connection-wide listings and returns their rows', async () => {
     const charsets = [
@@ -65,7 +67,7 @@ describe('schema commands', () => {
         charset: 'utf8mb4',
         description: 'UTF-8',
         defaultCollation: 'utf8mb4_general_ci',
-        maxLength: 4,
+        maxLength: UTF8MB4_MAX_LENGTH,
       },
     ]
     const collations = [{ name: 'utf8mb4_general_ci', charset: 'utf8mb4', isDefault: true }]

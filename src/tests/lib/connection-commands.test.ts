@@ -16,48 +16,30 @@ import {
   getConnectionStatus,
   listOpenConnectionSessions,
 } from '../../lib/connection-commands'
-import type { ConnectionFormData } from '../../types/connection'
 import { TEST_CONNECTION_ID } from '../helpers/test-constants'
+import { SAMPLE_FORM_DATA, SUCCESSFUL_TEST_RESULT } from './connection-commands.fixtures'
 
 beforeEach(() => {
   vi.clearAllMocks()
 })
 
-const sampleFormData: ConnectionFormData = {
-  name: 'Test DB',
-  host: 'localhost',
-  port: 3306,
-  username: 'root',
-  password: 'secret',
-  defaultDatabase: 'mydb',
-  sslMode: 'disabled',
-  sslCaPath: null,
-  sslCertPath: null,
-  sslKeyPath: null,
-  color: null,
-  groupId: null,
-  readOnly: false,
-  connectTimeoutSecs: 10,
-  keepaliveIntervalSecs: 60,
-}
-
 describe('connection profile commands', () => {
   it('saves and updates a profile with an empty password sent as null and an optional clearPassword', async () => {
     ipc.override('save_connection', () => 'new-uuid-123')
 
-    expect(await saveConnection(sampleFormData)).toBe('new-uuid-123')
-    await saveConnection({ ...sampleFormData, password: '' })
-    await updateConnection('abc', sampleFormData)
-    await updateConnection('abc', { ...sampleFormData, password: '' }, { clearPassword: true })
+    expect(await saveConnection(SAMPLE_FORM_DATA)).toBe('new-uuid-123')
+    await saveConnection({ ...SAMPLE_FORM_DATA, password: '' })
+    await updateConnection('abc', SAMPLE_FORM_DATA)
+    await updateConnection('abc', { ...SAMPLE_FORM_DATA, password: '' }, { clearPassword: true })
 
     expect(ipc.calls('save_connection')).toEqual([
-      { data: { ...sampleFormData, password: 'secret', sortOrder: 0 } },
+      { data: { ...SAMPLE_FORM_DATA, password: 'secret', sortOrder: 0 } },
       { data: expect.objectContaining({ password: null }) },
     ])
     expect(ipc.payloads('update_connection')).toEqual([
       {
         id: 'abc',
-        data: { ...sampleFormData, password: 'secret', clearPassword: false, sortOrder: 0 },
+        data: { ...SAMPLE_FORM_DATA, password: 'secret', clearPassword: false, sortOrder: 0 },
       },
       {
         id: 'abc',
@@ -67,23 +49,15 @@ describe('connection profile commands', () => {
   })
 
   it('tests a connection with only the test-relevant fields and the saved profile id', async () => {
-    const testResult = {
-      success: true,
-      serverVersion: '8.0.35',
-      authMethod: 'mysql_native_password',
-      sslStatus: 'Not using SSL',
-      connectionTimeMs: 42,
-      errorMessage: null,
-    }
-    ipc.override('test_connection', () => testResult)
+    ipc.override('test_connection', () => SUCCESSFUL_TEST_RESULT)
 
-    expect(await testConnection(sampleFormData, 'conn-42')).toEqual(testResult)
+    expect(await testConnection(SAMPLE_FORM_DATA, 'conn-42')).toEqual(SUCCESSFUL_TEST_RESULT)
 
     expect(ipc.calls('test_connection')).toEqual([
       {
         input: {
           host: 'localhost',
-          port: 3306,
+          port: SAMPLE_FORM_DATA.port,
           username: 'root',
           password: 'secret',
           profileId: 'conn-42',
@@ -92,7 +66,7 @@ describe('connection profile commands', () => {
           sslCaPath: null,
           sslCertPath: null,
           sslKeyPath: null,
-          connectTimeoutSecs: 10,
+          connectTimeoutSecs: SAMPLE_FORM_DATA.connectTimeoutSecs,
         },
       },
     ])

@@ -19,6 +19,7 @@ import {
   SKELETON_CELL_RECT,
   SKELETON_CELL_THEME,
   SMALL_ROW_COUNT,
+  THREE_ROW_HEIGHT,
   UNLOADED_ROW_INDEX,
   UNLOADED_SKELETON_ROW,
   VISIBLE_RANGE_AT_ROW_100,
@@ -71,7 +72,7 @@ describe('windowed rendering and actions over unloaded rows', () => {
         x: 0,
         y: 0,
         width: 1,
-        height: 3,
+        height: THREE_ROW_HEIGHT,
       }) as Array<Array<{ kind: string }>>
       expect(cells.map((row) => row[0].kind)).toEqual([
         GridCellKind.Text,
@@ -96,11 +97,11 @@ describe('windowed rendering and actions over unloaded rows', () => {
       )
       const source = fakeSource(SMALL_ROW_COUNT, new Set([0]))
       renderWindowed(source)
-      const ctx = { save: vi.fn(), restore: vi.fn(), fillRect: vi.fn(), fillStyle: '' }
+      const canvasContext = { save: vi.fn(), restore: vi.fn(), fillRect: vi.fn(), fillStyle: '' }
       const drawContent = vi.fn()
       gridProps().drawCell(
         {
-          ctx: ctx,
+          ctx: canvasContext,
           row: UNLOADED_SKELETON_ROW,
           col: 0,
           rect: SKELETON_CELL_RECT,
@@ -109,8 +110,8 @@ describe('windowed rendering and actions over unloaded rows', () => {
         drawContent
       )
       expect(drawContent).not.toHaveBeenCalled()
-      expect(ctx.fillRect).toHaveBeenCalledWith(...SKELETON_BAR_RECT_ARGS)
-      expect(ctx.fillStyle).toBe('rgb(1, 2, 3)')
+      expect(canvasContext.fillRect).toHaveBeenCalledWith(...SKELETON_BAR_RECT_ARGS)
+      expect(canvasContext.fillStyle).toBe('rgb(1, 2, 3)')
     })
 
     it('reports the visible range and repaints only visible cells of newly loaded rows', () => {

@@ -4,10 +4,17 @@ import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import { useAiStore } from '../../../stores/ai-store'
 import {
+  ATTACHED_USERS_CONTEXT,
   CANCEL_SETTLE_DELAY_MS,
   INDEX_READY_DELAY_MS,
   SLOW_SEARCH_DELAY_MS,
 } from './store.fixtures'
+import {
+  ATTACHED_SELECT_ONE_CONTEXT,
+  ATTACHED_USER_BY_ID_CONTEXT,
+  BUILDING_FIVE_TABLE_INDEX_STATUS,
+  READY_FIVE_TABLE_INDEX_STATUS,
+} from './send-message-errors-and-attached-context.fixtures'
 import {
   mockSendAiChat,
   mockSemanticSearch,
@@ -118,11 +125,7 @@ describe('useAiStore', () => {
     })
 
     it('includes attached context SQL in the IPC messages', async () => {
-      const context = {
-        sql: 'SELECT * FROM users WHERE id = 1',
-        range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 34 },
-      }
-      useAiStore.getState().setAttachedContext(TEST_TAB_ID, context)
+      useAiStore.getState().setAttachedContext(TEST_TAB_ID, ATTACHED_USER_BY_ID_CONTEXT)
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
@@ -155,11 +158,7 @@ describe('useAiStore', () => {
     })
 
     it('preserves attached context after sending a message (not cleared prematurely)', () => {
-      const context = {
-        sql: 'SELECT 1',
-        range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 8 },
-      }
-      useAiStore.getState().setAttachedContext(TEST_TAB_ID, context)
+      useAiStore.getState().setAttachedContext(TEST_TAB_ID, ATTACHED_SELECT_ONE_CONTEXT)
       expect(requireTab(TEST_TAB_ID).attachedContext).not.toBeNull()
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
@@ -167,15 +166,11 @@ describe('useAiStore', () => {
         message: 'Explain',
         settings: {},
       })
-      expect(requireTab(TEST_TAB_ID).attachedContext).toEqual(context)
+      expect(requireTab(TEST_TAB_ID).attachedContext).toEqual(ATTACHED_SELECT_ONE_CONTEXT)
     })
 
     it('clearing attached context removes hidden attached-context prompt messages and resets reuse', async () => {
-      const context = {
-        sql: 'SELECT * FROM users',
-        range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 },
-      }
-      useAiStore.getState().setAttachedContext(TEST_TAB_ID, context)
+      useAiStore.getState().setAttachedContext(TEST_TAB_ID, ATTACHED_USERS_CONTEXT)
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
@@ -250,18 +245,12 @@ describe('useAiStore', () => {
     })
 
     it('waits for schema index when status is building then proceeds', async () => {
-      setSchemaIndexStatus(SCHEMA_SESSION_ID, {
-        status: 'building',
-        tablesDone: 0,
-        tablesTotal: 5,
-        lastBuildTimestamp: 0,
-      })
+      const indexWaitTimeoutMs = 5000
+      setSchemaIndexStatus(SCHEMA_SESSION_ID, BUILDING_FIVE_TABLE_INDEX_STATUS)
 
       setTimeout(() => {
         setSchemaIndexStatus(SCHEMA_SESSION_ID, {
-          status: 'ready',
-          tablesDone: 5,
-          tablesTotal: 5,
+          ...READY_FIVE_TABLE_INDEX_STATUS,
           lastBuildTimestamp: Date.now(),
         })
       }, INDEX_READY_DELAY_MS)
@@ -280,7 +269,7 @@ describe('useAiStore', () => {
         () => {
           expect(mockSendAiChat).toHaveBeenCalled()
         },
-        { timeout: 5000 }
+        { timeout: indexWaitTimeoutMs }
       )
 
       expect(requireTab(TEST_TAB_ID).isWaitingForIndex).toBe(false)

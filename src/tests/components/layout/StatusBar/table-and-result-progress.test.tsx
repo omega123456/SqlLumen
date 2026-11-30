@@ -29,6 +29,11 @@ import {
   setUpStatusBarTest,
   cleanUpStatusBarTest,
 } from './test-helpers'
+import {
+  QUERY_INFO_FIXTURES,
+  QUERY_PENDING_WORK_FIXTURES,
+  TABLE_FORM_EXECUTION_TIME_MS,
+} from './StatusBar.fixtures'
 
 beforeEach(() => {
   setUpStatusBarTest()
@@ -76,9 +81,9 @@ describe('StatusBar', () => {
         tabs: {
           'query-1': makeTabState({
             status: 'success',
-            view: { slot: { totalRows: 42 } },
-            executionTimeMs: 12,
-            totalTimeMs: 150,
+            view: { slot: { totalRows: QUERY_INFO_FIXTURES.success.totalRows } },
+            executionTimeMs: QUERY_INFO_FIXTURES.success.executionTimeMs,
+            totalTimeMs: QUERY_INFO_FIXTURES.success.totalTimeMs,
             activeBottomPanelItem: { type: 'table-data', tabId: 'table-1' },
           }),
         },
@@ -107,7 +112,7 @@ describe('StatusBar', () => {
         tabs: {
           'table-1': makeStatusBarTableState({
             view: { mode: 'form' },
-            page: { executionTimeMs: 42 },
+            page: { executionTimeMs: TABLE_FORM_EXECUTION_TIME_MS },
           }),
         },
       })
@@ -185,8 +190,8 @@ describe('StatusBar', () => {
                 status: 'success',
                 view: {
                   slot: {
-                    totalRows: 100000,
-                    viewRowCount: 100000,
+                    totalRows: QUERY_PENDING_WORK_FIXTURES.settledRowCount,
+                    viewRowCount: QUERY_PENDING_WORK_FIXTURES.settledRowCount,
                     queryId: 'q1',
                     columns: ID_INT_COLUMNS,
                   },
@@ -233,7 +238,7 @@ describe('StatusBar', () => {
       act(() => {
         useQueryStore.getState().beginRowAction(activeQuerySurfaceRef(TEST_TAB_ID), {
           verb: 'Copying',
-          total: 12340,
+          total: QUERY_PENDING_WORK_FIXTURES.copyTotal,
           onCancel: onCancel,
         })
       })
@@ -251,7 +256,13 @@ describe('StatusBar', () => {
               results: [
                 resultWith(
                   {
-                    view: { rowAction: { ...rowAction, done: 4000, visible: true } },
+                    view: {
+                      rowAction: {
+                        ...rowAction,
+                        done: QUERY_PENDING_WORK_FIXTURES.copyDone,
+                        visible: true,
+                      },
+                    },
                   },
                   result
                 ),
@@ -271,14 +282,7 @@ describe('StatusBar', () => {
     it('shows the delete progress without Cancel', () => {
       setupQueryTab({
         view: {
-          rowAction: {
-            actionId: 1,
-            verb: 'Deleting',
-            done: 1200,
-            total: 4200,
-            cancellable: false,
-            visible: true,
-          },
+          rowAction: QUERY_PENDING_WORK_FIXTURES.deleteRowAction,
         },
       })
       render(<StatusBar />)

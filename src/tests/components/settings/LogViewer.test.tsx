@@ -4,6 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LogViewer } from '../../../components/settings/LogViewer'
 import { ipc } from '../../ipc-mock'
+import {
+  AUTO_REFRESH_LOG_RESPONSE,
+  LOG_PAGE_SIZE,
+  MULTI_PAGE_LOG_TOTAL,
+  SINGLE_ERROR_LOG_RESPONSE,
+} from './LogViewer.fixtures'
 
 const AUTO_REFRESH_INTERVAL_SECONDS = 5
 const AUTO_REFRESH_INTERVAL_MS = secondsToMilliseconds(AUTO_REFRESH_INTERVAL_SECONDS)
@@ -28,20 +34,7 @@ describe('LogViewer', () => {
   })
 
   it('loads and renders log rows with formatted timestamps and tooltips', async () => {
-    ipc.override('list_logs', () => ({
-      entries: [
-        {
-          id: 1,
-          timestamp: '2026-06-06T14:32:07.000Z',
-          level: 'ERROR',
-          target: 'sqllumen::tests',
-          message: 'first line\nsecond line',
-        },
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-    }))
+    ipc.override('list_logs', () => SINGLE_ERROR_LOG_RESPONSE)
 
     render(<LogViewer />)
 
@@ -70,9 +63,9 @@ describe('LogViewer', () => {
             message: `row-${page}-${level}`,
           },
         ],
-        total: 60,
+        total: MULTI_PAGE_LOG_TOTAL,
         page: page,
-        pageSize: 20,
+        pageSize: LOG_PAGE_SIZE,
       }
     })
 
@@ -95,20 +88,7 @@ describe('LogViewer', () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 
-    ipc.override('list_logs', () => ({
-      entries: [
-        {
-          id: 5,
-          timestamp: '2026-06-06T12:00:00.000Z',
-          level: 'INFO',
-          target: 'sqllumen::tests',
-          message: 'auto',
-        },
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-    }))
+    ipc.override('list_logs', () => AUTO_REFRESH_LOG_RESPONSE)
 
     render(<LogViewer />)
 
@@ -172,9 +152,9 @@ describe('LogViewer', () => {
             message: `page-${page}`,
           },
         ],
-        total: 60,
+        total: MULTI_PAGE_LOG_TOTAL,
         page: page,
-        pageSize: 20,
+        pageSize: LOG_PAGE_SIZE,
       }
     })
 

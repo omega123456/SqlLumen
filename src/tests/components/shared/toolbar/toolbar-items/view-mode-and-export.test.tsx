@@ -92,9 +92,9 @@ describe('ExportButton', () => {
   it('renders with Export text', () => {
     render(<ExportButton onClick={() => {}} />)
 
-    const btn = screen.getByTestId('btn-export')
-    expect(btn).toBeInTheDocument()
-    expect(btn).toHaveTextContent('Export')
+    const exportButton = screen.getByTestId('btn-export')
+    expect(exportButton).toBeInTheDocument()
+    expect(exportButton).toHaveTextContent('Export')
   })
 
   it('calls onClick when clicked', () => {

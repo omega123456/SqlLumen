@@ -11,6 +11,7 @@ import {
   openTableDataTab,
 } from '../../../helpers/workspace-tab-fixtures'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+import { dispatchSecondaryButtonAuxClick } from '../../../helpers/dispatch-aux-click'
 import { setUpWorkspaceTabsTest } from './test-helpers'
 
 beforeEach(() => {
@@ -138,10 +139,7 @@ describe('WorkspaceTabs', () => {
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
     await act(async () => {
-      const tabEl = screen.getByTestId(`workspace-tab-${tabId}`)
-      tabEl.dispatchEvent(
-        new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 2 })
-      )
+      dispatchSecondaryButtonAuxClick(screen.getByTestId(`workspace-tab-${tabId}`))
     })
 
     expect(

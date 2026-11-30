@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { ipc } from '../../ipc-mock'
-import { TEST_DATABASE } from '../../helpers/test-constants'
+import { ACTIVE_AND_IDLE_ROWS } from '../processlist-store/processlist-store.fixtures'
 import { makeActiveConnection, setUpConnectionStoreTest } from './test-helpers'
 
 beforeEach(() => {
@@ -53,34 +53,7 @@ describe('useConnectionStore — Process List integration', () => {
   function setupActiveConnection() {
     useConnectionStore.setState({
       activeConnections: {
-        'session-1': {
-          id: 'session-1',
-          profile: {
-            id: 'profile-1',
-            name: 'Test connection',
-            host: 'localhost',
-            port: 3306,
-            username: 'root',
-            hasPassword: true,
-            defaultDatabase: TEST_DATABASE,
-            sslMode: 'disabled',
-            lastConnectedAt: null,
-            sslCaPath: null,
-            sslCertPath: null,
-            sslKeyPath: null,
-            color: null,
-            groupId: null,
-            readOnly: false,
-            sortOrder: 0,
-            connectTimeoutSecs: 10,
-            keepaliveIntervalSecs: 60,
-            createdAt: '2024-01-01T00:00:00Z',
-            updatedAt: '2024-01-01T00:00:00Z',
-          },
-          sessionDatabase: TEST_DATABASE,
-          status: 'connected',
-          serverVersion: '8.0.0',
-        },
+        'session-1': makeActiveConnection('session-1', 'profile-1', 'Test connection'),
       },
       activeTabId: 'session-1',
     })
@@ -93,18 +66,7 @@ describe('useConnectionStore — Process List integration', () => {
     const { useProcessListStore } = await import('../../../stores/processlist-store')
     useProcessListStore.setState({
       rowsByConnection: {
-        'session-1': [
-          {
-            id: 1,
-            user: 'root',
-            host: 'localhost',
-            db: 'test',
-            command: 'Query',
-            time: 10,
-            state: 'executing',
-            info: 'SELECT 1',
-          },
-        ],
+        'session-1': ACTIVE_AND_IDLE_ROWS,
       },
       selectedIdsByConnection: { 'session-1': new Set([1]) },
     })
@@ -119,30 +81,7 @@ describe('useConnectionStore — Process List integration', () => {
 describe('useConnectionStore — openConnection creates default workspace tabs', () => {
   it('opens History, Process list and one blank, active query tab', async () => {
     useConnectionStore.setState({
-      savedConnections: [
-        {
-          id: 'profile-1',
-          name: 'Test connection',
-          host: 'localhost',
-          port: 3306,
-          username: 'root',
-          hasPassword: true,
-          defaultDatabase: TEST_DATABASE,
-          sslMode: 'disabled',
-          lastConnectedAt: null,
-          sslCaPath: null,
-          sslCertPath: null,
-          sslKeyPath: null,
-          color: null,
-          groupId: null,
-          readOnly: false,
-          sortOrder: 0,
-          connectTimeoutSecs: 10,
-          keepaliveIntervalSecs: 60,
-          createdAt: '2024-01-01T00:00:00Z',
-          updatedAt: '2024-01-01T00:00:00Z',
-        },
-      ],
+      savedConnections: [makeActiveConnection('session-1', 'profile-1', 'Test connection').profile],
     })
 
     ipc.override('open_connection', () => ({ sessionId: 'session-1', serverVersion: '8.0.0' }))

@@ -5,7 +5,7 @@ import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { firstWindowFor, rowsOf, hasNoLoadedRows } from '../../helpers/query-test-utils'
 import { act, waitFor } from '@testing-library/react'
 import { registerQueryStoreSetup, resultWith } from '../../helpers/query-store-fixtures'
-import { CACHE_TTL_ELAPSED_MS } from './store.fixtures'
+import { CACHE_TTL_ELAPSED_MS, FAST_EXECUTION_TIME_MS } from './store.fixtures'
 import {
   TAB_ID,
   CONN_ID,
@@ -103,6 +103,7 @@ describe('expired results', () => {
     })
 
     it('does not evict rows for results with dirty edits', async () => {
+      const editedIdValue = 2
       setupTabWithResult()
 
       act(() => {
@@ -116,7 +117,7 @@ describe('expired results', () => {
                   state: {
                     rowKey: { id: 1 },
                     originalValues: { id: 1 },
-                    currentValues: { id: 2 },
+                    currentValues: { id: editedIdValue },
                     modifiedColumns: new Set(['id']),
                     isNewRow: false,
                     insertEligibleColumns: new Set<string>(),
@@ -201,7 +202,7 @@ describe('expired results', () => {
         queryId: 'q-bg',
         columns: [{ name: 'id', dataType: 'INT' }],
         totalRows: 1,
-        executionTimeMs: 5,
+        executionTimeMs: FAST_EXECUTION_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor([[1]]),
         autoLimitApplied: false,

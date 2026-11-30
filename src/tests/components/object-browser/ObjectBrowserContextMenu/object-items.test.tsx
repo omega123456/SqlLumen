@@ -13,12 +13,12 @@ beforeEach(() => {
 describe('ObjectBrowserContextMenu', () => {
   it('calls onAlterObject and onDropObject with the schema, name and kind of each object node', async () => {
     const user = userEvent.setup()
-    const { nodes, viewId, procId, funcId, triggerId, eventId } = makeNodes()
+    const { nodes, viewId, procedureId, functionId, triggerId, eventId } = makeNodes()
     setNodes(nodes)
     const objectNodes = [
       { nodeId: viewId, kind: 'view', name: 'user_stats' },
-      { nodeId: procId, kind: 'procedure', name: 'sp_example' },
-      { nodeId: funcId, kind: 'function', name: 'calc_total' },
+      { nodeId: procedureId, kind: 'procedure', name: 'sp_example' },
+      { nodeId: functionId, kind: 'function', name: 'calc_total' },
       { nodeId: triggerId, kind: 'trigger', name: 'before_insert' },
       { nodeId: eventId, kind: 'event', name: 'cleanup_job' },
     ]
@@ -56,7 +56,7 @@ describe('ObjectBrowserContextMenu', () => {
   })
 
   it('Execute is disabled for procedures when onExecuteRoutine is not provided', () => {
-    const { nodes, procId } = makeNodes()
+    const { nodes, procedureId } = makeNodes()
     setNodes(nodes)
 
     render(
@@ -64,7 +64,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={procId}
+        nodeId={procedureId}
         connectionId={CONN_ID}
         isReadOnly={false}
         onClose={vi.fn()}
@@ -78,7 +78,7 @@ describe('ObjectBrowserContextMenu', () => {
   })
 
   it('Execute is disabled for functions when onExecuteRoutine is not provided', () => {
-    const { nodes, funcId } = makeNodes()
+    const { nodes, functionId } = makeNodes()
     setNodes(nodes)
 
     render(
@@ -86,7 +86,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={funcId}
+        nodeId={functionId}
         connectionId={CONN_ID}
         isReadOnly={false}
         onClose={vi.fn()}
@@ -100,7 +100,7 @@ describe('ObjectBrowserContextMenu', () => {
   })
 
   it('read-only procedure shows no alter/drop items', () => {
-    const { nodes, procId } = makeNodes()
+    const { nodes, procedureId } = makeNodes()
     setNodes(nodes)
 
     render(
@@ -108,7 +108,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={procId}
+        nodeId={procedureId}
         connectionId={CONN_ID}
         isReadOnly
         onClose={vi.fn()}

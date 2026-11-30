@@ -212,9 +212,15 @@ describe('useAiStore', () => {
     })
 
     it('passes retrieval hints including editor tables when attached context is set', async () => {
+      const attachedSqlEndColumn = 40
       useAiStore.getState().setAttachedContext(TEST_TAB_ID, {
         sql: 'SELECT * FROM `ecommerce_db`.`orders`',
-        range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 40 },
+        range: {
+          startLineNumber: 1,
+          endLineNumber: 1,
+          startColumn: 1,
+          endColumn: attachedSqlEndColumn,
+        },
       })
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {

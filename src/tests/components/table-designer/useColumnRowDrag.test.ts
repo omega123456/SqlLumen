@@ -4,8 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { useColumnRowDrag } from '../../../components/table-designer/useColumnRowDrag'
 
 const THIRD_ROW_INDEX = 2
-
 const ROW_HEIGHT_PX = 30
+const DRAG_COLUMN_COUNT = 4
+const DRAG_PAST_TWO_ROWS_Y = 62
+const BELOW_THRESHOLD_MOVE_Y = 2
+const CANCELLED_DRAG_MOVE_Y = 40
+const IGNORED_DRAG_MOVE_Y = 60
+const SECONDARY_MOUSE_BUTTON = 2
 
 function makeRow(): HTMLTableRowElement {
   const row = document.createElement('tr')
@@ -36,7 +41,7 @@ function renderDrag() {
   const onSelect = vi.fn()
   const onReorder = vi.fn()
   const hook = renderHook(() =>
-    useColumnRowDrag({ columnCount: 4, onSelect: onSelect, onReorder: onReorder })
+    useColumnRowDrag({ columnCount: DRAG_COLUMN_COUNT, onSelect: onSelect, onReorder: onReorder })
   )
   return { hook: hook, onSelect: onSelect, onReorder: onReorder }
 }
@@ -52,12 +57,24 @@ describe('useColumnRowDrag', () => {
     const { hook, onSelect, onReorder } = renderDrag()
     const row = makeRow()
     act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row: row, clientY: 0 }), 0))
-    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row: row, clientY: 62 })))
-    expect(hook.result.current.drag).toEqual({ from: 0, to: 2, rowHeight: ROW_HEIGHT_PX })
+    act(() =>
+      hook.result.current.handlers.onPointerMove(
+        pointerEvent({ row: row, clientY: DRAG_PAST_TWO_ROWS_Y })
+      )
+    )
+    expect(hook.result.current.drag).toEqual({
+      from: 0,
+      to: THIRD_ROW_INDEX,
+      rowHeight: ROW_HEIGHT_PX,
+    })
     expect(row.style.transform).toBe('translateY(62px)')
 
-    act(() => hook.result.current.handlers.onPointerUp(pointerEvent({ row: row, clientY: 62 })))
-    expect(onReorder).toHaveBeenCalledWith({ from: 0, to: 2 })
+    act(() =>
+      hook.result.current.handlers.onPointerUp(
+        pointerEvent({ row: row, clientY: DRAG_PAST_TWO_ROWS_Y })
+      )
+    )
+    expect(onReorder).toHaveBeenCalledWith({ from: 0, to: THIRD_ROW_INDEX })
     expect(hook.result.current.drag).toBeNull()
     expect(row.style.transform).toBe('')
 
@@ -69,8 +86,16 @@ describe('useColumnRowDrag', () => {
     const { hook, onReorder } = renderDrag()
     const row = makeRow()
     act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row: row, clientY: 0 }), 1))
-    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row: row, clientY: 2 })))
-    act(() => hook.result.current.handlers.onPointerUp(pointerEvent({ row: row, clientY: 2 })))
+    act(() =>
+      hook.result.current.handlers.onPointerMove(
+        pointerEvent({ row: row, clientY: BELOW_THRESHOLD_MOVE_Y })
+      )
+    )
+    act(() =>
+      hook.result.current.handlers.onPointerUp(
+        pointerEvent({ row: row, clientY: BELOW_THRESHOLD_MOVE_Y })
+      )
+    )
     expect(hook.result.current.drag).toBeNull()
     expect(onReorder).not.toHaveBeenCalled()
   })
@@ -79,8 +104,16 @@ describe('useColumnRowDrag', () => {
     const { hook, onReorder } = renderDrag()
     const row = makeRow()
     act(() => hook.result.current.handlers.onPointerDown(pointerEvent({ row: row, clientY: 0 }), 0))
-    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row: row, clientY: 40 })))
-    act(() => hook.result.current.handlers.onPointerCancel(pointerEvent({ row: row, clientY: 40 })))
+    act(() =>
+      hook.result.current.handlers.onPointerMove(
+        pointerEvent({ row: row, clientY: CANCELLED_DRAG_MOVE_Y })
+      )
+    )
+    act(() =>
+      hook.result.current.handlers.onPointerCancel(
+        pointerEvent({ row: row, clientY: CANCELLED_DRAG_MOVE_Y })
+      )
+    )
     expect(onReorder).not.toHaveBeenCalled()
   })
 
@@ -91,7 +124,7 @@ describe('useColumnRowDrag', () => {
     row.appendChild(input)
     act(() =>
       hook.result.current.handlers.onPointerDown(
-        pointerEvent({ row: row, clientY: 0, button: 2 }),
+        pointerEvent({ row: row, clientY: 0, button: SECONDARY_MOUSE_BUTTON }),
         0
       )
     )
@@ -101,7 +134,11 @@ describe('useColumnRowDrag', () => {
         0
       )
     )
-    act(() => hook.result.current.handlers.onPointerMove(pointerEvent({ row: row, clientY: 60 })))
+    act(() =>
+      hook.result.current.handlers.onPointerMove(
+        pointerEvent({ row: row, clientY: IGNORED_DRAG_MOVE_Y })
+      )
+    )
     expect(hook.result.current.drag).toBeNull()
     expect(row.setPointerCapture).not.toHaveBeenCalled()
   })

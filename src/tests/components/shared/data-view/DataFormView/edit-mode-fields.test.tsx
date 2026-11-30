@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { screen, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ColumnMeta, TableDataColumnMeta, RowEditState } from '../../../../../types/schema'
+import type { ColumnMeta, TableDataColumnMeta } from '../../../../../types/schema'
 import { dataViewResult } from '../../../../helpers/data-view-test-utils'
 import { makeTableColumnMeta } from '../../../../helpers/column-meta-fixtures'
 import { stubClipboard } from '../../../../helpers/dom-test-utils'
 import {
+  ALIASED_ID_EDIT_STATE,
   ALL_COLUMNS_EDITABLE,
+  JOINED_ID_EDIT_STATE,
   JOINED_COLUMN_BINDINGS,
   JOINED_ROWS,
   NAME_AND_EMAIL_EDITABLE,
@@ -156,13 +158,6 @@ describe('DataFormView — Edit Mode', () => {
       { name: 'email', dataType: 'VARCHAR' },
     ]
     const aliasRows = [[1, 'Alice', 'alice@example.com']]
-    const aliasEditState: RowEditState = {
-      rowKey: { id: 1 },
-      originalValues: { id: 1, name: 'Alice', email: 'alice@example.com' },
-      currentValues: { id: 5, name: 'Alice', email: 'alice@example.com' },
-      modifiedColumns: new Set(['id']),
-      isNewRow: false,
-    }
 
     renderForm(
       <ResultFormView
@@ -172,7 +167,7 @@ describe('DataFormView — Edit Mode', () => {
         {...buildEditProps({
           editableColumnMap: ALL_COLUMNS_EDITABLE,
           editColumnBindings: USERS_COLUMN_BINDINGS,
-          editState: aliasEditState,
+          editState: ALIASED_ID_EDIT_STATE,
         })}
       />
     )
@@ -188,13 +183,6 @@ describe('DataFormView — Edit Mode', () => {
       { name: 'name', dataType: 'VARCHAR' },
     ]
     const joinedRows = JOINED_ROWS
-    const joinedEditState: RowEditState = {
-      rowKey: { id: 1 },
-      originalValues: { id: 1, name: 'Alice' },
-      currentValues: { id: 5, name: 'Alice' },
-      modifiedColumns: new Set(['id']),
-      isNewRow: false,
-    }
 
     renderForm(
       <ResultFormView
@@ -205,7 +193,7 @@ describe('DataFormView — Edit Mode', () => {
         {...buildEditProps({
           editableColumnMap: NAME_AND_EMAIL_EDITABLE,
           editColumnBindings: JOINED_COLUMN_BINDINGS,
-          editState: joinedEditState,
+          editState: JOINED_ID_EDIT_STATE,
         })}
       />
     )

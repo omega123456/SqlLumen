@@ -1,8 +1,8 @@
 use crate::common;
-use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::{DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID};
 use crate::common::mock_session::{
     MOCK_HOST, MockSession, REGISTERED_SERVER_VERSION, UNREACHABLE_MYSQL_PORT,
-    register_unreachable_session,
+    register_unreachable_session, unreachable_pool,
 };
 use sqllumen_lib::mysql::pool::SslSettings;
 
@@ -17,7 +17,6 @@ use tokio_util::sync::CancellationToken;
 
 const INITIAL_DATABASE: &str = "ecommerce_db";
 const TARGET_DATABASE: &str = "analytics_db";
-const DEFAULT_PROFILE_ID: &str = "profile-1";
 const SUCCESS_PROFILE_ID: &str = "profile-select-success";
 const FAILURE_PROFILE_ID: &str = "profile-select-failure";
 const DUMMY_USERNAME: &str = "dummy";
@@ -32,10 +31,6 @@ fn retrieve_password_prefix() -> String {
         "Failed to retrieve password in {}:",
         credentials::secure_storage_display_name()
     )
-}
-
-fn dummy_pool() -> BackgroundPool {
-    common::mock_session::unreachable_pool()
 }
 
 fn register_connection(state: &AppState, connection_id: &str) {
@@ -53,7 +48,7 @@ fn register_connection_with_password(state: &AppState, connection_id: &str, prof
     state.registry.insert(
         connection_id.to_string(),
         RegistryEntry {
-            pool: dummy_pool(),
+            pool: unreachable_pool(),
             session_id: connection_id.to_string(),
             profile_id: profile_id.to_string(),
             status: ConnectionStatus::Connected,
@@ -98,7 +93,7 @@ fn install_test_pool_factory(
 }
 
 fn forced_pool_success(_: &ConnectionParams) -> Result<BackgroundPool, String> {
-    Ok(dummy_pool())
+    Ok(unreachable_pool())
 }
 
 fn forced_pool_error(_: &ConnectionParams) -> Result<BackgroundPool, String> {
@@ -133,7 +128,7 @@ async fn select_database_updates_registry_default_database() {
 async fn select_database_rejects_missing_connection() {
     let state = crate::common::test_app_state();
 
-    let err = select_database_impl(
+    let error = select_database_impl(
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: "missing".to_string(),
@@ -142,7 +137,7 @@ async fn select_database_rejects_missing_connection() {
     )
     .await
     .expect_err("missing connection should error");
-    assert!(err.contains("not found"));
+    assert!(error.contains("not found"));
 }
 
 #[tokio::test]
@@ -150,7 +145,7 @@ async fn select_database_rejects_empty_database_name() {
     let state = crate::common::test_app_state();
     register_connection(&state, DEFAULT_CONNECTION_ID);
 
-    let err = select_database_impl(
+    let error = select_database_impl(
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -159,7 +154,7 @@ async fn select_database_rejects_empty_database_name() {
     )
     .await
     .expect_err("empty database should error");
-    assert!(err.contains("empty"));
+    assert!(error.contains("empty"));
 }
 
 #[tokio::test]
@@ -169,7 +164,7 @@ async fn select_database_hook_errors_do_not_update_registry_default_database() {
 
     let _guard = install_failing_test_hook();
 
-    let err = select_database_impl(
+    let error = select_database_impl(
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -178,7 +173,7 @@ async fn select_database_hook_errors_do_not_update_registry_default_database() {
     )
     .await
     .expect_err("hook failure should be surfaced");
-    assert!(err.contains("hook failed"));
+    assert!(error.contains("hook failed"));
 
     let params = state
         .registry
@@ -222,7 +217,7 @@ async fn select_database_surfaces_pool_errors_after_password_lookup() {
     sqllumen_lib::credentials::store_password(FAILURE_PROFILE_ID, TEST_PASSWORD)
         .expect("password should be stored");
 
-    let err = select_database_impl(
+    let error = select_database_impl(
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -231,7 +226,7 @@ async fn select_database_surfaces_pool_errors_after_password_lookup() {
     )
     .await
     .expect_err("pool error should surface");
-    assert!(err.contains(&format!("Failed to select database '{TARGET_DATABASE}'")));
+    assert!(error.contains(&format!("Failed to select database '{TARGET_DATABASE}'")));
 
     let params = state
         .registry
@@ -247,7 +242,7 @@ async fn select_database_errors_when_password_lookup_fails() {
     register_connection_with_password(&state, DEFAULT_CONNECTION_ID, FAILURE_PROFILE_ID);
     common::fake_credentials::queue_fake_credential_error("missing secret");
 
-    let err = select_database_impl(
+    let error = select_database_impl(
         &state,
         &sqllumen_lib::commands::session::SelectDatabaseRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -256,7 +251,7 @@ async fn select_database_errors_when_password_lookup_fails() {
     )
     .await
     .expect_err("password lookup failure should be surfaced");
-    assert!(err.contains(&retrieve_password_prefix()));
+    assert!(error.contains(&retrieve_password_prefix()));
 
     let params = state
         .registry

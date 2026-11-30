@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import { DEFAULT_KEEPALIVE_INTERVAL_SECONDS } from '../../../components/connections-page/profile/connection-editor-state'
 import { ipc, requestOfArgs } from '../../ipc-mock'
 import { requireDefined } from '../../helpers/assertion-utils'
 import {
@@ -30,7 +31,12 @@ export const SESSION_ONE_ID = 'session-1'
 export const RESTORED_SESSION_ONE_ID = 'session-profile-1'
 export const SERVER_VERSION = '8.0.0'
 export const SAVED_CURSOR_COLUMN = 10
-export const RESTORED_CURSOR_POSITION = { lineNumber: 2, column: 5 }
+const RESTORED_CURSOR_LINE = 2
+const RESTORED_CURSOR_COLUMN = 5
+export const RESTORED_CURSOR_POSITION = {
+  lineNumber: RESTORED_CURSOR_LINE,
+  column: RESTORED_CURSOR_COLUMN,
+}
 
 export function savedProfile(overrides: Partial<SavedConnection> = {}): SavedConnection {
   return makeSavedConnection({
@@ -38,7 +44,7 @@ export function savedProfile(overrides: Partial<SavedConnection> = {}): SavedCon
     name: 'Test MySQL',
     defaultDatabase: TEST_DATABASE,
     color: null,
-    keepaliveIntervalSecs: 60,
+    keepaliveIntervalSecs: DEFAULT_KEEPALIVE_INTERVAL_SECONDS,
     createdAt: '2024-01-01T00:00:00Z',
     updatedAt: '2024-01-01T00:00:00Z',
     ...overrides,

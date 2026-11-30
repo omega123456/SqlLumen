@@ -9,7 +9,6 @@ import {
   drawSelectedRowAccent,
   drawSkeletonCell,
 } from '../../../../components/shared/glide/glide-drawers'
-import type { Theme } from '@glideapps/glide-data-grid'
 import {
   CELL_TEXT_POSITION,
   DARK_INDICATOR_END,
@@ -19,30 +18,29 @@ import {
   SELECTED_ROW_ACCENT_RECT_ARGS,
   SKELETON_BAR_RECT_ARGS,
 } from './glide-drawers.expected'
+import {
+  COLLAPSED_SKELETON_DRAW_PARAMS,
+  DRAWER_THEME,
+  SHORT_SKELETON_DRAW_PARAMS,
+  STANDARD_CELL_RECT,
+  TALL_CELL_RECT,
+} from './glide-drawers.fixtures'
 
 function createCanvasContext(): CanvasRenderingContext2D {
   return createMockCanvasContext()
 }
 
-const theme = {
-  textLight: '#999',
-  textMedium: '#777',
-  baseFontStyle: '13px',
-  fontFamily: 'monospace',
-  cellHorizontalPadding: 10,
-} as Theme
-
 describe('glide-drawers', () => {
   it('draws selected row accent', () => {
     const context = createCanvasContext()
-    drawSelectedRowAccent(context, { x: 1, y: 2, width: 30, height: 40 }, '#f00')
+    drawSelectedRowAccent(context, TALL_CELL_RECT, '#f00')
     expect(context.fillRect).toHaveBeenCalledWith(...SELECTED_ROW_ACCENT_RECT_ARGS)
   })
   it('draws modified indicators', () => {
     const context = createCanvasContext()
     drawModifiedCellIndicator({
       context: context,
-      rect: { x: 0, y: 0, width: 30, height: 20 },
+      rect: STANDARD_CELL_RECT,
       color: '#f00',
       isDark: false,
     })
@@ -52,7 +50,7 @@ describe('glide-drawers', () => {
     const context = createCanvasContext()
     drawModifiedCellIndicator({
       context: context,
-      rect: { x: 0, y: 0, width: 30, height: 20 },
+      rect: STANDARD_CELL_RECT,
       color: '#f00',
       isDark: true,
     })
@@ -63,26 +61,26 @@ describe('glide-drawers', () => {
   })
   it('draws read-only overlay', () => {
     const context = createCanvasContext()
-    drawReadOnlyOverlay(context, { x: 1, y: 2, width: 30, height: 40 }, '#eee')
+    drawReadOnlyOverlay(context, TALL_CELL_RECT, '#eee')
     expect(context.fillRect).toHaveBeenCalledWith(...READ_ONLY_OVERLAY_RECT_ARGS)
   })
   it('draws FK ellipsis', () => {
     const context = createCanvasContext()
-    drawForeignKeyEllipsis(context, { x: 0, y: 0, width: 30, height: 20 }, '#f00')
+    drawForeignKeyEllipsis(context, STANDARD_CELL_RECT, '#f00')
     expect(context.fillText).toHaveBeenCalledWith('…', ...FOREIGN_KEY_ELLIPSIS_POSITION)
   })
   it('draws NULL text', () => {
     const context = createCanvasContext()
-    drawNullText(context, { x: 0, y: 0, width: 30, height: 20 }, theme)
+    drawNullText(context, STANDARD_CELL_RECT, DRAWER_THEME)
     expect(context.fillText).toHaveBeenCalledWith('NULL', ...CELL_TEXT_POSITION)
   })
   it('draws blob text', () => {
     const context = createCanvasContext()
     drawBlobText({
       context: context,
-      rect: { x: 0, y: 0, width: 30, height: 20 },
+      rect: STANDARD_CELL_RECT,
       text: '[blob]',
-      theme: theme,
+      theme: DRAWER_THEME,
     })
     expect(context.fillText).toHaveBeenCalledWith('[blob]', ...CELL_TEXT_POSITION)
   })
@@ -93,20 +91,14 @@ describe('drawSkeletonCell', () => {
     const context = createMockCanvasContext()
     drawSkeletonCell({
       context: context,
-      rect: { x: 0, y: 0, width: 50, height: 10 },
-      color: 'red',
-      horizontalPadding: 4,
-      lineHeight: 20,
+      ...SHORT_SKELETON_DRAW_PARAMS,
     })
     expect(context.fillRect).toHaveBeenCalledWith(...SKELETON_BAR_RECT_ARGS)
 
     vi.mocked(context.fillRect).mockClear()
     drawSkeletonCell({
       context: context,
-      rect: { x: 0, y: 0, width: 8, height: 28 },
-      color: 'red',
-      horizontalPadding: 4,
-      lineHeight: 13,
+      ...COLLAPSED_SKELETON_DRAW_PARAMS,
     })
     expect(context.fillRect).not.toHaveBeenCalled()
   })

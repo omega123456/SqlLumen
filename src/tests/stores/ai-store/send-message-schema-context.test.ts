@@ -202,7 +202,10 @@ describe('useAiStore', () => {
         .getState()
         .recordAccepted(TEST_CONNECTION_ID, [{ dbName: TEST_DATABASE, tableName: 'orders' }])
 
-      mockSemanticSearch.mockResolvedValueOnce([{ ...ORDERS_SEMANTIC_CHUNK, score: 0.99 }])
+      const boostedRelevanceScore = 0.99
+      mockSemanticSearch.mockResolvedValueOnce([
+        { ...ORDERS_SEMANTIC_CHUNK, score: boostedRelevanceScore },
+      ])
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,

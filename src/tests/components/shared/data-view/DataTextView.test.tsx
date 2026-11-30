@@ -97,9 +97,9 @@ describe('DataTextView', () => {
   it('caps at 5,000 rows with the strip and the relabelled shared Button', async () => {
     const user = userEvent.setup()
     const writeText = vi.spyOn(navigator.clipboard, 'writeText')
-    ipc.overridePayload('fetch_result_window', (args) => {
-      const offset = Number(args?.offset)
-      const limit = Number(args?.limit)
+    ipc.overridePayload('fetch_result_window', (windowRequest) => {
+      const offset = Number(windowRequest?.offset)
+      const limit = Number(windowRequest?.limit)
       const windowRows = Array.from({ length: limit }, (_, rowIndex) => [
         offset + rowIndex,
         'x',
@@ -154,15 +154,15 @@ describe('DataTextView', () => {
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledExactlyOnceWith(expectedLayout.fullText())
     )
-    const calls = ipc.payloads<Record<string, number>>('fetch_result_window')
-    expect(calls.map((call) => ({ offset: call.offset, limit: call.limit }))).toEqual(
-      EXPECTED_CAPPED_FETCH_WINDOWS
-    )
+    const fetchRequests = ipc.payloads<Record<string, number>>('fetch_result_window')
+    expect(
+      fetchRequests.map((request) => ({ offset: request.offset, limit: request.limit }))
+    ).toEqual(EXPECTED_CAPPED_FETCH_WINDOWS)
   })
 
   it('uses the truncated copy when the result hit the row ceiling', async () => {
-    ipc.overridePayload('fetch_result_window', (args) => ({
-      offset: Number(args?.offset),
+    ipc.overridePayload('fetch_result_window', (windowRequest) => ({
+      offset: Number(windowRequest?.offset),
       rows: [],
       baseIndices: [],
       viewRowCount: TRUNCATED_VIEW_ROW_COUNT,

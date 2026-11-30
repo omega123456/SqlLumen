@@ -15,11 +15,14 @@ import {
   resetConnectionStore,
 } from '../../helpers/connection-test-utils'
 import { ID_INT_COLUMNS } from '../../helpers/query-test-utils'
-import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import {
+  PLUGIN_DIALOG_OPEN_COMMAND,
+  TEST_CONNECTION_ID,
+  TEST_TAB_ID,
+} from '../../helpers/test-constants'
 
 const AI_ENABLED_SETTING_KEY = 'ai.enabled'
 const DIALOG_SAVE_COMMAND = 'plugin:dialog|save'
-const DIALOG_OPEN_COMMAND = 'plugin:dialog|open'
 const TEMP_SQL_FILE_PATH = '/tmp/query.sql'
 const SINGLE_QUERY_EXECUTION_MS = 10
 const MULTI_QUERY_EXECUTION_MS = 5
@@ -239,21 +242,21 @@ describe('EditorToolbar', () => {
       fireEvent.click(screen.getByTestId('toolbar-open'))
     })
     await vi.waitFor(() => {
-      expect(ipc.calls(DIALOG_OPEN_COMMAND)).toEqual([
+      expect(ipc.calls(PLUGIN_DIALOG_OPEN_COMMAND)).toEqual([
         expect.objectContaining({ options: expect.objectContaining({ multiple: false }) }),
       ])
     })
   })
 
   it('open button reads file and creates new tab when path selected', async () => {
-    ipc.override(DIALOG_OPEN_COMMAND, () => TEMP_SQL_FILE_PATH)
+    ipc.override(PLUGIN_DIALOG_OPEN_COMMAND, () => TEMP_SQL_FILE_PATH)
 
     renderToolbar()
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-open'))
     })
     await vi.waitFor(() => {
-      expect(ipc.calls(DIALOG_OPEN_COMMAND)).toEqual([
+      expect(ipc.calls(PLUGIN_DIALOG_OPEN_COMMAND)).toEqual([
         expect.objectContaining({ options: expect.objectContaining({ multiple: false }) }),
       ])
     })

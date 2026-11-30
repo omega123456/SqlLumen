@@ -7,6 +7,8 @@ import { TEST_DATABASE } from '../../helpers/test-constants'
 import { renderActions, setUpObjectBrowserActionsTest } from './test-helpers'
 import { CONN_ID } from './test-constants'
 
+const SECOND_PARAMETER_POSITION = 2
+
 beforeEach(() => {
   setUpObjectBrowserActionsTest()
 })
@@ -16,7 +18,12 @@ describe('useObjectBrowserActions — object editor actions', () => {
     it('calls getRoutineParameters, builds template, opens query tab for procedure', async () => {
       ipc.override('get_routine_parameters', () => [
         { name: 'p_id', dataType: 'INT', mode: 'IN', ordinalPosition: 1 },
-        { name: 'p_result', dataType: 'VARCHAR(255)', mode: 'OUT', ordinalPosition: 2 },
+        {
+          name: 'p_result',
+          dataType: 'VARCHAR(255)',
+          mode: 'OUT',
+          ordinalPosition: SECOND_PARAMETER_POSITION,
+        },
       ])
 
       const { result } = renderActions()

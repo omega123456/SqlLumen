@@ -6,6 +6,11 @@ import { COPY_CHECKED_INDICES, COPY_ROWS } from './DataToolbar.fixtures'
 import { expectToast } from '../../../../ipc-mock'
 import { setupTabState, renderToolbar, setUpDataToolbarTest, tabId } from './test-helpers'
 
+const SAMPLE_ROW_COUNT = 10
+const STATUS_BAR_ROW_COUNT = 42
+const STATUS_BAR_DURATION_MS = 51
+const STATUS_BAR_ROW_LIMIT = 500
+
 beforeEach(() => {
   setUpDataToolbarTest()
 })
@@ -14,7 +19,7 @@ describe('DataToolbar', () => {
   it('renders with data-testid="result-toolbar"', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { totalRows: 10, columns: ID_INT_COLUMNS } },
+      view: { slot: { totalRows: SAMPLE_ROW_COUNT, columns: ID_INT_COLUMNS } },
     })
     renderToolbar()
     expect(screen.getByTestId('result-toolbar')).toBeInTheDocument()
@@ -23,10 +28,10 @@ describe('DataToolbar', () => {
   it('leaves the row count, timing and errors to the status bar', () => {
     setupTabState(tabId, {
       status: 'success',
-      view: { slot: { totalRows: 42, columns: ID_INT_COLUMNS } },
-      totalTimeMs: 51,
+      view: { slot: { totalRows: STATUS_BAR_ROW_COUNT, columns: ID_INT_COLUMNS } },
+      totalTimeMs: STATUS_BAR_DURATION_MS,
       autoLimitApplied: true,
-      appliedRowLimit: 500,
+      appliedRowLimit: STATUS_BAR_ROW_LIMIT,
     })
     renderToolbar()
     const toolbar = screen.getByTestId('result-toolbar')

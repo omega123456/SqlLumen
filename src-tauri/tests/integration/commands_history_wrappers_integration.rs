@@ -1,6 +1,7 @@
 use crate::common;
 use crate::common::editor_session_fixtures::EDITOR_TAB;
 use crate::common::mock_session::{MockSession, register_unreachable_session};
+use crate::common::{UNWRITTEN_CSV_PATH, UNWRITTEN_SQL_DUMP_PATH, UNWRITTEN_SQL_IMPORT_PATH};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use sqllumen_lib::commands::ai_memory::{reembed_all_scopes, search_session_memories};
@@ -133,7 +134,7 @@ async fn export_and_blob_reads_require_an_open_connection() {
         "database": "app",
         "table": "users",
         "format": "csv",
-        "filePath": "/tmp/never-written.csv",
+        "filePath": UNWRITTEN_CSV_PATH,
         "includeHeaders": true,
         "tableNameForSql": "users",
         "filterModel": null,
@@ -162,7 +163,7 @@ async fn sql_dump_and_import_require_a_writable_open_connection() {
 
     let import_request = request(json!({
         "connectionId": SESSION_ID,
-        "filePath": "/tmp/never-read.sql",
+        "filePath": UNWRITTEN_SQL_IMPORT_PATH,
         "stopOnError": true,
     }));
     let import = start_sql_import_on_connection(&state, import_request).await;
@@ -173,7 +174,7 @@ async fn sql_dump_and_import_require_a_writable_open_connection() {
 
     let missing_import_request = request(json!({
         "connectionId": MISSING_SESSION_ID,
-        "filePath": "/tmp/never-read.sql",
+        "filePath": UNWRITTEN_SQL_IMPORT_PATH,
         "stopOnError": false,
     }));
     let missing_import = start_sql_import_on_connection(&state, missing_import_request).await;
@@ -184,7 +185,7 @@ async fn sql_dump_and_import_require_a_writable_open_connection() {
 
     let dump_request = request(json!({
         "connectionId": MISSING_SESSION_ID,
-        "filePath": "/tmp/never-written.sql",
+        "filePath": UNWRITTEN_SQL_DUMP_PATH,
         "databases": ["app"],
         "tables": {},
         "options": {

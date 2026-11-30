@@ -8,6 +8,9 @@ import { seedResidentTableTab } from '../../helpers/table-data-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import { patchResult, registerQueryStoreSetup } from '../../helpers/query-store-fixtures'
 import { registerQueryTab } from './test-helpers'
+import { INITIAL_CURSOR_POSITION, UPDATED_CURSOR_POSITION } from './tabs-and-lifecycle.fixtures'
+
+const INACTIVE_SINCE_MS = 123
 
 registerQueryStoreSetup()
 
@@ -74,7 +77,7 @@ describe('useQueryStore — activeBottomPanelItem', () => {
 
   it('sets the active bottom panel item for a tab', () => {
     setupBottomPanelQueryTab({ visible: true })
-    seedResidentTableTab('table-tab-1', { isActive: false, inactiveSince: 123 })
+    seedResidentTableTab('table-tab-1', { isActive: false, inactiveSince: INACTIVE_SINCE_MS })
 
     useQueryStore
       .getState()
@@ -107,7 +110,7 @@ describe('useQueryStore — activeBottomPanelItem', () => {
 
   it('does not activate a hidden bottom-panel table-data item', () => {
     setupBottomPanelQueryTab({ visible: false })
-    seedResidentTableTab('table-tab-1', { isActive: false, inactiveSince: 123 })
+    seedResidentTableTab('table-tab-1', { isActive: false, inactiveSince: INACTIVE_SINCE_MS })
 
     useQueryStore
       .getState()
@@ -116,7 +119,7 @@ describe('useQueryStore — activeBottomPanelItem', () => {
     expect(useTableDataStore.getState().tabs['table-tab-1']?.view.residency.rows).toEqual({
       status: 'resident',
       isActive: false,
-      inactiveSince: 123,
+      inactiveSince: INACTIVE_SINCE_MS,
     })
   })
 
@@ -177,9 +180,9 @@ describe('useQueryStore — cleanupConnection', () => {
 
 describe('useQueryStore — setCursorPosition', () => {
   it('sets cursor position for a tab', () => {
-    useQueryStore.getState().setCursorPosition(TEST_TAB_ID, { lineNumber: 5, column: 10 })
+    useQueryStore.getState().setCursorPosition(TEST_TAB_ID, INITIAL_CURSOR_POSITION)
     const state = useQueryStore.getState().getTabState(TEST_TAB_ID)
-    expect(state.cursorPosition).toEqual({ lineNumber: 5, column: 10 })
+    expect(state.cursorPosition).toEqual(INITIAL_CURSOR_POSITION)
   })
 
   it('updates cursor position for an existing tab', () => {
@@ -190,11 +193,10 @@ describe('useQueryStore — setCursorPosition', () => {
       column: 1,
     })
 
-    useQueryStore.getState().setCursorPosition(TEST_TAB_ID, { lineNumber: 3, column: 5 })
-    expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.cursorPosition).toEqual({
-      lineNumber: 3,
-      column: 5,
-    })
+    useQueryStore.getState().setCursorPosition(TEST_TAB_ID, UPDATED_CURSOR_POSITION)
+    expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.cursorPosition).toEqual(
+      UPDATED_CURSOR_POSITION
+    )
   })
 })
 

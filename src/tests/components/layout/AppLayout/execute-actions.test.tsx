@@ -8,6 +8,7 @@ import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants
 import { schemaInfoTab } from '../../../helpers/workspace-tab-fixtures'
 import { setUpAppLayoutTest, setActiveQueryEditorTab } from './test-helpers'
 import type { QueryStore } from './test-helpers'
+import { START_OF_SECOND_STATEMENT } from './AppLayout.fixtures'
 
 beforeEach(() => {
   setUpAppLayoutTest()
@@ -75,7 +76,7 @@ describe('AppLayout', () => {
       )
       setActiveQueryEditorTab({
         selectedText: 'ECT 1',
-        cursorPosition: { lineNumber: 2, column: 1 },
+        cursorPosition: START_OF_SECOND_STATEMENT,
       })
       useQueryStore.setState({
         executeQuery: executeQueryMock,
@@ -98,7 +99,10 @@ describe('AppLayout', () => {
       const requestNavigationActionMock = vi.fn<QueryStore['requestTabNavigation']>(
         (_tabId, action) => action()
       )
-      setActiveQueryEditorTab({ selectedText: '   ', cursorPosition: { lineNumber: 2, column: 1 } })
+      setActiveQueryEditorTab({
+        selectedText: '   ',
+        cursorPosition: START_OF_SECOND_STATEMENT,
+      })
       useQueryStore.setState({
         executeQuery: executeQueryMock,
         executeCallQuery: vi.fn<QueryStore['executeCallQuery']>(),

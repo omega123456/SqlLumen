@@ -24,6 +24,14 @@ function makeRunningProgress(
   }
 }
 
+export const DEFAULT_EXPORT_RESULTS_RESPONSE = { bytesWritten: 1024, rowsExported: 5 }
+
+export const TRUNCATED_RESULT_METRICS = {
+  totalRows: 100_000,
+  viewRowCount: 2_340,
+  rowCeiling: 100_000,
+}
+
 export const EXPORT_PROGRESS_FIXTURES = {
   idle: makeRunningProgress(0),
   restarted: makeRunningProgress(1),

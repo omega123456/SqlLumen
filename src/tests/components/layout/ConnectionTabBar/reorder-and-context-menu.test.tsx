@@ -4,7 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { ConnectionTabBar } from '../../../../components/layout/ConnectionTabBar'
 import { useConnectionStore } from '../../../../stores/connection-store'
 import { makeActiveConnection, makeSavedConnection } from '../../../helpers/connection-test-utils'
-import { domRect, queryElement } from '../../../helpers/dom-test-utils'
+import { queryElement } from '../../../helpers/dom-test-utils'
+import {
+  TAB_ANCHOR_RECT,
+  TAB_CONTEXT_MENU_POINT,
+  TAB_DRAG_SCENARIOS,
+} from '../../../helpers/tab-pointer-fixtures'
 import { resetConnectionTabBarState, seedSessionTabs } from './test-helpers'
 
 beforeEach(() => {
@@ -17,7 +22,7 @@ describe('ConnectionTabBar reorder and context menu', () => {
 
     render(<ConnectionTabBar />)
 
-    const labels = screen.getAllByRole('button').map((el) => el.textContent ?? '')
+    const labels = screen.getAllByRole('button').map((button) => button.textContent ?? '')
     const compact = labels.join(' ')
     expect(compact.indexOf('Three')).toBeLessThan(compact.indexOf('One'))
     expect(compact.indexOf('One')).toBeLessThan(compact.indexOf('Two'))
@@ -30,14 +35,13 @@ describe('ConnectionTabBar reorder and context menu', () => {
 
     const from = screen.getByTestId('connection-session-tab-sess-3')
     const to = screen.getByTestId('connection-session-tab-sess-1')
-    vi.spyOn(to, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 100, top: 0, width: 100, height: 30 })
-    )
+    const drag = TAB_DRAG_SCENARIOS.dropOnRightHalfOfEarlierTab
+    vi.spyOn(to, 'getBoundingClientRect').mockReturnValue(drag.targetRect)
 
-    fireEvent.pointerDown(from, { button: 0, clientX: 280, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 198, clientY: 15 })
+    fireEvent.pointerDown(from, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
     await waitFor(() => expect(from).toHaveAttribute('data-dragging', 'true'))
-    fireEvent.pointerUp(window, { clientX: 198, clientY: 15 })
+    fireEvent.pointerUp(window, drag.end)
 
     expect(useConnectionStore.getState().activeConnectionOrder).toEqual([
       'sess-1',
@@ -53,9 +57,10 @@ describe('ConnectionTabBar reorder and context menu', () => {
     render(<ConnectionTabBar />)
 
     const close = screen.getByLabelText('Close Two')
-    fireEvent.pointerDown(close, { button: 0, clientX: 210, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 120, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 120, clientY: 15 })
+    const drag = TAB_DRAG_SCENARIOS.dragFromCloseButton
+    fireEvent.pointerDown(close, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
+    fireEvent.pointerUp(window, drag.end)
 
     expect(useConnectionStore.getState().activeConnectionOrder).toEqual(['sess-1', 'sess-2'])
   })
@@ -66,15 +71,14 @@ describe('ConnectionTabBar reorder and context menu', () => {
     render(<ConnectionTabBar />)
     const tab = screen.getByTestId('connection-session-tab-sess-1')
     const targetTab = screen.getByTestId('connection-session-tab-sess-2')
-    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 220, top: 0, width: 100, height: 30 })
-    )
+    const drag = TAB_DRAG_SCENARIOS.dropAtLeftEdgeOfNextTab
+    vi.spyOn(targetTab, 'getBoundingClientRect').mockReturnValue(drag.targetRect)
 
-    fireEvent.pointerDown(tab, { button: 0, clientX: 180, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 222, clientY: 15 })
+    fireEvent.pointerDown(tab, { button: 0, ...drag.start })
+    fireEvent.pointerMove(window, drag.end)
 
     await waitFor(() => expect(tab).toHaveAttribute('data-dragging', 'true'))
-    fireEvent.pointerUp(window, { clientX: 222, clientY: 15 })
+    fireEvent.pointerUp(window, drag.end)
 
     expect(useConnectionStore.getState().activeConnectionOrder).toEqual(['sess-1', 'sess-2'])
   })
@@ -85,42 +89,42 @@ describe('ConnectionTabBar reorder and context menu', () => {
 
     render(<ConnectionTabBar />)
 
-    fireEvent.contextMenu(screen.getByTestId('connection-session-tab-sess-2'), {
-      clientX: 40,
-      clientY: 50,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId('connection-session-tab-sess-2'),
+      TAB_CONTEXT_MENU_POINT
+    )
     expect(screen.getByTestId('tab-context-menu')).toBeInTheDocument()
 
     await user.click(screen.getByTestId('tab-context-menu-item-move-left'))
     expect(useConnectionStore.getState().activeConnectionOrder).toEqual(['sess-2', 'sess-1'])
 
-    fireEvent.contextMenu(screen.getByTestId('connection-session-tab-sess-2'), {
-      clientX: 40,
-      clientY: 50,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId('connection-session-tab-sess-2'),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-move-right'))
     expect(useConnectionStore.getState().activeConnectionOrder).toEqual(['sess-1', 'sess-2'])
 
-    fireEvent.contextMenu(screen.getByTestId('connection-session-tab-sess-1'), {
-      clientX: 40,
-      clientY: 50,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId('connection-session-tab-sess-1'),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-move-end'))
     expect(useConnectionStore.getState().activeConnectionOrder).toEqual(['sess-2', 'sess-1'])
 
-    fireEvent.contextMenu(screen.getByTestId('connection-session-tab-sess-1'), {
-      clientX: 40,
-      clientY: 50,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId('connection-session-tab-sess-1'),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-move-start'))
     expect(useConnectionStore.getState().activeConnectionOrder).toEqual(['sess-1', 'sess-2'])
   })
 
   it('opens context menu with Shift+F10 and Menu key and anchors from tab rectangle', () => {
-    const conn1 = makeActiveConnection({ id: 'sess-1' })
+    const connection = makeActiveConnection({ id: 'sess-1' })
 
     useConnectionStore.setState({
-      activeConnections: { 'sess-1': conn1 },
+      activeConnections: { 'sess-1': connection },
       activeConnectionOrder: ['sess-1'],
       activeTabId: 'sess-1',
     })
@@ -128,9 +132,7 @@ describe('ConnectionTabBar reorder and context menu', () => {
     render(<ConnectionTabBar />)
 
     const tab = screen.getByTestId('connection-session-tab-sess-1')
-    vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 123, top: 10, width: 100, height: 24 })
-    )
+    vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue(TAB_ANCHOR_RECT)
 
     fireEvent.keyDown(tab.querySelector('[role="button"]') ?? tab, { key: 'F10', shiftKey: true })
     const menu = screen.getByTestId('tab-context-menu')
@@ -149,27 +151,27 @@ describe('ConnectionTabBar reorder and context menu', () => {
 
     render(<ConnectionTabBar />)
 
-    const tab2 = screen.getByTestId('connection-session-tab-sess-2')
-    const tab2Label = queryElement(tab2, '[role="button"]', HTMLElement)
-    tab2Label.focus()
-    fireEvent.contextMenu(tab2, { clientX: 20, clientY: 20 })
+    const secondTab = screen.getByTestId('connection-session-tab-sess-2')
+    const secondTabLabel = queryElement(secondTab, '[role="button"]', HTMLElement)
+    secondTabLabel.focus()
+    fireEvent.contextMenu(secondTab, TAB_CONTEXT_MENU_POINT)
     await user.click(screen.getByTestId('tab-context-menu-item-move-left'))
-    expect(tab2Label).toHaveFocus()
+    expect(secondTabLabel).toHaveFocus()
 
-    fireEvent.contextMenu(screen.getByTestId('connection-session-tab-sess-2'), {
-      clientX: 20,
-      clientY: 20,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId('connection-session-tab-sess-2'),
+      TAB_CONTEXT_MENU_POINT
+    )
     act(() => {
       seedSessionTabs(['sess-1'])
     })
     fireEvent.keyDown(document, { key: 'Escape' })
-    const tab1Label = queryElement(
+    const firstTabLabel = queryElement(
       screen.getByTestId('connection-session-tab-sess-1'),
       '[role="button"]',
       HTMLElement
     )
-    await waitFor(() => expect(tab1Label).toHaveFocus())
+    await waitFor(() => expect(firstTabLabel).toHaveFocus())
   })
 
   it('keeps duplicate suffix ordering deterministic after reorder', () => {

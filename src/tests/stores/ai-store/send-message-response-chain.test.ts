@@ -82,7 +82,10 @@ describe('useAiStore', () => {
         transport: 'responses',
       })
 
-      mockSemanticSearch.mockResolvedValueOnce([{ ...ORDERS_SEMANTIC_CHUNK, score: 0.95 }])
+      const highRelevanceScore = 0.95
+      mockSemanticSearch.mockResolvedValueOnce([
+        { ...ORDERS_SEMANTIC_CHUNK, score: highRelevanceScore },
+      ])
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,

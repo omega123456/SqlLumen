@@ -5,9 +5,11 @@ import { CanvasBaseGridView } from '../../../../../components/shared/glide/Canva
 import type { GridHandle } from '../../../../../components/shared/glide/glide-grid-types'
 import { lastGridProps } from '../../../../helpers/component-stub-utils'
 import {
+  INITIAL_RESTORED_SCROLL_CELL,
   PIXEL_OFFSET_REGION,
   PIXEL_OFFSET_TRANSLATE_X,
   PIXEL_OFFSET_TRANSLATE_Y,
+  REAPPLIED_INITIAL_SCROLL_CELL,
   REAPPLIED_SCROLL_CELL,
   RESTORED_ROW_REGION,
   RESTORED_ROW_THIRD_COLUMN_REGION,
@@ -17,6 +19,7 @@ import {
   SCROLL_TRANSLATE_Y,
   SMALL_TRANSLATE_X,
   SMALL_TRANSLATE_Y,
+  THIRD_COLUMN_INITIAL_SCROLL_CELL,
 } from './CanvasBaseGridView.fixtures'
 import {
   mockGlideDataGrid,
@@ -77,7 +80,7 @@ describe('CanvasBaseGridView', () => {
         rows={manyRows}
         columns={columns}
         editState={null}
-        initialScrollCell={{ scrollRow: 7, scrollCol: 0 }}
+        initialScrollCell={INITIAL_RESTORED_SCROLL_CELL}
       />
     )
 
@@ -140,7 +143,7 @@ describe('CanvasBaseGridView', () => {
         rows={manyRows}
         columns={columns}
         editState={null}
-        initialScrollCell={{ scrollRow: 7, scrollCol: 0 }}
+        initialScrollCell={INITIAL_RESTORED_SCROLL_CELL}
       />
     )
 
@@ -165,7 +168,7 @@ describe('CanvasBaseGridView', () => {
         rows={manyRows}
         columns={columns}
         editState={null}
-        initialScrollCell={{ scrollRow: 14, scrollCol: 0 }}
+        initialScrollCell={REAPPLIED_INITIAL_SCROLL_CELL}
       />
     )
 
@@ -189,7 +192,7 @@ describe('CanvasBaseGridView', () => {
           rows={manyRows}
           columns={wideColumns}
           editState={null}
-          initialScrollCell={{ scrollRow: 7, scrollCol: 2 }}
+          initialScrollCell={THIRD_COLUMN_INITIAL_SCROLL_CELL}
         />
       )
 
@@ -210,7 +213,7 @@ describe('CanvasBaseGridView', () => {
           rows={manyRows}
           columns={wideColumns}
           editState={null}
-          initialScrollCell={{ scrollRow: 7, scrollCol: 2 }}
+          initialScrollCell={THIRD_COLUMN_INITIAL_SCROLL_CELL}
         />
       )
 

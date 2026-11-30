@@ -46,22 +46,22 @@ export interface CapturedGridProps {
   isModifiedCell: (row: Row, columnKey: string) => boolean
   onSortChange: (column: string | null, direction: 'ASC' | 'DESC' | null) => void
   onRowMarkerRangesChange: (ranges: Array<readonly [number, number]>) => void
-  onCellClickGuard: (args: {
+  onCellClickGuard: (click: {
     rowIdx: number
     columnKey: string
     rowData: Row
     source?: 'grid-pointer' | 'keyboard'
   }) => Promise<ClickGuardResult>
-  onCellClipboardEdit: (args: {
+  onCellClipboardEdit: (clipboardEdit: {
     rowIdx: number
     columnKey: string
     rowData: Row
     action: 'copy' | 'cut' | 'paste'
     text?: string | null
   }) => Promise<void>
-  onCellSelectionChange?: (args: { rowIdx: number; columnKey: string; rowData: Row }) => void
+  onCellSelectionChange?: (selection: { rowIdx: number; columnKey: string; rowData: Row }) => void
   onCellDoubleClick?: (rowData: Row, columnKey: string) => void
-  onFkCellAction: (args: {
+  onFkCellAction: (fkAction: {
     rowIdx: number
     columnKey: string
     rowData: Row

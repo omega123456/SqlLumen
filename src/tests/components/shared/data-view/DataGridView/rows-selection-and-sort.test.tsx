@@ -13,9 +13,11 @@ import {
   CHECKED_MARKER_RANGES,
   CHECKED_VIEW_RANGES,
   DRAFT_ROW_INDEX,
+  EXPECTED_DRAFT_GRID_ROW,
   ID_AND_NAME_BINDINGS,
   LONG_CELL_LENGTH,
   NAME_SORT_VIEW_REQUESTS,
+  OUT_OF_BOUNDS_CELL_POSITION,
   READ_ONLY_SELECTION_SYNC_DELAY_MS,
   ROWS_WITH_DRAFT_COUNT,
   ROWS_WITH_MISSING_NAME,
@@ -84,11 +86,7 @@ describe('DataGridView rows', () => {
 
     const source = gridProps().rowSource
     expect(source.rowCount).toBe(ROWS_WITH_DRAFT_COUNT)
-    expect(source.getRow(DRAFT_ROW_INDEX)).toMatchObject({
-      __rowIdx: DRAFT_ROW_INDEX,
-      __baseIdx: -1,
-      col_1: 'Edited draft',
-    })
+    expect(source.getRow(DRAFT_ROW_INDEX)).toMatchObject(EXPECTED_DRAFT_GRID_ROW)
     const rows = await source.readRange?.(SECOND_ROW_THROUGH_DRAFT_RANGE)
     expect(rows?.map((row) => row.col_1)).toEqual(['Bob', 'Edited draft'])
     expect(gridProps().editState?.isNewRow).toBe(true)
@@ -193,7 +191,7 @@ describe('DataGridView selection', () => {
     renderGrid({ ...editFixture, editState: null, editingRowIndex: null, selectedRowIndex: null })
 
     act(() => {
-      gridProps().onSelectedCellChange({ rowIdx: 99, idx: 99 })
+      gridProps().onSelectedCellChange(OUT_OF_BOUNDS_CELL_POSITION)
     })
     expect(dataViewResult().selection).toEqual({ rowIndex: null, cell: null })
 

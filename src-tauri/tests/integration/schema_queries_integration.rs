@@ -660,10 +660,10 @@ async fn schema_queries_cover_error_paths() {
     .await;
     let pool = mock_pool(server.port);
 
-    let err = query_list_databases(&pool)
+    let error = query_list_databases(&pool)
         .await
         .expect_err("query should fail");
-    assert!(err.contains("Failed to list databases"));
+    assert!(error.contains("Failed to list databases"));
 
     let unknown_object_err = query_list_schema_objects(&pool, "app", "unknown")
         .await

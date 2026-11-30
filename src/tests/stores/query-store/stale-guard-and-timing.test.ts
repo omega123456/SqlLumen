@@ -12,9 +12,12 @@ import {
 } from '../../helpers/query-store-fixtures'
 import {
   DEFAULT_QUERY_ROWS,
+  DEFAULT_QUERY_TOTAL_ROWS,
+  FAST_EXECUTION_TIME_MS,
   FRESH_EXECUTION_TIME_MS,
   FRESH_TOTAL_TIME_MS,
   RAISED_ROW_LIMIT,
+  REEXECUTED_TOTAL_ROWS,
   ROW_LIMIT_TOTAL_TIME_MS,
   SORT_PRESERVED_TOTAL_TIME_MS,
   TWO_ID_ROWS,
@@ -45,7 +48,7 @@ describe('useQueryStore — stale query guard', () => {
       queryId: 'q-mock',
       columns: [{ name: 'id', dataType: 'INT' }],
       totalRows: 1,
-      executionTimeMs: 10,
+      executionTimeMs: FRESH_EXECUTION_TIME_MS,
       affectedRows: 0,
       firstWindow: firstWindowFor([[1]]),
       autoLimitApplied: false,
@@ -82,7 +85,7 @@ describe('useQueryStore — totalTimeMs propagation', () => {
       execute_query: () => ({
         queryId: 'q-total',
         columns: [{ name: 'id', dataType: 'INT' }],
-        totalRows: 3,
+        totalRows: DEFAULT_QUERY_TOTAL_ROWS,
         executionTimeMs: FRESH_EXECUTION_TIME_MS,
         totalTimeMs: FRESH_TOTAL_TIME_MS,
         affectedRows: 0,
@@ -111,8 +114,9 @@ describe('useQueryStore — totalTimeMs propagation', () => {
       totalTimeMs: SORT_PRESERVED_TOTAL_TIME_MS,
       resultStatus: 'success' as const,
     })
+    const clearedSortViewVersion = 2
     ipc.override('set_result_view', () => ({
-      viewVersion: 2,
+      viewVersion: clearedSortViewVersion,
       viewRowCount: 0,
       totalRows: 0,
       firstWindow: { offset: 0, rows: [], baseIndices: [] },
@@ -131,8 +135,8 @@ describe('useQueryStore — totalTimeMs propagation', () => {
       execute_query: () => ({
         queryId: 'q-limit-total',
         columns: [{ name: 'id', dataType: 'INT' }],
-        totalRows: 100,
-        executionTimeMs: 5,
+        totalRows: REEXECUTED_TOTAL_ROWS,
+        executionTimeMs: FAST_EXECUTION_TIME_MS,
         totalTimeMs: ROW_LIMIT_TOTAL_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor(TWO_ID_ROWS),

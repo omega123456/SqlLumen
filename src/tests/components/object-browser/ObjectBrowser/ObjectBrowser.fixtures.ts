@@ -3,15 +3,15 @@ import type { TreeNode as TreeNodeType } from '../../../../types/schema'
 
 export const ECOMMERCE_DB = 'ecommerce_db'
 
-const dbId = makeNodeId('database', ECOMMERCE_DB, ECOMMERCE_DB)
+const databaseId = makeNodeId('database', ECOMMERCE_DB, ECOMMERCE_DB)
 const tablesId = makeNodeId('category', ECOMMERCE_DB, 'table')
 const usersId = makeNodeId('table', ECOMMERCE_DB, 'users')
 const ordersId = makeNodeId('table', ECOMMERCE_DB, 'orders')
 const userIdColumnId = makeNodeId('column', ECOMMERCE_DB, 'users.id')
 
 export const FILTERED_TABLE_NODES: Record<string, TreeNodeType> = {
-  [dbId]: {
-    id: dbId,
+  [databaseId]: {
+    id: databaseId,
     label: ECOMMERCE_DB,
     type: 'database',
     parentId: null,
@@ -24,7 +24,7 @@ export const FILTERED_TABLE_NODES: Record<string, TreeNodeType> = {
     id: tablesId,
     label: 'Tables',
     type: 'category',
-    parentId: dbId,
+    parentId: databaseId,
     hasChildren: true,
     isLoaded: true,
     databaseName: ECOMMERCE_DB,
@@ -66,7 +66,7 @@ export const FILTERED_TABLE_NODES: Record<string, TreeNodeType> = {
 }
 
 export const FILTERED_TABLE_NODE_IDS = {
-  dbId,
+  databaseId,
   tablesId,
   usersId,
   ordersId,
@@ -74,8 +74,8 @@ export const FILTERED_TABLE_NODE_IDS = {
 }
 
 export const LEAF_TABLE_NODES: Record<string, TreeNodeType> = {
-  [dbId]: {
-    id: dbId,
+  [databaseId]: {
+    id: databaseId,
     label: ECOMMERCE_DB,
     type: 'database',
     parentId: null,
@@ -88,7 +88,7 @@ export const LEAF_TABLE_NODES: Record<string, TreeNodeType> = {
     id: tablesId,
     label: 'Tables',
     type: 'category',
-    parentId: dbId,
+    parentId: databaseId,
     hasChildren: true,
     isLoaded: true,
     databaseName: ECOMMERCE_DB,
@@ -118,7 +118,6 @@ export const LEAF_TABLE_NODES: Record<string, TreeNodeType> = {
   },
 }
 
-const databaseId = dbId
 const categoryId = makeNodeId('category', ECOMMERCE_DB, 'view')
 const objectId = makeNodeId('view', ECOMMERCE_DB, 'user_stats')
 
@@ -151,4 +150,22 @@ export const USER_STATS_VIEW_NODES: Record<string, TreeNodeType> = {
     isLoaded: true,
     metadata: { databaseName: ECOMMERCE_DB },
   },
+}
+
+export const COPYABLE_OBJECTS_WITH_EVENT = {
+  tables: [
+    { name: 'users', estimatedRows: 100 },
+    { name: 'orders', estimatedRows: 500 },
+  ],
+  procedures: ['sp_recalc'],
+  functions: ['fn_total'],
+  triggers: ['trg_audit'],
+  events: ['nightly_cleanup'],
+}
+
+export const PINNED_SCROLL_GEOMETRY = {
+  scrollerRect: { top: 100, bottom: 400, height: 300 },
+  sectionRect: { top: 40, bottom: 300, height: 260 },
+  initialScrollTop: 200,
+  expectedScrollToOptions: { top: 140, behavior: 'smooth' as const },
 }

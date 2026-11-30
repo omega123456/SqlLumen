@@ -20,7 +20,8 @@ use crate::common::editor_session_fixtures::{
 };
 use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{
-    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep, StreamThrottle,
+    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
+    STREAMED_ROW_PAUSE, StreamThrottle,
 };
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
@@ -39,7 +40,7 @@ fn expected_n_rows(count: usize) -> Vec<SharedRow> {
 
 fn killable_stream(query: &'static str, rows: usize) -> MockStreamStep {
     MockStreamStep {
-        throttle: Some(StreamThrottle::after_every_row(Duration::from_millis(5))),
+        throttle: Some(StreamThrottle::after_every_row(STREAMED_ROW_PAUSE)),
         stops_on_kill: true,
         ..MockStreamStep::new(
             query,
@@ -555,11 +556,11 @@ async fn a_user_cancel_during_a_run_is_still_query_cancelled() {
         Ok(true)
     );
 
-    let err = runner
+    let error = runner
         .await
         .expect("join")
         .expect_err("cancelled run fails");
-    assert_eq!(err, "Query cancelled");
+    assert_eq!(error, "Query cancelled");
     assert_eq!(server.kill_count(), 1);
 }
 

@@ -5,6 +5,12 @@ import { CanvasBaseGridView } from '../../../../../components/shared/glide/Canva
 import { lastGridProps } from '../../../../helpers/component-stub-utils'
 import { DropdownCell, MultiSelectCell } from '@glideapps/glide-data-grid-cells'
 import {
+  ASCII_CONTROL_CHAR_COUNT,
+  ENUM_CELL_RECT,
+  ENUM_RIGHT_EDGE_CLICK_X,
+  OUT_OF_BOUNDS_COLUMN_CELL,
+} from './CanvasBaseGridView.fixtures'
+import {
   mockGlideDataGrid,
   mockSelectCell,
   rows,
@@ -51,7 +57,7 @@ describe('CanvasBaseGridView', () => {
         editState={null}
         isEditMode={true}
         editableColumnKeys={new Set(['name'])}
-        selectedCellPosition={{ rowIdx: 0, idx: 99 }}
+        selectedCellPosition={OUT_OF_BOUNDS_COLUMN_CELL}
       />
     )
     const props = lastGridProps<{
@@ -132,7 +138,9 @@ describe('CanvasBaseGridView', () => {
   })
 
   it('derives a nullable enum sentinel that does not collide with enum values', () => {
-    const enumValues = Array.from({ length: 32 }, (_, index) => String.fromCharCode(index))
+    const enumValues = Array.from({ length: ASCII_CONTROL_CHAR_COUNT }, (_, index) =>
+      String.fromCharCode(index)
+    )
     render(
       <CanvasBaseGridView
         rows={[{ id: 1, name: null, info: 'SELECT 1' }]}
@@ -219,23 +227,23 @@ describe('CanvasBaseGridView', () => {
     )
 
     const props = lastGridProps<EnumForeignKeyGridProps>(mockGlideDataGrid)
-    const ctx = mockCanvasContext()
+    const canvasContext = mockCanvasContext()
     props.drawCell(
       {
         row: 0,
         col: 0,
-        ctx: ctx,
-        rect: { x: 0, y: 0, width: 100, height: 24 },
+        ctx: canvasContext,
+        rect: ENUM_CELL_RECT,
         theme: { linkColor: 'link', bgBubbleSelected: 'selected', accentColor: 'accent' },
       },
       vi.fn()
     )
-    expect(ctx.arc).not.toHaveBeenCalled()
+    expect(canvasContext.arc).not.toHaveBeenCalled()
 
     act(() =>
       props.onCellClicked([0, 0], {
-        bounds: { x: 0, y: 0, width: 100, height: 24 },
-        localEventX: 95,
+        bounds: ENUM_CELL_RECT,
+        localEventX: ENUM_RIGHT_EDGE_CLICK_X,
       })
     )
     props.onKeyDown({ key: 'F4', preventDefault: vi.fn(), cancel: vi.fn() })

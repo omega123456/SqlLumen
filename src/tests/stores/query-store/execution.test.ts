@@ -10,7 +10,12 @@ import {
   patchResult,
   registerQueryStoreSetup,
 } from '../../helpers/query-store-fixtures'
-import { DEFAULT_QUERY_ROWS, DEFAULT_QUERY_TOTAL_ROWS } from './store.fixtures'
+import {
+  DEFAULT_QUERY_ROWS,
+  DEFAULT_QUERY_TOTAL_ROWS,
+  FAST_EXECUTION_TIME_MS,
+  FRESH_EXECUTION_TIME_MS,
+} from './store.fixtures'
 
 registerQueryStoreSetup()
 
@@ -45,10 +50,11 @@ describe('useQueryStore — executeQuery', () => {
   })
 
   it('resets sortColumn, sortDirection, and selectedRowIndex on new query', async () => {
+    const previousSelectedRowIndex = 5
     useQueryStore.getState().setContent('tab-reset', 'SELECT 1')
     patchResult('tab-reset', {
       view: {
-        selection: { rowIndex: 5 },
+        selection: { rowIndex: previousSelectedRowIndex },
         spec: { sort: { column: 'id', direction: 'asc' as const } },
       },
     })
@@ -65,7 +71,7 @@ describe('useQueryStore — executeQuery', () => {
         queryId: 'q-bool',
         columns: BOOLEAN_ALIAS_COLUMNS,
         totalRows: 1,
-        executionTimeMs: 10,
+        executionTimeMs: FRESH_EXECUTION_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor([[true, false, 'flagged']]),
         autoLimitApplied: false,
@@ -86,7 +92,7 @@ describe('useQueryStore — executeQuery', () => {
         queryId: 'q-tinyint-bytes',
         columns: BOOLEAN_ALIAS_COLUMNS,
         totalRows: 1,
-        executionTimeMs: 10,
+        executionTimeMs: FRESH_EXECUTION_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor([['\u0001', '\u0000', 'flagged']]),
         autoLimitApplied: false,
@@ -141,7 +147,7 @@ describe('useQueryStore — executeQuery', () => {
           queryId: 'q-mock',
           columns: [{ name: 'id', dataType: 'INT' }],
           totalRows: 1,
-          executionTimeMs: 10,
+          executionTimeMs: FRESH_EXECUTION_TIME_MS,
           affectedRows: 0,
           firstWindow: firstWindowFor([[1]]),
           autoLimitApplied: false,
@@ -176,7 +182,7 @@ describe('useQueryStore — executeQuery', () => {
         queryId: 'q-limit-bug',
         columns: [{ name: 'id', dataType: 'INT' }],
         totalRows: returnedRowCount,
-        executionTimeMs: 10,
+        executionTimeMs: FRESH_EXECUTION_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor(allRows),
         autoLimitApplied: false,
@@ -201,7 +207,7 @@ describe('useQueryStore — multi-result execution', () => {
             columns: [{ name: 'id', dataType: 'INT' }],
             firstWindow: firstWindowFor([[1]]),
             totalRows: 1,
-            executionTimeMs: 5,
+            executionTimeMs: FAST_EXECUTION_TIME_MS,
             affectedRows: 0,
             queryId: 'multi-1',
             autoLimitApplied: false,
@@ -213,7 +219,7 @@ describe('useQueryStore — multi-result execution', () => {
             columns: [{ name: 'name', dataType: 'VARCHAR' }],
             firstWindow: firstWindowFor([['alice']]),
             totalRows: 1,
-            executionTimeMs: 5,
+            executionTimeMs: FAST_EXECUTION_TIME_MS,
             affectedRows: 0,
             queryId: 'multi-2',
             autoLimitApplied: false,

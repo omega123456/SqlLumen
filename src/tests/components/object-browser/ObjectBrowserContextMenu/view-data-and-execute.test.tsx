@@ -112,7 +112,7 @@ describe('ObjectBrowserContextMenu', () => {
   })
 
   it('Execute is enabled for procedure when onExecuteRoutine is provided', () => {
-    const { nodes, procId } = makeNodes()
+    const { nodes, procedureId } = makeNodes()
     setNodes(nodes)
     const onExecuteRoutine = vi.fn()
 
@@ -121,7 +121,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={procId}
+        nodeId={procedureId}
         connectionId={CONN_ID}
         isReadOnly={false}
         onClose={vi.fn()}
@@ -134,7 +134,7 @@ describe('ObjectBrowserContextMenu', () => {
   })
 
   it('Execute is enabled for function when onExecuteRoutine is provided', () => {
-    const { nodes, funcId } = makeNodes()
+    const { nodes, functionId } = makeNodes()
     setNodes(nodes)
     const onExecuteRoutine = vi.fn()
 
@@ -143,7 +143,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={funcId}
+        nodeId={functionId}
         connectionId={CONN_ID}
         isReadOnly={false}
         onClose={vi.fn()}
@@ -157,7 +157,7 @@ describe('ObjectBrowserContextMenu', () => {
 
   it('"Execute" calls onExecuteRoutine with correct args for procedure', async () => {
     const user = userEvent.setup()
-    const { nodes, procId } = makeNodes()
+    const { nodes, procedureId } = makeNodes()
     setNodes(nodes)
     const onExecuteRoutine = vi.fn()
     const onClose = vi.fn()
@@ -167,7 +167,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={procId}
+        nodeId={procedureId}
         connectionId={CONN_ID}
         isReadOnly={false}
         onClose={onClose}
@@ -181,7 +181,7 @@ describe('ObjectBrowserContextMenu', () => {
 
   it('"Execute" calls onExecuteRoutine with correct args for function', async () => {
     const user = userEvent.setup()
-    const { nodes, funcId } = makeNodes()
+    const { nodes, functionId } = makeNodes()
     setNodes(nodes)
     const onExecuteRoutine = vi.fn()
     const onClose = vi.fn()
@@ -191,7 +191,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={funcId}
+        nodeId={functionId}
         connectionId={CONN_ID}
         isReadOnly={false}
         onClose={onClose}

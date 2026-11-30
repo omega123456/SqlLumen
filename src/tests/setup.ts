@@ -67,65 +67,58 @@ process.stderr.write = (
 setupIpc()
 
 // jsdom cannot run Monaco's web workers, so the editor API is stubbed.
-vi.mock('monaco-editor', () => ({
-  editor: {
-    create: vi.fn(() => ({
-      getValue: vi.fn(() => ''),
-      setValue: vi.fn(),
-      getModel: vi.fn(() => null),
-      onDidChangeModelContent: vi.fn(() => ({ dispose: vi.fn() })),
-      onDidChangeCursorPosition: vi.fn(() => ({ dispose: vi.fn() })),
-      dispose: vi.fn(),
-      layout: vi.fn(),
-      focus: vi.fn(),
-      setPosition: vi.fn(),
-      getPosition: vi.fn(() => ({ lineNumber: 1, column: 1 })),
-    })),
-    defineTheme: vi.fn(),
-    setTheme: vi.fn(),
-    createModel: vi.fn(() => ({
-      dispose: vi.fn(),
-      getValue: vi.fn(() => ''),
-      setValue: vi.fn(),
-    })),
-    setModelLanguage: vi.fn(),
-    EditorOption: {},
-    onDidCreateEditor: vi.fn(() => ({ dispose: vi.fn() })),
-    onWillDisposeModel: vi.fn(() => ({ dispose: vi.fn() })),
-    setModelMarkers: vi.fn(),
-    registerCommand: vi.fn(),
-  },
-  MarkerSeverity: { Warning: 4 },
-  languages: {
-    register: vi.fn(),
-    setMonarchTokensProvider: vi.fn(),
-    registerCompletionItemProvider: vi.fn(() => ({ dispose: vi.fn() })),
-    registerSignatureHelpProvider: vi.fn(() => ({ dispose: vi.fn() })),
-    registerCodeLensProvider: vi.fn(() => ({ dispose: vi.fn() })),
-    registerDocumentSemanticTokensProvider: vi.fn(() => ({ dispose: vi.fn() })),
-    onLanguage: vi.fn(() => ({ dispose: vi.fn() })),
-    CompletionItemKind: {
-      Keyword: 14,
-      Class: 5,
-      Field: 4,
-      Module: 8,
-      Function: 2,
-      Text: 1,
-      Snippet: 27,
+vi.mock('monaco-editor', async () => {
+  const monacoEnums = await import('./helpers/monaco-enum-fixtures')
+  return {
+    editor: {
+      create: vi.fn(() => ({
+        getValue: vi.fn(() => ''),
+        setValue: vi.fn(),
+        getModel: vi.fn(() => null),
+        onDidChangeModelContent: vi.fn(() => ({ dispose: vi.fn() })),
+        onDidChangeCursorPosition: vi.fn(() => ({ dispose: vi.fn() })),
+        dispose: vi.fn(),
+        layout: vi.fn(),
+        focus: vi.fn(),
+        setPosition: vi.fn(),
+        getPosition: vi.fn(() => ({ lineNumber: 1, column: 1 })),
+      })),
+      defineTheme: vi.fn(),
+      setTheme: vi.fn(),
+      createModel: vi.fn(() => ({
+        dispose: vi.fn(),
+        getValue: vi.fn(() => ''),
+        setValue: vi.fn(),
+      })),
+      setModelLanguage: vi.fn(),
+      EditorOption: {},
+      onDidCreateEditor: vi.fn(() => ({ dispose: vi.fn() })),
+      onWillDisposeModel: vi.fn(() => ({ dispose: vi.fn() })),
+      setModelMarkers: vi.fn(),
+      registerCommand: vi.fn(),
     },
-    CompletionItemInsertTextRule: {
-      InsertAsSnippet: 4,
+    MarkerSeverity: monacoEnums.MONACO_MARKER_SEVERITY,
+    languages: {
+      register: vi.fn(),
+      setMonarchTokensProvider: vi.fn(),
+      registerCompletionItemProvider: vi.fn(() => ({ dispose: vi.fn() })),
+      registerSignatureHelpProvider: vi.fn(() => ({ dispose: vi.fn() })),
+      registerCodeLensProvider: vi.fn(() => ({ dispose: vi.fn() })),
+      registerDocumentSemanticTokensProvider: vi.fn(() => ({ dispose: vi.fn() })),
+      onLanguage: vi.fn(() => ({ dispose: vi.fn() })),
+      CompletionItemKind: monacoEnums.MONACO_COMPLETION_ITEM_KIND,
+      CompletionItemInsertTextRule: monacoEnums.MONACO_COMPLETION_ITEM_INSERT_TEXT_RULE,
     },
-  },
-  Emitter: vi.fn().mockImplementation(function (this: Record<string, unknown>) {
-    this.event = vi.fn()
-    this.fire = vi.fn()
-    this.dispose = vi.fn()
-  }),
-  Range: vi.fn(),
-  KeyMod: { CtrlCmd: 2048 },
-  KeyCode: { F5: 63 },
-}))
+    Emitter: vi.fn().mockImplementation(function (this: Record<string, unknown>) {
+      this.event = vi.fn()
+      this.fire = vi.fn()
+      this.dispose = vi.fn()
+    }),
+    Range: vi.fn(),
+    KeyMod: { CtrlCmd: monacoEnums.MONACO_KEY_MODS.CtrlCmd },
+    KeyCode: { F5: monacoEnums.MONACO_F5_KEY_CODE },
+  }
+})
 
 // monaco-sql-languages fillers import a Monaco path Vitest cannot resolve.
 vi.mock('monaco-sql-languages/esm/_.contribution.js', () => ({

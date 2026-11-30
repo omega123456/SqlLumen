@@ -2,19 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { EncodingFields } from '../../../components/dialogs/EncodingFields'
 import type { UseDatabaseEncodingReturn } from '../../../hooks/useDatabaseEncoding'
+import { UTF8MB4_AI_CI_CHARSET } from './encoding.fixtures'
 
 function buildEncoding(
   overrides: Partial<UseDatabaseEncodingReturn> = {}
 ): UseDatabaseEncodingReturn {
   return {
-    charsets: [
-      {
-        charset: 'utf8mb4',
-        description: 'UTF-8 Unicode',
-        defaultCollation: 'utf8mb4_0900_ai_ci',
-        maxLength: 4,
-      },
-    ],
+    charsets: [UTF8MB4_AI_CI_CHARSET],
     collations: [],
     filteredCollations: [
       { name: 'utf8mb4_0900_ai_ci', charset: 'utf8mb4', isDefault: true },

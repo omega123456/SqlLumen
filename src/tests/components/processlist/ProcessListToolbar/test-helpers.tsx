@@ -6,9 +6,10 @@ import { useConnectionStore } from '../../../../stores/connection-store'
 import { makeActiveConnection, makeSavedConnection } from '../../../helpers/connection-test-utils'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import { ipc } from '../../../ipc-mock'
-
-export const PRIMARY_PROCESS_ID = 10
-export const SECONDARY_PROCESS_ID = 11
+import {
+  DEFAULT_TOOLBAR_REFRESH_INTERVAL_MS,
+  PRIMARY_PROCESS_ROW,
+} from './ProcessListToolbar.fixtures'
 
 export function resetProcessListToolbarState(): void {
   ipc.override('kill_queries', () => [])
@@ -27,22 +28,11 @@ export function resetProcessListToolbarState(): void {
   act(() => {
     useProcessListStore.setState({
       rowsByConnection: {
-        [TEST_CONNECTION_ID]: [
-          {
-            id: PRIMARY_PROCESS_ID,
-            user: 'root',
-            host: 'localhost',
-            db: 'test',
-            command: 'Query',
-            time: 5,
-            state: 'running',
-            info: 'SELECT 1',
-          },
-        ],
+        [TEST_CONNECTION_ID]: [PRIMARY_PROCESS_ROW],
       },
       lastRefreshedAtByConnection: { [TEST_CONNECTION_ID]: Date.now() },
       selectedIdsByConnection: {},
-      refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 5000 },
+      refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: DEFAULT_TOOLBAR_REFRESH_INTERVAL_MS },
       excludeIdleConnectionsByConnection: {},
       isConfirmDialogOpenByConnection: {},
       isSummaryDialogOpenByConnection: {},

@@ -15,7 +15,13 @@ import { TableDataTab } from '../../../components/table-data/TableDataTab'
 import type { TableDataTab as TableDataTabType } from '../../../types/schema'
 import { tableTab } from '../../helpers/workspace-tab-fixtures'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
-import { FAILED_WINDOW_RANGE, KEYED_PAGE, KEYLESS_PAGE } from './TableDataTab.fixtures'
+import {
+  DEFAULT_EXPORT_PAGE_SIZE,
+  EXPORT_TARGET_PAGE,
+  FAILED_WINDOW_RANGE,
+  KEYED_PAGE,
+  KEYLESS_PAGE,
+} from './TableDataTab.fixtures'
 
 const TAB_ID = TEST_TAB_ID
 
@@ -165,7 +171,9 @@ describe('TableDataTab', () => {
     render(<TableDataTab tab={makeTab()} />)
     await waitForTableDataLoaded()
     await act(async () => {
-      await useTableDataStore.getState().fetchPage(TAB_ID, { page: 3, select: null })
+      await useTableDataStore
+        .getState()
+        .fetchPage(TAB_ID, { page: EXPORT_TARGET_PAGE, select: null })
     })
 
     act(() => openExportDialog(tableSurfaceRef(TAB_ID)))
@@ -187,8 +195,8 @@ describe('TableDataTab', () => {
           filePath: '/tmp/export-users.csv',
           includeHeaders: true,
           tableNameForSql: 'users',
-          page: 3,
-          pageSize: 1000,
+          page: EXPORT_TARGET_PAGE,
+          pageSize: DEFAULT_EXPORT_PAGE_SIZE,
         })
       )
     })

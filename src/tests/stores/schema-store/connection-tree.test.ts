@@ -149,12 +149,18 @@ describe('connection tree transitions', () => {
   })
 
   it('resets the tree while keeping the filter and selection', () => {
-    const tree = populatedTree({ filterText: 'us', selectedNodeId: USERS_ID, loadGeneration: 4 })
+    const previousLoadGeneration = 4
+    const nextLoadGeneration = 5
+    const tree = populatedTree({
+      filterText: 'us',
+      selectedNodeId: USERS_ID,
+      loadGeneration: previousLoadGeneration,
+    })
     expect(treeResetKeepingView(tree)).toEqual({
       ...createDefaultConnectionState(),
       filterText: 'us',
       selectedNodeId: USERS_ID,
-      loadGeneration: 5,
+      loadGeneration: nextLoadGeneration,
     })
   })
 })

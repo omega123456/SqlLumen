@@ -56,10 +56,15 @@ describe('workspace reducers', () => {
   })
 
   it('activates a tab and stamps its use and stack recency', () => {
+    const tabUsedAt = 7
     const state = { ...stateWith([queryTab('q1'), queryTab('q2')], 'q1'), tabLastUsedAt: {} }
-    const activated = activateTab(state, { connectionId: CONNECTION_ID, tabId: 'q2', usedAt: 7 })
+    const activated = activateTab(state, {
+      connectionId: CONNECTION_ID,
+      tabId: 'q2',
+      usedAt: tabUsedAt,
+    })
     expect(activated.activeTabByConnection[CONNECTION_ID]).toBe('q2')
-    expect(activated.tabLastUsedAt).toEqual({ q2: 7 })
+    expect(activated.tabLastUsedAt).toEqual({ q2: tabUsedAt })
     expect(activated.stackRecencyByConnection[CONNECTION_ID]).toEqual({ queries: 'q2' })
   })
 

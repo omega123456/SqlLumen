@@ -89,11 +89,18 @@ describe('dropObject', () => {
   })
 })
 
+const SECOND_PARAMETER_POSITION = 2
+
 describe('getRoutineParameters', () => {
   it('calls invoke with the correct command and args', async () => {
     const params = [
       { name: 'p1', dataType: 'INT', mode: 'IN', ordinalPosition: 1 },
-      { name: 'p2', dataType: 'VARCHAR(255)', mode: 'OUT', ordinalPosition: 2 },
+      {
+        name: 'p2',
+        dataType: 'VARCHAR(255)',
+        mode: 'OUT',
+        ordinalPosition: SECOND_PARAMETER_POSITION,
+      },
     ]
     ipc.override('get_routine_parameters', () => params)
 

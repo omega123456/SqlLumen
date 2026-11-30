@@ -7,6 +7,20 @@ use sqllumen_lib::mysql::health::{ConnectionStatusChangedPayload, backoff_durati
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+const FIRST_RETRY_BACKOFF: Duration = Duration::from_secs(5);
+const SECOND_RETRY_BACKOFF: Duration = Duration::from_secs(15);
+const MAX_RETRY_BACKOFF: Duration = Duration::from_secs(30);
+const ATTEMPTS_AT_THE_BACKOFF_CAP: [u32; 4] = [2, 3, 10, 100];
+const FIRST_FIVE_BACKOFFS: [Duration; 5] = [
+    FIRST_RETRY_BACKOFF,
+    SECOND_RETRY_BACKOFF,
+    MAX_RETRY_BACKOFF,
+    MAX_RETRY_BACKOFF,
+    MAX_RETRY_BACKOFF,
+];
+const SLEEP_LONGER_THAN_ANY_TEST: Duration = Duration::from_hours(1);
+const TASK_START_GRACE: Duration = Duration::from_millis(10);
+
 #[cfg(coverage)]
 use sqllumen_lib::mysql::health::spawn_health_monitor;
 #[cfg(coverage)]
@@ -14,40 +28,33 @@ use tauri::test::{mock_builder, mock_context, noop_assets};
 
 #[test]
 fn test_backoff_duration_first_attempt() {
-    assert_eq!(backoff_duration(0), Duration::from_secs(5));
+    assert_eq!(backoff_duration(0), FIRST_RETRY_BACKOFF);
 }
 
 #[test]
 fn test_backoff_duration_second_attempt() {
-    assert_eq!(backoff_duration(1), Duration::from_secs(15));
+    assert_eq!(backoff_duration(1), SECOND_RETRY_BACKOFF);
 }
 
 #[test]
 fn test_backoff_duration_third_attempt_and_beyond() {
-    assert_eq!(backoff_duration(2), Duration::from_secs(30));
-    assert_eq!(backoff_duration(3), Duration::from_secs(30));
-    assert_eq!(backoff_duration(10), Duration::from_secs(30));
-    assert_eq!(backoff_duration(100), Duration::from_secs(30));
+    for attempt in ATTEMPTS_AT_THE_BACKOFF_CAP {
+        assert_eq!(backoff_duration(attempt), MAX_RETRY_BACKOFF, "attempt {attempt}");
+    }
 }
 
 #[test]
 fn test_backoff_duration_caps_at_30s() {
-    assert_eq!(backoff_duration(u32::MAX), Duration::from_secs(30));
+    assert_eq!(backoff_duration(u32::MAX), MAX_RETRY_BACKOFF);
 }
 
 #[test]
 fn test_backoff_schedule_progression() {
-    let schedule: Vec<Duration> = (0..5).map(backoff_duration).collect();
-    assert_eq!(
-        schedule,
-        vec![
-            Duration::from_secs(5),
-            Duration::from_secs(15),
-            Duration::from_secs(30),
-            Duration::from_secs(30),
-            Duration::from_secs(30),
-        ]
-    );
+    let schedule: Vec<Duration> = (0..)
+        .take(FIRST_FIVE_BACKOFFS.len())
+        .map(backoff_duration)
+        .collect();
+    assert_eq!(schedule, FIRST_FIVE_BACKOFFS);
 }
 
 #[test]
@@ -130,7 +137,7 @@ async fn test_cancellation_token_wakes_sleep() {
 
     let handle = tokio::spawn(async move {
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_secs(3600)) => {
+            _ = tokio::time::sleep(SLEEP_LONGER_THAN_ANY_TEST) => {
                 false
             }
             _ = task_token.cancelled() => {
@@ -139,7 +146,7 @@ async fn test_cancellation_token_wakes_sleep() {
         }
     });
 
-    tokio::time::sleep(Duration::from_millis(10)).await;
+    tokio::time::sleep(TASK_START_GRACE).await;
     token.cancel();
 
     let result = handle.await.expect("task should complete");
@@ -148,7 +155,7 @@ async fn test_cancellation_token_wakes_sleep() {
 
 #[test]
 fn test_backoff_resets_after_reconnection() {
-    assert_eq!(backoff_duration(0), Duration::from_secs(5));
+    assert_eq!(backoff_duration(0), FIRST_RETRY_BACKOFF);
 }
 
 #[cfg(coverage)]
@@ -158,7 +165,12 @@ fn test_spawn_health_monitor_coverage_stub_returns_live_token() {
         .build(mock_context(noop_assets()))
         .expect("should build mock app");
 
-    let token = spawn_health_monitor(DEFAULT_CONNECTION_ID.to_string(), 15, app.handle().clone());
+    const KEEPALIVE_SECS: u64 = 15;
+    let token = spawn_health_monitor(
+        DEFAULT_CONNECTION_ID.to_string(),
+        KEEPALIVE_SECS,
+        app.handle().clone(),
+    );
     assert!(!token.is_cancelled(), "stub should return a live token");
 
     token.cancel();

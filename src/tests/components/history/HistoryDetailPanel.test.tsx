@@ -3,20 +3,16 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HistoryDetailPanel } from '../../../components/history/HistoryDetailPanel'
 import type { HistoryEntry } from '../../../types/schema'
-import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
+import { TEST_DATABASE } from '../../helpers/test-constants'
+import {
+  DEFAULT_HISTORY_ENTRY,
+  LONG_QUERY_DURATION_MS,
+  ORDERS_DETAIL_OVERRIDES,
+} from './history.fixtures'
 
 function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   return {
-    id: 1,
-    connectionId: TEST_CONNECTION_ID,
-    databaseName: TEST_DATABASE,
-    sqlText: 'SELECT * FROM users',
-    timestamp: '2025-06-15T10:30:00Z',
-    durationMs: 42,
-    rowCount: 10,
-    affectedRows: 0,
-    success: true,
-    errorMessage: null,
+    ...DEFAULT_HISTORY_ENTRY,
     ...overrides,
   }
 }
@@ -30,11 +26,7 @@ describe('HistoryDetailPanel', () => {
   })
 
   it('renders entry data when entry is provided', () => {
-    const entry = makeHistoryEntry({
-      sqlText: 'SELECT * FROM orders',
-      durationMs: 125,
-      rowCount: 50,
-    })
+    const entry = makeHistoryEntry(ORDERS_DETAIL_OVERRIDES)
 
     render(<HistoryDetailPanel entry={entry} onOpenInEditor={vi.fn()} />)
 
@@ -115,7 +107,7 @@ describe('HistoryDetailPanel', () => {
   })
 
   it('shows duration in seconds for >= 1000ms', () => {
-    const entry = makeHistoryEntry({ durationMs: 2500 })
+    const entry = makeHistoryEntry({ durationMs: LONG_QUERY_DURATION_MS })
 
     render(<HistoryDetailPanel entry={entry} onOpenInEditor={vi.fn()} />)
 

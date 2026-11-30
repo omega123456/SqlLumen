@@ -12,6 +12,10 @@ use sqllumen_lib::mysql::result_view::{
 };
 use std::collections::HashMap;
 
+#[cfg(coverage)]
+const STATEMENT_ROW_LIMIT: usize = 100;
+const RESULT_WINDOW_SIZE: usize = 100;
+
 fn insert_multi_results(
     state: &sqllumen_lib::state::AppState,
     key: CacheKey,
@@ -36,7 +40,7 @@ fn fetch_result_window_at_index_zero() {
             },
             view_version: 1,
             offset: 0,
-            limit: 100,
+            limit: RESULT_WINDOW_SIZE,
         },
     )
     .expect("fetch at index 0 should succeed");
@@ -59,7 +63,7 @@ fn fetch_result_window_at_result_index_one() {
             },
             view_version: 1,
             offset: 0,
-            limit: 100,
+            limit: RESULT_WINDOW_SIZE,
         },
     )
     .expect("fetch at index 1 should succeed");
@@ -82,7 +86,7 @@ fn fetch_result_window_with_out_of_range_index_errors() {
             },
             view_version: 1,
             offset: 0,
-            limit: 100,
+            limit: RESULT_WINDOW_SIZE,
         },
     )
     .expect_err("out-of-range result_index should error");
@@ -299,34 +303,19 @@ mod coverage_reexecute {
     use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::mysql::query_executor::reexecute_single_result_impl;
 
-    fn register_lazy_pool(
-        state: &sqllumen_lib::state::AppState,
-        connection_id: &str,
-        read_only: bool,
-    ) {
-        register_unreachable_session(
-            state,
-            MockSession {
-                read_only,
-                ..MockSession::new(connection_id)
-            },
-        );
-    }
-
     #[tokio::test]
     async fn reexecute_replaces_only_targeted_index() {
         let state = test_app_state();
-        register_lazy_pool(&state, "conn-re", false);
+        register_unreachable_session(&state, MockSession::new("conn-re"));
         insert_multi_results(&state, CacheKey::new("conn-re", "tab-re"), two_results());
 
-        {
-            let entry = state
-                .result_cache
-                .get("conn-re", "tab-re")
-                .into_entry()
-                .unwrap();
-            assert_eq!(query_ids(&entry.value), vec!["q-first", "q-second"]);
-        }
+        let initial_entry = state
+            .result_cache
+            .get("conn-re", "tab-re")
+            .into_entry()
+            .unwrap();
+        assert_eq!(query_ids(&initial_entry.value), vec!["q-first", "q-second"]);
+        drop(initial_entry);
 
         let item = reexecute_single_result_impl(
             &state,
@@ -335,7 +324,7 @@ mod coverage_reexecute {
                 tab_id: "tab-re".to_string(),
                 result_index: 1,
                 sql: "SELECT name FROM users".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -383,7 +372,7 @@ mod coverage_reexecute {
                 tab_id: EDITOR_TAB.to_string(),
                 result_index: 0,
                 sql: "SELECT 1".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -395,7 +384,13 @@ mod coverage_reexecute {
     #[tokio::test]
     async fn reexecute_read_only_blocks_dml() {
         let state = test_app_state();
-        register_lazy_pool(&state, "ro-conn", true);
+        register_unreachable_session(
+            &state,
+            MockSession {
+                read_only: true,
+                ..MockSession::new("ro-conn")
+            },
+        );
         insert_multi_results(&state, CacheKey::new("ro-conn", EDITOR_TAB), two_results());
 
         let error_message = reexecute_single_result_impl(
@@ -405,7 +400,7 @@ mod coverage_reexecute {
                 tab_id: EDITOR_TAB.to_string(),
                 result_index: 0,
                 sql: "INSERT INTO t VALUES (1)".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -417,7 +412,7 @@ mod coverage_reexecute {
     #[tokio::test]
     async fn reexecute_out_of_range_index_errors() {
         let state = test_app_state();
-        register_lazy_pool(&state, "conn-re2", false);
+        register_unreachable_session(&state, MockSession::new("conn-re2"));
         insert_multi_results(&state, CacheKey::new("conn-re2", EDITOR_TAB), two_results());
 
         let error_message = reexecute_single_result_impl(
@@ -427,7 +422,7 @@ mod coverage_reexecute {
                 tab_id: EDITOR_TAB.to_string(),
                 result_index: 5,
                 sql: "SELECT 1".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -439,7 +434,7 @@ mod coverage_reexecute {
     #[tokio::test]
     async fn reexecute_no_results_errors() {
         let state = test_app_state();
-        register_lazy_pool(&state, "conn-re3", false);
+        register_unreachable_session(&state, MockSession::new("conn-re3"));
 
         let error_message = reexecute_single_result_impl(
             &state,
@@ -448,7 +443,7 @@ mod coverage_reexecute {
                 tab_id: "tab-missing".to_string(),
                 result_index: 0,
                 sql: "SELECT 1".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -477,26 +472,12 @@ mod coverage_multi_query {
         results.iter().map(|item| item.query_id.as_str()).collect()
     }
 
-    fn register_lazy_pool(
-        state: &sqllumen_lib::state::AppState,
-        connection_id: &str,
-        read_only: bool,
-    ) {
-        register_unreachable_session(
-            state,
-            MockSession {
-                read_only,
-                ..MockSession::new(connection_id)
-            },
-        );
-    }
-
     #[tokio::test]
     async fn multi_query_returns_entries_for_each_statement() {
         let state = test_app_state();
-        register_lazy_pool(&state, "mq-conn", false);
+        register_unreachable_session(&state, MockSession::new("mq-conn"));
 
-        let stmts = vec![
+        let sql_statements = vec![
             "SELECT 1".to_string(),
             "INSERT INTO t VALUES (1)".to_string(),
             "SELECT 2".to_string(),
@@ -507,8 +488,8 @@ mod coverage_multi_query {
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "mq-conn".to_string(),
                 tab_id: "mq-tab".to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -535,9 +516,9 @@ mod coverage_multi_query {
     #[tokio::test]
     async fn multi_query_call_is_not_re_executable() {
         let state = test_app_state();
-        register_lazy_pool(&state, "mq-call", false);
+        register_unreachable_session(&state, MockSession::new("mq-call"));
 
-        let stmts = vec![
+        let sql_statements = vec![
             "SELECT 1".to_string(),
             "CALL my_proc()".to_string(),
             "SELECT 2".to_string(),
@@ -548,8 +529,8 @@ mod coverage_multi_query {
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "mq-call".to_string(),
                 tab_id: "mq-tab".to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -570,14 +551,14 @@ mod coverage_multi_query {
     async fn multi_query_missing_connection_errors() {
         let state = test_app_state();
 
-        let stmts = vec!["SELECT 1".to_string()];
+        let sql_statements = vec!["SELECT 1".to_string()];
         let error_message = execute_multi_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "no-conn".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -589,9 +570,15 @@ mod coverage_multi_query {
     #[tokio::test]
     async fn multi_query_read_only_blocks_dml() {
         let state = test_app_state();
-        register_lazy_pool(&state, "ro-mq", true);
+        register_unreachable_session(
+            &state,
+            MockSession {
+                read_only: true,
+                ..MockSession::new("ro-mq")
+            },
+        );
 
-        let stmts = vec![
+        let sql_statements = vec![
             "SELECT 1".to_string(),
             "DELETE FROM t".to_string(),
             "SELECT 2".to_string(),
@@ -602,8 +589,8 @@ mod coverage_multi_query {
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "ro-mq".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -628,17 +615,17 @@ mod coverage_multi_query {
     #[tokio::test]
     async fn multi_query_empty_statements_skipped() {
         let state = test_app_state();
-        register_lazy_pool(&state, "mq-empty", false);
+        register_unreachable_session(&state, MockSession::new("mq-empty"));
 
-        let stmts = vec!["".to_string(), "  ".to_string(), "SELECT 1".to_string()];
+        let sql_statements = vec!["".to_string(), "  ".to_string(), "SELECT 1".to_string()];
 
         let result = execute_multi_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "mq-empty".to_string(),
                 tab_id: "mq-tab".to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -654,19 +641,19 @@ mod coverage_multi_query {
     #[tokio::test]
     async fn multi_query_auto_limit_applied() {
         let state = test_app_state();
-        register_lazy_pool(&state, "mq-limit", false);
+        register_unreachable_session(&state, MockSession::new("mq-limit"));
 
         let needs_auto_limit = "SELECT * FROM t".to_string();
         let already_limited = "SELECT * FROM t LIMIT 10".to_string();
-        let stmts = vec![needs_auto_limit, already_limited];
+        let sql_statements = vec![needs_auto_limit, already_limited];
 
         let result = execute_multi_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "mq-limit".to_string(),
                 tab_id: "mq-tab".to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -690,9 +677,9 @@ mod coverage_multi_query {
     #[tokio::test]
     async fn multi_query_call_in_batch_exercises_full_pipeline() {
         let state = test_app_state();
-        register_lazy_pool(&state, "mq-call-batch", false);
+        register_unreachable_session(&state, MockSession::new("mq-call-batch"));
 
-        let stmts = vec![
+        let sql_statements = vec![
             "SELECT 1".to_string(),
             "CALL my_proc_with_results()".to_string(),
             "SELECT 2".to_string(),
@@ -703,8 +690,8 @@ mod coverage_multi_query {
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "mq-call-batch".to_string(),
                 tab_id: "mq-tab-batch".to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -738,17 +725,17 @@ mod coverage_multi_query {
     #[tokio::test]
     async fn multi_query_call_in_executable_comment() {
         let state = test_app_state();
-        register_lazy_pool(&state, "mq-exec-comment", false);
+        register_unreachable_session(&state, MockSession::new("mq-exec-comment"));
 
-        let stmts = vec!["/*!50001 CALL my_proc() */".to_string()];
+        let sql_statements = vec!["/*!50001 CALL my_proc() */".to_string()];
 
         let result = execute_multi_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "mq-exec-comment".to_string(),
                 tab_id: "mq-tab-ec".to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -765,9 +752,9 @@ mod coverage_multi_query {
     #[tokio::test]
     async fn multi_query_mixed_dml_call_source_sql() {
         let state = test_app_state();
-        register_lazy_pool(&state, "mq-mixed", false);
+        register_unreachable_session(&state, MockSession::new("mq-mixed"));
 
-        let stmts = vec![
+        let sql_statements = vec![
             "INSERT INTO t VALUES (1)".to_string(),
             "CALL my_proc()".to_string(),
             "DELETE FROM t WHERE id = 1".to_string(),
@@ -779,8 +766,8 @@ mod coverage_multi_query {
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "mq-mixed".to_string(),
                 tab_id: "mq-tab-mixed".to_string(),
-                statements: stmts,
-                row_limit: Some(100),
+                statements: sql_statements,
+                row_limit: Some(STATEMENT_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -810,24 +797,10 @@ mod coverage_call_query {
     use crate::common::mock_session::{MockSession, register_unreachable_session};
     use sqllumen_lib::mysql::query_executor::execute_call_query_impl;
 
-    fn register_lazy_pool(
-        state: &sqllumen_lib::state::AppState,
-        connection_id: &str,
-        read_only: bool,
-    ) {
-        register_unreachable_session(
-            state,
-            MockSession {
-                read_only,
-                ..MockSession::new(connection_id)
-            },
-        );
-    }
-
     #[tokio::test]
     async fn call_query_returns_result() {
         let state = test_app_state();
-        register_lazy_pool(&state, "call-conn", false);
+        register_unreachable_session(&state, MockSession::new("call-conn"));
 
         let result = execute_call_query_impl(
             &state,
@@ -835,7 +808,7 @@ mod coverage_call_query {
                 connection_id: "call-conn".to_string(),
                 tab_id: "call-tab".to_string(),
                 sql: "CALL my_proc()".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(STATEMENT_ROW_LIMIT),
             },
         )
         .await
@@ -869,7 +842,7 @@ mod coverage_call_query {
                 connection_id: "no-conn".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
                 sql: "CALL my_proc()".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(STATEMENT_ROW_LIMIT),
             },
         )
         .await
@@ -880,7 +853,13 @@ mod coverage_call_query {
     #[tokio::test]
     async fn call_query_read_only_blocks() {
         let state = test_app_state();
-        register_lazy_pool(&state, "ro-call", true);
+        register_unreachable_session(
+            &state,
+            MockSession {
+                read_only: true,
+                ..MockSession::new("ro-call")
+            },
+        );
 
         let error_message = execute_call_query_impl(
             &state,
@@ -888,7 +867,7 @@ mod coverage_call_query {
                 connection_id: "ro-call".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
                 sql: "CALL my_proc()".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(STATEMENT_ROW_LIMIT),
             },
         )
         .await

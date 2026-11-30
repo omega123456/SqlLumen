@@ -9,6 +9,13 @@ import {
 import type { FilterCondition, PrimaryKeyInfo } from '../../../types/schema'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import {
+  DEFAULT_FETCH_PAGE_SIZE,
+  ENUM_FETCH_RESPONSE,
+  MEDIUM_FETCH_PAGE_SIZE,
+  SET_FETCH_RESPONSE,
+  SMALL_FETCH_PAGE_SIZE,
+} from './table-data-commands.fixtures'
+import {
   SECOND_ROW_ID,
   DEFAULT_FETCH_RESPONSE,
   DEFAULT_INSERT_RESPONSE,
@@ -28,7 +35,7 @@ describe('fetchTableData', () => {
       database: 'mydb',
       table: 'users',
       page: 1,
-      pageSize: 1000,
+      pageSize: DEFAULT_FETCH_PAGE_SIZE,
     })
     expect(result.columns).toEqual(DEFAULT_FETCH_RESPONSE.columns)
     expect(result.rows).toEqual([[1], [SECOND_ROW_ID]])
@@ -40,7 +47,7 @@ describe('fetchTableData', () => {
         database: 'mydb',
         table: 'users',
         page: 1,
-        pageSize: 1000,
+        pageSize: DEFAULT_FETCH_PAGE_SIZE,
       }),
     ])
   })
@@ -54,7 +61,7 @@ describe('fetchTableData', () => {
       database: 'mydb',
       table: 'users',
       page: 1,
-      pageSize: 50,
+      pageSize: SMALL_FETCH_PAGE_SIZE,
       sortColumn: 'id',
       sortDirection: 'asc',
       filterModel: filterModel,
@@ -66,7 +73,7 @@ describe('fetchTableData', () => {
         database: 'mydb',
         table: 'users',
         page: 1,
-        pageSize: 50,
+        pageSize: SMALL_FETCH_PAGE_SIZE,
         sortColumn: 'id',
         sortDirection: 'asc',
         filterModel: filterModel,
@@ -83,7 +90,7 @@ describe('fetchTableData', () => {
       database: 'mydb',
       table: 'users',
       page: 1,
-      pageSize: 1000,
+      pageSize: DEFAULT_FETCH_PAGE_SIZE,
       filterModel: filterModel,
     })
 
@@ -107,7 +114,7 @@ describe('fetchTableData', () => {
       database: 'mydb',
       table: 'events',
       page: 1,
-      pageSize: 100,
+      pageSize: MEDIUM_FETCH_PAGE_SIZE,
       filterModel: filterModel,
     })
 
@@ -119,28 +126,7 @@ describe('fetchTableData', () => {
   })
 
   it('preserves enumValues from fetch_table_data responses', async () => {
-    ipc.override('fetch_table_data', () => ({
-      columns: [
-        {
-          name: 'status',
-          dataType: 'ENUM',
-          isBooleanAlias: false,
-          enumValues: ['active', 'disabled'],
-          isNullable: true,
-          isPrimaryKey: false,
-          isUniqueKey: false,
-          hasDefault: false,
-          columnDefault: null,
-          isBinary: false,
-          isAutoIncrement: false,
-        },
-      ],
-      rows: [['active']],
-      currentPage: 1,
-      pageSize: 1000,
-      primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
-      executionTimeMs: 10,
-    }))
+    ipc.override('fetch_table_data', () => ENUM_FETCH_RESPONSE)
 
     const result = await fetchTableData({
       connectionId: TEST_CONNECTION_ID,
@@ -148,35 +134,14 @@ describe('fetchTableData', () => {
       database: 'mydb',
       table: 'users',
       page: 1,
-      pageSize: 1000,
+      pageSize: DEFAULT_FETCH_PAGE_SIZE,
     })
 
     expect(result.columns[0].enumValues).toEqual(['active', 'disabled'])
   })
 
   it('preserves setValues from fetch_table_data responses', async () => {
-    ipc.override('fetch_table_data', () => ({
-      columns: [
-        {
-          name: 'flags',
-          dataType: 'SET',
-          isBooleanAlias: false,
-          setValues: ['alpha', 'beta', 'gamma'],
-          isNullable: true,
-          isPrimaryKey: false,
-          isUniqueKey: false,
-          hasDefault: false,
-          columnDefault: null,
-          isBinary: false,
-          isAutoIncrement: false,
-        },
-      ],
-      rows: [['alpha,gamma']],
-      currentPage: 1,
-      pageSize: 1000,
-      primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
-      executionTimeMs: 10,
-    }))
+    ipc.override('fetch_table_data', () => SET_FETCH_RESPONSE)
 
     const result = await fetchTableData({
       connectionId: TEST_CONNECTION_ID,
@@ -184,7 +149,7 @@ describe('fetchTableData', () => {
       database: 'mydb',
       table: 'users',
       page: 1,
-      pageSize: 1000,
+      pageSize: DEFAULT_FETCH_PAGE_SIZE,
     })
 
     expect(result.columns[0].setValues).toEqual(['alpha', 'beta', 'gamma'])

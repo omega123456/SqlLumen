@@ -398,10 +398,11 @@ async fn test_get_object_body_errors_when_connection_not_open() {
     )
     .await;
     assert!(result.is_err());
-    let err = result.unwrap_err();
+    let error = result.unwrap_err();
+    let is_connection_or_type_error = error.contains("not open") || error.contains("Unknown");
     assert!(
-        err.contains("not open") || err.contains("Unknown"),
-        "expected connection or type error, got: {err}"
+        is_connection_or_type_error,
+        "expected connection or type error, got: {error}"
     );
 }
 
@@ -478,10 +479,10 @@ async fn test_save_object_rejects_name_mismatch_alter_mode() {
     });
     let result = save_object_impl(request, &state).await;
     assert!(result.is_err());
-    let err = result.unwrap_err();
+    let error = result.unwrap_err();
     assert!(
-        err.contains("mismatch"),
-        "expected name mismatch error, got: {err}"
+        error.contains("mismatch"),
+        "expected name mismatch error, got: {error}"
     );
 }
 
@@ -500,10 +501,11 @@ async fn test_save_object_rejects_database_qualifier_mismatch() {
     });
     let result = save_object_impl(request, &state).await;
     assert!(result.is_err());
-    let err = result.unwrap_err();
+    let error = result.unwrap_err();
+    let names_both_databases = error.contains("other_db") && error.contains("mydb");
     assert!(
-        err.contains("other_db") && err.contains("mydb"),
-        "expected DB qualifier mismatch error, got: {err}"
+        names_both_databases,
+        "expected DB qualifier mismatch error, got: {error}"
     );
 }
 
@@ -522,10 +524,10 @@ async fn test_save_object_rejects_view_alter_without_or_replace() {
     });
     let result = save_object_impl(request, &state).await;
     assert!(result.is_err());
-    let err = result.unwrap_err();
+    let error = result.unwrap_err();
     assert!(
-        err.contains("CREATE OR REPLACE VIEW"),
-        "expected view prefix error, got: {err}"
+        error.contains("CREATE OR REPLACE VIEW"),
+        "expected view prefix error, got: {error}"
     );
 }
 
@@ -544,10 +546,10 @@ async fn test_save_object_rejects_view_create_with_or_replace() {
     });
     let result = save_object_impl(request, &state).await;
     assert!(result.is_err());
-    let err = result.unwrap_err();
+    let error = result.unwrap_err();
     assert!(
-        err.contains("must not use"),
-        "expected OR REPLACE rejection for create mode, got: {err}"
+        error.contains("must not use"),
+        "expected OR REPLACE rejection for create mode, got: {error}"
     );
 }
 
@@ -584,10 +586,10 @@ async fn test_save_object_rejects_type_mismatch() {
     });
     let result = save_object_impl(request, &state).await;
     assert!(result.is_err());
-    let err = result.unwrap_err();
+    let error = result.unwrap_err();
     assert!(
-        err.contains("type mismatch"),
-        "expected type mismatch error, got: {err}"
+        error.contains("type mismatch"),
+        "expected type mismatch error, got: {error}"
     );
 }
 
@@ -606,10 +608,10 @@ async fn test_save_object_rejects_function_as_procedure() {
     });
     let result = save_object_impl(request, &state).await;
     assert!(result.is_err());
-    let err = result.unwrap_err();
+    let error = result.unwrap_err();
     assert!(
-        err.contains("type mismatch"),
-        "expected type mismatch error, got: {err}"
+        error.contains("type mismatch"),
+        "expected type mismatch error, got: {error}"
     );
 }
 
@@ -767,14 +769,14 @@ mod mock_success_paths {
 
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
-        let resp = result.unwrap();
-        assert!(resp.success, "expected success=true, response: {:?}", resp);
+        let response = result.unwrap();
+        assert!(response.success, "expected success=true, response: {:?}", response);
         assert!(
-            resp.drop_succeeded,
+            response.drop_succeeded,
             "alter mode should report drop_succeeded"
         );
-        assert_eq!(resp.saved_object_name, Some("my_proc".to_string()));
-        assert!(resp.error_message.is_none());
+        assert_eq!(response.saved_object_name, Some("my_proc".to_string()));
+        assert!(response.error_message.is_none());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -840,13 +842,13 @@ mod mock_success_paths {
 
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
-        let resp = result.unwrap();
-        assert!(resp.success, "expected success=true, response: {:?}", resp);
+        let response = result.unwrap();
+        assert!(response.success, "expected success=true, response: {:?}", response);
         assert!(
-            !resp.drop_succeeded,
+            !response.drop_succeeded,
             "create mode should not report drop_succeeded"
         );
-        assert_eq!(resp.saved_object_name, Some("new_proc".to_string()));
+        assert_eq!(response.saved_object_name, Some("new_proc".to_string()));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -865,9 +867,9 @@ mod mock_success_paths {
 
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
-        let resp = result.unwrap();
-        assert!(resp.success, "expected success=true, response: {:?}", resp);
-        assert_eq!(resp.saved_object_name, Some("v1".to_string()));
+        let response = result.unwrap();
+        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert_eq!(response.saved_object_name, Some("v1".to_string()));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -886,9 +888,9 @@ mod mock_success_paths {
 
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
-        let resp = result.unwrap();
-        assert!(resp.success, "expected success=true, response: {:?}", resp);
-        assert_eq!(resp.saved_object_name, Some("v2".to_string()));
+        let response = result.unwrap();
+        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert_eq!(response.saved_object_name, Some("v2".to_string()));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -907,9 +909,9 @@ mod mock_success_paths {
 
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
-        let resp = result.unwrap();
-        assert!(resp.success, "expected success=true, response: {:?}", resp);
-        assert_eq!(resp.saved_object_name, Some("my_func".to_string()));
+        let response = result.unwrap();
+        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert_eq!(response.saved_object_name, Some("my_func".to_string()));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -928,13 +930,13 @@ mod mock_success_paths {
 
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
-        let resp = result.unwrap();
-        assert!(resp.success, "expected success=true, response: {:?}", resp);
+        let response = result.unwrap();
+        assert!(response.success, "expected success=true, response: {:?}", response);
         assert!(
-            resp.drop_succeeded,
+            response.drop_succeeded,
             "trigger alter should report drop_succeeded"
         );
-        assert_eq!(resp.saved_object_name, Some("my_trigger".to_string()));
+        assert_eq!(response.saved_object_name, Some("my_trigger".to_string()));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -953,9 +955,9 @@ mod mock_success_paths {
 
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
-        let resp = result.unwrap();
-        assert!(resp.success, "expected success=true, response: {:?}", resp);
-        assert_eq!(resp.saved_object_name, Some("my_event".to_string()));
+        let response = result.unwrap();
+        assert!(response.success, "expected success=true, response: {:?}", response);
+        assert_eq!(response.saved_object_name, Some("my_event".to_string()));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -974,8 +976,8 @@ mod mock_success_paths {
 
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
-        let resp = result.unwrap();
-        assert!(resp.success, "expected success=true, response: {:?}", resp);
+        let response = result.unwrap();
+        assert!(response.success, "expected success=true, response: {:?}", response);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1270,10 +1272,10 @@ mod coverage_stubs {
         });
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok());
-        let resp = result.unwrap();
-        assert!(resp.success);
-        assert!(resp.error_message.is_none());
-        assert_eq!(resp.saved_object_name, Some("my_proc".to_string()));
+        let response = result.unwrap();
+        assert!(response.success);
+        assert!(response.error_message.is_none());
+        assert_eq!(response.saved_object_name, Some("my_proc".to_string()));
     }
 
     #[tokio::test]
@@ -1289,9 +1291,9 @@ mod coverage_stubs {
         });
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok());
-        let resp = result.unwrap();
-        assert!(resp.success);
-        assert_eq!(resp.saved_object_name, Some("new_proc".to_string()));
+        let response = result.unwrap();
+        assert!(response.success);
+        assert_eq!(response.saved_object_name, Some("new_proc".to_string()));
     }
 
     #[tokio::test]
@@ -1307,9 +1309,9 @@ mod coverage_stubs {
         });
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok());
-        let resp = result.unwrap();
-        assert!(resp.success);
-        assert_eq!(resp.saved_object_name, Some("v1".to_string()));
+        let response = result.unwrap();
+        assert!(response.success);
+        assert_eq!(response.saved_object_name, Some("v1".to_string()));
     }
 
     #[tokio::test]
@@ -1325,9 +1327,9 @@ mod coverage_stubs {
         });
         let result = save_object_impl(request, &state).await;
         assert!(result.is_ok());
-        let resp = result.unwrap();
-        assert!(resp.success);
-        assert_eq!(resp.saved_object_name, Some("v1".to_string()));
+        let response = result.unwrap();
+        assert!(response.success);
+        assert_eq!(response.saved_object_name, Some("v1".to_string()));
     }
 
     #[tokio::test]
@@ -1359,10 +1361,10 @@ mod coverage_stubs {
         });
         let result = save_object_impl(request, &state).await;
         assert!(result.is_err());
-        let err = result.unwrap_err();
+        let error = result.unwrap_err();
         assert!(
-            err.contains("type mismatch"),
-            "expected type mismatch error, got: {err}"
+            error.contains("type mismatch"),
+            "expected type mismatch error, got: {error}"
         );
     }
 
@@ -1492,9 +1494,9 @@ mod coverage_stubs {
         )
         .await;
         assert!(result.is_ok());
-        let resp = result.unwrap();
-        assert!(resp.parameters.is_empty());
-        assert!(resp.found);
+        let response = result.unwrap();
+        assert!(response.parameters.is_empty());
+        assert!(response.found);
     }
 
     #[tokio::test]
@@ -1511,10 +1513,10 @@ mod coverage_stubs {
         )
         .await;
         assert!(result.is_ok());
-        let resp = result.unwrap();
-        assert!(resp.parameters.is_empty());
+        let response = result.unwrap();
+        assert!(response.parameters.is_empty());
         assert!(
-            !resp.found,
+            !response.found,
             "routine starting with 'missing' should have found=false"
         );
     }

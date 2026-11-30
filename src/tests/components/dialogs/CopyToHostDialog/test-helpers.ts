@@ -3,13 +3,19 @@ import { act, screen } from '@testing-library/react'
 import { type UserEvent } from '@testing-library/user-event'
 import { useConnectionStore } from '../../../../stores/connection-store'
 import type { ActiveConnection } from '../../../../types/connection'
-import type { CopyableObjects, CopyProgress } from '../../../../lib/copy-to-host-commands'
 import { ipc } from '../../../ipc-mock'
 import {
   makeActiveConnection as makeBaseActiveConnection,
   makeSavedConnection,
 } from '../../../helpers/connection-test-utils'
 import { pickDropdownOption } from '../../../helpers/dropdown-test-utils'
+import {
+  MOCK_OBJECTS,
+  MOCK_PROGRESS_COMPLETED,
+  MOCK_PROGRESS_RUNNING,
+} from './CopyToHostDialog.fixtures'
+
+export { MOCK_OBJECTS, MOCK_PROGRESS_COMPLETED, MOCK_PROGRESS_RUNNING }
 
 export function makeActiveConnection(overrides: Partial<ActiveConnection> = {}): ActiveConnection {
   return makeBaseActiveConnection({
@@ -17,43 +23,6 @@ export function makeActiveConnection(overrides: Partial<ActiveConnection> = {}):
     profile: makeSavedConnection({ id: 'source-profile', host: 'source-host' }),
     ...overrides,
   })
-}
-
-export const MOCK_OBJECTS: CopyableObjects = {
-  tables: [
-    { name: 'users', estimatedRows: 100 },
-    { name: 'orders', estimatedRows: 500 },
-  ],
-  procedures: ['sp_recalc'],
-  functions: ['fn_total'],
-  triggers: ['trg_audit'],
-  events: [],
-}
-
-export const MOCK_PROGRESS_COMPLETED: CopyProgress = {
-  jobId: 'copy-job-1',
-  status: 'completed',
-  objectsTotal: 3,
-  objectsDone: 3,
-  currentObject: null,
-  currentObjectType: null,
-  rowsTotal: null,
-  rowsDone: null,
-  errorMessage: null,
-  cancelRequested: false,
-}
-
-export const MOCK_PROGRESS_RUNNING: CopyProgress = {
-  jobId: 'copy-job-1',
-  status: 'running',
-  objectsTotal: 3,
-  objectsDone: 1,
-  currentObject: 'orders',
-  currentObjectType: 'table',
-  rowsTotal: 500,
-  rowsDone: 250,
-  errorMessage: null,
-  cancelRequested: false,
 }
 
 export const defaultProps = {

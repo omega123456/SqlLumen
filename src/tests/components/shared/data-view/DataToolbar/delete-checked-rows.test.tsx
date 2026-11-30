@@ -6,7 +6,14 @@ import {
   mergedTabStateOverrides,
 } from '../../../../helpers/query-test-utils'
 import { setupTestConnection } from '../../../../helpers/table-data-test-utils'
-import { DELETABLE_CHECKED_INDICES, DELETABLE_ROWS } from './DataToolbar.fixtures'
+import {
+  CHECKED_DELETE_REMOVE_RESPONSE,
+  DELETABLE_CHECKED_INDICES,
+  DELETABLE_ROWS,
+  EXPECTED_CHECKED_DELETED_PRIMARY_KEYS,
+  EXPECTED_SINGLE_DELETED_PRIMARY_KEYS,
+  SINGLE_DELETE_REMOVE_RESPONSE,
+} from './DataToolbar.fixtures'
 import { makeEditTable } from '../../../../helpers/column-meta-fixtures'
 import { ipc } from '../../../../ipc-mock'
 import {
@@ -45,7 +52,7 @@ describe('DataToolbar', () => {
                   { name: 'id', dataType: 'INT' },
                   { name: 'name', dataType: 'VARCHAR' },
                 ],
-                totalRows: 3,
+                totalRows: DELETABLE_ROWS.length,
                 connectionId: connectionId,
               },
               editTarget: {
@@ -92,7 +99,7 @@ describe('DataToolbar', () => {
 
     it('deletes the selected row when no rows are checked', async () => {
       ipc.override('delete_table_row', () => undefined)
-      ipc.override('remove_result_rows', () => ({ viewVersion: 2, viewRowCount: 2, totalRows: 2 }))
+      ipc.override('remove_result_rows', () => SINGLE_DELETE_REMOVE_RESPONSE)
       setupDeletableTab({
         checkedRowIndices: [],
         view: { selection: { rowIndex: 1 } },
@@ -108,8 +115,10 @@ describe('DataToolbar', () => {
       await waitFor(() =>
         expect(flat(tabId).view.slot.totalRows).toBe(REMAINING_ROWS_AFTER_SINGLE_DELETE)
       )
-      const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
-      expect(calls.map((call) => call.primaryKeyValues)).toEqual([{ id: 2 }])
+      const deleteRequests = ipc.payloads<Record<string, unknown>>('delete_table_row')
+      expect(deleteRequests.map((request) => request.primaryKeyValues)).toEqual(
+        EXPECTED_SINGLE_DELETED_PRIMARY_KEYS
+      )
     })
 
     it('renders a delete button with the checked count when rows are checked in edit mode', () => {
@@ -121,7 +130,7 @@ describe('DataToolbar', () => {
 
     it('confirms then deletes the checked rows and tombstones them (no re-run)', async () => {
       ipc.override('delete_table_row', () => undefined)
-      ipc.override('remove_result_rows', () => ({ viewVersion: 2, viewRowCount: 1, totalRows: 1 }))
+      ipc.override('remove_result_rows', () => CHECKED_DELETE_REMOVE_RESPONSE)
       setupDeletableTab()
       renderToolbar()
 
@@ -135,8 +144,10 @@ describe('DataToolbar', () => {
       fireEvent.click(screen.getByTestId('confirm-confirm-button'))
 
       await waitFor(() => expect(flat(tabId).view.slot.totalRows).toBe(1))
-      const calls = ipc.payloads<Record<string, unknown>>('delete_table_row')
-      expect(calls.map((call) => call.primaryKeyValues)).toEqual([{ id: 1 }, { id: 3 }])
+      const deleteRequests = ipc.payloads<Record<string, unknown>>('delete_table_row')
+      expect(deleteRequests.map((request) => request.primaryKeyValues)).toEqual(
+        EXPECTED_CHECKED_DELETED_PRIMARY_KEYS
+      )
       expect(ipc.payloads('remove_result_rows')[0]).toMatchObject({
         baseIndices: DELETABLE_CHECKED_INDICES,
       })

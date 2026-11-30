@@ -14,27 +14,27 @@ const COMPLETED_ERROR_INDEX: usize = 50;
 #[test]
 fn parse_simple_statements() {
     let input = "SELECT 1;\nSELECT 2;\nSELECT 3;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2", "SELECT 3"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2", "SELECT 3"]);
 }
 
 #[test]
 fn parse_empty_input() {
-    let stmts = parse_sql_statements("");
-    assert!(stmts.is_empty());
+    let statements = parse_sql_statements("");
+    assert!(statements.is_empty());
 }
 
 #[test]
 fn parse_whitespace_only() {
-    let stmts = parse_sql_statements("   \n\n  \t  ");
-    assert!(stmts.is_empty());
+    let statements = parse_sql_statements("   \n\n  \t  ");
+    assert!(statements.is_empty());
 }
 
 #[test]
 fn parse_no_trailing_semicolon() {
     let input = "SELECT 1;\nSELECT 2";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
@@ -47,9 +47,9 @@ BEGIN
 END //
 DELIMITER ;
 SELECT 2;";
-    let stmts = parse_sql_statements(input);
+    let statements = parse_sql_statements(input);
     assert_eq!(
-        stmts,
+        statements,
         vec![
             "CREATE PROCEDURE test_proc()\nBEGIN\n  SELECT 1;\nEND",
             "SELECT 2",
@@ -60,64 +60,64 @@ SELECT 2;";
 #[test]
 fn parse_string_with_semicolons() {
     let input = "INSERT INTO t VALUES ('hello; world');";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["INSERT INTO t VALUES ('hello; world')"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["INSERT INTO t VALUES ('hello; world')"]);
 }
 
 #[test]
 fn parse_double_quoted_string_with_semicolons() {
     let input = r#"INSERT INTO t VALUES ("hello; world");"#;
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec![r#"INSERT INTO t VALUES ("hello; world")"#]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec![r#"INSERT INTO t VALUES ("hello; world")"#]);
 }
 
 #[test]
 fn parse_single_line_comments_dash_dash() {
     let input = "-- This is a comment\nSELECT 1;\n-- Another comment\nSELECT 2;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
 fn parse_single_line_comments_hash() {
     let input = "# This is a comment\nSELECT 1;\n# Another\nSELECT 2;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
 fn parse_multi_line_comments() {
     let input = "/* This is\na multi-line comment */\nSELECT 1;\n/* Another */SELECT 2;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
 fn parse_backtick_identifiers() {
     let input = "SELECT `col;name` FROM `table;name`;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT `col;name` FROM `table;name`"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT `col;name` FROM `table;name`"]);
 }
 
 #[test]
 fn parse_escaped_backtick() {
     let input = "SELECT `col``name` FROM t;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT `col``name` FROM t"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT `col``name` FROM t"]);
 }
 
 #[test]
 fn parse_escaped_single_quote() {
     let input = "INSERT INTO t VALUES ('it''s a test');";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["INSERT INTO t VALUES ('it''s a test')"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["INSERT INTO t VALUES ('it''s a test')"]);
 }
 
 #[test]
 fn parse_backslash_escaped_quote() {
     let input = "INSERT INTO t VALUES ('it\\'s a test');";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["INSERT INTO t VALUES ('it\\'s a test')"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["INSERT INTO t VALUES ('it\\'s a test')"]);
 }
 
 #[test]
@@ -135,9 +135,9 @@ BEGIN
 END //
 DELIMITER ;
 SELECT 3;";
-    let stmts = parse_sql_statements(input);
+    let statements = parse_sql_statements(input);
     assert_eq!(
-        stmts,
+        statements,
         vec![
             "CREATE FUNCTION f1() RETURNS INT\nBEGIN\n  RETURN 1;\nEND",
             "CREATE PROCEDURE p1()\nBEGIN\n  SELECT 2;\nEND",
@@ -149,30 +149,30 @@ SELECT 3;";
 #[test]
 fn parse_delimiter_case_insensitive() {
     let input = "delimiter //\nSELECT 1 //\ndelimiter ;\nSELECT 2;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
 fn parse_comment_only_input() {
     let input = "-- Just a comment\n/* And another */";
-    let stmts = parse_sql_statements(input);
-    assert!(stmts.is_empty());
+    let statements = parse_sql_statements(input);
+    assert!(statements.is_empty());
 }
 
 #[test]
 fn parse_mixed_comments_and_statements() {
     let input = "-- header\nSELECT 1; /* inline */ SELECT 2;\n# footer";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
 fn parse_create_table_with_semicolons_in_default() {
     let input = "CREATE TABLE t (\n  name VARCHAR(255) DEFAULT 'hello;world'\n);";
-    let stmts = parse_sql_statements(input);
+    let statements = parse_sql_statements(input);
     assert_eq!(
-        stmts,
+        statements,
         vec!["CREATE TABLE t (\n  name VARCHAR(255) DEFAULT 'hello;world'\n)"]
     );
 }
@@ -180,8 +180,8 @@ fn parse_create_table_with_semicolons_in_default() {
 #[test]
 fn parse_windows_line_endings() {
     let input = "SELECT 1;\r\nSELECT 2;\r\n";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
@@ -243,16 +243,16 @@ fn import_job_status_variants_serialize() {
 #[test]
 fn parse_conditional_comment_preserved_as_executable() {
     let input = "/*!40101 SET NAMES utf8 */;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["40101 SET NAMES utf8"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["40101 SET NAMES utf8"]);
 }
 
 #[test]
 fn parse_conditional_comment_interleaved_with_statements() {
     let input = "/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;\nSELECT 1;\n/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;";
-    let stmts = parse_sql_statements(input);
+    let statements = parse_sql_statements(input);
     assert_eq!(
-        stmts,
+        statements,
         vec![
             "40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT",
             "SELECT 1",
@@ -264,9 +264,9 @@ fn parse_conditional_comment_interleaved_with_statements() {
 #[test]
 fn parse_conditional_comment_with_semicolons_inside() {
     let input = "/*!50003 CREATE FUNCTION f1() RETURNS INT\nBEGIN RETURN 1; END */;";
-    let stmts = parse_sql_statements(input);
+    let statements = parse_sql_statements(input);
     assert_eq!(
-        stmts,
+        statements,
         vec!["50003 CREATE FUNCTION f1() RETURNS INT\nBEGIN RETURN 1; END"]
     );
 }
@@ -281,9 +281,9 @@ BEGIN
 END $$
 DELIMITER ;
 SELECT 1;";
-    let stmts = parse_sql_statements(input);
+    let statements = parse_sql_statements(input);
     assert_eq!(
-        stmts,
+        statements,
         vec![
             "CREATE TRIGGER tr1 BEFORE INSERT ON t FOR EACH ROW\nBEGIN\n  SET NEW.created_at = NOW();\nEND",
             "SELECT 1",
@@ -302,9 +302,9 @@ BEGIN
 END //
 DELIMITER ;
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD */;";
-    let stmts = parse_sql_statements(input);
+    let statements = parse_sql_statements(input);
     assert_eq!(
-        stmts,
+        statements,
         vec![
             "40101 SET NAMES utf8",
             "CREATE PROCEDURE p1()\nBEGIN\n  SELECT 1;\nEND",
@@ -316,68 +316,68 @@ DELIMITER ;
 #[test]
 fn parse_cr_only_line_endings() {
     let input = "SELECT 1;\rSELECT 2;\r";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
 fn parse_mixed_line_endings() {
     let input = "SELECT 1;\r\nSELECT 2;\nSELECT 3;\rSELECT 4;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2", "SELECT 3", "SELECT 4"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2", "SELECT 3", "SELECT 4"]);
 }
 
 #[test]
 fn parse_block_comment_before_delimiter_directive() {
     let input = "/* setup */\nDELIMITER //\nSELECT 1; //\nDELIMITER ;\nSELECT 2;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1;", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1;", "SELECT 2"]);
 }
 
 #[test]
 fn parse_only_delimiters_no_statements() {
     let input = "DELIMITER //\nDELIMITER ;";
-    let stmts = parse_sql_statements(input);
-    assert!(stmts.is_empty());
+    let statements = parse_sql_statements(input);
+    assert!(statements.is_empty());
 }
 
 #[test]
 fn parse_no_trailing_newline_after_delimiter() {
     let input = "DELIMITER //\nSELECT 1 //";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1"]);
 }
 
 #[test]
 fn parse_delimiter_with_trailing_spaces() {
     let input = "DELIMITER //   \nSELECT 1 //\nDELIMITER ;   \nSELECT 2;";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT 1", "SELECT 2"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT 1", "SELECT 2"]);
 }
 
 #[test]
 fn parse_double_quoted_with_backslash_escape() {
     let input = r#"INSERT INTO t VALUES ("he said \"hi\"");"#;
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec![r#"INSERT INTO t VALUES ("he said \"hi\"")"#]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec![r#"INSERT INTO t VALUES ("he said \"hi\"")"#]);
 }
 
 #[test]
 fn parse_single_statement_without_semicolon() {
     let input = "SELECT NOW()";
-    let stmts = parse_sql_statements(input);
-    assert_eq!(stmts, vec!["SELECT NOW()"]);
+    let statements = parse_sql_statements(input);
+    assert_eq!(statements, vec!["SELECT NOW()"]);
 }
 
 #[test]
 fn import_error_serde_round_trip() {
-    let err = ImportError {
+    let error = ImportError {
         statement_index: ROUND_TRIP_ERROR_INDEX,
         sql_preview: "INSERT INTO broken...".to_string(),
         error_message: "Unknown column 'x'".to_string(),
     };
 
-    let json = serde_json::to_value(&err).expect("serialize");
+    let json = serde_json::to_value(&error).expect("serialize");
     assert_eq!(
         json,
         serde_json::json!({

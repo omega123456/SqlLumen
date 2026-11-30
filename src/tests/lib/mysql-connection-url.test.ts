@@ -9,6 +9,9 @@ import {
   type ComposerText,
 } from '../../lib/mysql-connection-url'
 
+const DEFAULT_MYSQL_PORT = 3306
+const CUSTOM_MYSQL_PORT = 3307
+
 describe('parseConnectionComposerText', () => {
   it.each<[string, ComposerText]>([
     ['  orders ', { kind: 'search', query: 'orders' }],
@@ -18,7 +21,7 @@ describe('parseConnectionComposerText', () => {
         kind: 'url',
         fields: {
           host: 'shop-db.acme.io',
-          port: 3307,
+          port: CUSTOM_MYSQL_PORT,
           username: 'deploy',
           password: 's3cret',
           database: 'shop',
@@ -30,7 +33,13 @@ describe('parseConnectionComposerText', () => {
       'mysql://us%40er:p%40ss@[::1]/my%20db?ssl-mode=REQUIRED&charset=utf8',
       {
         kind: 'url',
-        fields: { host: '::1', port: 3306, username: 'us@er', password: 'p@ss', database: 'my db' },
+        fields: {
+          host: '::1',
+          port: DEFAULT_MYSQL_PORT,
+          username: 'us@er',
+          password: 'p@ss',
+          database: 'my db',
+        },
         ignoredOptions: ['ssl-mode', 'charset'],
       },
     ],
@@ -38,7 +47,13 @@ describe('parseConnectionComposerText', () => {
       'mysql://localhost',
       {
         kind: 'url',
-        fields: { host: 'localhost', port: 3306, username: '', password: '', database: null },
+        fields: {
+          host: 'localhost',
+          port: DEFAULT_MYSQL_PORT,
+          username: '',
+          password: '',
+          database: null,
+        },
         ignoredOptions: [],
       },
     ],
@@ -54,10 +69,20 @@ describe('parseConnectionComposerText', () => {
 describe('formatConnectionUrl', () => {
   it('writes user, bracketed IPv6 host, port and database without a password', () => {
     expect(
-      formatConnectionUrl({ host: '::1', port: 3306, username: 'us@er', defaultDatabase: 'my db' })
+      formatConnectionUrl({
+        host: '::1',
+        port: DEFAULT_MYSQL_PORT,
+        username: 'us@er',
+        defaultDatabase: 'my db',
+      })
     ).toBe('mysql://us%40er@[::1]:3306/my%20db')
     expect(
-      formatConnectionUrl({ host: 'db', port: 3307, username: '', defaultDatabase: null })
+      formatConnectionUrl({
+        host: 'db',
+        port: CUSTOM_MYSQL_PORT,
+        username: '',
+        defaultDatabase: null,
+      })
     ).toBe('mysql://db:3307')
   })
 })

@@ -16,6 +16,7 @@ import {
   resultWith,
 } from '../../helpers/query-store-fixtures'
 import {
+  FAST_EXECUTION_TIME_MS,
   LOWERED_ROW_LIMIT,
   MEDIUM_ROW_LIMIT,
   RAISED_ROW_LIMIT,
@@ -25,6 +26,9 @@ import {
 } from './store.fixtures'
 import { seedSuccessTab } from './test-helpers'
 
+const PREVIOUS_SELECTED_ROW_INDEX = 3
+const SMALL_REEXECUTED_TOTAL_ROWS = 10
+
 registerQueryStoreSetup()
 
 describe('useQueryStore — changeRowLimit', () => {
@@ -33,7 +37,7 @@ describe('useQueryStore — changeRowLimit', () => {
       queryId: 'q-new',
       columns: [{ name: 'id', dataType: 'INT' }],
       totalRows: REEXECUTED_TOTAL_ROWS,
-      executionTimeMs: 5,
+      executionTimeMs: FAST_EXECUTION_TIME_MS,
       affectedRows: 0,
       firstWindow: firstWindowFor(TWO_ID_ROWS),
       autoLimitApplied: false,
@@ -46,7 +50,7 @@ describe('useQueryStore — changeRowLimit', () => {
     })
 
     seedSuccessTab(TEST_TAB_ID, 'SELECT id FROM t', {
-      view: { slot: { queryId: 'q-old' }, selection: { rowIndex: 3 } },
+      view: { slot: { queryId: 'q-old' }, selection: { rowIndex: PREVIOUS_SELECTED_ROW_INDEX } },
     })
 
     await useQueryStore.getState().changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, RAISED_ROW_LIMIT)
@@ -66,7 +70,7 @@ describe('useQueryStore — changeRowLimit', () => {
         queryId: 'q-new-bool',
         columns: BOOLEAN_ALIAS_COLUMNS,
         totalRows: 1,
-        executionTimeMs: 5,
+        executionTimeMs: FAST_EXECUTION_TIME_MS,
         affectedRows: 0,
         firstWindow: firstWindowFor([[false, true, 'resized']]),
         autoLimitApplied: false,
@@ -131,8 +135,8 @@ describe('useQueryStore — changeRowLimit', () => {
     deferredQuery.resolve({
       queryId: 'q-new',
       columns: [{ name: 'id', dataType: 'INT' }],
-      totalRows: 10,
-      executionTimeMs: 5,
+      totalRows: SMALL_REEXECUTED_TOTAL_ROWS,
+      executionTimeMs: FAST_EXECUTION_TIME_MS,
       affectedRows: 0,
       firstWindow: firstWindowFor([[1]]),
       autoLimitApplied: false,
@@ -241,8 +245,8 @@ describe('useQueryStore — changeRowLimit execution timing', () => {
     deferredQuery.resolve({
       queryId: 'q-new',
       columns: [{ name: 'id', dataType: 'INT' }],
-      totalRows: 10,
-      executionTimeMs: 5,
+      totalRows: SMALL_REEXECUTED_TOTAL_ROWS,
+      executionTimeMs: FAST_EXECUTION_TIME_MS,
       affectedRows: 0,
       firstWindow: firstWindowFor([[1]]),
       autoLimitApplied: false,

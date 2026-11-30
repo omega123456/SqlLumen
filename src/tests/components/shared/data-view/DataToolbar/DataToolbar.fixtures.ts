@@ -15,6 +15,11 @@ export const DELETABLE_ROWS: unknown[][] = [
 
 export const DELETABLE_CHECKED_INDICES = [0, 2]
 
+export const SINGLE_DELETE_REMOVE_RESPONSE = { viewVersion: 2, viewRowCount: 2, totalRows: 2 }
+export const CHECKED_DELETE_REMOVE_RESPONSE = { viewVersion: 2, viewRowCount: 1, totalRows: 1 }
+export const EXPECTED_SINGLE_DELETED_PRIMARY_KEYS = [{ id: 2 }]
+export const EXPECTED_CHECKED_DELETED_PRIMARY_KEYS = [{ id: 1 }, { id: 3 }]
+
 export const PAGED_TABLE_ROWS: unknown[][] = [
   [1, 'Alice'],
   [2, 'Bob'],

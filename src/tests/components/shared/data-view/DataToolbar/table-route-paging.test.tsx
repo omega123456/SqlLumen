@@ -27,6 +27,8 @@ describe('DataToolbar paging on the table route', () => {
   const PAGED_TAB_ID = 'table-tab-1'
   const PAGED_REF = tableSurfaceRef(PAGED_TAB_ID)
   const FULL_PAGE_SIZE = 2
+  const SECOND_PAGE = 2
+  const LARGE_PAGE_SIZE = 500
   const FULL_PAGE: TablePageFixture = {
     columns: [
       makeTableColumnMeta({ name: 'id', dataType: 'INT', isPrimaryKey: true }),
@@ -100,7 +102,7 @@ describe('DataToolbar paging on the table route', () => {
     expect(screen.getByTestId('pagination-prev')).toBeDisabled()
 
     await user.click(screen.getByTestId('pagination-next'))
-    await waitFor(() => expect(lastRequestedPage()).toMatchObject({ page: 2 }))
+    await waitFor(() => expect(lastRequestedPage()).toMatchObject({ page: SECOND_PAGE }))
     await waitFor(() => expect(screen.getByTestId('pagination-prev')).not.toBeDisabled())
 
     await user.click(screen.getByTestId('pagination-prev'))
@@ -108,7 +110,9 @@ describe('DataToolbar paging on the table route', () => {
 
     await user.click(screen.getByTestId('page-size-select'))
     await user.click(screen.getByRole('option', { name: '500' }))
-    await waitFor(() => expect(lastRequestedPage()).toMatchObject({ page: 1, pageSize: 500 }))
+    await waitFor(() =>
+      expect(lastRequestedPage()).toMatchObject({ page: 1, pageSize: LARGE_PAGE_SIZE })
+    )
 
     const requestsBeforeEdit = [...ipc.payloads('fetch_table_page')]
     act(() => {

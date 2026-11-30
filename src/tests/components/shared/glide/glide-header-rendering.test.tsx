@@ -5,11 +5,18 @@ import {
   drawCustomHeader,
   getSortIconName,
 } from '../../../../components/shared/glide/glide-header-rendering'
-import type { CustomHeaderDrawing } from '../../../../components/shared/glide/glide-header-rendering'
 import {
   DECORATED_HEADER_TEXT_CALLS,
   PLAIN_HEADER_TEXT_CALLS,
 } from './glide-header-rendering.expected'
+import {
+  DECORATED_HEADER_ARGS,
+  DECORATED_HEADER_THEME,
+  GENERATED_HEADER_ARGS,
+  GENERATED_HEADER_THEME,
+  PLAIN_HEADER_ARGS,
+  PLAIN_HEADER_THEME,
+} from './glide-header-rendering.fixtures'
 
 describe('glide-header-rendering', () => {
   it('derives sort icons and header metadata from the column definition', () => {
@@ -38,13 +45,10 @@ describe('glide-header-rendering', () => {
   })
 
   it('draws custom header icons and text', () => {
-    const ctx = createMockCanvasContext()
+    const canvasContext = createMockCanvasContext()
     drawCustomHeader({
-      context: ctx,
-      args: {
-        column: { title: 'Age' },
-        rect: { x: 1, y: 2, width: 100, height: 30 },
-      } as CustomHeaderDrawing['args'],
+      context: canvasContext,
+      args: DECORATED_HEADER_ARGS,
       meta: {
         sortDirection: 'ASC',
         isReadOnly: true,
@@ -52,20 +56,13 @@ describe('glide-header-rendering', () => {
         hasFkLink: true,
         isHighlighted: true,
       },
-      theme: {
-        bgSearchResult: '#eee',
-        textHeaderSelected: '#111',
-        textHeader: '#222',
-        headerFontStyle: 'bold 12px',
-        fontFamily: 'sans-serif',
-        cellHorizontalPadding: 8,
-      } as CustomHeaderDrawing['theme'],
+      theme: DECORATED_HEADER_THEME,
     })
-    expect(vi.mocked(ctx.fillText).mock.calls).toEqual(DECORATED_HEADER_TEXT_CALLS)
+    expect(vi.mocked(canvasContext.fillText).mock.calls).toEqual(DECORATED_HEADER_TEXT_CALLS)
   })
 
   it('marks a generated column with ƒx in place of the read-only lock', () => {
-    const ctx = createMockCanvasContext()
+    const canvasContext = createMockCanvasContext()
     const meta = buildHeaderMeta(
       { key: 'total', name: 'total', editable: false, isGenerated: true },
       [],
@@ -75,31 +72,20 @@ describe('glide-header-rendering', () => {
     expect(meta.isReadOnly).toBe(true)
 
     drawCustomHeader({
-      context: ctx,
-      args: {
-        column: { title: 'total' },
-        rect: { x: 0, y: 0, width: 120, height: 28 },
-      } as CustomHeaderDrawing['args'],
+      context: canvasContext,
+      args: GENERATED_HEADER_ARGS,
       meta: meta,
-      theme: {
-        textHeader: '#222',
-        headerFontStyle: '12px',
-        fontFamily: 'sans-serif',
-        cellHorizontalPadding: 8,
-      } as CustomHeaderDrawing['theme'],
+      theme: GENERATED_HEADER_THEME,
     })
-    const drawnTexts = vi.mocked(ctx.fillText).mock.calls.map(([text]) => text)
+    const drawnTexts = vi.mocked(canvasContext.fillText).mock.calls.map(([text]) => text)
     expect(drawnTexts).toEqual(['total', 'ƒx'])
   })
 
   it('draws plain headers without optional canvas affordances', () => {
-    const ctx = createMockCanvasContext()
+    const canvasContext = createMockCanvasContext()
     drawCustomHeader({
-      context: ctx,
-      args: {
-        column: { title: 'Name' },
-        rect: { x: 4, y: 6, width: 120, height: 28 },
-      } as CustomHeaderDrawing['args'],
+      context: canvasContext,
+      args: PLAIN_HEADER_ARGS,
       meta: {
         sortDirection: undefined,
         isReadOnly: false,
@@ -107,16 +93,9 @@ describe('glide-header-rendering', () => {
         hasFkLink: false,
         isHighlighted: false,
       },
-      theme: {
-        bgSearchResult: '#eee',
-        textHeaderSelected: '#111',
-        textHeader: '#222',
-        headerFontStyle: '12px',
-        fontFamily: 'sans-serif',
-        cellHorizontalPadding: 10,
-      } as CustomHeaderDrawing['theme'],
+      theme: PLAIN_HEADER_THEME,
     })
-    expect(ctx.fillRect).not.toHaveBeenCalled()
-    expect(vi.mocked(ctx.fillText).mock.calls).toEqual(PLAIN_HEADER_TEXT_CALLS)
+    expect(canvasContext.fillRect).not.toHaveBeenCalled()
+    expect(vi.mocked(canvasContext.fillText).mock.calls).toEqual(PLAIN_HEADER_TEXT_CALLS)
   })
 })

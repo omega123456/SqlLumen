@@ -4,11 +4,11 @@ import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { useAiStore } from '../../../stores/ai-store'
 import { useQueryStore } from '../../../stores/query-store'
 import type { TabStatus } from '../../../stores/query-store'
+import { HEADER_TEST_SEMANTIC_CHUNKS, SORT_ORDER_SEMANTIC_CHUNKS } from './store.fixtures'
 import {
-  HEADER_TEST_SEMANTIC_CHUNKS,
-  MEDIUM_DDL_LENGTH,
-  SORT_ORDER_SEMANTIC_CHUNKS,
-} from './store.fixtures'
+  BUDGET_DDL_TEXT,
+  BUDGET_SEMANTIC_CHUNKS,
+} from './editor-lock-and-context-assembly.fixtures'
 import {
   mockSendAiChat,
   mockSemanticSearch,
@@ -148,31 +148,7 @@ describe('useAiStore', () => {
     })
 
     it('enforces token budget — all chunks fit under default budget', async () => {
-      const bigDdl = 'X'.repeat(MEDIUM_DDL_LENGTH)
-      mockSemanticSearch.mockResolvedValueOnce([
-        {
-          chunkId: 1,
-          chunkKey: 'db.a:table',
-          dbName: 'db',
-          tableName: 'a',
-          chunkType: 'table',
-          ddlText: bigDdl,
-          refDbName: null,
-          refTableName: null,
-          score: 0.9,
-        },
-        {
-          chunkId: 2,
-          chunkKey: 'db.b:table',
-          dbName: 'db',
-          tableName: 'b',
-          chunkType: 'table',
-          ddlText: bigDdl,
-          refDbName: null,
-          refTableName: null,
-          score: 0.8,
-        },
-      ])
+      mockSemanticSearch.mockResolvedValueOnce(BUDGET_SEMANTIC_CHUNKS)
 
       useAiStore.getState().sendMessage('tab-budget', {
         connectionId: TEST_CONNECTION_ID,
@@ -192,7 +168,7 @@ describe('useAiStore', () => {
         'schemaMsg'
       ).content
       expect(ddl).toContain('X')
-      expect(ddl.split('\n\n')).toEqual([bigDdl, bigDdl])
+      expect(ddl.split('\n\n')).toEqual([BUDGET_DDL_TEXT, BUDGET_DDL_TEXT])
     })
 
     it('sorts results: tables first, then views, then routines', async () => {

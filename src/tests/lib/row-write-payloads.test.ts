@@ -8,6 +8,9 @@ import {
 } from '../../lib/row-write-payloads'
 import { bytesEnvelope, emptyEnvelope, nullEnvelope } from '../../lib/blob-utils'
 
+const UPDATED_PRIMARY_KEY_ID = 99
+const COERCED_BIT_FLAGS = 42
+
 function tableCol(name: string, overrides: Partial<TableDataColumnMeta> = {}): TableDataColumnMeta {
   return {
     name: name,
@@ -29,7 +32,7 @@ describe('buildUpdatePayload', () => {
     const editState: RowEditState = {
       rowKey: { id: 1 },
       originalValues: { id: 1, name: 'Alice' },
-      currentValues: { id: 99, name: 'Alice' },
+      currentValues: { id: UPDATED_PRIMARY_KEY_ID, name: 'Alice' },
       modifiedColumns: new Set(['id']),
       isNewRow: false,
     }
@@ -45,7 +48,7 @@ describe('buildUpdatePayload', () => {
       payload: {
         primaryKeyColumns: ['id'],
         originalPrimaryKeyValues: { id: 1 },
-        updatedValues: { id: 99 },
+        updatedValues: { id: UPDATED_PRIMARY_KEY_ID },
       },
     })
   })
@@ -134,7 +137,7 @@ describe('buildInsertPayload', () => {
     }
 
     const values = buildInsertPayload(editState, columns)
-    expect(values).toEqual({ flags: 42 })
+    expect(values).toEqual({ flags: COERCED_BIT_FLAGS })
   })
 })
 

@@ -1,34 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { GridCellKind, type CustomCell, type CustomRenderer } from '@glideapps/glide-data-grid'
-import * as useElementSizeModule from '../../../../../hooks/use-element-size'
 import { GlideDataGrid } from '../../../../../components/shared/glide/GlideDataGrid'
 import {
   openOverlayRequestingWidth,
-  mockMutationObserverObserve,
-  mockMutationObserverDisconnect,
   cleanUpGlideDataGridTest,
+  setStubbedHostSize,
+  stubGlideDataGridEnvironment,
 } from './test-helpers'
+import { WIDER_HOST_SIZE, ID_COLUMNS, SINGLE_ROW } from './GlideDataGrid.fixtures'
 import {
   NARROW_EDITOR_WIDTH,
   WIDE_EDITOR_WIDTH,
   EXACT_EDITOR_WIDTH,
   LAYER_REFRESH_DELAY_MS,
-  MockMutationObserver,
 } from './test-constants'
 
-// Glide's DataEditor is a sealed ESM export that cannot be mocked, so these tests render the real one
-
-let mockSize = { width: 400, height: 300 }
-
 beforeEach(() => {
-  mockMutationObserverObserve.mockClear()
-  mockMutationObserverDisconnect.mockClear()
-  mockSize = { width: 400, height: 300 }
-  vi.stubGlobal('MutationObserver', MockMutationObserver)
-
-  // jsdom has no layout, so the element size is stubbed for GlideDataGrid to mount DataEditor
-  vi.spyOn(useElementSizeModule, 'useElementSize').mockImplementation(() => mockSize)
+  stubGlideDataGridEnvironment()
 })
 afterEach(() => {
   cleanUpGlideDataGridTest()
@@ -47,8 +36,8 @@ describe('GlideDataGrid', () => {
 
     render(
       <GlideDataGrid
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
+        columns={ID_COLUMNS}
+        rows={SINGLE_ROW}
         getCellContent={vi.fn()}
         provideEditor={provideEditor}
         customRenderers={customRenderers}
@@ -76,8 +65,8 @@ describe('GlideDataGrid', () => {
     const onCellActivated = vi.fn()
     render(
       <GlideDataGrid
-        columns={[{ title: 'Id', width: 80 }]}
-        rows={[{ id: 1 }]}
+        columns={ID_COLUMNS}
+        rows={SINGLE_ROW}
         getCellContent={vi.fn()}
         onCellDoubleClicked={onCellDoubleClicked}
         onCellActivated={onCellActivated}
@@ -129,7 +118,7 @@ describe('GlideDataGrid', () => {
       act(() => vi.advanceTimersToNextFrame())
       expectPromoted(false)
 
-      mockSize = { width: 500, height: 300 }
+      setStubbedHostSize(WIDER_HOST_SIZE)
       rerender(grid())
       act(() => vi.advanceTimersByTime(LAYER_REFRESH_DELAY_MS))
       expectPromoted(true)

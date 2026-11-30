@@ -6,6 +6,7 @@ import { getGlideEditor } from '../../../../components/shared/glide/glide-editor
 import type { GridHandle } from '../../../../components/shared/glide/glide-grid-types'
 import { installGlideTestViewport, mountGlidePortal } from '../../../helpers/glide-grid-harness'
 import { TEST_TAB_ID } from '../../../helpers/test-constants'
+import { PAYLOAD_GLIDE_COLUMNS } from './JsonCellEditor.fixtures'
 import {
   capturedCallbacks,
   FIRST_CELL,
@@ -72,7 +73,7 @@ describe('JsonCellEditor', () => {
     render(
       <GlideDataGrid
         ref={gridHandle}
-        columns={[{ title: 'payload', width: 120 }]}
+        columns={PAYLOAD_GLIDE_COLUMNS}
         rows={[JSON_GRID_ROW]}
         getCellContent={() => JSON_GRID_CELL}
         onCellEdited={onCellEdited}

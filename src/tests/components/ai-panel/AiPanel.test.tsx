@@ -10,6 +10,11 @@ import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
+import {
+  DIFF_TRIGGER_RANGE,
+  FINISHING_REEMBED_STATUS,
+  RUNNING_REEMBED_STATUS,
+} from './AiPanel.fixtures'
 
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
@@ -99,11 +104,10 @@ describe('AiPanel', () => {
 
   it('handleTriggerDiff calls onTriggerDiff with attachedContext range', () => {
     const onTriggerDiff = vi.fn()
-    const range = { startLineNumber: 1, endLineNumber: 3, startColumn: 1, endColumn: 10 }
     useAiStore.setState({
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
-          attachedContext: { sql: 'SELECT 1', range: range },
+          attachedContext: { sql: 'SELECT 1', range: DIFF_TRIGGER_RANGE },
           messages: [
             { id: '1', role: 'user', content: 'Explain', timestamp: Date.now() },
             { id: '2', role: 'assistant', content: 'Here it is', timestamp: Date.now() },
@@ -263,7 +267,7 @@ describe('AiPanel — re-embedding banner', () => {
     act(() => {
       useAiMemoryStore.setState({
         reembedStatus: {
-          'profile-1': { status: 'running', done: 3, total: 10 },
+          'profile-1': RUNNING_REEMBED_STATUS,
         },
       })
     })
@@ -278,7 +282,7 @@ describe('AiPanel — re-embedding banner', () => {
     act(() => {
       useAiMemoryStore.setState({
         reembedStatus: {
-          'profile-1': { status: 'running', done: 5, total: 5 },
+          'profile-1': FINISHING_REEMBED_STATUS,
         },
       })
     })

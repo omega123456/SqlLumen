@@ -8,7 +8,13 @@ import { makeForeignKeyColumn } from '../../../helpers/column-meta-fixtures'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
 const TABLE_LOCATION = { connectionId: TEST_CONNECTION_ID, database: 'shop', table: 'orders' }
-const CELL = { identity: 1, rowIndex: 0, rowData: { id: 1, user_id: 7 }, columnKey: 'user_id' }
+const SAMPLE_USER_ID = 7
+const CELL = {
+  identity: 1,
+  rowIndex: 0,
+  rowData: { id: 1, user_id: SAMPLE_USER_ID },
+  columnKey: 'user_id',
+}
 
 function buildLookup(overrides: Partial<ForeignKeyLookup<number>> = {}): ForeignKeyLookup<number> {
   return {
@@ -39,7 +45,7 @@ describe('ForeignKeyLookupTargetDialog', () => {
       target: {
         ...CELL,
         sourceColumn: 'user_id',
-        currentValue: 7,
+        currentValue: SAMPLE_USER_ID,
         foreignKey: makeForeignKeyColumn({
           columnName: 'user_id',
           referencedDatabase: '',
@@ -65,7 +71,7 @@ describe('ForeignKeyLookupTargetDialog', () => {
       target: {
         ...CELL,
         sourceColumn: 'user_id',
-        currentValue: 7,
+        currentValue: SAMPLE_USER_ID,
         foreignKey: makeForeignKeyColumn(),
       },
     })

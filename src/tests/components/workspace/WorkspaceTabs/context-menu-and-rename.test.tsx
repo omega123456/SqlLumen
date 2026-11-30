@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { WorkspaceTabs } from '../../../../components/workspace/WorkspaceTabs'
 import { useWorkspaceStore } from '../../../../stores/workspace-store'
 import { requireActiveTabId } from '../../../helpers/workspace-test-utils'
-import { domRect, queryElement, requireElement } from '../../../helpers/dom-test-utils'
+import { queryElement, requireElement } from '../../../helpers/dom-test-utils'
+import { TAB_ANCHOR_RECT, TAB_CONTEXT_MENU_POINT } from '../../../helpers/tab-pointer-fixtures'
 import { openTableDataTab, schemaInfoTabInput } from '../../../helpers/workspace-tab-fixtures'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import { setUpWorkspaceTabsTest } from './test-helpers'
@@ -41,10 +42,7 @@ describe('WorkspaceTabs', () => {
 
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} onRequestMoveTab={vi.fn()} />)
 
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), {
-      clientX: 100,
-      clientY: 120,
-    })
+    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tabId}`), TAB_CONTEXT_MENU_POINT)
 
     expect(screen.getByTestId('tab-context-menu-item-move-left')).toBeDisabled()
     expect(screen.getByTestId('tab-context-menu-item-move-right')).toBeDisabled()
@@ -106,7 +104,7 @@ describe('WorkspaceTabs', () => {
 
     await user.dblClick(screen.getByText('Query 1'))
     const renameInput = screen.getByTestId('workspace-tab-rename-input')
-    fireEvent.contextMenu(renameInput, { clientX: 120, clientY: 80 })
+    fireEvent.contextMenu(renameInput, TAB_CONTEXT_MENU_POINT)
 
     expect(screen.queryByTestId('tab-context-menu')).not.toBeInTheDocument()
   })
@@ -116,12 +114,10 @@ describe('WorkspaceTabs', () => {
     const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Query A')
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
-    const tabEl = screen.getByTestId(`workspace-tab-${tabId}`)
-    vi.spyOn(tabEl, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 44, top: 22, width: 100, height: 44 })
-    )
+    const tabElement = screen.getByTestId(`workspace-tab-${tabId}`)
+    vi.spyOn(tabElement, 'getBoundingClientRect').mockReturnValue(TAB_ANCHOR_RECT)
 
-    const tabButton = queryElement(tabEl, '[role="button"]', HTMLElement)
+    const tabButton = queryElement(tabElement, '[role="button"]', HTMLElement)
     tabButton.focus()
     await user.keyboard('{ContextMenu}')
 
@@ -136,58 +132,58 @@ describe('WorkspaceTabs', () => {
 
   it('moves query tabs via context-menu move actions', async () => {
     const user = userEvent.setup()
-    const q1 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
-    const q2 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
-    const q3 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q3')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
+    const thirdQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q3')
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${q2}`), {
-      clientX: 120,
-      clientY: 120,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId(`workspace-tab-${secondQueryTabId}`),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-move-left'))
     expect(
       useWorkspaceStore
         .getState()
         .tabsByConnection[TEST_CONNECTION_ID].filter((tab) => tab.type === 'query-editor')
         .map((tab) => tab.id)
-    ).toEqual([q2, q1, q3])
+    ).toEqual([secondQueryTabId, firstQueryTabId, thirdQueryTabId])
 
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${q2}`), {
-      clientX: 120,
-      clientY: 120,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId(`workspace-tab-${secondQueryTabId}`),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-move-right'))
     expect(
       useWorkspaceStore
         .getState()
         .tabsByConnection[TEST_CONNECTION_ID].filter((tab) => tab.type === 'query-editor')
         .map((tab) => tab.id)
-    ).toEqual([q1, q2, q3])
+    ).toEqual([firstQueryTabId, secondQueryTabId, thirdQueryTabId])
 
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${q1}`), {
-      clientX: 120,
-      clientY: 120,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId(`workspace-tab-${firstQueryTabId}`),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-move-end'))
     expect(
       useWorkspaceStore
         .getState()
         .tabsByConnection[TEST_CONNECTION_ID].filter((tab) => tab.type === 'query-editor')
         .map((tab) => tab.id)
-    ).toEqual([q2, q3, q1])
+    ).toEqual([secondQueryTabId, thirdQueryTabId, firstQueryTabId])
 
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${q1}`), {
-      clientX: 120,
-      clientY: 120,
-    })
+    fireEvent.contextMenu(
+      screen.getByTestId(`workspace-tab-${firstQueryTabId}`),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-move-start'))
     expect(
       useWorkspaceStore
         .getState()
         .tabsByConnection[TEST_CONNECTION_ID].filter((tab) => tab.type === 'query-editor')
         .map((tab) => tab.id)
-    ).toEqual([q1, q2, q3])
+    ).toEqual([firstQueryTabId, secondQueryTabId, thirdQueryTabId])
   })
 
   it('closes tabs to the left and right within the visible group via context menu', async () => {
@@ -196,23 +192,32 @@ describe('WorkspaceTabs', () => {
       .getState()
       .openTab(schemaInfoTabInput({ label: 'users', databaseName: 'mydb', objectName: 'users' }))
     const schemaTabId = requireActiveTabId(TEST_CONNECTION_ID)
-    const q1 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
-    const q2 = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
+    const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
+    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
     useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q3')
     useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q4')
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
     const openTabIds = () =>
       useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID].map((tab) => tab.id)
 
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${q2}`), { clientX: 120, clientY: 120 })
+    fireEvent.contextMenu(
+      screen.getByTestId(`workspace-tab-${secondQueryTabId}`),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-close-right'))
-    expect(openTabIds()).toEqual([schemaTabId, q1, q2])
+    expect(openTabIds()).toEqual([schemaTabId, firstQueryTabId, secondQueryTabId])
 
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${q2}`), { clientX: 120, clientY: 120 })
+    fireEvent.contextMenu(
+      screen.getByTestId(`workspace-tab-${secondQueryTabId}`),
+      TAB_CONTEXT_MENU_POINT
+    )
     await user.click(screen.getByTestId('tab-context-menu-item-close-left'))
-    expect(openTabIds()).toEqual([schemaTabId, q2])
+    expect(openTabIds()).toEqual([schemaTabId, secondQueryTabId])
 
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${q2}`), { clientX: 120, clientY: 120 })
+    fireEvent.contextMenu(
+      screen.getByTestId(`workspace-tab-${secondQueryTabId}`),
+      TAB_CONTEXT_MENU_POINT
+    )
     expect(screen.getByTestId('tab-context-menu-item-close-left')).toBeDisabled()
     expect(screen.getByTestId('tab-context-menu-item-close-right')).toBeDisabled()
   })

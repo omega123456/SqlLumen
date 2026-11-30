@@ -7,6 +7,10 @@ import { expectToast, ipc } from '../../../../ipc-mock'
 import { setupTabState, renderToolbar, setUpDataToolbarTest, tabId } from './test-helpers'
 import { WINDOWED_COPY_ROW_COUNT } from './test-constants'
 
+const RUNNING_ACTION_DONE_ROWS = 1200
+const RUNNING_ACTION_TOTAL_ROWS = 4200
+const UPDATED_VIEW_VERSION = 2
+
 beforeEach(() => {
   setUpDataToolbarTest()
 })
@@ -20,12 +24,12 @@ describe('DataToolbar', () => {
           rowAction: {
             actionId: 1,
             verb: 'Deleting',
-            done: 1200,
-            total: 4200,
+            done: RUNNING_ACTION_DONE_ROWS,
+            total: RUNNING_ACTION_TOTAL_ROWS,
             cancellable: false,
             visible: true,
           },
-          slot: { totalRows: 4200, columns: ID_INT_COLUMNS },
+          slot: { totalRows: RUNNING_ACTION_TOTAL_ROWS, columns: ID_INT_COLUMNS },
         },
       })
       renderToolbar()
@@ -49,9 +53,9 @@ describe('DataToolbar', () => {
         },
         rows: [[0]],
       })
-      ipc.overridePayload('fetch_result_window', (args) => {
-        const offset = Number(args?.offset)
-        const limit = Number(args?.limit)
+      ipc.overridePayload('fetch_result_window', (windowRequest) => {
+        const offset = Number(windowRequest?.offset)
+        const limit = Number(windowRequest?.limit)
         const windowRows = Array.from({ length: limit }, (_, rowIndex) => [offset + rowIndex])
         return {
           offset: offset,
@@ -124,7 +128,7 @@ describe('DataToolbar', () => {
       setupTabState(tabId, {
         status: 'success',
         view: {
-          slot: { columns: ID_INT_COLUMNS, viewVersion: 2 },
+          slot: { columns: ID_INT_COLUMNS, viewVersion: UPDATED_VIEW_VERSION },
           checked: { ranges: [[0, 1]], viewVersion: 1 },
         },
         rows: [[1]],

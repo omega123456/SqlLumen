@@ -11,20 +11,17 @@ import { useQueryStore } from '../../../stores/query-store'
 import type { HistoryEntry } from '../../../types/schema'
 import { makeActiveConnection, resetConnectionStore } from '../../helpers/connection-test-utils'
 import { historyTab } from '../../helpers/workspace-tab-fixtures'
-import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import {
+  DEFAULT_HISTORY_DURATION_MS,
+  DEFAULT_HISTORY_ENTRY,
+  DEFAULT_HISTORY_PAGE_SIZE,
+} from './history.fixtures'
 
 function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   return {
-    id: 1,
-    connectionId: TEST_CONNECTION_ID,
-    databaseName: TEST_DATABASE,
-    sqlText: 'SELECT * FROM users',
+    ...DEFAULT_HISTORY_ENTRY,
     timestamp: new Date().toISOString(),
-    durationMs: 42,
-    rowCount: 10,
-    affectedRows: 0,
-    success: true,
-    errorMessage: null,
     ...overrides,
   }
 }
@@ -43,7 +40,7 @@ beforeEach(() => {
     isLoadingByConnection: {},
     isLoadingMoreByConnection: {},
     errorByConnection: {},
-    pageSize: 50,
+    pageSize: DEFAULT_HISTORY_PAGE_SIZE,
   })
   resetConnectionStore()
   resetWorkspaceStore({ visibleConnectionSessionId: TEST_CONNECTION_ID })
@@ -153,7 +150,7 @@ describe('HistoryTab', () => {
     const entry = makeHistoryEntry({
       id: 1,
       sqlText: 'SELECT * FROM users',
-      durationMs: 42,
+      durationMs: DEFAULT_HISTORY_DURATION_MS,
       success: true,
     })
 

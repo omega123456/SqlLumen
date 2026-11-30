@@ -29,10 +29,13 @@ describe('formatSnapshotCounts', () => {
   })
 })
 
+const PROD_TAB_COUNT = 4
+const STAGING_TAB_COUNT = 2
+
 describe('formatConnectionBreakdown', () => {
   const connections: SnapshotConnectionSummary[] = [
-    { name: 'ProdDB', tabCount: 4 },
-    { name: 'Staging', tabCount: 2 },
+    { name: 'ProdDB', tabCount: PROD_TAB_COUNT },
+    { name: 'Staging', tabCount: STAGING_TAB_COUNT },
     { name: 'Analytics', tabCount: 1 },
   ]
 

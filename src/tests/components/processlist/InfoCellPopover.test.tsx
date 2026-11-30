@@ -4,13 +4,14 @@ import userEvent from '@testing-library/user-event'
 import { InfoCellPopover } from '../../../components/processlist/InfoCellPopover'
 import { expectToast } from '../../ipc-mock'
 import { domRect } from '../../helpers/dom-test-utils'
+import { INFO_ANCHOR_RECT } from './InfoCellPopover.fixtures'
 
 describe('InfoCellPopover', () => {
   let anchor: HTMLDivElement
 
   beforeEach(() => {
     anchor = document.createElement('div')
-    anchor.getBoundingClientRect = () => domRect({ left: 50, top: 100, width: 150, height: 20 })
+    anchor.getBoundingClientRect = () => domRect(INFO_ANCHOR_RECT)
     document.body.appendChild(anchor)
   })
 

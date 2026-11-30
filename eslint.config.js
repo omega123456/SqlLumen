@@ -60,11 +60,12 @@ const FILE_LENGTH_SETTING = [
   { max: MAXIMUM_FILE_LINES, skipBlankLines: true, skipComments: true },
 ]
 
-function magicNumbersSetting(allowedNumbers) {
+function magicNumbersSetting({ allowedNumbers, detectObjectProperties }) {
   return [
     'error',
     {
       ignore: allowedNumbers,
+      detectObjects: detectObjectProperties,
       ignoreArrayIndexes: true,
       ignoreDefaultValues: true,
       ignoreClassFieldInitialValues: true,
@@ -89,7 +90,10 @@ const CONFORMANCE_RULE_SCOPES = [
     files: PRODUCTION_SOURCE_FILES,
     rules: {
       'no-magic-numbers': 'off',
-      '@typescript-eslint/no-magic-numbers': magicNumbersSetting(NUMBERS_ALLOWED_INLINE),
+      '@typescript-eslint/no-magic-numbers': magicNumbersSetting({
+        allowedNumbers: NUMBERS_ALLOWED_INLINE,
+        detectObjectProperties: false,
+      }),
     },
   },
   {
@@ -157,7 +161,10 @@ export const TEST_CONFORMANCE_RULE_SCOPES = [
     ignores: EXPECTED_DATA_FILES,
     rules: {
       'no-magic-numbers': 'off',
-      '@typescript-eslint/no-magic-numbers': magicNumbersSetting(NUMBERS_ALLOWED_INLINE_IN_TESTS),
+      '@typescript-eslint/no-magic-numbers': magicNumbersSetting({
+        allowedNumbers: NUMBERS_ALLOWED_INLINE_IN_TESTS,
+        detectObjectProperties: true,
+      }),
     },
   },
   {

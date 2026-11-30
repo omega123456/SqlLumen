@@ -8,6 +8,8 @@ use sqllumen_lib::commands::query_history_bridge::invalidate_metadata_cache_for_
 use sqllumen_lib::db::history::{self, NewHistoryEntry};
 use sqllumen_lib::state::AppState;
 
+const HISTORY_PAGE_SIZE: i64 = 50;
+
 fn seed_connection(state: &AppState, connection_id: &str) {
     let conn = state.db.lock().expect("db lock");
     conn.execute(
@@ -55,7 +57,7 @@ fn test_history_new_schema_fields() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: DEFAULT_CONNECTION_ID.to_string(),
             page: 1,
-            page_size: 50,
+            page_size: HISTORY_PAGE_SIZE,
             search: None,
             since: None,
         },
@@ -93,7 +95,7 @@ fn test_history_error_entry() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "conn-err".to_string(),
             page: 1,
-            page_size: 50,
+            page_size: HISTORY_PAGE_SIZE,
             search: None,
             since: None,
         },
@@ -135,7 +137,7 @@ fn test_history_batch_insert() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "conn-batch".to_string(),
             page: 1,
-            page_size: 50,
+            page_size: HISTORY_PAGE_SIZE,
             search: None,
             since: None,
         },
@@ -173,7 +175,7 @@ fn test_history_pruning_keeps_recent_entries() {
         &sqllumen_lib::commands::history::ListHistoryRequest {
             connection_id: "conn-prune".to_string(),
             page: 1,
-            page_size: 50,
+            page_size: HISTORY_PAGE_SIZE,
             search: None,
             since: None,
         },
@@ -282,7 +284,8 @@ async fn invalidate_metadata_cache_for_executed_sql_evicts_all_rename_targets() 
 
 #[cfg(coverage)]
 mod coverage_bridge_tests {
-    use super::{common, register_lazy_pool};
+    use super::{HISTORY_PAGE_SIZE, common, register_lazy_pool};
+    use crate::common::DEFAULT_PROFILE_ID;
     use crate::common::editor_session_fixtures::EDITOR_TAB;
     use crate::common::history_polling::wait_for_logged_history;
     use sqllumen_lib::commands::history::list_history_impl;
@@ -290,10 +293,12 @@ mod coverage_bridge_tests {
         execute_call_query_bridge, execute_multi_query_bridge, execute_query_bridge,
     };
 
+    const QUERY_ROW_LIMIT: usize = 100;
+
     #[tokio::test]
     async fn test_execute_query_bridge_success_logs_history() {
         let state = common::test_app_state();
-        register_lazy_pool(&state, "sess-1", "profile-1");
+        register_lazy_pool(&state, "sess-1", DEFAULT_PROFILE_ID);
 
         let result = execute_query_bridge(
             &state,
@@ -301,7 +306,7 @@ mod coverage_bridge_tests {
                 connection_id: "sess-1".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT * FROM users".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -318,9 +323,9 @@ mod coverage_bridge_tests {
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
-                connection_id: "profile-1".to_string(),
+                connection_id: DEFAULT_PROFILE_ID.to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },
@@ -336,27 +341,27 @@ mod coverage_bridge_tests {
     async fn test_execute_query_bridge_error_without_saved_connection_skips_history() {
         let state = common::test_app_state();
 
-        let err = execute_query_bridge(
+        let error = execute_query_bridge(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
                 connection_id: "missing-sess".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 1".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
                 view_spec: None,
             },
         )
         .await
         .expect_err("should fail for missing connection");
 
-        assert!(err.contains("not found"));
+        assert!(error.contains("not found"));
 
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
                 connection_id: "missing-sess".to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },
@@ -382,7 +387,7 @@ mod coverage_bridge_tests {
                 connection_id: "sess-2".to_string(),
                 tab_id: "tab-2".to_string(),
                 statements,
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -401,7 +406,7 @@ mod coverage_bridge_tests {
             &sqllumen_lib::commands::history::ListHistoryRequest {
                 connection_id: "profile-2".to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },
@@ -442,7 +447,7 @@ mod coverage_bridge_tests {
                 connection_id: "sess-ddl".to_string(),
                 tab_id: "tab-ddl".to_string(),
                 sql: "ALTER TABLE users ADD COLUMN email VARCHAR(255)".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -504,7 +509,7 @@ mod coverage_bridge_tests {
                     "DROP TABLE test_db.users".to_string(),
                     "RENAME TABLE test_db.orders TO test_db.orders_archive".to_string(),
                 ],
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
                 run_export: None,
             },
         )
@@ -539,27 +544,27 @@ mod coverage_bridge_tests {
 
         let statements = vec!["SELECT 1".to_string()];
 
-        let err = execute_multi_query_bridge(
+        let error = execute_multi_query_bridge(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteMultiQueryRequest {
                 connection_id: "missing".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
                 statements,
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
                 run_export: None,
             },
         )
         .await
         .expect_err("should fail for missing connection");
 
-        assert!(err.contains("not found"));
+        assert!(error.contains("not found"));
 
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
                 connection_id: "missing".to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },
@@ -579,7 +584,7 @@ mod coverage_bridge_tests {
                 connection_id: "sess-3".to_string(),
                 tab_id: "tab-3".to_string(),
                 sql: "CALL my_proc()".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
             },
         )
         .await
@@ -597,7 +602,7 @@ mod coverage_bridge_tests {
             &sqllumen_lib::commands::history::ListHistoryRequest {
                 connection_id: "profile-3".to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },
@@ -612,26 +617,26 @@ mod coverage_bridge_tests {
     async fn test_execute_call_query_bridge_error_without_saved_connection_skips_history() {
         let state = common::test_app_state();
 
-        let err = execute_call_query_bridge(
+        let error = execute_call_query_bridge(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteCallQueryRequest {
                 connection_id: "missing".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
                 sql: "CALL bad()".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
             },
         )
         .await
         .expect_err("should fail for missing connection");
 
-        assert!(err.contains("not found"));
+        assert!(error.contains("not found"));
 
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
                 connection_id: "missing".to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },
@@ -651,7 +656,7 @@ mod coverage_bridge_tests {
                 connection_id: "session-abc".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 42".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -668,7 +673,7 @@ mod coverage_bridge_tests {
             &sqllumen_lib::commands::history::ListHistoryRequest {
                 connection_id: "profile-xyz".to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },
@@ -681,7 +686,7 @@ mod coverage_bridge_tests {
             &sqllumen_lib::commands::history::ListHistoryRequest {
                 connection_id: "session-abc".to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },
@@ -701,7 +706,7 @@ mod coverage_bridge_tests {
                 connection_id: "session-unknown".to_string(),
                 tab_id: EDITOR_TAB.to_string(),
                 sql: "SELECT 42".to_string(),
-                row_limit: Some(100),
+                row_limit: Some(QUERY_ROW_LIMIT),
                 view_spec: None,
             },
         )
@@ -713,7 +718,7 @@ mod coverage_bridge_tests {
             &sqllumen_lib::commands::history::ListHistoryRequest {
                 connection_id: "session-unknown".to_string(),
                 page: 1,
-                page_size: 50,
+                page_size: HISTORY_PAGE_SIZE,
                 search: None,
                 since: None,
             },

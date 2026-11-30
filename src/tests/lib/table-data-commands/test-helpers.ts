@@ -1,31 +1,9 @@
 import { ipc } from '../../ipc-mock'
-import type { TableDataResponse } from '../../../types/schema'
+import { DEFAULT_FETCH_RESPONSE, SECOND_ROW_ID } from './table-data-commands.fixtures'
 
-export const SECOND_ROW_ID = 2
+export { DEFAULT_FETCH_RESPONSE, SECOND_ROW_ID }
 export const INSERTED_ROW_ID = 3
 export const CSV_EXPORT_PATH = '/tmp/export.csv'
-
-export const DEFAULT_FETCH_RESPONSE: TableDataResponse = {
-  columns: [
-    {
-      name: 'id',
-      dataType: 'INT',
-      isBooleanAlias: false,
-      isNullable: false,
-      isPrimaryKey: true,
-      isUniqueKey: false,
-      hasDefault: false,
-      columnDefault: null,
-      isBinary: false,
-      isAutoIncrement: true,
-    },
-  ],
-  rows: [[1], [SECOND_ROW_ID]],
-  currentPage: 1,
-  pageSize: 1000,
-  primaryKey: { keyColumns: ['id'], hasAutoIncrement: true, isUniqueKeyFallback: false },
-  executionTimeMs: 10,
-}
 
 export const DEFAULT_INSERT_RESPONSE = [
   ['id', INSERTED_ROW_ID],

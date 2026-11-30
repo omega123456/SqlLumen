@@ -192,13 +192,14 @@ describe('useSessionRestoreStore — restoreSession for non-query tab types', ()
   })
 
   it('deduplicates restored standalone and flattened scoped table-data tabs when bottom-panel tabs are disabled', async () => {
+    const scopedTableTabIndex = 2
     resetSettingsStore(settingsWith({ [TABLE_TABS_IN_BOTTOM_PANEL_KEY]: 'false' }))
 
     overrideSavedState(
       savedSessionState([
         {
           profileId: 'profile-1',
-          activeTabIndex: 2,
+          activeTabIndex: scopedTableTabIndex,
           tabs: [
             {
               type: 'query-editor',

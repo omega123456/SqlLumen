@@ -4,7 +4,11 @@ import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import { useAiStore } from '../../../stores/ai-store'
 import { useQueryStore } from '../../../stores/query-store'
-import { FIRE_AND_FORGET_DELAY_MS } from './store.fixtures'
+import {
+  ATTACHED_USERS_CONTEXT,
+  ATTACHED_USERS_RANGE,
+  FIRE_AND_FORGET_DELAY_MS,
+} from './store.fixtures'
 import {
   mockSendAiChat,
   mockCancelAiStream,
@@ -46,13 +50,8 @@ describe('useAiStore', () => {
 
   describe('attached context', () => {
     it('stores the attached SQL context and clears it', () => {
-      const context = {
-        sql: 'SELECT * FROM users',
-        range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 },
-      }
-
-      useAiStore.getState().setAttachedContext(TEST_TAB_ID, context)
-      expect(requireTab(TEST_TAB_ID).attachedContext).toEqual(context)
+      useAiStore.getState().setAttachedContext(TEST_TAB_ID, ATTACHED_USERS_CONTEXT)
+      expect(requireTab(TEST_TAB_ID).attachedContext).toEqual(ATTACHED_USERS_CONTEXT)
 
       useAiStore.getState().clearAttachedContext(TEST_TAB_ID)
       expect(requireTab(TEST_TAB_ID).attachedContext).toBeNull()
@@ -215,15 +214,11 @@ describe('useAiStore', () => {
 
   describe('attachedContext staleness after diff accept', () => {
     it('followup sendMessage uses updated SQL after setAttachedContext is called with new SQL', async () => {
-      const originalRange = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
-      useAiStore.getState().setAttachedContext(TEST_TAB_ID, {
-        sql: 'SELECT * FROM users',
-        range: originalRange,
-      })
+      useAiStore.getState().setAttachedContext(TEST_TAB_ID, ATTACHED_USERS_CONTEXT)
 
       useAiStore.getState().setAttachedContext(TEST_TAB_ID, {
         sql: 'SELECT id, name FROM users WHERE active = 1',
-        range: originalRange,
+        range: ATTACHED_USERS_RANGE,
       })
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
@@ -248,11 +243,7 @@ describe('useAiStore', () => {
     })
 
     it('reuses the same attached-context prompt prefix on follow-up messages until the context changes', async () => {
-      const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
-      useAiStore.getState().setAttachedContext(TEST_TAB_ID, {
-        sql: 'SELECT * FROM users',
-        range: range,
-      })
+      useAiStore.getState().setAttachedContext(TEST_TAB_ID, ATTACHED_USERS_CONTEXT)
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,

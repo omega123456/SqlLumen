@@ -11,6 +11,11 @@ import {
   SINGLE_ROW_TEXTAREA_HEIGHT,
   WRAPPED_PLACEHOLDER_SCROLL_HEIGHT_PX,
 } from './test-helpers'
+import {
+  ATTACHED_USERS_CONTEXT,
+  LONG_ATTACHED_CONTEXT,
+  SINGLE_SELECT_ATTACHED_CONTEXT,
+} from './AiChatInput.fixtures'
 
 beforeEach(() => {
   resetAiChatInputState()
@@ -232,10 +237,7 @@ describe('AiChatInput messaging and context', () => {
     useAiStore.setState({
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
-          attachedContext: {
-            sql: 'SELECT * FROM users WHERE active = 1',
-            range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 40 },
-          },
+          attachedContext: ATTACHED_USERS_CONTEXT,
         }),
       },
     })
@@ -250,15 +252,10 @@ describe('AiChatInput messaging and context', () => {
   })
 
   it('truncates long context chip text', () => {
-    const longSql =
-      'SELECT column1, column2, column3, column4, column5, column6 FROM very_long_table_name WHERE active = 1'
     useAiStore.setState({
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
-          attachedContext: {
-            sql: longSql,
-            range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 100 },
-          },
+          attachedContext: LONG_ATTACHED_CONTEXT,
         }),
       },
     })
@@ -277,10 +274,7 @@ describe('AiChatInput messaging and context', () => {
     useAiStore.setState({
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
-          attachedContext: {
-            sql: 'SELECT 1',
-            range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 10 },
-          },
+          attachedContext: SINGLE_SELECT_ATTACHED_CONTEXT,
         }),
       },
     })

@@ -4,6 +4,7 @@ import { useQueryStore } from '../../../stores/query-store'
 import { rowsOf } from '../../helpers/query-test-utils'
 import { act, waitFor } from '@testing-library/react'
 import { registerQueryStoreSetup, resultWith } from '../../helpers/query-store-fixtures'
+import { FIRST_WINDOW_ROWS } from '../../helpers/shared-ipc-fixtures'
 import { RESTORED_SECOND_RESULT_ROWS, SECOND_RESULT_ROWS } from './store.fixtures'
 import {
   TAB_ID,
@@ -15,6 +16,10 @@ import {
   setUpExpiredResultTest,
   cleanUpExpiredResultTest,
 } from './result-test-helpers'
+
+const EVICTED_AT_MS = 1234
+const FILTERED_VIEW_VERSION = 3
+const EVICTED_INACTIVE_SINCE = 123
 
 interface DeferredWindow {
   resolve?: (value: Record<string, unknown>) => void
@@ -29,7 +34,7 @@ function evictFilteredFirstResult(): void {
         {
           view: {
             residency: {
-              evictedAt: 1234,
+              evictedAt: EVICTED_AT_MS,
               rows: {
                 status: 'evicted' as const,
                 isActive: false,
@@ -37,7 +42,7 @@ function evictFilteredFirstResult(): void {
               },
             },
             spec: { filters: FILTER_EQ_ID_2 },
-            slot: { viewVersion: 3 },
+            slot: { viewVersion: FILTERED_VIEW_VERSION },
           },
         },
         tab.results[0]
@@ -68,7 +73,7 @@ function evictActiveSecondResult(): void {
               rows: {
                 status: 'evicted',
                 isActive: false,
-                inactiveSince: 123,
+                inactiveSince: EVICTED_INACTIVE_SINCE,
               },
             },
           },
@@ -133,7 +138,7 @@ describe('expired results', () => {
         rows: SECOND_RESULT_ROWS,
         baseIndices: [1],
         viewRowCount: 1,
-        viewVersion: 3,
+        viewVersion: FILTERED_VIEW_VERSION,
       }
       ipc.override('fetch_result_window', () => filteredWindow)
 
@@ -153,9 +158,9 @@ describe('expired results', () => {
         tabId: TAB_ID,
         queryId: 'q-test-1',
         resultIndex: 0,
-        viewVersion: 3,
+        viewVersion: FILTERED_VIEW_VERSION,
         offset: 0,
-        limit: 1000,
+        limit: FIRST_WINDOW_ROWS,
       })
       expect(ipc.payloads('execute_query')).toEqual([])
       expect(ipc.payloads('set_result_view')).toEqual([])

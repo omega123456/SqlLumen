@@ -5,12 +5,8 @@ import { useProcessListStore } from '../../../../stores/processlist-store'
 import { useConnectionStore } from '../../../../stores/connection-store'
 import { makeActiveConnection, makeSavedConnection } from '../../../helpers/connection-test-utils'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
-import {
-  PRIMARY_PROCESS_ID,
-  SECONDARY_PROCESS_ID,
-  renderProcessListToolbar,
-  resetProcessListToolbarState,
-} from './test-helpers'
+import { renderProcessListToolbar, resetProcessListToolbarState } from './test-helpers'
+import { ACTIVE_AND_IDLE_PROCESS_ROWS, PRIMARY_PROCESS_ID } from './ProcessListToolbar.fixtures'
 
 beforeEach(() => {
   resetProcessListToolbarState()
@@ -131,28 +127,7 @@ describe('ProcessListToolbar controls', () => {
     act(() => {
       useProcessListStore.setState({
         rowsByConnection: {
-          [TEST_CONNECTION_ID]: [
-            {
-              id: PRIMARY_PROCESS_ID,
-              user: 'root',
-              host: 'localhost',
-              db: 'test',
-              command: 'Query',
-              time: 5,
-              state: 'running',
-              info: 'SELECT 1',
-            },
-            {
-              id: SECONDARY_PROCESS_ID,
-              user: 'app',
-              host: 'localhost',
-              db: 'test',
-              command: 'Sleep',
-              time: 25,
-              state: 'idle',
-              info: 'SELECT SLEEP(25)',
-            },
-          ],
+          [TEST_CONNECTION_ID]: ACTIVE_AND_IDLE_PROCESS_ROWS,
         },
       })
     })

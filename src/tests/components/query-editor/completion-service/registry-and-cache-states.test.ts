@@ -12,11 +12,10 @@ import {
   getLabel,
   buildSuggestions,
   callService,
-  READY_CACHE,
-  EMPTY_CACHE,
   mockGetCache,
   setUpCompletionServiceTest,
 } from './test-helpers'
+import { READY_CACHE, EMPTY_CACHE } from './completion-service.fixtures'
 
 beforeEach(() => {
   setUpCompletionServiceTest()

@@ -9,6 +9,11 @@ import {
   READY_FIXED_INDEX_STATUS,
 } from './store.fixtures'
 import {
+  ACTIVE_USERS_ATTACHED_CONTEXT,
+  ACTIVE_USERS_MEMORY,
+  NOVEL_CUSTOMER_DATA_MEMORIES,
+} from './prompt-prefix-stability.fixtures'
+import {
   mockSendAiChat,
   mockSemanticSearch,
   mockSearchMemories,
@@ -21,16 +26,6 @@ import {
   cleanUpAiStoreTest,
   setUpAiStoreTest,
 } from './test-helpers'
-
-function activeUsersMemory() {
-  return {
-    id: 7,
-    connectionId: TEST_CONNECTION_ID,
-    content: 'Prefer active users only',
-    createdAt: 1000,
-    source: 'manual',
-  }
-}
 
 function requireMessageContaining(messages: AiMessage[], text: string): AiMessage {
   return requireDefined(
@@ -190,15 +185,7 @@ describe('useAiStore', () => {
 
       completeCurrentStream(TEST_TAB_ID, 'First answer')
 
-      mockSearchMemories.mockResolvedValueOnce([
-        {
-          id: 99,
-          connectionId: TEST_CONNECTION_ID,
-          content: 'The users table stores customer data',
-          createdAt: 1000,
-          source: 'manual',
-        },
-      ])
+      mockSearchMemories.mockResolvedValueOnce(NOVEL_CUSTOMER_DATA_MEMORIES)
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
@@ -231,11 +218,8 @@ describe('useAiStore', () => {
     })
 
     it('keeps only the base prompt as system-role when schema, memory, and attached context coexist across turns', async () => {
-      mockSearchMemories.mockResolvedValueOnce([activeUsersMemory()])
-      useAiStore.getState().setAttachedContext('tab-vllm', {
-        sql: 'SELECT id, name FROM users WHERE active = 1',
-        range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 38 },
-      })
+      mockSearchMemories.mockResolvedValueOnce([ACTIVE_USERS_MEMORY])
+      useAiStore.getState().setAttachedContext('tab-vllm', ACTIVE_USERS_ATTACHED_CONTEXT)
 
       await sendPrompt('tab-vllm', 'Explain this query', ['Explain this query'])
 
@@ -255,7 +239,7 @@ describe('useAiStore', () => {
 
       completeCurrentStream('tab-vllm', 'Here is what the query does')
 
-      mockSearchMemories.mockResolvedValueOnce([activeUsersMemory()])
+      mockSearchMemories.mockResolvedValueOnce([ACTIVE_USERS_MEMORY])
 
       await sendPrompt('tab-vllm', 'How should I optimize it?', [
         'Explain this query',

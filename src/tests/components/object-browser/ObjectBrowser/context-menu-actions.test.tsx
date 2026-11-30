@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { ObjectBrowser } from '../../../../components/object-browser/ObjectBrowser'
 import { useWorkspaceStore } from '../../../../stores/workspace-store'
 import { ipc } from '../../../ipc-mock'
-import { ECOMMERCE_DB } from './ObjectBrowser.fixtures'
+import { COPYABLE_OBJECTS_WITH_EVENT, ECOMMERCE_DB } from './ObjectBrowser.fixtures'
 import {
   CONN_ID,
   setupConnectedState,
@@ -87,16 +87,7 @@ describe('ObjectBrowser', () => {
       const user = userEvent.setup()
       setupConnectedState()
       if (nodeType === 'event') {
-        ipc.override('list_copyable_objects', () => ({
-          tables: [
-            { name: 'users', estimatedRows: 100 },
-            { name: 'orders', estimatedRows: 500 },
-          ],
-          procedures: ['sp_recalc'],
-          functions: ['fn_total'],
-          triggers: ['trg_audit'],
-          events: ['nightly_cleanup'],
-        }))
+        ipc.override('list_copyable_objects', () => COPYABLE_OBJECTS_WITH_EVENT)
       }
 
       setupNodesForCopy(nodeType)

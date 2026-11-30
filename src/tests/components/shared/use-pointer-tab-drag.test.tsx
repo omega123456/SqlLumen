@@ -5,6 +5,15 @@ import {
   isDragHandleBlocked,
   usePointerTabDrag,
 } from '../../../components/shared/use-pointer-tab-drag'
+import {
+  FIRST_TAB_POINTER_DOWN,
+  FIRST_TAB_POINTER_POSITION,
+  OUTSIDE_TABS_POINTER_POSITION,
+  SUB_THRESHOLD_POINTER_POSITION,
+  THIRD_TAB_POINTER_DOWN,
+  THIRD_TAB_POINTER_POSITION,
+  THIRD_TAB_SECONDARY_POINTER_DOWN,
+} from './use-pointer-tab-drag.fixtures'
 
 const TAB_IDS = ['first', 'second', 'third']
 const TAB_TEST_ID_PREFIX = 'drag-tab-'
@@ -80,17 +89,13 @@ describe('usePointerTabDrag', () => {
   it('reorders a tab dropped before another tab', () => {
     const { onReorder } = renderHarness()
 
-    fireEvent.pointerDown(screen.getByTestId('drag-tab-third'), {
-      button: 0,
-      clientX: 250,
-      clientY: 15,
-    })
-    fireEvent.pointerMove(window, { clientX: 20, clientY: 15 })
+    fireEvent.pointerDown(screen.getByTestId('drag-tab-third'), THIRD_TAB_POINTER_DOWN)
+    fireEvent.pointerMove(window, FIRST_TAB_POINTER_POSITION)
 
     expect(screen.getByTestId('dragging-tab')).toHaveTextContent('third')
     expect(screen.getByTestId('drag-tab-first')).toHaveAttribute('data-drop-indicator', 'before')
 
-    fireEvent.pointerUp(window, { clientX: 20, clientY: 15 })
+    fireEvent.pointerUp(window, FIRST_TAB_POINTER_POSITION)
 
     expect(onReorder).toHaveBeenCalledWith('third', 0)
     expect(screen.getByTestId('dragging-tab')).toHaveTextContent('none')
@@ -99,13 +104,9 @@ describe('usePointerTabDrag', () => {
   it('ignores pointer movement below the drag threshold', () => {
     const { onReorder } = renderHarness()
 
-    fireEvent.pointerDown(screen.getByTestId('drag-tab-first'), {
-      button: 0,
-      clientX: 20,
-      clientY: 15,
-    })
-    fireEvent.pointerMove(window, { clientX: 22, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 22, clientY: 15 })
+    fireEvent.pointerDown(screen.getByTestId('drag-tab-first'), FIRST_TAB_POINTER_DOWN)
+    fireEvent.pointerMove(window, SUB_THRESHOLD_POINTER_POSITION)
+    fireEvent.pointerUp(window, SUB_THRESHOLD_POINTER_POSITION)
 
     expect(onReorder).not.toHaveBeenCalled()
   })
@@ -113,30 +114,22 @@ describe('usePointerTabDrag', () => {
   it('clears the drop target when the pointer leaves every tab', () => {
     const { onReorder } = renderHarness()
 
-    fireEvent.pointerDown(screen.getByTestId('drag-tab-first'), {
-      button: 0,
-      clientX: 20,
-      clientY: 15,
-    })
-    fireEvent.pointerMove(window, { clientX: 250, clientY: 15 })
+    fireEvent.pointerDown(screen.getByTestId('drag-tab-first'), FIRST_TAB_POINTER_DOWN)
+    fireEvent.pointerMove(window, THIRD_TAB_POINTER_POSITION)
     expect(screen.getByTestId('drag-tab-third')).toHaveAttribute('data-drop-indicator', 'after')
 
-    fireEvent.pointerMove(window, { clientX: 250, clientY: 200 })
+    fireEvent.pointerMove(window, OUTSIDE_TABS_POINTER_POSITION)
     expect(screen.getByTestId('drag-tab-third')).toHaveAttribute('data-drop-indicator', 'none')
 
-    fireEvent.pointerUp(window, { clientX: 250, clientY: 200 })
+    fireEvent.pointerUp(window, OUTSIDE_TABS_POINTER_POSITION)
     expect(onReorder).not.toHaveBeenCalled()
   })
 
   it('does not commit a cancelled drag', () => {
     const { onReorder } = renderHarness()
 
-    fireEvent.pointerDown(screen.getByTestId('drag-tab-third'), {
-      button: 0,
-      clientX: 250,
-      clientY: 15,
-    })
-    fireEvent.pointerMove(window, { clientX: 20, clientY: 15 })
+    fireEvent.pointerDown(screen.getByTestId('drag-tab-third'), THIRD_TAB_POINTER_DOWN)
+    fireEvent.pointerMove(window, FIRST_TAB_POINTER_POSITION)
     fireEvent.pointerCancel(window)
 
     expect(onReorder).not.toHaveBeenCalled()
@@ -145,14 +138,10 @@ describe('usePointerTabDrag', () => {
   it('ignores secondary buttons and drags from blocked controls', () => {
     const { onReorder } = renderHarness()
 
-    fireEvent.pointerDown(screen.getByTestId('drag-tab-third'), {
-      button: 2,
-      clientX: 250,
-      clientY: 15,
-    })
-    fireEvent.pointerDown(screen.getByText('close third'), { button: 0, clientX: 250, clientY: 15 })
-    fireEvent.pointerMove(window, { clientX: 20, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 20, clientY: 15 })
+    fireEvent.pointerDown(screen.getByTestId('drag-tab-third'), THIRD_TAB_SECONDARY_POINTER_DOWN)
+    fireEvent.pointerDown(screen.getByText('close third'), THIRD_TAB_POINTER_DOWN)
+    fireEvent.pointerMove(window, FIRST_TAB_POINTER_POSITION)
+    fireEvent.pointerUp(window, FIRST_TAB_POINTER_POSITION)
 
     expect(onReorder).not.toHaveBeenCalled()
   })
@@ -160,13 +149,9 @@ describe('usePointerTabDrag', () => {
   it('suppresses the select that follows a completed drag', () => {
     const { onSelect } = renderHarness()
 
-    fireEvent.pointerDown(screen.getByTestId('drag-tab-third'), {
-      button: 0,
-      clientX: 250,
-      clientY: 15,
-    })
-    fireEvent.pointerMove(window, { clientX: 20, clientY: 15 })
-    fireEvent.pointerUp(window, { clientX: 20, clientY: 15 })
+    fireEvent.pointerDown(screen.getByTestId('drag-tab-third'), THIRD_TAB_POINTER_DOWN)
+    fireEvent.pointerMove(window, FIRST_TAB_POINTER_POSITION)
+    fireEvent.pointerUp(window, FIRST_TAB_POINTER_POSITION)
     fireEvent.click(screen.getByTestId('drag-tab-third'))
 
     expect(onSelect).not.toHaveBeenCalled()

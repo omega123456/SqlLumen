@@ -1,36 +1,11 @@
 import { vi } from 'vitest'
 import { screen } from '@testing-library/react'
-import type { ExportableDatabase, DumpJobProgress } from '../../../../lib/sql-dump-commands'
 import { ipc } from '../../../ipc-mock'
 import { setInputValue } from '../../../helpers/dom-test-utils'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+import { MOCK_DATABASES, MOCK_PROGRESS_COMPLETED } from './SqlDumpDialog.fixtures'
 
-export const MOCK_DATABASES: ExportableDatabase[] = [
-  {
-    name: 'test_db',
-    tables: [
-      { name: 'users', objectType: 'table', estimatedRows: 1000 },
-      { name: 'orders', objectType: 'table', estimatedRows: 5000 },
-      { name: 'user_stats_view', objectType: 'view', estimatedRows: 0 },
-    ],
-  },
-  {
-    name: 'other_db',
-    tables: [{ name: 'events', objectType: 'table', estimatedRows: 50000 }],
-  },
-]
-
-export const MOCK_PROGRESS_COMPLETED: DumpJobProgress = {
-  jobId: 'job-1',
-  status: 'completed',
-  tablesTotal: 3,
-  tablesDone: 3,
-  currentTable: null,
-  bytesWritten: 102400,
-  rowsExported: 0,
-  errorMessage: null,
-  cancelRequested: false,
-}
+export { MOCK_DATABASES, MOCK_PROGRESS_COMPLETED }
 
 export function setFilePath(path: string) {
   setInputValue('dump-file-path-input', path)

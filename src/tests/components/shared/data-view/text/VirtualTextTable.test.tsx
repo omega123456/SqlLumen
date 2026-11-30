@@ -12,6 +12,7 @@ const LARGE_ROW_COUNT = 5000
 const DEEP_SCROLL_ROW = 3000
 const MID_SCROLL_ROW = 40
 const INITIAL_WINDOW_ROW_COUNT = 96
+const WIDE_COLUMN_COUNT = 20
 const WIDE_ROW_COUNT = 3
 const HORIZONTAL_SCROLL_CHARS = 200
 const VISIBLE_CHAR_START = 128
@@ -23,11 +24,11 @@ function layoutWithRows(rowCount: number): TextTableLayout {
 }
 
 function wideLayout(): TextTableLayout {
-  const wideColumns: ColumnMeta[] = Array.from({ length: 20 }, (_, columnIndex) => ({
+  const wideColumns: ColumnMeta[] = Array.from({ length: WIDE_COLUMN_COUNT }, (_, columnIndex) => ({
     name: `column_${columnIndex}`,
     dataType: 'VARCHAR',
   }))
-  const wideRows = Array.from({ length: 3 }, (_, rowIndex) =>
+  const wideRows = Array.from({ length: WIDE_ROW_COUNT }, (_, rowIndex) =>
     wideColumns.map((_, columnIndex) => `value_${rowIndex}_${columnIndex}_padding_text`)
   )
   return TextTableLayout.fromRows(wideColumns, wideRows)

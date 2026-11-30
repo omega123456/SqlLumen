@@ -117,3 +117,44 @@ export const ID_NAME_EMAIL_COLUMNS = [
   },
 ]
 export const ID_NAME_EMAIL_ROWS = [{ id: 1, name: 'alpha', email: 'a@b.com' }]
+
+export const THREE_SAMPLE_ROWS = [
+  { id: 1, name: 'alpha', info: 'SELECT 1' },
+  { id: 2, name: 'beta', info: 'SELECT 2' },
+  { id: 3, name: 'gamma', info: 'SELECT 3' },
+]
+export const TWO_SAMPLE_ROWS = [
+  { id: 1, name: 'alpha' },
+  { id: 2, name: 'beta' },
+]
+export const BETA_ROW = { id: 2, name: 'beta', info: 'SELECT 2' }
+
+export const FK_CLICK_BOUNDS = { x: 0, y: 0, width: 100, height: 20 }
+export const FK_RIGHT_EDGE_CLICK_X = 90
+export const ENUM_CELL_RECT = { x: 0, y: 0, width: 100, height: 24 }
+export const ENUM_RIGHT_EDGE_CLICK_X = 95
+export const OUT_OF_BOUNDS_COLUMN_CELL = { rowIdx: 0, idx: 99 }
+export const ASCII_CONTROL_CHAR_COUNT = 32
+export const THIRD_COLUMN_CELL = { rowIdx: 0, idx: 2 }
+
+export const MULTILINE_EDITOR_TARGET = { x: 0, y: 0, width: 120, height: 32 }
+export const HEADER_DRAW_THEME = {
+  bgSearchResult: 'highlight',
+  textHeaderSelected: 'selected-text',
+  textHeader: 'text',
+  headerFontStyle: '12px',
+  fontFamily: 'sans-serif',
+  cellHorizontalPadding: 8,
+}
+export const HEADER_DRAW_RECT = { x: 0, y: 0, width: 100, height: 30 }
+export const MISSING_COLUMN_INDEX = 99
+
+export const INITIAL_RESTORED_SCROLL_CELL = { scrollRow: 7, scrollCol: 0 }
+export const ECHOED_USER_SCROLL_CELL = { scrollRow: 11, scrollCol: 4 }
+export const REAPPLIED_INITIAL_SCROLL_CELL = { scrollRow: 14, scrollCol: 0 }
+export const THIRD_COLUMN_INITIAL_SCROLL_CELL = { scrollRow: 7, scrollCol: 2 }
+
+export const INFO_CELL_BOUNDS = { x: 1, y: 2, width: 3, height: 4 }
+export const INFO_AFFORDANCE_BOUNDS = { x: 1, y: 2, width: 120, height: 32 }
+export const INFO_AFFORDANCE_CLICK_X = 110
+export const PREFIX_CHECKBOX_COLUMN_WIDTH = 34

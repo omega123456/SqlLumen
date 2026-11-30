@@ -40,7 +40,7 @@ use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 
 use crate::common;
-use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::{DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID, SAMPLE_SERVER_VERSION};
 use crate::common::editor_session_fixtures::EDITOR_TAB;
 use crate::common::mock_session::{
     MOCK_HOST, MockSession, UNREACHABLE_MYSQL_PORT, register_unreachable_session, unreachable_pool,
@@ -158,7 +158,7 @@ fn sample_registry_entry(status: ConnectionStatus) -> RegistryEntry {
         session_id: DEFAULT_CONNECTION_ID.to_string(),
         profile_id: DEFAULT_CONNECTION_ID.to_string(),
         status,
-        server_version: "8.0.36".to_string(),
+        server_version: SAMPLE_SERVER_VERSION.to_string(),
         cancellation_token: CancellationToken::new(),
         connection_params: StoredConnectionParams {
             profile_id: DEFAULT_CONNECTION_ID.to_string(),
@@ -210,7 +210,7 @@ async fn list_open_connection_sessions_returns_serializable_runtime_metadata() {
             "sessionId": "session-2",
             "profileId": "profile-2",
             "status": "reconnecting",
-            "serverVersion": "8.0.36",
+            "serverVersion": SAMPLE_SERVER_VERSION,
             "sessionDatabase": "reporting"
         }])
     );
@@ -921,7 +921,7 @@ async fn close_connection_impl_evicts_metadata_cache_for_closed_connection() {
     register_unreachable_session(
         &state,
         MockSession {
-            profile_id: "profile-1",
+            profile_id: DEFAULT_PROFILE_ID,
             default_database: Some("test_db"),
             ..MockSession::new(DEFAULT_CONNECTION_ID)
         },
@@ -979,20 +979,20 @@ async fn close_connection_impl_decrements_schema_index_ref_count_without_cancell
         .insert(DEFAULT_CONNECTION_ID.to_string(), entry);
 
     let build_token = CancellationToken::new();
-    common::map_session(&state, DEFAULT_CONNECTION_ID, "profile-1");
+    common::map_session(&state, DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID);
     {
         let mut ref_counts = state
             .session_ref_counts
             .lock()
             .expect("session_ref_counts lock should succeed");
-        ref_counts.insert("profile-1".to_string(), 2);
+        ref_counts.insert(DEFAULT_PROFILE_ID.to_string(), 2);
     }
     {
         let mut build_tokens = state
             .index_build_tokens
             .lock()
             .expect("index_build_tokens lock should succeed");
-        build_tokens.insert("profile-1".to_string(), build_token.clone());
+        build_tokens.insert(DEFAULT_PROFILE_ID.to_string(), build_token.clone());
     }
 
     close_connection_impl(&state, DEFAULT_CONNECTION_ID)
@@ -1015,7 +1015,7 @@ async fn close_connection_impl_decrements_schema_index_ref_count_without_cancell
             .session_ref_counts
             .lock()
             .expect("session_ref_counts lock should succeed")
-            .get("profile-1")
+            .get(DEFAULT_PROFILE_ID)
             .copied(),
         Some(1)
     );
@@ -1024,7 +1024,7 @@ async fn close_connection_impl_decrements_schema_index_ref_count_without_cancell
             .index_build_tokens
             .lock()
             .expect("index_build_tokens lock should succeed")
-            .contains_key("profile-1")
+            .contains_key(DEFAULT_PROFILE_ID)
     );
 }
 
@@ -1038,20 +1038,20 @@ async fn close_connection_impl_cleans_schema_index_tracking_when_last_session_cl
         .insert(DEFAULT_CONNECTION_ID.to_string(), entry);
 
     let build_token = CancellationToken::new();
-    common::map_session(&state, DEFAULT_CONNECTION_ID, "profile-1");
+    common::map_session(&state, DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID);
     {
         let mut ref_counts = state
             .session_ref_counts
             .lock()
             .expect("session_ref_counts lock should succeed");
-        ref_counts.insert("profile-1".to_string(), 1);
+        ref_counts.insert(DEFAULT_PROFILE_ID.to_string(), 1);
     }
     {
         let mut build_tokens = state
             .index_build_tokens
             .lock()
             .expect("index_build_tokens lock should succeed");
-        build_tokens.insert("profile-1".to_string(), build_token.clone());
+        build_tokens.insert(DEFAULT_PROFILE_ID.to_string(), build_token.clone());
     }
 
     close_connection_impl(&state, DEFAULT_CONNECTION_ID)
@@ -1074,14 +1074,14 @@ async fn close_connection_impl_cleans_schema_index_tracking_when_last_session_cl
             .session_ref_counts
             .lock()
             .expect("session_ref_counts lock should succeed")
-            .contains_key("profile-1")
+            .contains_key(DEFAULT_PROFILE_ID)
     );
     assert!(
         !state
             .index_build_tokens
             .lock()
             .expect("index_build_tokens lock should succeed")
-            .contains_key("profile-1")
+            .contains_key(DEFAULT_PROFILE_ID)
     );
 }
 
@@ -1094,7 +1094,7 @@ async fn close_connection_impl_removes_session_mapping_even_without_ref_count_en
         .registry
         .insert(DEFAULT_CONNECTION_ID.to_string(), entry);
 
-    common::map_session(&state, DEFAULT_CONNECTION_ID, "profile-1");
+    common::map_session(&state, DEFAULT_CONNECTION_ID, DEFAULT_PROFILE_ID);
 
     close_connection_impl(&state, DEFAULT_CONNECTION_ID)
         .await

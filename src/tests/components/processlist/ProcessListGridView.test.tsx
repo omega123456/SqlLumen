@@ -9,6 +9,12 @@ import { findGlideScroller, GLIDE_SCROLLER_CLASS } from '../../../components/sha
 import * as InfoCellPopoverModule from '../../../components/processlist/InfoCellPopover'
 import { lastGridProps } from '../../helpers/component-stub-utils'
 import { defineScrollMetric, domRect, replaceModuleExport } from '../../helpers/dom-test-utils'
+import {
+  ACTIVE_PROCESS_ID,
+  GRID_HOST_RECT,
+  REFRESHED_PROCESS_ROWS,
+  SAMPLE_PROCESS_ROWS,
+} from './ProcessListGridView.fixtures'
 
 type CanvasGridProps = React.ComponentPropsWithoutRef<
   typeof CanvasBaseGridViewModule.CanvasBaseGridView
@@ -21,23 +27,10 @@ const mockCanvasBaseGridView = vi.fn(
   )
 )
 
-const ACTIVE_PROCESS_ID = 2
 const MOCK_SCROLLER_SCROLL_LEFT = 15
 const MOCK_SCROLLER_SCROLL_TOP = 5
 
-const rows: ProcessRow[] = [
-  {
-    id: ACTIVE_PROCESS_ID,
-    user: 'bob',
-    host: 'h2',
-    db: 'app',
-    command: 'Query',
-    time: 4,
-    state: 'run',
-    info: 'SELECT 2',
-  },
-  { id: 1, user: 'ada', host: 'h1', db: null, command: 'Sleep', time: 9, state: null, info: '' },
-]
+const rows = SAMPLE_PROCESS_ROWS
 
 describe('ProcessListGridView', () => {
   beforeEach(() => {
@@ -148,10 +141,7 @@ describe('ProcessListGridView', () => {
     act(() => {
       useProcessListStore.setState({
         rowsByConnection: {
-          c1: [
-            { ...rows[1], time: 10 },
-            { ...rows[0], time: 5 },
-          ],
+          c1: REFRESHED_PROCESS_ROWS,
         },
       })
     })
@@ -194,8 +184,7 @@ describe('column layout in the Playwright build', () => {
 
           host.dataset.glideColumnWidth = '[10,20,30,40,50,60,70,80]'
           host.dataset.rowMarkerWidth = '32'
-          host.getBoundingClientRect = () =>
-            domRect({ left: 100, top: 200, width: 800, height: 300 })
+          host.getBoundingClientRect = () => domRect(GRID_HOST_RECT)
 
           const scroller = findGlideScroller(host)
           if (!scroller) return
@@ -234,28 +223,7 @@ describe('column layout in the Playwright build', () => {
     )
   }
 
-  const rows: ProcessRow[] = [
-    {
-      id: 2,
-      user: 'bob',
-      host: 'h2',
-      db: 'app',
-      command: 'Query',
-      time: 4,
-      state: 'run',
-      info: 'SELECT 2',
-    },
-    {
-      id: 1,
-      user: 'ada',
-      host: 'h1',
-      db: null,
-      command: 'Sleep',
-      time: 9,
-      state: null,
-      info: '',
-    },
-  ]
+  const rows = SAMPLE_PROCESS_ROWS
 
   async function loadPlaywrightModules() {
     vi.resetModules()

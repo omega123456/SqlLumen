@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { ColorPickerPopover } from '../../../../components/connections-page/profile/ColorPickerPopover'
 import { requireDefined } from '../../../helpers/assertion-utils'
 import { domRect } from '../../../helpers/dom-test-utils'
+import { BOTTOM_EDGE_SWATCH_RECT, VIEWPORT_HEIGHT_PX } from './ColorPickerPopover.fixtures'
 
 describe('ColorPickerPopover', () => {
   it('should flip popover upward when near the bottom of the viewport', async () => {
@@ -13,11 +14,9 @@ describe('ColorPickerPopover', () => {
 
     const swatch = screen.getByRole('button', { name: 'Choose color' })
 
-    vi.spyOn(swatch, 'getBoundingClientRect').mockReturnValue(
-      domRect({ left: 100, top: 750, width: 16, height: 16 })
-    )
+    vi.spyOn(swatch, 'getBoundingClientRect').mockReturnValue(domRect(BOTTOM_EDGE_SWATCH_RECT))
 
-    Object.defineProperty(window, 'innerHeight', { value: 800, writable: true })
+    Object.defineProperty(window, 'innerHeight', { value: VIEWPORT_HEIGHT_PX, writable: true })
 
     await user.click(swatch)
 

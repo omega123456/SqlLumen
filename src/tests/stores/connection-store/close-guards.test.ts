@@ -134,6 +134,7 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
 
     const tabId = useWorkspaceStore.getState().openQueryTab('session-1')
 
+    const secondRowId = 2
     useQueryStore.setState({
       tabs: {
         [tabId]: makeTabState({
@@ -164,7 +165,7 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
                 slot: { queryId: 'q2' },
                 edit: {
                   state: {
-                    rowKey: { id: 2 },
+                    rowKey: { id: secondRowId },
                     originalValues: { email: 'a@b.com' },
                     currentValues: { email: 'x@y.com' },
                     modifiedColumns: new Set(['email']),

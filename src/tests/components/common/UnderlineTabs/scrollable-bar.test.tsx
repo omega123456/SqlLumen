@@ -35,13 +35,17 @@ describe('UnderlineTabs', () => {
     const resize = (element: Element, width: number) =>
       act(() => {
         callbacks.get(element)?.(
-          [{ contentRect: { width: width, height: 38 } } as ResizeObserverEntry],
+          [
+            {
+              contentRect: { width: width, height: SCROLL_TAB_LAYOUT_FIXTURES.barHeight },
+            } as ResizeObserverEntry,
+          ],
           {} as ResizeObserver
         )
       })
 
     const rect = (left: number, width: number) =>
-      domRect({ left: left, width: width, top: 0, height: 32 })
+      domRect({ left: left, width: width, top: 0, height: SCROLL_TAB_LAYOUT_FIXTURES.tabHeight })
 
     interface ScrollableBarOptions {
       count: number

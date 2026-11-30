@@ -85,8 +85,11 @@ describe('connection reducers', () => {
   })
 
   it('reorders a connection and clamps the insert index', () => {
+    const outOfBoundsInsertIndex = 99
     const state = orderedState(['a', 'b', 'c'])
-    expect(reorderActiveConnections(state, { sessionId: 'a', insertIndex: 99 })).toEqual({
+    expect(
+      reorderActiveConnections(state, { sessionId: 'a', insertIndex: outOfBoundsInsertIndex })
+    ).toEqual({
       activeConnectionOrder: ['b', 'c', 'a'],
     })
     expect(reorderActiveConnections(state, { sessionId: 'c', insertIndex: 0 })).toEqual({

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, waitFor } from '@testing-library/react'
 import { CanvasBaseGridView } from '../../../../../components/shared/glide/CanvasBaseGridView'
 import { lastGridProps } from '../../../../helpers/component-stub-utils'
+import { FK_CLICK_BOUNDS, FK_RIGHT_EDGE_CLICK_X } from './CanvasBaseGridView.fixtures'
 import {
   mockGlideDataGrid,
   rows,
@@ -175,8 +176,8 @@ describe('CanvasBaseGridView', () => {
 
     act(() =>
       props.onCellClicked([0, 0], {
-        bounds: { x: 0, y: 0, width: 100, height: 20 },
-        localEventX: 90,
+        bounds: FK_CLICK_BOUNDS,
+        localEventX: FK_RIGHT_EDGE_CLICK_X,
         preventDefault: vi.fn(),
       })
     )

@@ -8,6 +8,7 @@ import {
 } from '../../../lib/table-data-commands'
 import type { FilterCondition } from '../../../types/schema'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { SAMPLE_BLOB_RESPONSE } from './table-data-commands.fixtures'
 import { CSV_EXPORT_PATH, setUpTableDataCommandsTest, payloadOf } from './test-helpers'
 
 beforeEach(() => {
@@ -94,11 +95,7 @@ describe('exportTableData', () => {
 
 describe('fetchBlobValue', () => {
   it('invokes fetch_blob_value with ordered primary key pairs and returns the typed response', async () => {
-    ipc.override('fetch_blob_value', () => ({
-      base64: 'aGk=',
-      byteLength: 2,
-      tooLarge: false,
-    }))
+    ipc.override('fetch_blob_value', () => SAMPLE_BLOB_RESPONSE)
 
     const result = await fetchBlobValue({
       connectionId: TEST_CONNECTION_ID,
@@ -111,7 +108,7 @@ describe('fetchBlobValue', () => {
       ],
     })
 
-    expect(result).toEqual({ base64: 'aGk=', byteLength: 2, tooLarge: false })
+    expect(result).toEqual(SAMPLE_BLOB_RESPONSE)
 
     expect(ipc.payloads('fetch_blob_value')).toEqual([
       {

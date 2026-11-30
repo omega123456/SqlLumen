@@ -145,9 +145,11 @@ describe('useTableDesignerStore — column operations', () => {
 
   it('updateColumn with name field updates index columns and FK sourceColumn references', () => {
     seedAlterTab()
-    useTableDesignerStore
-      .getState()
-      .updateColumn(TEST_TAB_ID, { index: 2, field: 'name', value: 'account_role_id' })
+    useTableDesignerStore.getState().updateColumn(TEST_TAB_ID, {
+      index: ROLE_ID_COLUMN_INDEX,
+      field: 'name',
+      value: 'account_role_id',
+    })
 
     const tab = useTableDesignerStore.getState().tabs[TEST_TAB_ID]
     expect(
@@ -254,11 +256,12 @@ describe('useTableDesignerStore — index operations', () => {
   })
 
   it('addIndex followed by updateIndex with duplicate name sets validationErrors', () => {
+    const appendedIndexPosition = 3
     seedAlterTab()
     useTableDesignerStore.getState().addIndex(TEST_TAB_ID)
     useTableDesignerStore
       .getState()
-      .updateIndex(TEST_TAB_ID, { index: 3, field: 'name', value: 'idx_email' })
+      .updateIndex(TEST_TAB_ID, { index: appendedIndexPosition, field: 'name', value: 'idx_email' })
 
     expect(
       useTableDesignerStore.getState().tabs[TEST_TAB_ID].validationErrors['indexes.1.name']

@@ -16,15 +16,18 @@ import {
   waitForApp,
 } from './helpers'
 import { activePanel } from './query-editor-helpers'
+import {
+  NARROW_STRIP_VIEWPORT,
+  OVERFLOW_TEST_VIEWPORT,
+  STAGING_CONNECTION_PROFILE,
+} from './tab-interactions.fixtures'
 
 const SECOND_SESSION_ID = 'session-playwright-2'
 const TWO_CONNECTION_TABS = 2
 const EXPECTED_TAB_STRIP_HEIGHT_PX = 38
 const MAX_OVERFLOW_OPEN_ATTEMPTS = 12
-const NARROW_STRIP_VIEWPORT = { width: 585, height: 600 }
 const TAB_WIDER_THAN_STRIP_MINUS_START_CHIP = 'forest_finance_import_results'
 const SEMIBOLD_FONT_WEIGHT = '600'
-const OVERFLOW_TEST_VIEWPORT = { width: 900, height: 720 }
 
 async function openQueryTab(page: Page) {
   await page.getByTestId('new-query-tab-button').click()
@@ -51,36 +54,13 @@ async function renderedWorkspaceQueryTabOrder(page: Page) {
 }
 
 async function openSecondConnectionSession(page: Page) {
-  const stagingProfile = {
-    id: 'conn-playwright-2',
-    name: 'Staging MySQL',
-    host: '10.0.0.5',
-    port: 3307,
-    username: 'staging',
-    hasPassword: true,
-    defaultDatabase: null,
-    sslMode: 'disabled',
-    lastConnectedAt: null,
-    sslCaPath: null,
-    sslCertPath: null,
-    sslKeyPath: null,
-    color: '#d97706',
-    groupId: null,
-    readOnly: false,
-    sortOrder: 1,
-    connectTimeoutSecs: 10,
-    keepaliveIntervalSecs: 60,
-    createdAt: '2025-01-01T00:00:00.000Z',
-    updatedAt: '2025-01-01T00:00:00.000Z',
-  }
-
   await mergeWindowStoreState(page, {
     storeName: '__connectionStore__',
     mergeRecords: {
       activeConnections: {
         [SECOND_SESSION_ID]: {
           id: SECOND_SESSION_ID,
-          profile: stagingProfile,
+          profile: STAGING_CONNECTION_PROFILE,
           status: 'connected',
           serverVersion: '8.0.33-mock',
         },

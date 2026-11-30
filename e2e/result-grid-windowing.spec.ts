@@ -13,7 +13,9 @@ import {
 import { activePanel, monacoEditor } from './query-editor-helpers'
 import { getGridScroller } from './glide-grid-helpers'
 
-const EDITOR_CLICK_POSITION = { x: 160, y: 40 }
+const EDITOR_CLICK_X_PX = 160
+const EDITOR_CLICK_Y_PX = 40
+const EDITOR_CLICK_POSITION = { x: EDITOR_CLICK_X_PX, y: EDITOR_CLICK_Y_PX }
 const HALF_DIVISOR = 2
 const NO_WINDOW_OFFSET = -1
 const MID_RESULT_MIN_OFFSET = 5_000

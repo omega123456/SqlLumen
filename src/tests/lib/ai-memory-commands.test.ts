@@ -13,19 +13,18 @@ import {
   reembedAllMemories,
 } from '../../lib/ai-memory-commands'
 import { TEST_CONNECTION_ID } from '../helpers/test-constants'
-
-function makeMemory(overrides: Partial<AiMemory> = {}): AiMemory {
-  return {
-    id: 1,
-    scope: 'connection',
-    connectionId: TEST_CONNECTION_ID,
-    groupId: null,
-    content: 'test memory',
-    createdAt: 1700000000,
-    source: 'manual',
-    ...overrides,
-  }
-}
+import {
+  CONNECTION_MEMORY,
+  DELETE_GROUP_MEMORY_REQUEST,
+  GLOBAL_MEMORY,
+  GROUP_MEMORY,
+  MOVE_CONNECTION_TO_GLOBAL_REQUEST,
+  MOVE_GLOBAL_TO_GROUP_REQUEST,
+  SEARCH_MEMORIES_REQUEST,
+  SEARCH_RESULT_MEMORY,
+  makeMemory,
+  makeMovedMemory,
+} from './ai-memory-commands.fixtures'
 
 beforeEach(() => {
   ipc.overridePayload<{ scope?: AiMemory['scope']; content?: string }>('save_memory', (args) =>
@@ -34,31 +33,14 @@ beforeEach(() => {
       content: args?.content ?? '',
     })
   )
-  ipc.override('list_global_memories', () => [
-    makeMemory({ id: 10, scope: 'global', connectionId: null, content: 'global note' }),
-  ])
-  ipc.override('list_group_memories', () => [
-    makeMemory({
-      id: 20,
-      scope: 'group',
-      connectionId: null,
-      groupId: 'grp-1',
-      content: 'group note',
-    }),
-  ])
-  ipc.override('list_connection_memories', () => [
-    makeMemory({ id: 30, content: 'connection note' }),
-  ])
+  ipc.override('list_global_memories', () => [GLOBAL_MEMORY])
+  ipc.override('list_group_memories', () => [GROUP_MEMORY])
+  ipc.override('list_connection_memories', () => [CONNECTION_MEMORY])
   ipc.override('delete_memory', () => undefined)
   ipc.overridePayload<{ toScope?: AiMemory['scope'] }>('move_memory', (args) =>
-    makeMemory({
-      id: 99,
-      scope: args?.toScope ?? 'global',
-      connectionId: null,
-      content: 'moved',
-    })
+    makeMovedMemory(args?.toScope)
   )
-  ipc.override('search_memories', () => [makeMemory({ id: 2, content: 'search result' })])
+  ipc.override('search_memories', () => [SEARCH_RESULT_MEMORY])
   ipc.override('reembed_all_memories', () => undefined)
 })
 
@@ -82,9 +64,7 @@ describe('ai-memory-commands', () => {
     it('invokes list_global_memories with no args', async () => {
       const result = await listGlobalMemories()
       expect(ipc.calls('list_global_memories')).toEqual([{}])
-      expect(result).toEqual([
-        makeMemory({ id: 10, scope: 'global', connectionId: null, content: 'global note' }),
-      ])
+      expect(result).toEqual([GLOBAL_MEMORY])
     })
   })
 
@@ -108,50 +88,29 @@ describe('ai-memory-commands', () => {
 
   describe('deleteMemory', () => {
     it('invokes delete_memory with scope and memoryId', async () => {
-      await deleteMemory({ scope: 'group', memoryId: 42 })
-      expect(ipc.payloads('delete_memory')).toEqual([{ scope: 'group', memoryId: 42 }])
+      await deleteMemory(DELETE_GROUP_MEMORY_REQUEST)
+      expect(ipc.payloads('delete_memory')).toEqual([DELETE_GROUP_MEMORY_REQUEST])
     })
   })
 
   describe('moveMemory', () => {
     it('invokes move_memory with scope and owner args', async () => {
-      const result = await moveMemory({
-        memoryId: 5,
-        fromScope: 'connection',
-        toScope: 'global',
-        fromConnectionId: TEST_CONNECTION_ID,
-      })
-      expect(ipc.payloads('move_memory')).toEqual([
-        {
-          memoryId: 5,
-          fromScope: 'connection',
-          toScope: 'global',
-          fromConnectionId: TEST_CONNECTION_ID,
-        },
-      ])
+      const result = await moveMemory(MOVE_CONNECTION_TO_GLOBAL_REQUEST)
+      expect(ipc.payloads('move_memory')).toEqual([MOVE_CONNECTION_TO_GLOBAL_REQUEST])
       expect(result.scope).toBe('global')
     })
 
     it('passes through group/connection target args', async () => {
-      await moveMemory({
-        memoryId: 7,
-        fromScope: 'global',
-        toScope: 'group',
-        toGroupId: 'grp-2',
-      })
-      expect(ipc.payloads('move_memory')).toEqual([
-        { memoryId: 7, fromScope: 'global', toScope: 'group', toGroupId: 'grp-2' },
-      ])
+      await moveMemory(MOVE_GLOBAL_TO_GROUP_REQUEST)
+      expect(ipc.payloads('move_memory')).toEqual([MOVE_GLOBAL_TO_GROUP_REQUEST])
     })
   })
 
   describe('searchMemories', () => {
     it('invokes search_memories with correct args and returns results', async () => {
-      const result = await searchMemories({ sessionId: 'session-1', query: 'test', limit: 5 })
-      expect(ipc.payloads('search_memories')).toEqual([
-        { sessionId: 'session-1', query: 'test', limit: 5 },
-      ])
-      expect(result).toEqual([makeMemory({ id: 2, content: 'search result' })])
+      const result = await searchMemories(SEARCH_MEMORIES_REQUEST)
+      expect(ipc.payloads('search_memories')).toEqual([SEARCH_MEMORIES_REQUEST])
+      expect(result).toEqual([SEARCH_RESULT_MEMORY])
     })
   })
 

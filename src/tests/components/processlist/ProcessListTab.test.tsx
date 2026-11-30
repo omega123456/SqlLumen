@@ -5,33 +5,13 @@ import ProcessListTab from '../../../components/processlist/ProcessListTab'
 import { useProcessListStore } from '../../../stores/processlist-store'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
-import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import { MOCK_PROCESS_LIST_ROWS, REFRESH_INTERVALS_MS } from './ProcessListTab.fixtures'
 
 const PAST_DEFAULT_REFRESH_INTERVAL_MS = 2100
 const PAUSED_REFRESH_WAIT_MS = 2000
 
-const MOCK_ROWS = [
-  {
-    id: 1,
-    user: 'root',
-    host: 'localhost',
-    db: TEST_DATABASE,
-    command: 'Query',
-    time: 5,
-    state: 'executing',
-    info: 'SELECT 1',
-  },
-  {
-    id: 2,
-    user: 'app',
-    host: '10.0.0.1',
-    db: null,
-    command: 'Sleep',
-    time: 100,
-    state: '',
-    info: null,
-  },
-]
+const MOCK_ROWS = MOCK_PROCESS_LIST_ROWS
 
 function setupStore() {
   useProcessListStore.setState({
@@ -89,7 +69,7 @@ describe('ProcessListTab', () => {
     const originalFetch = useProcessListStore.getState().fetchProcessList
     const fetchSpy = vi.fn()
     useProcessListStore.setState({
-      refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 60_000 },
+      refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: REFRESH_INTERVALS_MS.oneMinute },
       rowsByConnection: { [TEST_CONNECTION_ID]: MOCK_ROWS },
       fetchProcessList: fetchSpy,
     })
@@ -165,7 +145,7 @@ describe('ProcessListTab', () => {
     vi.useFakeTimers()
     try {
       useProcessListStore.setState({
-        refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 2000 },
+        refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: REFRESH_INTERVALS_MS.twoSeconds },
         rowsByConnection: { [TEST_CONNECTION_ID]: MOCK_ROWS },
         lastRefreshedAtByConnection: { [TEST_CONNECTION_ID]: Date.now() },
         hasFetchedByConnection: { [TEST_CONNECTION_ID]: false },
@@ -199,7 +179,7 @@ describe('ProcessListTab', () => {
     vi.useFakeTimers()
     try {
       useProcessListStore.setState({
-        refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 1000 },
+        refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: REFRESH_INTERVALS_MS.oneSecond },
         isConfirmDialogOpenByConnection: { [TEST_CONNECTION_ID]: true },
         rowsByConnection: { [TEST_CONNECTION_ID]: MOCK_ROWS },
         lastRefreshedAtByConnection: { [TEST_CONNECTION_ID]: Date.now() },

@@ -251,15 +251,15 @@ fn sort_mixed_types_and_empty_results() {
 #[test]
 fn sort_unknown_column_is_an_error_and_missing_results_error() {
     let state = people_state();
-    let err = set_view(
+    let error = set_view(
         &state,
         1,
         json!({ "sort": { "column": "nope", "direction": "asc" } }),
     )
     .expect_err("unknown sort column");
-    assert_eq!(err, "Column 'nope' not found in result set");
+    assert_eq!(error, "Column 'nope' not found in result set");
 
-    let err = set_result_view_impl(
+    let error = set_result_view_impl(
         &state,
         &sqllumen_lib::mysql::result_view::SetResultViewRequest {
             slot: sqllumen_lib::mysql::result_view::ResultSlotKey {
@@ -273,8 +273,8 @@ fn sort_unknown_column_is_an_error_and_missing_results_error() {
         },
     )
     .expect_err("no results for tab");
-    assert!(err.contains("No results found"));
-    let err = set_result_view_impl(
+    assert!(error.contains("No results found"));
+    let error = set_result_view_impl(
         &state,
         &sqllumen_lib::mysql::result_view::SetResultViewRequest {
             slot: sqllumen_lib::mysql::result_view::ResultSlotKey {
@@ -288,7 +288,7 @@ fn sort_unknown_column_is_an_error_and_missing_results_error() {
         },
     )
     .expect_err("bad result index");
-    assert!(err.contains("Result index 3 out of range"));
+    assert!(error.contains("Result index 3 out of range"));
 }
 
 #[test]
@@ -426,13 +426,13 @@ fn filter_conditions_on_unknown_columns_are_dropped_and_unknown_operators_fail()
         json!([{ "column": "id", "operator": "<", "value": "3" }])
     );
 
-    let err = set_view(
+    let error = set_view(
         &state,
         2,
         json!({ "filters": [{ "column": "id", "operator": "~", "value": "1" }] }),
     )
     .expect_err("unknown operator");
-    assert!(err.contains("Unsupported filter operator"));
+    assert!(error.contains("Unsupported filter operator"));
 }
 
 #[test]
@@ -670,7 +670,7 @@ fn window_for_an_old_view_version_is_refused_as_stale() {
         json!({ "sort": { "column": "n", "direction": "desc" } }),
     )
     .expect("sort");
-    let err = fetch_result_window_impl(
+    let error = fetch_result_window_impl(
         &state,
         &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
             slot: default_slot_key(),
@@ -680,7 +680,7 @@ fn window_for_an_old_view_version_is_refused_as_stale() {
         },
     )
     .expect_err("stale view version");
-    assert_eq!(err, "view_stale: requested=1 current=2");
+    assert_eq!(error, "view_stale: requested=1 current=2");
 
     let window = fetch_result_window_impl(
         &state,
@@ -698,7 +698,7 @@ fn window_for_an_old_view_version_is_refused_as_stale() {
 #[test]
 fn requests_for_a_replaced_or_expired_result_are_refused() {
     let state = numbered(5);
-    let err = fetch_result_window_impl(
+    let error = fetch_result_window_impl(
         &state,
         &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
             slot: sqllumen_lib::mysql::result_view::ResultSlotKey {
@@ -713,10 +713,10 @@ fn requests_for_a_replaced_or_expired_result_are_refused() {
         },
     )
     .expect_err("stale query id");
-    assert_eq!(err, STALE_QUERY_MESSAGE);
+    assert_eq!(error, STALE_QUERY_MESSAGE);
 
     state.result_cache.remove(CONN, TAB);
-    let err = fetch_result_window_impl(
+    let error = fetch_result_window_impl(
         &state,
         &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
             slot: default_slot_key(),
@@ -726,9 +726,9 @@ fn requests_for_a_replaced_or_expired_result_are_refused() {
         },
     )
     .expect_err("expired");
-    assert!(err.starts_with("results_expired:"), "{err}");
-    let err = set_view(&state, 1, json!({})).expect_err("expired view write");
-    assert!(err.starts_with("results_expired:"), "{err}");
+    assert!(error.starts_with("results_expired:"), "{error}");
+    let error = set_view(&state, 1, json!({})).expect_err("expired view write");
+    assert!(error.starts_with("results_expired:"), "{error}");
 }
 
 #[test]
@@ -939,8 +939,8 @@ fn update_result_cell_targets_base_indices_under_a_view_and_refuses_tombstones()
         },
     )
     .expect("delete");
-    let err = update_name_cell(&state, 2, "ghost").expect_err("tombstoned row");
-    assert!(err.contains("was deleted"), "{err}");
+    let error = update_name_cell(&state, 2, "ghost").expect_err("tombstoned row");
+    assert!(error.contains("was deleted"), "{error}");
     assert_eq!(
         slot(&state).rows[2][1],
         json!("Bobby"),
@@ -957,15 +957,15 @@ fn view_write_against_an_old_base_version_is_superseded() {
         json!({ "sort": { "column": "id", "direction": "asc" } }),
     )
     .expect("first");
-    let err = set_view(
+    let error = set_view(
         &state,
         1,
         json!({ "sort": { "column": "id", "direction": "desc" } }),
     )
     .expect_err("old base version");
-    assert_eq!(err, "view_superseded: current=2");
+    assert_eq!(error, "view_superseded: current=2");
 
-    let err = remove_result_rows_impl(
+    let error = remove_result_rows_impl(
         &state,
         &sqllumen_lib::mysql::result_view::RemoveResultRowsRequest {
             slot: default_slot_key(),
@@ -974,7 +974,7 @@ fn view_write_against_an_old_base_version_is_superseded() {
         },
     )
     .expect_err("old base version for remove");
-    assert_eq!(err, "view_superseded: current=2");
+    assert_eq!(error, "view_superseded: current=2");
 }
 
 #[test]
@@ -1000,8 +1000,8 @@ fn a_delete_landing_during_a_view_build_wins_and_its_tombstones_survive() {
     )
     .expect("delete lands first");
 
-    let err = commit_result_view(&state, prepared).expect_err("view write refused");
-    assert_eq!(err, "view_superseded: current=2");
+    let error = commit_result_view(&state, prepared).expect_err("view write refused");
+    assert_eq!(error, "view_superseded: current=2");
     let current = slot(&state);
     assert!(current.tombstones.contains(&0), "tombstones stay applied");
     assert_eq!(view_len(&current), 3);
@@ -1031,8 +1031,8 @@ fn a_view_write_after_a_rerun_or_invalidation_is_refused() {
         sqllumen_lib::mysql::result_cache::CacheKey::new(CONN, TAB),
         vec![StoredResult::empty("q2".to_string())],
     );
-    let err = commit_result_view(&state, prepared).expect_err("query id changed");
-    assert_eq!(err, STALE_QUERY_MESSAGE);
+    let error = commit_result_view(&state, prepared).expect_err("query id changed");
+    assert_eq!(error, STALE_QUERY_MESSAGE);
 
     let state = people_state();
     let prepared = prepare_result_view(
@@ -1045,8 +1045,8 @@ fn a_view_write_after_a_rerun_or_invalidation_is_refused() {
     )
     .expect("prepare");
     state.result_cache.remove_with_spill_cleanup(CONN, TAB);
-    let err = commit_result_view(&state, prepared).expect_err("invalidated");
-    assert_eq!(err, STALE_QUERY_MESSAGE);
+    let error = commit_result_view(&state, prepared).expect_err("invalidated");
+    assert_eq!(error, STALE_QUERY_MESSAGE);
 }
 
 #[test]
@@ -1098,13 +1098,13 @@ fn slot_modifier_reports_every_refusal_and_leaves_the_cache_unchanged_on_error()
     );
     assert_eq!(outcome, SlotWrite::ViewSuperseded { current: 1 });
 
-    let err = cache
+    let error = cache
         .modify_slot_in_place_if_current(&people_slot_target(version), |slot| {
             slot.view_version = 99;
             Err::<(), _>("boom".to_string())
         })
         .expect_err("closure error");
-    assert_eq!(err, "boom");
+    assert_eq!(error, "boom");
     assert_eq!(
         slot(&state).view_version,
         1,
@@ -1166,13 +1166,13 @@ async fn initial_view_spec_presorts_prefilters_and_drops_unknown_columns() {
 #[test]
 fn strict_spec_resolution_reports_unknown_operators() {
     let columns = vec![column_meta("id", "INT")];
-    let err = resolve_spec(
+    let error = resolve_spec(
         &spec(json!({ "filters": [{ "column": "id", "operator": "<>", "value": "1" }] })),
         &columns,
         SpecMode::Strict,
     )
     .expect_err("strict");
-    assert!(err.contains("Unsupported filter operator '<>'"));
+    assert!(error.contains("Unsupported filter operator '<>'"));
     let lenient = resolve_spec(
         &spec(json!({ "filters": [{ "column": "id", "operator": "<>", "value": "1" }] })),
         &columns,
@@ -1500,7 +1500,7 @@ mod coverage_stubs {
         insert(
             &state,
             vec![column_meta("id", "INT")],
-            (0..5).map(|i| vec![json!(i)]).collect(),
+            (0..5).map(|row_index| vec![json!(row_index)]).collect(),
         );
 
         let item = reexecute_single_result_impl(

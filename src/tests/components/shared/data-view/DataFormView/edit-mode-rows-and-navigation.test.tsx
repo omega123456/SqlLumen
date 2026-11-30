@@ -34,8 +34,8 @@ beforeEach(() => {
 
 describe('DataFormView — Edit Mode', () => {
   it('fetches a row outside the loaded pages when navigating to it', async () => {
-    ipc.overridePayload('fetch_result_window', (args) => ({
-      offset: args?.offset,
+    ipc.overridePayload('fetch_result_window', (windowRequest) => ({
+      offset: windowRequest?.offset,
       ...FAR_ROW_WINDOW,
     }))
     renderForm(
@@ -56,8 +56,8 @@ describe('DataFormView — Edit Mode', () => {
   })
 
   it('shows a saved edit of a fetched row outside the loaded pages', async () => {
-    ipc.overridePayload('fetch_result_window', (args) => ({
-      offset: args?.offset,
+    ipc.overridePayload('fetch_result_window', (windowRequest) => ({
+      offset: windowRequest?.offset,
       ...FAR_ROW_WINDOW,
     }))
     renderForm(

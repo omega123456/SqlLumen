@@ -4,23 +4,23 @@ import userEvent from '@testing-library/user-event'
 import { HistoryTable } from '../../../components/history/HistoryTable'
 import { useHistoryStore } from '../../../stores/history-store'
 import type { HistoryEntry } from '../../../types/schema'
-import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
+import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
+import {
+  ACTION_OPEN_ENTRY_ID,
+  DEFAULT_HISTORY_ENTRY,
+  DEFAULT_HISTORY_PAGE_SIZE,
+  DOUBLE_CLICK_ENTRY_ID,
+  SECOND_HISTORY_ENTRY_ID,
+  THIRD_HISTORY_ENTRY_ID,
+  TOTAL_HISTORY_ROWS_FOR_PAGINATION,
+} from './history.fixtures'
 
 const CLICKED_ENTRY_ID = 42
 const KEYBOARD_SELECTED_ENTRY_ID = 5
 
 function makeHistoryEntry(overrides: Partial<HistoryEntry> = {}): HistoryEntry {
   return {
-    id: 1,
-    connectionId: TEST_CONNECTION_ID,
-    databaseName: TEST_DATABASE,
-    sqlText: 'SELECT * FROM users',
-    timestamp: '2025-06-15T10:30:00Z',
-    durationMs: 42,
-    rowCount: 10,
-    affectedRows: 0,
-    success: true,
-    errorMessage: null,
+    ...DEFAULT_HISTORY_ENTRY,
     ...overrides,
   }
 }
@@ -35,7 +35,7 @@ beforeEach(() => {
     isLoadingByConnection: {},
     isLoadingMoreByConnection: {},
     errorByConnection: {},
-    pageSize: 50,
+    pageSize: DEFAULT_HISTORY_PAGE_SIZE,
   })
   vi.clearAllMocks()
 })
@@ -44,7 +44,7 @@ describe('HistoryTable', () => {
   it('renders entries in table rows', () => {
     const entries = [
       makeHistoryEntry({ id: 1, sqlText: 'SELECT 1' }),
-      makeHistoryEntry({ id: 2, sqlText: 'SELECT 2' }),
+      makeHistoryEntry({ id: SECOND_HISTORY_ENTRY_ID, sqlText: 'SELECT 2' }),
     ]
 
     render(
@@ -98,7 +98,7 @@ describe('HistoryTable', () => {
   })
 
   it('selected row has correct aria-selected state', () => {
-    const entries = [makeHistoryEntry({ id: 1 }), makeHistoryEntry({ id: 2 })]
+    const entries = [makeHistoryEntry({ id: 1 }), makeHistoryEntry({ id: SECOND_HISTORY_ENTRY_ID })]
 
     render(
       <HistoryTable
@@ -117,8 +117,8 @@ describe('HistoryTable', () => {
   it('entry count badge shows correct count', () => {
     const entries = [
       makeHistoryEntry({ id: 1 }),
-      makeHistoryEntry({ id: 2 }),
-      makeHistoryEntry({ id: 3 }),
+      makeHistoryEntry({ id: SECOND_HISTORY_ENTRY_ID }),
+      makeHistoryEntry({ id: THIRD_HISTORY_ENTRY_ID }),
     ]
 
     render(
@@ -154,7 +154,7 @@ describe('HistoryTable', () => {
     const user = userEvent.setup()
     const loadMoreSpy = vi.fn()
     useHistoryStore.setState({
-      totalByConnection: { [TEST_CONNECTION_ID]: 100 },
+      totalByConnection: { [TEST_CONNECTION_ID]: TOTAL_HISTORY_ROWS_FOR_PAGINATION },
       loadMore: loadMoreSpy,
     })
 
@@ -198,7 +198,7 @@ describe('HistoryTable', () => {
 
   it('disables the load-more button and shows a label while appending', () => {
     useHistoryStore.setState({
-      totalByConnection: { [TEST_CONNECTION_ID]: 100 },
+      totalByConnection: { [TEST_CONNECTION_ID]: TOTAL_HISTORY_ROWS_FOR_PAGINATION },
       isLoadingMoreByConnection: { [TEST_CONNECTION_ID]: true },
     })
 
@@ -260,7 +260,7 @@ describe('HistoryTable', () => {
   it('clicking ACTION button calls onOpenInEditor', async () => {
     const user = userEvent.setup()
     const onOpenInEditor = vi.fn()
-    const entry = makeHistoryEntry({ id: 7 })
+    const entry = makeHistoryEntry({ id: ACTION_OPEN_ENTRY_ID })
 
     render(
       <HistoryTable
@@ -279,7 +279,7 @@ describe('HistoryTable', () => {
   it('double-clicking a row calls onOpenInEditor', async () => {
     const user = userEvent.setup()
     const onOpenInEditor = vi.fn()
-    const entry = makeHistoryEntry({ id: 9 })
+    const entry = makeHistoryEntry({ id: DOUBLE_CLICK_ENTRY_ID })
 
     render(
       <HistoryTable
@@ -374,7 +374,10 @@ describe('HistoryTable', () => {
   it('shows a success or failure status per row', () => {
     render(
       <HistoryTable
-        entries={[makeHistoryEntry({ id: 1 }), makeHistoryEntry({ id: 2, success: false })]}
+        entries={[
+          makeHistoryEntry({ id: 1 }),
+          makeHistoryEntry({ id: SECOND_HISTORY_ENTRY_ID, success: false }),
+        ]}
         selectedEntryId={null}
         onSelectEntry={vi.fn()}
         onOpenInEditor={vi.fn()}

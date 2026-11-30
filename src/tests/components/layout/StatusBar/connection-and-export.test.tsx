@@ -14,6 +14,7 @@ import { makeActiveConnection } from '../../../helpers/connection-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
 import { queryTab } from '../../../helpers/workspace-tab-fixtures'
 import { setupActiveConnection, setUpStatusBarTest, cleanUpStatusBarTest } from './test-helpers'
+import { WRITING_RUN_EXPORT_PROGRESS } from './StatusBar.fixtures'
 
 beforeEach(() => {
   setUpStatusBarTest()
@@ -81,14 +82,7 @@ describe('StatusBar', () => {
   })
 
   describe('run export progress', () => {
-    const WRITING_PROGRESS = {
-      runFilePath: '/tmp/run.md',
-      phase: 'writing' as const,
-      statementNumber: 2,
-      statementCount: 5,
-      rowsWritten: 1_234_567,
-      bytesWritten: 88_290_918,
-    }
+    const WRITING_PROGRESS = WRITING_RUN_EXPORT_PROGRESS
 
     function setupRunInSecondTab() {
       setupActiveConnection()

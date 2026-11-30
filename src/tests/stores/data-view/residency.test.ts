@@ -4,7 +4,10 @@ import { applyViewPatch } from '../../../stores/data-view/data-view-reducers'
 import type { DataViewPatch, DataViewState } from '../../../stores/data-view/data-view-types'
 import { canEvictInactiveView, shouldScheduleEviction } from '../../../stores/data-view/residency'
 
-const residentView = applyViewPatch(DEFAULT_DATA_VIEW_STATE, { slot: { viewRowCount: 5 } })
+const RESIDENT_ROW_COUNT = 5
+const residentView = applyViewPatch(DEFAULT_DATA_VIEW_STATE, {
+  slot: { viewRowCount: RESIDENT_ROW_COUNT },
+})
 
 function viewWith(patch: DataViewPatch): DataViewState {
   return applyViewPatch(residentView, patch)

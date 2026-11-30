@@ -93,20 +93,20 @@ mod coverage_stubs {
     async fn fetch_schema_metadata_impl_coverage_missing_connection() {
         let state = crate::common::test_app_state();
 
-        let err = fetch_schema_metadata_impl(&state, "missing")
+        let error = fetch_schema_metadata_impl(&state, "missing")
             .await
             .expect_err("missing connection should error");
-        assert!(err.contains("not found"));
+        assert!(error.contains("not found"));
     }
 
     #[tokio::test]
     async fn fetch_schema_metadata_full_impl_coverage_missing_connection() {
         let state = crate::common::test_app_state();
 
-        let err = fetch_schema_metadata_full_impl(&state, "missing")
+        let error = fetch_schema_metadata_full_impl(&state, "missing")
             .await
             .expect_err("missing connection should error");
-        assert!(err.contains("not found"));
+        assert!(error.contains("not found"));
     }
 
     #[tokio::test]

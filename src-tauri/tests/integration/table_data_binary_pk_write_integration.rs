@@ -166,7 +166,7 @@ mod binary_pk_write_integration {
         .await;
         let pool = connect_mock_pool(&server).await;
 
-        let resp = fetch_blob_value_impl(
+        let blob_value = fetch_blob_value_impl(
             &pool,
             &sqllumen_lib::mysql::table_data::FetchBlobValueRequest {
                 connection_id: String::new(),
@@ -181,9 +181,9 @@ mod binary_pk_write_integration {
 
         pool.disconnect().await.expect("mock pool disconnects");
 
-        assert_eq!(resp.base64, Some(B64.encode(raw)));
-        assert_eq!(resp.byte_length, byte_length_u64(raw.len()));
-        assert!(!resp.too_large);
+        assert_eq!(blob_value.base64, Some(B64.encode(raw)));
+        assert_eq!(blob_value.byte_length, byte_length_u64(raw.len()));
+        assert!(!blob_value.too_large);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -199,7 +199,7 @@ mod binary_pk_write_integration {
         .await;
         let pool = connect_mock_pool(&server).await;
 
-        let resp = fetch_blob_value_impl(
+        let blob_value = fetch_blob_value_impl(
             &pool,
             &sqllumen_lib::mysql::table_data::FetchBlobValueRequest {
                 connection_id: String::new(),
@@ -217,9 +217,9 @@ mod binary_pk_write_integration {
 
         pool.disconnect().await.expect("mock pool disconnects");
 
-        assert_eq!(resp.base64, Some(B64.encode(raw)));
-        assert_eq!(resp.byte_length, byte_length_u64(raw.len()));
-        assert!(!resp.too_large);
+        assert_eq!(blob_value.base64, Some(B64.encode(raw)));
+        assert_eq!(blob_value.byte_length, byte_length_u64(raw.len()));
+        assert!(!blob_value.too_large);
     }
 
     #[test]

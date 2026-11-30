@@ -166,7 +166,7 @@ describe('ObjectBrowser', () => {
     const CONN_A = 'conn-A'
     const CONN_B = 'conn-B'
 
-    const { dbId, tablesId } = FILTERED_TABLE_NODE_IDS
+    const { databaseId, tablesId } = FILTERED_TABLE_NODE_IDS
     const nodes = structuredClone(LEAF_TABLE_NODES)
 
     setConnectionState({
@@ -181,12 +181,12 @@ describe('ObjectBrowser', () => {
       connectionStates: {
         [CONN_A]: connectionStateWith({
           nodes: nodes,
-          expandedNodes: new Set([dbId, tablesId]),
+          expandedNodes: new Set([databaseId, tablesId]),
           filterText: 'users',
         }),
         [CONN_B]: connectionStateWith({
           nodes: nodes,
-          expandedNodes: new Set([dbId, tablesId]),
+          expandedNodes: new Set([databaseId, tablesId]),
           selectedNodeId: tablesId,
           filterText: 'orders',
         }),

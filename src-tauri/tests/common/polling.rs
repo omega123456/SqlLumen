@@ -1,4 +1,3 @@
-use std::future::Future;
 use std::time::{Duration, Instant};
 
 pub const POLL_INTERVAL: Duration = Duration::from_millis(5);
@@ -15,9 +14,10 @@ pub async fn wait_until(deadline: Duration, mut condition: impl FnMut() -> bool)
     true
 }
 
+#[cfg(not(coverage))]
 pub async fn wait_until_async<F>(deadline: Duration, mut condition: impl FnMut() -> F) -> bool
 where
-    F: Future<Output = bool>,
+    F: std::future::Future<Output = bool>,
 {
     let give_up_at = Instant::now() + deadline;
     while !condition().await {

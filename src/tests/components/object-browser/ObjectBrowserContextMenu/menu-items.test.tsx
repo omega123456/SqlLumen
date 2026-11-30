@@ -111,7 +111,7 @@ describe('ObjectBrowserContextMenu', () => {
   })
 
   it('shows correct items for column node', () => {
-    const { nodes, colId } = makeNodes()
+    const { nodes, columnId } = makeNodes()
     setNodes(nodes)
 
     render(
@@ -119,7 +119,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={colId}
+        nodeId={columnId}
         connectionId={CONN_ID}
         isReadOnly={false}
         onClose={vi.fn()}
@@ -203,7 +203,7 @@ describe('ObjectBrowserContextMenu', () => {
   })
 
   it('shows correct items for category node', () => {
-    const { nodes, catId } = makeNodes()
+    const { nodes, categoryId } = makeNodes()
     setNodes(nodes)
     const onCreateTable = vi.fn()
 
@@ -212,7 +212,7 @@ describe('ObjectBrowserContextMenu', () => {
         visible
         x={100}
         y={100}
-        nodeId={catId}
+        nodeId={categoryId}
         connectionId={CONN_ID}
         isReadOnly={false}
         onClose={vi.fn()}

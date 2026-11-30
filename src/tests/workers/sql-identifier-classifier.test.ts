@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { EditorMySQLParser } from '../../workers/editor-mysql-parser'
 import { classifySqlIdentifiers } from '../../workers/sql-identifier-classifier'
 import type { SqlIdentifierKind, SqlStatementIdentifiers } from '../../workers/sql-identifier-types'
+import { EXPECTED_QUOTED_QUALIFIED_COLUMN } from './sql-identifier-classifier.expected'
 
 interface IdentifierWord {
   kind: SqlIdentifierKind
@@ -38,10 +39,7 @@ describe('classifySqlIdentifiers', () => {
     const sql = 'SELECT `t`.`col` FROM `shop`.`t`'
     const statement = onlyStatement(sql)
 
-    expect(statement.qualifiedColumns[0]).toEqual({
-      qualifier: { database: null, table: 't' },
-      column: { name: 'col', range: { lineNumber: 1, startColumn: 12, length: 5 } },
-    })
+    expect(statement.qualifiedColumns[0]).toEqual(EXPECTED_QUOTED_QUALIFIED_COLUMN)
     expect(statement.tables[0].database?.name).toBe('shop')
     expect(wordsOf(sql, statement).map((word) => word.text)).toEqual([
       '`t`',

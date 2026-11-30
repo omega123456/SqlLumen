@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import {
-  applyHunkToOriginal,
-  type LineChange,
-} from '../../../../components/query-editor/diff-overlay-utils'
+import { applyHunkToOriginal } from '../../../../components/query-editor/diff-overlay-utils'
 import type * as monaco from 'monaco-editor'
 import { makeMonacoTextModel } from '../../../helpers/monaco-fakes'
 import { setUpDiffOverlayTest } from './test-helpers'
+import {
+  REPLACE_FIRST_LINE_CHANGE,
+  INSERT_AFTER_FIRST_LINE_CHANGE,
+  DELETE_SECOND_LINE_CHANGE,
+  REPLACE_FIRST_TWO_LINES_CHANGE,
+  DELETE_ONLY_LINE_CHANGE,
+} from './apply-hunk-to-original.fixtures'
 
 beforeEach(() => {
   setUpDiffOverlayTest()
@@ -49,14 +53,7 @@ describe('applyHunkToOriginal', () => {
     const original = makeMockModel('SELECT * FROM users')
     const modified = makeMockModel('SELECT id, name FROM users WHERE active = 1')
 
-    const change: LineChange = {
-      originalStartLineNumber: 1,
-      originalEndLineNumber: 1,
-      modifiedStartLineNumber: 1,
-      modifiedEndLineNumber: 1,
-    }
-
-    applyHunkToOriginal(change, original.model, modified.model)
+    applyHunkToOriginal(REPLACE_FIRST_LINE_CHANGE, original.model, modified.model)
 
     expect(original.model.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
       [],
@@ -72,14 +69,7 @@ describe('applyHunkToOriginal', () => {
     const original = makeMockModel('line 1')
     const modified = makeMockModel('line 1\ninserted line')
 
-    const change: LineChange = {
-      originalStartLineNumber: 1,
-      originalEndLineNumber: 0,
-      modifiedStartLineNumber: 2,
-      modifiedEndLineNumber: 2,
-    }
-
-    applyHunkToOriginal(change, original.model, modified.model)
+    applyHunkToOriginal(INSERT_AFTER_FIRST_LINE_CHANGE, original.model, modified.model)
 
     expect(original.model.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
       [],
@@ -93,14 +83,7 @@ describe('applyHunkToOriginal', () => {
     const original = makeMockModel('line 1\nline 2\nline 3')
     const modified = makeMockModel('line 1\nline 3')
 
-    const change: LineChange = {
-      originalStartLineNumber: 2,
-      originalEndLineNumber: 2,
-      modifiedStartLineNumber: 1,
-      modifiedEndLineNumber: 0,
-    }
-
-    applyHunkToOriginal(change, original.model, modified.model)
+    applyHunkToOriginal(DELETE_SECOND_LINE_CHANGE, original.model, modified.model)
 
     expect(original.model.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
       [],
@@ -114,14 +97,7 @@ describe('applyHunkToOriginal', () => {
     const original = makeMockModel('line 1\nline 2\nline 3')
     const modified = makeMockModel('new line A\nnew line B')
 
-    const change: LineChange = {
-      originalStartLineNumber: 1,
-      originalEndLineNumber: 2,
-      modifiedStartLineNumber: 1,
-      modifiedEndLineNumber: 2,
-    }
-
-    applyHunkToOriginal(change, original.model, modified.model)
+    applyHunkToOriginal(REPLACE_FIRST_TWO_LINES_CHANGE, original.model, modified.model)
 
     expect(original.model.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
       [],
@@ -135,14 +111,7 @@ describe('applyHunkToOriginal', () => {
     const original = makeMockModel('only line')
     const modified = makeMockModel('only line\nappended line')
 
-    const change: LineChange = {
-      originalStartLineNumber: 1,
-      originalEndLineNumber: 0,
-      modifiedStartLineNumber: 2,
-      modifiedEndLineNumber: 2,
-    }
-
-    applyHunkToOriginal(change, original.model, modified.model)
+    applyHunkToOriginal(INSERT_AFTER_FIRST_LINE_CHANGE, original.model, modified.model)
 
     expect(original.model.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
       [],
@@ -156,14 +125,7 @@ describe('applyHunkToOriginal', () => {
     const original = makeMockModel('single line')
     const modified = makeMockModel('')
 
-    const change: LineChange = {
-      originalStartLineNumber: 1,
-      originalEndLineNumber: 1,
-      modifiedStartLineNumber: 0,
-      modifiedEndLineNumber: 0,
-    }
-
-    applyHunkToOriginal(change, original.model, modified.model)
+    applyHunkToOriginal(DELETE_ONLY_LINE_CHANGE, original.model, modified.model)
 
     expect(original.model.pushEditOperations).toHaveBeenCalledExactlyOnceWith(
       [],

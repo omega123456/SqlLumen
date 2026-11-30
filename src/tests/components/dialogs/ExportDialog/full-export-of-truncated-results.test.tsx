@@ -17,7 +17,11 @@ import {
 } from '../../../helpers/dropdown-test-utils'
 import { makeTabState } from '../../../helpers/query-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
-import { EXPORT_PROGRESS_FIXTURES, type ExportProgressFixture } from './ExportDialog.fixtures'
+import {
+  EXPORT_PROGRESS_FIXTURES,
+  TRUNCATED_RESULT_METRICS,
+  type ExportProgressFixture,
+} from './ExportDialog.fixtures'
 import {
   EXPORT_ALL_CSV_PATH,
   EXPORT_VIEW_CSV_PATH,
@@ -48,12 +52,16 @@ describe('ExportDialog — full export of truncated results', () => {
               overrides,
               resultWith({
                 view: {
-                  slot: { queryId: 'q-truncated', totalRows: 100_000, viewRowCount: 2_340 },
+                  slot: {
+                    queryId: 'q-truncated',
+                    totalRows: TRUNCATED_RESULT_METRICS.totalRows,
+                    viewRowCount: TRUNCATED_RESULT_METRICS.viewRowCount,
+                  },
                   prompts: { isExportOpen: true },
                 },
                 resultStatus: 'success',
                 truncated: true,
-                rowCeiling: 100_000,
+                rowCeiling: TRUNCATED_RESULT_METRICS.rowCeiling,
               })
             ),
           ],

@@ -1,7 +1,9 @@
+#[cfg(not(coverage))]
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use sqllumen_lib::commands::connections::{SaveConnectionInput, save_connection_impl};
+#[cfg(not(coverage))]
 use sqllumen_lib::commands::mysql::{OpenConnectionResult, open_connection_impl};
 use sqllumen_lib::db::ssl_mode::SslMode;
 use sqllumen_lib::state::AppState;
@@ -75,6 +77,7 @@ pub fn invoke_tauri_command<T: DeserializeOwned>(
     })
 }
 
+#[cfg(not(coverage))]
 pub fn invoke_payload_command<T: DeserializeOwned>(
     webview: &MockWebview,
     command: &str,
@@ -125,6 +128,7 @@ pub fn save_input_json(input: &SaveConnectionInput) -> serde_json::Value {
     })
 }
 
+#[cfg(not(coverage))]
 pub async fn open_profile_session(state: &AppState, input: SaveConnectionInput) -> String {
     let profile_id = save_connection_impl(state, input).expect("save connection");
     open_connection_impl(state, crate::common::open_payload(&profile_id))
@@ -141,12 +145,14 @@ pub fn save_connection(
     save_connection_impl(&state, data)
 }
 
+#[cfg(not(coverage))]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenConnectionPayloadDto {
     profile_id: String,
 }
 
+#[cfg(not(coverage))]
 #[tauri::command]
 pub async fn open_connection(
     payload: OpenConnectionPayloadDto,
@@ -157,12 +163,14 @@ pub async fn open_connection(
         .map_err(|error| error.message)
 }
 
+#[cfg(not(coverage))]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OpenConnectionResultDto {
     session_id: String,
 }
 
+#[cfg(not(coverage))]
 pub fn open_mock_session(webview: &MockWebview, port: u16) -> String {
     let profile_id: String = invoke_tauri_command(
         webview,

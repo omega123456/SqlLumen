@@ -10,6 +10,8 @@ import {
 } from '../../lib/schema-index-commands'
 import { TEST_DATABASE } from '../helpers/test-constants'
 
+const SAMPLE_SEARCH_SCORE = 0.95
+
 const EXPECTED_SEARCH_RESULTS = [
   {
     chunkId: 1,
@@ -20,7 +22,7 @@ const EXPECTED_SEARCH_RESULTS = [
     ddlText: 'CREATE TABLE users (...)',
     refDbName: null,
     refTableName: null,
-    score: 0.95,
+    score: SAMPLE_SEARCH_SCORE,
   },
 ]
 

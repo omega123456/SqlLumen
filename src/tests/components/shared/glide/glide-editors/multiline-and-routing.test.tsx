@@ -15,6 +15,7 @@ import {
   MOVE_TO_PREVIOUS_CELL,
   TALL_VIEWPORT_HEIGHT,
 } from './glide-editors.expected'
+import { COMPACT_EDITOR_TARGET, STANDARD_EDITOR_TARGET } from './glide-editors.fixtures'
 
 type OverlayEditorComponent = ComponentType<Record<string, unknown>>
 
@@ -64,7 +65,7 @@ describe('wrapEditorAsGlideOverlay multiline and keyboard editing', () => {
 
     render(
       <Editor
-        target={{ x: 0, y: 0, width: 120, height: 32 }}
+        target={STANDARD_EDITOR_TARGET}
         value={{
           kind: GridCellKind.Text,
           data: 'alpha',
@@ -97,7 +98,7 @@ describe('wrapEditorAsGlideOverlay multiline and keyboard editing', () => {
 
     render(
       <Editor
-        target={{ x: 0, y: 0, width: 120, height: 32 }}
+        target={STANDARD_EDITOR_TARGET}
         value={{
           kind: GridCellKind.Text,
           data: 'alpha',
@@ -129,7 +130,7 @@ describe('wrapEditorAsGlideOverlay multiline and keyboard editing', () => {
 
     render(
       <Editor
-        target={{ x: 0, y: 0, width: 120, height: 32 }}
+        target={STANDARD_EDITOR_TARGET}
         value={{
           kind: GridCellKind.Text,
           data: '{"ok":true}',
@@ -165,7 +166,7 @@ describe('wrapEditorAsGlideOverlay multiline and keyboard editing', () => {
 
     render(
       <Editor
-        target={{ x: 0, y: 0, width: 120, height: 32 }}
+        target={STANDARD_EDITOR_TARGET}
         value={{
           kind: GridCellKind.Text,
           data: 'alpha',
@@ -211,7 +212,7 @@ describe('wrapEditorAsGlideOverlay multiline and keyboard editing', () => {
     const renderEditor = () =>
       render(
         <Editor
-          target={{ x: 0, y: 0, width: 120, height: 32 }}
+          target={STANDARD_EDITOR_TARGET}
           value={value}
           onChange={vi.fn()}
           onFinishedEditing={onFinishedEditing}
@@ -250,7 +251,7 @@ describe('Glide editor adapters', () => {
     }
     render(
       <Overlay
-        target={{ x: 0, y: 0, width: 120, height: 24 }}
+        target={COMPACT_EDITOR_TARGET}
         value={editableValue}
         onChange={onChange}
         onFinishedEditing={vi.fn()}
@@ -269,7 +270,7 @@ describe('Glide editor adapters', () => {
     cleanup()
     render(
       <Overlay
-        target={{ x: 0, y: 0, width: 120, height: 24 }}
+        target={COMPACT_EDITOR_TARGET}
         value={{ kind: GridCellKind.Boolean, data: true, allowOverlay: false }}
         onChange={vi.fn()}
         onFinishedEditing={onFinishedEditing}
@@ -279,7 +280,7 @@ describe('Glide editor adapters', () => {
 
     render(
       <Overlay
-        target={{ x: 0, y: 0, width: 120, height: 24 }}
+        target={COMPACT_EDITOR_TARGET}
         value={editableValue}
         onChange={vi.fn()}
         onFinishedEditing={onFinishedEditing}

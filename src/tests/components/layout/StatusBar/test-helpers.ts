@@ -17,6 +17,7 @@ import { makeActiveConnection, resetConnectionStore } from '../../../helpers/con
 import { resetSettingsStore } from '../../../helpers/settings-test-utils'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import { tableTab } from '../../../helpers/workspace-tab-fixtures'
+import { TABLE_COPY_ACTION } from './StatusBar.fixtures'
 
 export const PENDING_WINDOW_START = 12000
 export const PENDING_WINDOW_END = 13000
@@ -53,9 +54,9 @@ export const STATUS_BAR_TABLE_ROW_COUNT = 3
 export function startVisibleTableCopy(onCancel: () => void) {
   const ref = tableSurfaceRef('table-1')
   act(() => {
-    beginRowAction(ref, { verb: 'Copying', total: 5, onCancel: onCancel })
+    beginRowAction(ref, { verb: 'Copying', total: TABLE_COPY_ACTION.total, onCancel: onCancel })
     const rowAction = requireDefined(readView(ref)?.rowAction, 'table rowAction')
-    updateView(ref, { rowAction: { ...rowAction, done: 2, visible: true } })
+    updateView(ref, { rowAction: { ...rowAction, done: TABLE_COPY_ACTION.done, visible: true } })
   })
 }
 

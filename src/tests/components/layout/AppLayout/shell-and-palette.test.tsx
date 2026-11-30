@@ -74,7 +74,7 @@ describe('AppLayout', () => {
   describe('reveal-in-object-browser action', () => {
     function seedTree() {
       const dbId = makeNodeId('database', 'mydb', 'mydb')
-      const catId = makeNodeId('category', 'mydb', 'view')
+      const categoryId = makeNodeId('category', 'mydb', 'view')
       const viewId = makeNodeId('view', 'mydb', 'v_orders')
       useSchemaStore.setState({
         revealRequest: null,
@@ -89,8 +89,8 @@ describe('AppLayout', () => {
                 hasChildren: true,
                 isLoaded: true,
               },
-              [catId]: {
-                id: catId,
+              [categoryId]: {
+                id: categoryId,
                 label: 'Views',
                 type: 'category',
                 parentId: dbId,
@@ -101,12 +101,12 @@ describe('AppLayout', () => {
                 id: viewId,
                 label: 'v_orders',
                 type: 'view',
-                parentId: catId,
+                parentId: categoryId,
                 hasChildren: false,
                 isLoaded: true,
               },
             },
-            childIdsByParentId: { __root__: [dbId], [dbId]: [catId], [catId]: [viewId] },
+            childIdsByParentId: { __root__: [dbId], [dbId]: [categoryId], [categoryId]: [viewId] },
           }),
         },
       })

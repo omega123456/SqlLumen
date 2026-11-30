@@ -5,6 +5,7 @@ import { ToastViewport } from '../../../components/common/ToastViewport'
 import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 
 const DEFAULT_TOAST_DURATION_MS = 5000
+const TOAST_HEADING_LEVEL = 3
 
 describe('ToastViewport', () => {
   beforeEach(() => {
@@ -61,10 +62,14 @@ describe('ToastViewport', () => {
     const errorToast = items[1]
     const warningToast = items[2]
 
-    expect(within(successToast).getByRole('heading', { level: 3 })).toHaveTextContent('Done')
+    expect(
+      within(successToast).getByRole('heading', { level: TOAST_HEADING_LEVEL })
+    ).toHaveTextContent('Done')
     expect(within(successToast).getByText('ok')).toBeInTheDocument()
     expect(within(errorToast).getByText('bad')).toBeInTheDocument()
-    expect(within(warningToast).getByRole('heading', { level: 3 })).toHaveTextContent('FYI')
+    expect(
+      within(warningToast).getByRole('heading', { level: TOAST_HEADING_LEVEL })
+    ).toHaveTextContent('FYI')
   })
 
   it('dismiss button removes that toast', async () => {

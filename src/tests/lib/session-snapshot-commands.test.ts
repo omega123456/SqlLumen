@@ -5,9 +5,11 @@ import {
   deleteSessionSnapshot,
   getSessionSnapshot,
   listSessionSnapshots,
-  type CreateSnapshotArgs,
-  type SnapshotSummary,
 } from '../../lib/session-snapshot-commands'
+import {
+  MANUAL_SNAPSHOT_ARGS,
+  SAMPLE_SNAPSHOT_SUMMARIES,
+} from './session-snapshot-commands.fixtures'
 
 const CREATED_SNAPSHOT_ID = 42
 const EXISTING_SNAPSHOT_ID = 7
@@ -18,48 +20,20 @@ describe('createSessionSnapshot', () => {
   it('invokes create_session_snapshot with the full argument shape and returns the new id', async () => {
     ipc.override('create_session_snapshot', () => CREATED_SNAPSHOT_ID)
 
-    const args: CreateSnapshotArgs = {
-      triggerType: 'manual',
-      connectionCount: 2,
-      tabCount: 5,
-      summaryJson: '[{"name":"ProdDB","tabCount":3}]',
-      stateJson: '{"version":1,"connections":[]}',
-      keep: 10,
-    }
-
-    const id = await createSessionSnapshot(args)
+    const id = await createSessionSnapshot(MANUAL_SNAPSHOT_ARGS)
 
     expect(id).toBe(CREATED_SNAPSHOT_ID)
-    expect(ipc.payloads('create_session_snapshot')).toEqual([
-      {
-        triggerType: 'manual',
-        connectionCount: 2,
-        tabCount: 5,
-        summaryJson: '[{"name":"ProdDB","tabCount":3}]',
-        stateJson: '{"version":1,"connections":[]}',
-        keep: 10,
-      },
-    ])
+    expect(ipc.payloads('create_session_snapshot')).toEqual([MANUAL_SNAPSHOT_ARGS])
   })
 })
 
 describe('listSessionSnapshots', () => {
   it('invokes list_session_snapshots and returns the typed summaries', async () => {
-    const summaries: SnapshotSummary[] = [
-      {
-        id: 2,
-        createdAt: '2026-06-05T14:32:00.000Z',
-        triggerType: 'daily',
-        connectionCount: 1,
-        tabCount: 3,
-        connections: [{ name: 'ProdDB', tabCount: 3 }],
-      },
-    ]
-    ipc.override('list_session_snapshots', () => summaries)
+    ipc.override('list_session_snapshots', () => SAMPLE_SNAPSHOT_SUMMARIES)
 
     const result = await listSessionSnapshots()
 
-    expect(result).toEqual(summaries)
+    expect(result).toEqual(SAMPLE_SNAPSHOT_SUMMARIES)
     expect(ipc.calls('list_session_snapshots')).toEqual([{}])
   })
 })

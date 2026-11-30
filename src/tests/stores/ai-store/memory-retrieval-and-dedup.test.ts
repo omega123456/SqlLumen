@@ -12,6 +12,13 @@ import {
   NOVEL_DEDUP_MEMORY_IDS,
 } from './store.fixtures'
 import {
+  CRM_CUSTOMERS_MEMORIES,
+  EMAIL_COLUMN_MEMORIES,
+  IMPORTANT_NOTE_MEMORIES,
+  TWO_USER_NOTES_MEMORIES,
+  USERS_NOTE_MEMORIES,
+} from './memory-retrieval-and-dedup.fixtures'
+import {
   mockAiQueryExpand,
   mockSearchMemories,
   requireTab,
@@ -32,15 +39,7 @@ afterEach(() => {
 describe('useAiStore', () => {
   describe('memory retrieval integration', () => {
     it('calls searchMemories before query expansion', async () => {
-      mockSearchMemories.mockResolvedValueOnce([
-        {
-          id: 1,
-          connectionId: TEST_CONNECTION_ID,
-          content: 'Users table has email column',
-          createdAt: 1000,
-          source: 'manual',
-        },
-      ])
+      mockSearchMemories.mockResolvedValueOnce(EMAIL_COLUMN_MEMORIES)
 
       useAiStore.getState().sendMessage('tab-mem', {
         connectionId: TEST_CONNECTION_ID,
@@ -64,22 +63,7 @@ describe('useAiStore', () => {
     })
 
     it('includes memory content in a separate memory-context message', async () => {
-      mockSearchMemories.mockResolvedValueOnce([
-        {
-          id: 1,
-          connectionId: TEST_CONNECTION_ID,
-          content: 'The users table stores customer data',
-          createdAt: 1000,
-          source: 'manual',
-        },
-        {
-          id: 2,
-          connectionId: TEST_CONNECTION_ID,
-          content: 'Orders use soft deletes',
-          createdAt: 2000,
-          source: 'manual',
-        },
-      ])
+      mockSearchMemories.mockResolvedValueOnce(TWO_USER_NOTES_MEMORIES)
 
       useAiStore.getState().sendMessage('tab-mem-prompt', {
         connectionId: TEST_CONNECTION_ID,
@@ -106,15 +90,7 @@ describe('useAiStore', () => {
     })
 
     it('schema-context appears before memory-context in message list', async () => {
-      mockSearchMemories.mockResolvedValueOnce([
-        {
-          id: 1,
-          connectionId: TEST_CONNECTION_ID,
-          content: 'Note about users',
-          createdAt: 1000,
-          source: 'manual',
-        },
-      ])
+      mockSearchMemories.mockResolvedValueOnce(USERS_NOTE_MEMORIES)
 
       useAiStore.getState().sendMessage('tab-mem-order', {
         connectionId: TEST_CONNECTION_ID,
@@ -171,15 +147,7 @@ describe('useAiStore', () => {
     })
 
     it('memory content is in memory-context message, not in schema-context', async () => {
-      mockSearchMemories.mockResolvedValueOnce([
-        {
-          id: 1,
-          connectionId: TEST_CONNECTION_ID,
-          content: 'Important note',
-          createdAt: 1000,
-          source: 'manual',
-        },
-      ])
+      mockSearchMemories.mockResolvedValueOnce(IMPORTANT_NOTE_MEMORIES)
 
       useAiStore.getState().sendMessage('tab-mem-cache', {
         connectionId: TEST_CONNECTION_ID,
@@ -203,15 +171,7 @@ describe('useAiStore', () => {
     })
 
     it('augments query expansion context with memory content', async () => {
-      mockSearchMemories.mockResolvedValueOnce([
-        {
-          id: 1,
-          connectionId: TEST_CONNECTION_ID,
-          content: 'Customers are in the crm database',
-          createdAt: 1000,
-          source: 'manual',
-        },
-      ])
+      mockSearchMemories.mockResolvedValueOnce(CRM_CUSTOMERS_MEMORIES)
 
       useAiStore.getState().sendMessage('tab-mem-expand', {
         connectionId: TEST_CONNECTION_ID,

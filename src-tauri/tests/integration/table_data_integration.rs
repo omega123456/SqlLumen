@@ -1,5 +1,6 @@
 #[cfg(not(coverage))]
 use crate::common::DEFAULT_CONNECTION_ID;
+use crate::common::UNWRITTEN_CSV_PATH;
 #[cfg(not(coverage))]
 use crate::common::editor_session_fixtures::EDITOR_TAB;
 use sqllumen_lib::commands::table_data::interpolate_sql_params;
@@ -879,6 +880,46 @@ mod command_wrapper_coverage {
         table_data_commands::export_table_data(state, payload).await
     }
 
+    fn fetch_users_payload(connection_id: &str, page: u64, page_size: u64) -> serde_json::Value {
+        json!({
+            "payload": {
+                "connectionId": connection_id,
+                "tabId": "table-data-tab-1",
+                "database": "test_db",
+                "table": "users",
+                "page": page,
+                "pageSize": page_size,
+                "sortColumn": null,
+                "sortDirection": null,
+                "filterModel": null
+            }
+        })
+    }
+
+    fn insert_user_payload(connection_id: &str, name: &str) -> serde_json::Value {
+        json!({ "payload": {
+            "connectionId": connection_id,
+            "database": "test_db",
+            "table": "users",
+            "values": { "name": name },
+            "primaryKeyInfo": {
+                "keyColumns": ["id"],
+                "hasAutoIncrement": true,
+                "isUniqueKeyFallback": false
+            }
+        } })
+    }
+
+    fn delete_user_payload(connection_id: &str) -> serde_json::Value {
+        json!({ "payload": {
+            "connectionId": connection_id,
+            "database": "test_db",
+            "table": "users",
+            "primaryKeyColumns": ["id"],
+            "primaryKeyValues": { "id": 1 }
+        } })
+    }
+
     #[tokio::test]
     async fn fetch_table_data_wrapper_validates_inputs_and_uses_stubbed_impl() {
         let state = common::test_app_state();
@@ -889,19 +930,7 @@ mod command_wrapper_coverage {
             invoke_tauri_command::<sqllumen_lib::mysql::table_data::TableDataResponse>(
                 &webview,
                 "fetch_table_data",
-                json!({
-                    "payload": {
-                        "connectionId": DEFAULT_CONNECTION_ID,
-                        "tabId": "table-data-tab-1",
-                        "database": "test_db",
-                        "table": "users",
-                        "page": 1,
-                        "pageSize": 0,
-                        "sortColumn": null,
-                        "sortDirection": null,
-                        "filterModel": null
-                    }
-                }),
+                fetch_users_payload(DEFAULT_CONNECTION_ID, 1, 0),
             )
             .expect_err("page size zero should error");
         assert!(
@@ -914,19 +943,7 @@ mod command_wrapper_coverage {
             invoke_tauri_command::<sqllumen_lib::mysql::table_data::TableDataResponse>(
                 &webview,
                 "fetch_table_data",
-                json!({
-                    "payload": {
-                        "connectionId": "missing",
-                        "tabId": "table-data-tab-1",
-                        "database": "test_db",
-                        "table": "users",
-                        "page": 1,
-                        "pageSize": 50,
-                        "sortColumn": null,
-                        "sortDirection": null,
-                        "filterModel": null
-                    }
-                }),
+                fetch_users_payload("missing", 1, 50),
             )
             .expect_err("missing connection should error");
         assert!(missing_connection_err.to_string().contains("not found"));
@@ -944,13 +961,7 @@ mod command_wrapper_coverage {
                     "pageSize": 25,
                     "sortColumn": "name",
                     "sortDirection": "asc",
-                    "filterModel": [
-                        {
-                            "column": "name",
-                            "operator": "LIKE",
-                            "value": "%ali%"
-                        }
-                    ]
+                    "filterModel": [{ "column": "name", "operator": "LIKE", "value": "%ali%" }]
                 }
             }),
         )
@@ -1026,17 +1037,7 @@ mod command_wrapper_coverage {
         let inserted = invoke_tauri_command::<Vec<(String, serde_json::Value)>>(
             &webview,
             "insert_table_row",
-            json!({ "payload": {
-                "connectionId": DEFAULT_CONNECTION_ID,
-                "database": "test_db",
-                "table": "users",
-                "values": { "name": "New User" },
-                "primaryKeyInfo": {
-                    "keyColumns": ["id"],
-                    "hasAutoIncrement": true,
-                    "isUniqueKeyFallback": false
-                }
-            } }),
+            insert_user_payload(DEFAULT_CONNECTION_ID, "New User"),
         )
         .expect("insert should succeed");
         assert!(inserted.is_empty());
@@ -1044,13 +1045,7 @@ mod command_wrapper_coverage {
         invoke_tauri_command::<()>(
             &webview,
             "delete_table_row",
-            json!({ "payload": {
-                "connectionId": DEFAULT_CONNECTION_ID,
-                "database": "test_db",
-                "table": "users",
-                "primaryKeyColumns": ["id"],
-                "primaryKeyValues": { "id": 1 }
-            } }),
+            delete_user_payload(DEFAULT_CONNECTION_ID),
         )
         .expect("delete should succeed");
 
@@ -1066,13 +1061,7 @@ mod command_wrapper_coverage {
                     "filePath": "ignored.csv",
                     "includeHeaders": true,
                     "tableNameForSql": "users",
-                    "filterModel": [
-                        {
-                            "column": "name",
-                            "operator": "LIKE",
-                            "value": "A%"
-                        }
-                    ],
+                    "filterModel": [{ "column": "name", "operator": "LIKE", "value": "A%" }],
                     "sortColumn": "id",
                     "sortDirection": "desc"
                 }
@@ -1634,17 +1623,7 @@ mod command_wrapper_coverage {
         let insert_read_only = invoke_tauri_command::<Vec<(String, serde_json::Value)>>(
             &read_only_webview,
             "insert_table_row",
-            json!({ "payload": {
-                "connectionId": "conn-ro",
-                "database": "test_db",
-                "table": "users",
-                "values": { "name": "Blocked" },
-                "primaryKeyInfo": {
-                    "keyColumns": ["id"],
-                    "hasAutoIncrement": true,
-                    "isUniqueKeyFallback": false
-                }
-            } }),
+            insert_user_payload("conn-ro", "Blocked"),
         )
         .expect_err("read-only insert should error");
         assert!(insert_read_only.to_string().contains("read-only"));
@@ -1652,13 +1631,7 @@ mod command_wrapper_coverage {
         let delete_read_only = invoke_tauri_command::<()>(
             &read_only_webview,
             "delete_table_row",
-            json!({ "payload": {
-                "connectionId": "conn-ro",
-                "database": "test_db",
-                "table": "users",
-                "primaryKeyColumns": ["id"],
-                "primaryKeyValues": { "id": 1 }
-            } }),
+            delete_user_payload("conn-ro"),
         )
         .expect_err("read-only delete should error");
         assert!(delete_read_only.to_string().contains("read-only"));
@@ -1669,17 +1642,7 @@ mod command_wrapper_coverage {
         let insert_missing = invoke_tauri_command::<Vec<(String, serde_json::Value)>>(
             &webview,
             "insert_table_row",
-            json!({ "payload": {
-                "connectionId": "missing",
-                "database": "test_db",
-                "table": "users",
-                "values": { "name": "Missing" },
-                "primaryKeyInfo": {
-                    "keyColumns": ["id"],
-                    "hasAutoIncrement": true,
-                    "isUniqueKeyFallback": false
-                }
-            } }),
+            insert_user_payload("missing", "Missing"),
         )
         .expect_err("missing insert connection should error");
         assert!(insert_missing.to_string().contains("not found"));
@@ -1687,13 +1650,7 @@ mod command_wrapper_coverage {
         let delete_missing = invoke_tauri_command::<()>(
             &webview,
             "delete_table_row",
-            json!({ "payload": {
-                "connectionId": "missing",
-                "database": "test_db",
-                "table": "users",
-                "primaryKeyColumns": ["id"],
-                "primaryKeyValues": { "id": 1 }
-            } }),
+            delete_user_payload("missing"),
         )
         .expect_err("missing delete connection should error");
         assert!(delete_missing.to_string().contains("not found"));
@@ -2440,7 +2397,7 @@ fn export_table_options_serializes() {
         database: "test_db".to_string(),
         table: "users".to_string(),
         format: "csv".to_string(),
-        file_path: "/tmp/export.csv".to_string(),
+        file_path: UNWRITTEN_CSV_PATH.to_string(),
         include_headers: true,
         table_name_for_sql: "users".to_string(),
         filter_model: vec![],
@@ -2546,16 +2503,14 @@ mod coverage_stubs {
                 database: "test_db".to_string(),
                 table: "test_table".to_string(),
                 primary_key_columns: vec!["id".to_string()],
-                original_primary_key_values: {
-                    let mut m = HashMap::new();
-                    m.insert("id".to_string(), serde_json::json!(1));
-                    m
-                },
-                updated_values: {
-                    let mut m = HashMap::new();
-                    m.insert("name".to_string(), serde_json::json!("updated"));
-                    m
-                },
+                original_primary_key_values: HashMap::from([(
+                    "id".to_string(),
+                    serde_json::json!(1),
+                )]),
+                updated_values: HashMap::from([(
+                    "name".to_string(),
+                    serde_json::json!("updated"),
+                )]),
             },
         )
         .await;
@@ -2572,11 +2527,7 @@ mod coverage_stubs {
             is_unique_key_fallback: false,
         };
         let metadata_cache = MetadataCache::new();
-        let values = {
-            let mut m = HashMap::new();
-            m.insert("name".to_string(), serde_json::json!("new_user"));
-            m
-        };
+        let values = HashMap::from([("name".to_string(), serde_json::json!("new_user"))]);
 
         let result = insert_table_row_impl(
             &pool,
@@ -2605,11 +2556,7 @@ mod coverage_stubs {
                 database: "test_db".to_string(),
                 table: "test_table".to_string(),
                 primary_key_columns: vec!["id".to_string()],
-                primary_key_values: {
-                    let mut m = HashMap::new();
-                    m.insert("id".to_string(), serde_json::json!(1));
-                    m
-                },
+                primary_key_values: HashMap::from([("id".to_string(), serde_json::json!(1))]),
             },
         )
         .await;
@@ -2624,7 +2571,7 @@ mod coverage_stubs {
             database: "test_db".to_string(),
             table: "users".to_string(),
             format: "csv".to_string(),
-            file_path: "/tmp/test_export.csv".to_string(),
+            file_path: UNWRITTEN_CSV_PATH.to_string(),
             include_headers: true,
             table_name_for_sql: "users".to_string(),
             filter_model: vec![],

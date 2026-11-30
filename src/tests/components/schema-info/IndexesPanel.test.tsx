@@ -2,17 +2,13 @@ import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { IndexesPanel } from '../../../components/schema-info/IndexesPanel'
 import type { IndexInfo } from '../../../types/schema'
+import { DEFAULT_INDEX_INFO } from './schema-info.fixtures'
 
 const SAMPLE_CARDINALITY = 45000
 
 function makeIndex(overrides: Partial<IndexInfo> = {}): IndexInfo {
   return {
-    name: 'PRIMARY',
-    indexType: 'BTREE',
-    cardinality: 1000,
-    columns: ['id'],
-    isVisible: true,
-    isUnique: true,
+    ...DEFAULT_INDEX_INFO,
     ...overrides,
   }
 }

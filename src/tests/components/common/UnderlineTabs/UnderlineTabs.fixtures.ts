@@ -1,6 +1,8 @@
 export const SCROLL_TAB_LAYOUT_FIXTURES = {
   defaultTabWidth: 150,
   viewportWidth: 300,
+  barHeight: 38,
+  tabHeight: 32,
   overflowToggle: {
     areaWidth: 300,
     fittingContentWidth: 200,
