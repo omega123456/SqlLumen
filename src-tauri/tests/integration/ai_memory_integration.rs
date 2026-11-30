@@ -1,12 +1,8 @@
-//! Integration tests for `ai_memory` — storage CRUD + vec0 operations.
-
 use crate::common::insert_memory_vector_or_panic;
 use rusqlite::{Connection, params};
 use sqllumen_lib::ai_memory::storage;
 use sqllumen_lib::ai_memory::types::{AiMemory, MemoryScope, MemoryVector};
 use sqllumen_lib::init_sqlite_vec;
-
-// ── Migration ────────────────────────────────────────────────────────────
 
 #[test]
 fn migration_creates_connection_memories_table() {
@@ -34,8 +30,6 @@ fn migration_creates_index_on_connection_id() {
     assert_eq!(count, 1);
 }
 
-// ── insert_memory ────────────────────────────────────────────────────────
-
 #[test]
 fn insert_memory_returns_id() {
     let conn = common::test_db_with_vec();
@@ -54,8 +48,6 @@ fn insert_memory_stores_correct_data() {
     assert_eq!(mem.source, "manual");
     assert!(mem.created_at > 0);
 }
-
-// ── list_memories ────────────────────────────────────────────────────────
 
 #[test]
 fn list_memories_returns_all_for_connection() {
@@ -80,8 +72,6 @@ fn list_memories_empty_when_none() {
     assert!(memories.is_empty());
 }
 
-// ── delete_memory ────────────────────────────────────────────────────────
-
 #[test]
 fn delete_memory_removes_row() {
     let conn = common::test_db_with_vec();
@@ -90,8 +80,6 @@ fn delete_memory_removes_row() {
     let mem = storage::get_memory_by_id(&conn, id).unwrap();
     assert!(mem.is_none());
 }
-
-// ── delete_memories_for_connection ───────────────────────────────────────
 
 #[test]
 fn delete_memories_for_connection_removes_all_and_drops_vec_table() {
@@ -105,7 +93,6 @@ fn delete_memories_for_connection_removes_all_and_drops_vec_table() {
     let memories = storage::list_memories(&conn, DEFAULT_CONNECTION_ID).unwrap();
     assert!(memories.is_empty());
 
-    // Vec table should be dropped
     let table = storage::vec_table_name(DEFAULT_CONNECTION_ID);
     let count: i64 = conn
         .query_row(
@@ -116,8 +103,6 @@ fn delete_memories_for_connection_removes_all_and_drops_vec_table() {
         .unwrap();
     assert_eq!(count, 0);
 }
-
-// ── ensure_vec_table ─────────────────────────────────────────────────────
 
 #[test]
 fn ensure_vec_table_creates_table() {
@@ -141,10 +126,8 @@ fn ensure_vec_table_creates_table() {
 fn ensure_vec_table_idempotent() {
     let conn = common::test_db_with_vec();
     storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
-    storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap(); // should not error
+    storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
 }
-
-// ── insert_memory_vector ─────────────────────────────────────────────────
 
 #[test]
 fn insert_memory_vector_works() {
@@ -161,7 +144,6 @@ fn insert_memory_vector_works() {
         },
     );
 
-    // Verify the vector exists
     let count: i64 = conn
         .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
             row.get(0)
@@ -169,8 +151,6 @@ fn insert_memory_vector_works() {
         .unwrap();
     assert_eq!(count, 1);
 }
-
-// ── delete_memory_vector ─────────────────────────────────────────────────
 
 #[test]
 fn delete_memory_vector_removes_entry() {
@@ -199,11 +179,8 @@ fn delete_memory_vector_removes_entry() {
 #[test]
 fn delete_memory_vector_graceful_when_no_table() {
     let conn = common::test_db_with_vec();
-    // Should not error even though vec table doesn't exist
     storage::delete_memory_vector(&conn, "nonexistent-conn", 999).unwrap();
 }
-
-// ── get_memory_texts ─────────────────────────────────────────────────────
 
 #[test]
 fn get_memory_texts_returns_id_content_pairs() {
@@ -247,29 +224,26 @@ fn two_nearest_connection_memories(conn: &Connection, table: &str, query: &[f32]
     .unwrap()
 }
 
-// ── KNN search (direct vec table query) ──────────────────────────────────
-
 #[test]
 fn knn_search_returns_nearest_vectors() {
     let conn = common::test_db_with_vec();
     let dim = 4;
     let table = storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, dim).unwrap();
 
-    // Insert 3 memories with different embeddings
     let id1 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Alpha").unwrap();
     let id2 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Beta").unwrap();
     let id3 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Gamma").unwrap();
 
-    let emb1 = vec![1.0, 0.0, 0.0, 0.0];
-    let emb2 = vec![0.9, 0.1, 0.0, 0.0]; // close to emb1
-    let emb3 = vec![0.0, 0.0, 0.0, 1.0]; // far from emb1
+    let alpha_embedding = vec![1.0, 0.0, 0.0, 0.0];
+    let near_alpha_embedding = vec![0.9, 0.1, 0.0, 0.0];
+    let far_from_alpha_embedding = vec![0.0, 0.0, 0.0, 1.0];
 
     insert_memory_vector_or_panic(
         &conn,
         &table,
         MemoryVector {
             memory_id: id1,
-            embedding: &emb1,
+            embedding: &alpha_embedding,
         },
     );
     insert_memory_vector_or_panic(
@@ -277,7 +251,7 @@ fn knn_search_returns_nearest_vectors() {
         &table,
         MemoryVector {
             memory_id: id2,
-            embedding: &emb2,
+            embedding: &near_alpha_embedding,
         },
     );
     insert_memory_vector_or_panic(
@@ -285,21 +259,18 @@ fn knn_search_returns_nearest_vectors() {
         &table,
         MemoryVector {
             memory_id: id3,
-            embedding: &emb3,
+            embedding: &far_from_alpha_embedding,
         },
     );
 
-    // Search for something close to emb1
-    let query_emb = [1.0, 0.0, 0.0, 0.0];
-    let results = two_nearest_connection_memories(&conn, &table, &query_emb);
+    let query_near_alpha = [1.0, 0.0, 0.0, 0.0];
+    let results = two_nearest_connection_memories(&conn, &table, &query_near_alpha);
     let contents: Vec<&str> = results
         .iter()
         .map(|memory| memory.content.as_str())
         .collect();
     assert_eq!(contents, vec!["Alpha", "Beta"]);
 }
-
-// ── vec_table_name ───────────────────────────────────────────────────────
 
 #[test]
 fn vec_table_name_sanitizes_connection_id() {
@@ -309,8 +280,6 @@ fn vec_table_name_sanitizes_connection_id() {
     );
     assert_eq!(storage::vec_table_name("a.b/c"), "ai_memory_vectors_a_b_c");
 }
-
-// ── Error path coverage ─────────────────────────────────────────────────
 
 #[test]
 fn insert_memory_vector_errors_on_missing_table() {
@@ -330,11 +299,8 @@ fn insert_memory_vector_errors_on_missing_table() {
 #[test]
 fn delete_memory_is_no_op_for_missing_id() {
     let conn = common::test_db_with_vec();
-    // delete_memory doesn't error for missing id — it just does 0 affected rows
     storage::delete_memory(&conn, 99999).unwrap();
 }
-
-// ── Command-level tests ─────────────────────────────────────────────────
 
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
@@ -417,8 +383,6 @@ fn delete_memory_impl_removes_memory_and_vector() {
     assert!(mem.is_none());
 }
 
-// ── embedding_to_bytes tests ────────────────────────────────────────────
-
 #[test]
 fn embedding_to_bytes_produces_correct_output() {
     use sqllumen_lib::ai_memory::embedding_to_bytes;
@@ -438,8 +402,6 @@ fn embedding_to_bytes_empty() {
     let bytes = embedding_to_bytes(&[]);
     assert!(bytes.is_empty());
 }
-
-// ── read_embedding_config tests ─────────────────────────────────────────
 
 #[test]
 fn read_embedding_config_returns_configured_values() {
@@ -528,14 +490,11 @@ fn read_embedding_config_surfaces_settings_query_errors() {
     assert!(result.unwrap_err().contains("no such table"));
 }
 
-// ── save_memory_impl tests ──────────────────────────────────────────────
-
 #[test]
 fn save_memory_impl_errors_without_embedding_config() {
     use sqllumen_lib::commands::ai_memory::save_memory_impl;
 
     let state = common::test_app_state();
-    // Register a fake session -> profile mapping
     common::map_session(&state, "sess-1", "profile-1");
 
     let result = save_memory_impl(
@@ -547,7 +506,6 @@ fn save_memory_impl_errors_without_embedding_config() {
         },
     );
     assert!(result.is_err());
-    // Should fail because embedding config is not set
     let err = result.unwrap_err();
     assert!(err.contains("endpoint") || err.contains("not configured"));
 }

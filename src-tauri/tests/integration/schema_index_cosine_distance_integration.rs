@@ -1,31 +1,18 @@
-//! Integration tests verifying that the schema_index vec0 virtual table uses
-//! cosine distance metric instead of the default L2 (Euclidean) distance.
-//!
-//! The bge-m3 embedding model produces normalized vectors optimized for cosine
-//! similarity. Using L2 distance produces incorrect KNN rankings because vectors
-//! with smaller L2 norms are preferred over semantically similar vectors.
-
 use sqllumen_lib::schema_index::search::multi_query_search;
 use sqllumen_lib::schema_index::storage;
 
 use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::DEFAULT_DATABASE;
 use crate::common::schema_index_chunks::{
-    TEST_VECTOR_DIMENSION, TestTableChunk, insert_table_chunk, setup_vec_db, unit_vec,
+    RRF_SCORE_TOLERANCE, SOLE_HIT_RRF_SCORE, TEST_VECTOR_DIMENSION, TestTableChunk,
+    insert_table_chunk, setup_vec_db, unit_vec,
 };
-
-// ── Test 1: vec0 table SQL should include distance_metric=cosine ────────
-//
-// The create_vec_table function should produce a CREATE VIRTUAL TABLE statement
-// that includes `distance_metric=cosine`. We verify this by checking the actual
-// SQL used to create the table via sqlite_master.
 
 #[test]
 fn test_vec_table_uses_cosine_distance_metric() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let table_name = storage::vec_table_name(DEFAULT_CONNECTION_ID);
 
-    // Query sqlite_master for the virtual table's SQL definition
     let sql: String = conn
         .query_row(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1",
@@ -34,7 +21,6 @@ fn test_vec_table_uses_cosine_distance_metric() {
         )
         .expect("should find vec table in sqlite_master");
 
-    // The SQL should contain distance_metric=cosine
     let sql_lower = sql.to_lowercase();
     assert!(
         sql_lower.contains("distance_metric=cosine")
@@ -44,24 +30,10 @@ fn test_vec_table_uses_cosine_distance_metric() {
     );
 }
 
-// ── Test 2: Score range should be valid for cosine distance ─────────────
-//
-// With cosine distance, the distance ranges [0, 2] for unit vectors.
-// Score = 1.0 - distance should range [-1, 1].
-// For orthogonal unit vectors, cosine distance = 1.0, so score = 0.0.
-// For identical vectors, cosine distance = 0.0, so score = 1.0.
-//
-// With L2 distance on orthogonal unit vectors, distance = sqrt(2) ≈ 1.414,
-// so score = 1.0 - 1.414 ≈ -0.414.
-//
-// This test checks that orthogonal unit vectors produce score = 0.0 (cosine)
-// rather than score ≈ -0.414 (L2).
-
 #[test]
-fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
+fn test_orthogonal_vector_still_returns_sole_chunk_with_rank_one_rrf_score() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
-    // Insert a chunk with unit vector along axis 0
     insert_table_chunk(
         &conn,
         TestTableChunk {
@@ -72,7 +44,6 @@ fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
         },
     );
 
-    // Query with orthogonal unit vector along axis 1
     let query = vec![unit_vec(1)];
     let results = multi_query_search(
         &conn,
@@ -89,13 +60,13 @@ fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
     )
     .expect("search should succeed");
 
-    let expected_rrf_rank1 = 1.0 / 61.0;
+    let expected_rrf_rank1 = SOLE_HIT_RRF_SCORE;
     let matched: Vec<_> = results
         .iter()
         .map(|result| {
             (
                 result.table_name.as_str(),
-                (result.score - expected_rrf_rank1).abs() < 0.01,
+                (result.score - expected_rrf_rank1).abs() < RRF_SCORE_TOLERANCE,
             )
         })
         .collect();
@@ -105,20 +76,6 @@ fn test_orthogonal_vectors_score_zero_with_cosine_distance() {
         "Orthogonal unit vectors should return the single chunk with RRF score ≈ {expected_rrf_rank1:.4}, got: {results:?}"
     );
 }
-
-// ── Test 3: Cosine distance should rank by angular similarity, not L2 norm ──
-//
-// This test demonstrates the practical impact: with vectors of different norms
-// but similar directions, cosine distance correctly ranks by direction similarity
-// while L2 distance is biased by vector magnitude.
-//
-// Consider:
-// - query:    [1, 0, 0, 0] (unit vector)
-// - vec_a:    [0.5, 0.5, 0, 0] normalized → [0.707, 0.707, 0, 0] (45° from query)
-// - vec_b:    [0.1, 0, 0, 0] (small magnitude, same direction as query — NOT normalized)
-//
-// Cosine distance: vec_b is closer (same direction), vec_a is farther (45° off).
-// L2 distance: vec_a (L2 ≈ 0.41) might be closer than vec_b (L2 = 0.9).
 
 fn score_for(
     results: &[sqllumen_lib::schema_index::search::SearchResult],
@@ -136,8 +93,8 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
     let component = 1.0_f32 / 2.0_f32.sqrt();
-    let vec_a = vec![component, component, 0.0, 0.0];
-    let vec_b = vec![0.1_f32, 0.0, 0.0, 0.0];
+    let forty_five_degrees_off_query = vec![component, component, 0.0, 0.0];
+    let short_vector_along_query = vec![0.1_f32, 0.0, 0.0, 0.0];
 
     insert_table_chunk(
         &conn,
@@ -145,7 +102,7 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
             connection_id: DEFAULT_CONNECTION_ID,
             db_name: DEFAULT_DATABASE,
             table_name: "table_a",
-            embedding: vec_a,
+            embedding: forty_five_degrees_off_query,
         },
     );
     insert_table_chunk(
@@ -154,7 +111,7 @@ fn test_cosine_ranks_by_direction_not_magnitude() {
             connection_id: DEFAULT_CONNECTION_ID,
             db_name: DEFAULT_DATABASE,
             table_name: "table_b",
-            embedding: vec_b,
+            embedding: short_vector_along_query,
         },
     );
 

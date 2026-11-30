@@ -72,8 +72,6 @@ export function setUpConnectionStoreTest(): void {
   ipc.override('list_indexed_tables', () => [])
 }
 
-// --- Test fixtures ---
-
 export const mockSavedConnection: SavedConnection = makeSavedConnection({
   id: TEST_CONNECTION_ID,
   name: 'Test DB',

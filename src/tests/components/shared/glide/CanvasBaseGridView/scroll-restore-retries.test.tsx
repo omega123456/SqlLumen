@@ -90,11 +90,8 @@ describe('CanvasBaseGridView', () => {
     const onScrollCellChange = vi.fn()
 
     try {
-      // Simulate the scrollToCell call being a no-op on the first rAF
-      // (DataEditor not mounted yet due to ResizeObserver timing).
-      mockScrollToCell.mockImplementationOnce(() => {
-        // no-op: DataEditor is not ready
-      })
+      const scrollIgnoredBeforeDataEditorMounts = () => undefined
+      mockScrollToCell.mockImplementationOnce(scrollIgnoredBeforeDataEditorMounts)
 
       render(
         <CanvasBaseGridView
@@ -106,17 +103,13 @@ describe('CanvasBaseGridView', () => {
         />
       )
 
-      // Run the first rAF (scrollToCell is a no-op) and the second rAF
       await act(async () => {
         vi.runAllTimers()
         await Promise.resolve()
       })
 
-      // scrollToCell was called but was a no-op
       expect(mockScrollToCell).toHaveBeenCalledWith(RESTORED_SCROLL_CELL)
 
-      // Now simulate the DataEditor becoming ready — it fires onVisibleRegionChanged
-      // at position (0,0) since it just rendered fresh
       const props = lastGridProps<{
         onVisibleRegionChanged: (
           range: { x: number; y: number; width: number; height: number },
@@ -127,10 +120,8 @@ describe('CanvasBaseGridView', () => {
 
       act(() => props.onVisibleRegionChanged(TOP_LEFT_REGION, 0, 0))
 
-      // The (0,0) position must NOT be persisted to the store
       expect(onScrollCellChange).not.toHaveBeenCalled()
 
-      // The retry rAF should now fire and scroll to the correct position
       await act(async () => {
         vi.runAllTimers()
         await Promise.resolve()
@@ -138,13 +129,10 @@ describe('CanvasBaseGridView', () => {
 
       expect(mockScrollToCell.mock.calls).toEqual([[RESTORED_SCROLL_CELL], [RESTORED_SCROLL_CELL]])
 
-      // Simulate the grid reaching the target position
       act(() => props.onVisibleRegionChanged(RESTORED_ROW_REGION, 0, 0))
 
-      // The target position should still not be persisted (it was a restore, not user scroll)
       expect(onScrollCellChange).not.toHaveBeenCalled()
 
-      // Now a user-initiated scroll should be persisted normally
       act(() => props.onVisibleRegionChanged(RETRY_USER_SCROLLED_REGION, 0, 0))
       expect(onScrollCellChange).toHaveBeenCalledWith(
         RETRY_USER_SCROLLED_REGION.y,

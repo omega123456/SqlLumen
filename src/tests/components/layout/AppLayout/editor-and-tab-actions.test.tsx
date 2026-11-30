@@ -11,6 +11,9 @@ import { queryTab } from '../../../helpers/workspace-tab-fixtures'
 import { setUpAppLayoutTest, setActiveQueryEditorTab, setObjectEditorTab } from './test-helpers'
 import type { WorkspaceStore, QueryStore } from './test-helpers'
 
+const END_OF_FIRST_STATEMENT = { lineNumber: 1, column: 9 }
+const START_OF_SECOND_STATEMENT = { lineNumber: 2, column: 1 }
+
 beforeEach(() => {
   setUpAppLayoutTest()
 })
@@ -34,9 +37,7 @@ describe('AppLayout', () => {
 
       expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
       const resultContent = setContentMock.mock.calls[0][1]
-      // The first statement should be formatted but the second statement should remain unchanged
       expect(resultContent).toContain('select 2;')
-      // The formatted first statement should end with a semicolon
       expect(resultContent.split('select 2;')[0].trimEnd()).toMatch(/;$/)
     })
 
@@ -44,7 +45,7 @@ describe('AppLayout', () => {
       setActiveQueryEditorTab({
         content: 'select 1;\nselect 2;',
         selectedText: '',
-        cursorPosition: { lineNumber: 2, column: 1 },
+        cursorPosition: START_OF_SECOND_STATEMENT,
       })
       const setContentMock = vi.fn<QueryStore['setContent']>()
       useQueryStore.setState({ setContent: setContentMock })
@@ -57,16 +58,14 @@ describe('AppLayout', () => {
 
       expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
       const resultContent = setContentMock.mock.calls[0][1]
-      // The first statement should remain unchanged
       expect(resultContent).toMatch(/^select 1;\n/)
     })
 
     it('formats only the selected text when selection is present (forward selection)', () => {
-      // "select 1" is at offset 0-8; cursor at end means forward selection
       setActiveQueryEditorTab({
         content: 'select 1;\nselect 2;',
         selectedText: 'select 1',
-        cursorPosition: { lineNumber: 1, column: 9 }, // end of "select 1"
+        cursorPosition: END_OF_FIRST_STATEMENT,
       })
       const setContentMock = vi.fn<QueryStore['setContent']>()
       useQueryStore.setState({ setContent: setContentMock })
@@ -79,18 +78,15 @@ describe('AppLayout', () => {
 
       expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
       const resultContent = setContentMock.mock.calls[0][1]
-      // The second statement should remain unchanged
       expect(resultContent).toContain('select 2;')
-      // The formatted selected text should be different from the raw "select 1"
       expect(resultContent).not.toBe('select 1;\nselect 2;')
     })
 
     it('formats only the selected text when selection is present (backward selection)', () => {
-      // "select 2" is at offset 10-18; cursor at start means backward selection
       setActiveQueryEditorTab({
         content: 'select 1;\nselect 2;',
         selectedText: 'select 2',
-        cursorPosition: { lineNumber: 2, column: 1 }, // start of "select 2"
+        cursorPosition: START_OF_SECOND_STATEMENT,
       })
       const setContentMock = vi.fn<QueryStore['setContent']>()
       useQueryStore.setState({ setContent: setContentMock })
@@ -103,7 +99,6 @@ describe('AppLayout', () => {
 
       expect(setContentMock).toHaveBeenCalledExactlyOnceWith(TEST_TAB_ID, expect.any(String))
       const resultContent = setContentMock.mock.calls[0][1]
-      // The first statement should remain unchanged
       expect(resultContent).toMatch(/^select 1;\n/)
     })
 
@@ -295,7 +290,6 @@ describe('AppLayout', () => {
     it('opens the settings dialog', async () => {
       render(<AppLayout />)
 
-      // Settings dialog should not be open initially
       expect(screen.queryByText('Settings')).not.toBeInTheDocument()
 
       act(() => {
@@ -303,7 +297,6 @@ describe('AppLayout', () => {
       })
 
       await waitFor(() => {
-        // SettingsDialog renders with a heading
         expect(screen.getByRole('dialog')).toBeInTheDocument()
       })
     })

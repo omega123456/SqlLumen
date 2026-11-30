@@ -13,13 +13,11 @@ beforeEach(() => {
 
 describe('insertSqlIntoEditor', () => {
   it('appends to the active query-editor tab when one exists', () => {
-    // Create a query tab first
     insertSqlIntoEditor(TEST_CONNECTION_ID, 'SELECT 1', 'First')
 
     const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const firstTabId = tabs[0].id
 
-    // Now insert again — should reuse the active tab and append
     insertSqlIntoEditor(TEST_CONNECTION_ID, 'SELECT 2', 'Second')
 
     const updatedTabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]

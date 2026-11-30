@@ -229,8 +229,7 @@ export function setupFilteredTableNodes() {
   return { dbId, tablesId, usersId, ordersId, userIdColumnId }
 }
 
-/** Expand tree nodes so table "users" is visible */
-export function expandToTable() {
+export function expandToUsersTable() {
   const databaseId = makeNodeId('database', ECOMMERCE_DB, ECOMMERCE_DB)
   const tablesCategoryId = makeNodeId('category', ECOMMERCE_DB, 'table')
   act(() => {
@@ -245,7 +244,6 @@ export function expandToTable() {
   })
 }
 
-/** Right-click a node to open context menu */
 export async function openContextMenu(user: ReturnType<typeof userEvent.setup>, nodeText: string) {
   const node = screen.getByText(nodeText)
   await user.pointer({ target: node, keys: '[MouseRight]' })

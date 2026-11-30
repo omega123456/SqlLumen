@@ -1,7 +1,3 @@
-//! Agent run export: the run folder and run.md created before the run, every row streamed to
-//! one CSV per result set while the batch runs, the final run.md status for each outcome,
-//! progress, cancel, and the startup sweep of old run folders.
-
 use std::path::{Path, PathBuf};
 
 use jiff::tz::TimeZone;
@@ -493,7 +489,7 @@ mod against_mock_server {
         EDITOR_TAB, database_step, n_column, n_row, n_stream, single_row_step,
     };
     use crate::common::mock_mysql_server::{
-        MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
+        MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep, StreamThrottle,
     };
     use crate::common::test_app_state;
 
@@ -649,7 +645,7 @@ mod against_mock_server {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_cancel_while_writing_keeps_the_partial_file() {
         let killable = MockStreamStep {
-            throttle: Some((1, Duration::from_millis(5))),
+            throttle: Some(StreamThrottle::after_every_row(Duration::from_millis(5))),
             stops_on_kill: true,
             ..MockStreamStep::new(
                 BIG,

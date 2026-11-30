@@ -62,8 +62,7 @@ describe('ExportDialog — full export of truncated results', () => {
     })
   }
 
-  /** Renders the dialog while the store says it is open, as ResultPanel does. */
-  function Harness() {
+  function ExportDialogOpenedFromStore() {
     const open = useQueryStore(
       (state) => state.tabs[TAB]?.results[0]?.view.prompts.isExportOpen ?? false
     )
@@ -101,7 +100,6 @@ describe('ExportDialog — full export of truncated results', () => {
   })
 
   afterEach(() => {
-    // Stop any polling left running.
     act(() => {
       useQueryStore.getState().cleanupConnection(CONN, [TAB])
     })
@@ -110,7 +108,7 @@ describe('ExportDialog — full export of truncated results', () => {
   it('shows the unchanged dialog for untruncated results', async () => {
     const user = userEvent.setup()
     seedResult({ truncated: false })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     expect(screen.queryByTestId('export-rows-select')).not.toBeInTheDocument()
     const listbox = await openListbox(user, 'export-format-select')
     expect(listbox).toHaveTextContent('Excel Spreadsheet (.xlsx)')
@@ -121,7 +119,7 @@ describe('ExportDialog — full export of truncated results', () => {
     'offers no Rows choice for a truncated %s result',
     (reason) => {
       seedResult({ fullExportBlockedReason: reason, view: { prompts: { exportScope: 'allRows' } } })
-      render(<Harness />)
+      render(<ExportDialogOpenedFromStore />)
       expect(screen.queryByTestId('export-rows-select')).not.toBeInTheDocument()
       expect(screen.queryByTestId('export-sheet-limit-warning')).not.toBeInTheDocument()
     }
@@ -130,7 +128,7 @@ describe('ExportDialog — full export of truncated results', () => {
   it('offers the Rows choice with descriptions, defaulting to the current view', async () => {
     const user = userEvent.setup()
     seedResult()
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
 
     const rows = screen.getByTestId('export-rows-select')
     expect(rows).toHaveTextContent('Current view · 2,340 rows')
@@ -152,7 +150,7 @@ describe('ExportDialog — full export of truncated results', () => {
 
   it('preselects All rows when opened from "Export all rows…"', () => {
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     expect(screen.getByTestId('export-rows-select')).toHaveTextContent(
       'All rows · re-runs the query'
     )
@@ -171,7 +169,7 @@ describe('ExportDialog — full export of truncated results', () => {
         prompts: { exportScope: 'allRows' },
       },
     })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
 
     const warning = screen.getByTestId('export-ignored-view-warning')
     expect(warning).toHaveTextContent("Sort and filter aren't applied to all rows.")
@@ -194,14 +192,14 @@ describe('ExportDialog — full export of truncated results', () => {
     ],
   ])('names the ignored sort (%#)', (spec, message) => {
     seedResult({ view: { prompts: { exportScope: 'allRows' }, spec: spec } })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     expect(screen.getByTestId('export-ignored-view-warning')).toHaveTextContent(message)
   })
 
   it('warns about the Excel sheet limit, and "Switch to CSV" changes the format', async () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     expect(screen.queryByTestId('export-sheet-limit-warning')).not.toBeInTheDocument()
 
     await pick(user, 'export-format-select', /Excel \(\.xlsx\)/)
@@ -216,7 +214,7 @@ describe('ExportDialog — full export of truncated results', () => {
 
   it('renders the Close and Browse buttons with icons and accessible names', () => {
     seedResult()
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     const close = screen.getByRole('button', { name: 'Close' })
     const browse = screen.getByRole('button', { name: 'Browse' })
     for (const button of [close, browse]) {
@@ -229,7 +227,7 @@ describe('ExportDialog — full export of truncated results', () => {
   it('a current-view export of a truncated result still uses the cached export', async () => {
     const user = userEvent.setup()
     seedResult()
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     setExportDestinationPath(EXPORT_VIEW_CSV_PATH)
     await user.click(screen.getByTestId('export-submit-button'))
     await waitFor(() =>
@@ -245,7 +243,7 @@ describe('ExportDialog — full export of truncated results', () => {
   it('streams all rows with progress, cannot be dismissed, and cancels', async () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     progress = EXPORT_PROGRESS_FIXTURES.streamingCsv
 
     await startAllRowsExport(user)
@@ -289,7 +287,7 @@ describe('ExportDialog — full export of truncated results', () => {
   it('shows "Building workbook…" for XLSX until rows flow, then rows and time without MB', async () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     await pick(user, 'export-format-select', /Excel \(\.xlsx\)/)
     await startAllRowsExport(user)
     await waitFor(() =>
@@ -311,7 +309,7 @@ describe('ExportDialog — full export of truncated results', () => {
   it('completion closes the dialog and shows the success toast', async () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     progress = EXPORT_PROGRESS_FIXTURES.smallRunning
     await startAllRowsExport(user)
     await waitFor(() =>
@@ -331,7 +329,7 @@ describe('ExportDialog — full export of truncated results', () => {
   it('a failure shows the error bar, moves focus to it, toasts, and Try again restarts', async () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     progress = EXPORT_PROGRESS_FIXTURES.failedDeadlock
     setExportDestinationPath(EXPORT_ALL_CSV_PATH)
     await user.click(screen.getByTestId('export-submit-button'))
@@ -355,7 +353,7 @@ describe('ExportDialog — full export of truncated results', () => {
   it('closing on a tab switch keeps the export running, and reopening shows its progress', async () => {
     const user = userEvent.setup()
     seedResult({ view: { prompts: { exportScope: 'allRows' } } })
-    render(<Harness />)
+    render(<ExportDialogOpenedFromStore />)
     progress = EXPORT_PROGRESS_FIXTURES.tabSwitchRunning
     await startAllRowsExport(user)
 

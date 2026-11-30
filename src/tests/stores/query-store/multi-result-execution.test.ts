@@ -89,7 +89,6 @@ describe('multi-result actions', () => {
 
     it('does not execute when tab is already running', async () => {
       useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT 1')
-      // Set status to running manually
       useQueryStore.setState((prev) => ({
         tabs: {
           ...prev.tabs,

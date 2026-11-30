@@ -11,10 +11,6 @@ beforeEach(() => {
 })
 
 describe('ObjectBrowserContextMenu', () => {
-  // ---------------------------------------------------------------------------
-  // Phase 8.4 — Alter, Create, Drop for all object types
-  // ---------------------------------------------------------------------------
-
   it('calls onAlterObject and onDropObject with the schema, name and kind of each object node', async () => {
     const user = userEvent.setup()
     const { nodes, viewId, procId, funcId, triggerId, eventId } = makeNodes()

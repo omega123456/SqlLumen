@@ -43,8 +43,8 @@ describe('BlobViewerDialog', () => {
     render(<BlobViewerDialog {...baseProps} onApply={onApply} initialBase64="" />)
 
     await user.click(screen.getByTestId('blob-paste-toggle'))
-    // 'hi' = 68 69
-    await user.type(screen.getByTestId('blob-paste-input'), '68 69')
+    const hiAsHex = '68 69'
+    await user.type(screen.getByTestId('blob-paste-input'), hiAsHex)
     await user.click(screen.getByTestId('blob-paste-apply'))
     await user.click(screen.getByTestId('blob-apply'))
 
@@ -127,11 +127,9 @@ describe('BlobViewerDialog', () => {
     expect(screen.queryByTestId('blob-set-null')).not.toBeInTheDocument()
     expect(screen.queryByTestId('blob-apply')).not.toBeInTheDocument()
     expect(screen.queryByTestId('blob-cancel')).not.toBeInTheDocument()
-    // View mode: header close + footer Close, no edit toolbar.
     expect(screen.getByTestId('blob-close')).toBeInTheDocument()
     expect(screen.getByTestId('blob-close')).toHaveAttribute('title', 'Close')
     expect(screen.getByTestId('blob-close-footer')).toBeInTheDocument()
-    // Save-to-file remains for inlined query-result bytes (lives in the header).
     expect(screen.getByTestId('blob-save-file')).toBeEnabled()
   })
 
@@ -139,11 +137,9 @@ describe('BlobViewerDialog', () => {
     render(<BlobViewerDialog {...baseProps} initialBase64={TEXT_B64} />)
     await screen.findByTestId('blob-action-bar')
 
-    // Acquire/export group.
     expect(screen.getByTestId('blob-load-file')).toHaveTextContent('Load file')
     expect(screen.getByTestId('blob-paste-toggle')).toHaveTextContent('Paste')
     expect(screen.getByTestId('blob-save-file')).toHaveTextContent('Save to file')
-    // Destructive group: text-labelled, with tooltips.
     const setNull = screen.getByTestId('blob-set-null')
     const clear = screen.getByTestId('blob-clear')
     expect(setNull).toHaveTextContent('Set NULL')
@@ -164,8 +160,6 @@ describe('BlobViewerDialog', () => {
     await expectToast('error', 'parse')
     expect(onApply).not.toHaveBeenCalled()
   })
-
-  // -- Loader rejection / decode failure ------------------------------------
 
   it('falls back to empty state and toasts when the loader rejects', async () => {
     const loader = vi.fn(async (): Promise<BlobValueResponse> => {

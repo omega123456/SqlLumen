@@ -167,9 +167,7 @@ describe('ResultPanel — band slot (wireframes 1, 1b and 2)', () => {
     expect(band).toHaveTextContent("Sort column 'x' not found")
     await user.click(screen.getByTestId('view-error-retry'))
     await waitFor(() =>
-      expect(ipc.payloads('set_result_view')).toEqual([
-        expect.objectContaining({ queryId: 'q-1' }),
-      ])
+      expect(ipc.payloads('set_result_view')).toEqual([expect.objectContaining({ queryId: 'q-1' })])
     )
   })
 

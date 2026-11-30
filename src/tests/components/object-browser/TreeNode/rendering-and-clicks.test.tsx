@@ -222,7 +222,6 @@ describe('TreeNode', () => {
     const node = makeTreeNode({ hasChildren: true })
     setNodes({ [node.id]: node })
 
-    // Set selectedNodeId in the connection state
     const connState = useSchemaStore.getState().connectionStates[CONN_ID]
     act(() => {
       useSchemaStore.setState({

@@ -33,7 +33,6 @@ describe('DataToolbar', () => {
       users: makeEditTable({ table: 'users' }),
     }
 
-    /** Edit-mode result bound to `users` with `id` (result index 0) as its key. */
     function setupDeletableTab(overrides: MakeTabStateOverrides = {}) {
       setupTabState(
         tabId,

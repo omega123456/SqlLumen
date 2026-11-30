@@ -113,12 +113,7 @@ describe('CanvasBaseGridView', () => {
 
   it('falls back to the last clicked FK cell for F4 before async selection settles', async () => {
     const onFkCellAction = vi.fn()
-    const onCellClickGuard = vi.fn(
-      () =>
-        new Promise<never>(() => {
-          // Intentionally unresolved to simulate async guard delay.
-        })
-    )
+    const onCellClickGuard = vi.fn(() => new Promise<never>(() => {}))
     const fkColumns = [{ ...columns[0], foreignKey }]
 
     render(

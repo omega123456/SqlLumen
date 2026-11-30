@@ -27,16 +27,17 @@ const MOCK_COLLATIONS = [
   { name: 'latin1_swedish_ci', charset: 'latin1', isDefault: true },
 ]
 
-/** Waits until details + encoding fetches finish (avoids act() warnings from async setState). */
 async function waitForAlterDatabaseDialogIdle() {
   await waitFor(() => {
     expect(screen.queryByText('Loading database details...')).not.toBeInTheDocument()
-    // DialogShell's focus trap moves focus into the dialog one frame after open; interacting
-    // before that lets it steal focus from a just-opened dropdown listbox.
-    expect(screen.getByTestId('alter-database-dialog')).toContainElement(
-      requireElement(document.activeElement, HTMLElement, 'document.activeElement')
-    )
+    expectFocusTrapToHaveMovedFocusIntoDialog()
   })
+}
+
+function expectFocusTrapToHaveMovedFocusIntoDialog() {
+  expect(screen.getByTestId('alter-database-dialog')).toContainElement(
+    requireElement(document.activeElement, HTMLElement, 'document.activeElement')
+  )
 }
 
 beforeEach(() => {
@@ -73,18 +74,15 @@ describe('AlterDatabaseDialog', () => {
   it('pre-fills charset and collation from current values', async () => {
     render(<AlterDatabaseDialog {...defaultProps} />)
 
-    // After loading, the charset dropdown should show utf8mb4
     await waitFor(() => {
       expect(screen.getByText('utf8mb4')).toBeInTheDocument()
     })
 
-    // Collation dropdown should show utf8mb4_general_ci
     expect(screen.getByText('utf8mb4_general_ci')).toBeInTheDocument()
     await waitForAlterDatabaseDialogIdle()
   })
 
   it('shows loading state while fetching details', () => {
-    // Hang all async sources so loading stays true and no late setState after the test ends
     const pending = new Promise<never>(() => {})
     ipc.override('get_database_details', () => pending)
     ipc.override('list_charsets', () => pending)
@@ -98,7 +96,6 @@ describe('AlterDatabaseDialog', () => {
     const user = userEvent.setup()
     render(<AlterDatabaseDialog {...defaultProps} />)
 
-    // Wait for loading to complete
     await waitFor(() => {
       expect(screen.queryByText('Loading database details...')).not.toBeInTheDocument()
     })
@@ -222,7 +219,6 @@ describe('AlterDatabaseDialog', () => {
 
     await waitForAlterDatabaseDialogIdle()
     await user.click(screen.getByRole('combobox', { name: 'Character set' }))
-    // Use findByRole (async) to wait for the Dropdown portal option to appear in DOM
     await user.click(await screen.findByRole('option', { name: /^latin1$/ }))
 
     expect(screen.getByText('latin1')).toBeInTheDocument()
@@ -238,7 +234,6 @@ describe('AlterDatabaseDialog', () => {
   it('clears stale submit errors when switching databases while open', async () => {
     const user = userEvent.setup()
 
-    // Track how many times get_database_details is called to return different responses
     let callCount = 0
     ipc.override('get_database_details', () => {
       callCount++

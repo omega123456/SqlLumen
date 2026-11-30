@@ -100,7 +100,6 @@ describe('CanvasBaseGridView', () => {
   it('rejects pastes into a read-only column and outside the grid', async () => {
     const grid = renderForeignKeyGrid()
 
-    // The only column is read-only here: a paste has no target cell.
     let pasteAccepted = true
     await act(async () => {
       pasteAccepted = grid.props.onPaste([0, 0], [['pasted']])

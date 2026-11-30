@@ -54,7 +54,6 @@ describe('expired results', () => {
       })
 
       const result = useQueryStore.getState().tabs[TAB_ID]?.results[0]
-      // Only the page cache is dropped; counts and view metadata stay.
       expect(rowsOf(TAB_ID)).toEqual([])
       expect(hasNoLoadedRows(TAB_ID, 0)).toBe(true)
       expect(result?.view.slot.viewRowCount).toBe(1)
@@ -194,8 +193,6 @@ describe('expired results', () => {
     })
 
     it('keeps a background query completion resident-but-inactive and TTL-eligible', async () => {
-      // The query tab belongs to CONN_ID, but a different connection is now the
-      // globally visible connection, so the completion must not become active.
       act(() => {
         useWorkspaceStore.setState({ visibleConnectionSessionId: 'conn-other-visible' })
       })
@@ -220,7 +217,6 @@ describe('expired results', () => {
       expect(completed?.view.residency.rows.inactiveSince).toBeTypeOf('number')
       expect(rowsOf(TAB_ID)).toEqual([[1]])
 
-      // The background completion is on the normal inactive TTL lifecycle.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(CACHE_TTL_ELAPSED_MS)
       })

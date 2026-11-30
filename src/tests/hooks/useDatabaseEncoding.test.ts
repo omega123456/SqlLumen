@@ -121,7 +121,6 @@ describe('useDatabaseEncoding', () => {
       expect(result.current.isLoading).toBe(false)
     })
 
-    // No charset set => filteredCollations returns all
     expect(result.current.filteredCollations).toEqual(COLLATIONS)
   })
 
@@ -206,11 +205,9 @@ describe('useDatabaseEncoding', () => {
       expect(result.current.isLoading).toBe(false)
     })
 
-    // Initially no charset/collation
     expect(result.current.charset).toBe('')
     expect(result.current.collation).toBe('')
 
-    // Simulate setting initial values (like AlterDatabaseDialog does after fetching details)
     rerender({ charset: 'utf8mb4', collation: 'utf8mb4_unicode_ci' })
 
     expect(result.current.charset).toBe('utf8mb4')
@@ -218,7 +215,6 @@ describe('useDatabaseEncoding', () => {
   })
 
   it('cancels fetch when unmounted during load', async () => {
-    // Use a delayed mock that we can control
     let resolveCharsets: ((value: typeof CHARSETS) => void) | undefined
     ipc.override(
       'list_charsets',
@@ -232,12 +228,8 @@ describe('useDatabaseEncoding', () => {
       useDatabaseEncoding({ connectionId: TEST_CONNECTION_ID, isOpen: true })
     )
 
-    // Unmount before the fetch resolves
     unmount()
 
-    // Resolve after unmount — should not throw
     if (resolveCharsets) resolveCharsets(CHARSETS)
-
-    // No assertion needed — just ensuring no errors/warnings from state updates after unmount
   })
 })

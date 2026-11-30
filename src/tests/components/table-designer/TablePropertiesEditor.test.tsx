@@ -10,7 +10,6 @@ import { makeDesignerTabState, seedDesignerTab } from '../../helpers/table-desig
 
 const AUTO_INCREMENT_START = 42
 
-/** Charset/collation effects resolve after mount; wait so React state updates stay inside `waitFor`/`act`. */
 async function waitForTablePropertiesEditorEffects() {
   await waitFor(() => {
     expect(ipc.calls('list_charsets')).toContainEqual({ connectionId: TEST_CONNECTION_ID })

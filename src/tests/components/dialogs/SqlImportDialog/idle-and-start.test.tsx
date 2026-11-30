@@ -14,32 +14,22 @@ afterEach(() => {
   cleanUpSqlImportDialogTest()
 })
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('SqlImportDialog', () => {
   it('renders dialog with title, file name, options, and buttons in idle state', () => {
     render(<SqlImportDialog {...defaultProps} />)
 
-    // Title
     expect(screen.getByRole('heading', { name: /Import SQL script/ })).toBeInTheDocument()
 
-    // File path display (file name only)
     expect(screen.getByTestId('import-file-path')).toHaveTextContent('dump.sql')
 
-    // Stop-on-error checkbox (checked by default)
     expect(screen.getByTestId('import-stop-on-error')).toBeChecked()
 
-    // Import button
     expect(screen.getByTestId('import-submit-button')).toBeInTheDocument()
     expect(screen.getByTestId('import-submit-button')).toHaveTextContent('Import')
     expect(screen.getByTestId('import-submit-button')).toBeEnabled()
 
-    // Cancel (dismiss) button
     expect(screen.getByTestId('import-dismiss-button')).toBeInTheDocument()
 
-    // Footer text
     expect(screen.getByTestId('import-footer-text')).toHaveTextContent('Statements are executed')
   })
 
@@ -134,7 +124,6 @@ describe('SqlImportDialog', () => {
       expect(consoleSpy).not.toHaveBeenCalled()
     })
 
-    // Should return to idle (Import button visible and enabled)
     await waitFor(() => {
       expect(screen.getByTestId('import-submit-button')).toBeEnabled()
       expect(screen.getByTestId('import-submit-button')).toHaveTextContent('Import')

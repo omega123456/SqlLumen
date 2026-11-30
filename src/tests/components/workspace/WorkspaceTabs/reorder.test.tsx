@@ -145,14 +145,6 @@ describe('WorkspaceTabs', () => {
 })
 
 describe('WorkspaceTabRail — safe subset reorder', () => {
-  /**
-   * Full list: [pinned-history, pinned-processlist, A, B, C, D]
-   * Visible group (subset): [A, C]   (B and D are intentionally excluded)
-   * allMovableTabIds: [A, B, C, D]
-   *
-   * Reordering C before A (subsetInsertIndex=0) should translate to full list
-   * insertIndex=0 (before A in the movable list), giving result [C, A, B, D].
-   */
   it('reordering in a filtered subset does not disturb tabs outside the visible group', () => {
     const tabAId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'A')
     const tabBId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'B')
@@ -160,7 +152,6 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const tabDId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'D')
     const allTabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const allMovableTabIds = [tabAId, tabBId, tabCId, tabDId]
-    // Visible group contains only A and C
     const visibleGroup = allTabs.filter((tab) => tab.id === tabAId || tab.id === tabCId)
 
     render(
@@ -179,13 +170,11 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       domRect({ left: 100, top: 0, width: 100, height: 30 })
     )
 
-    // Drag C over the left half of A → drop before A → subsetInsertIndex=0 → fullInsertIndex=0
     fireEvent.pointerDown(draggingTab, { button: 0, clientX: 260, clientY: 15 })
     fireEvent.pointerMove(window, { clientX: 130, clientY: 15 })
     fireEvent.pointerUp(window, { clientX: 130, clientY: 15 })
 
     const ordered = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
-    // C moved before A; B and D should remain in their original relative positions
     const movableOrder = ordered
       .filter((tab) => [tabAId, tabBId, tabCId, tabDId].includes(tab.id))
       .map((tab) => tab.id)
@@ -198,7 +187,6 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const tabCId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'C')
     const allTabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     const allMovableTabIds = [tabAId, tabBId, tabCId]
-    // Visible group contains only A and B; C is outside the visible group
     const visibleGroup = allTabs.filter((tab) => tab.id === tabAId || tab.id === tabBId)
 
     render(
@@ -217,8 +205,6 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       domRect({ left: 200, top: 0, width: 100, height: 30 })
     )
 
-    // Drag A over right half of B → drop after B → subsetInsertIndex=2 → fullInsertIndex=2
-    // (after B, before C — C must stay after B in the full list)
     fireEvent.pointerDown(draggingTab, { button: 0, clientX: 120, clientY: 15 })
     fireEvent.pointerMove(window, { clientX: 270, clientY: 15 })
     fireEvent.pointerUp(window, { clientX: 270, clientY: 15 })
@@ -227,7 +213,6 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const movableOrder = ordered
       .filter((tab) => [tabAId, tabBId, tabCId].includes(tab.id))
       .map((tab) => tab.id)
-    // A moved after B; C stays after B
     expect(movableOrder).toEqual([tabBId, tabAId, tabCId])
   })
 
@@ -237,7 +222,6 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
     const tabBId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'B')
     const tabCId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'C')
     const allTabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
-    // Visible group: A and C; B is outside the group
     const visibleGroup = allTabs.filter((tab) => tab.id === tabAId || tab.id === tabCId)
     const allMovableTabIds = [tabAId, tabBId, tabCId]
 
@@ -258,7 +242,6 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       domRect({ left: 100, top: 0, width: 100, height: 30 })
     )
 
-    // Drag C before A → subsetInsertIndex=0 → should translate to fullInsertIndex=0
     fireEvent.pointerDown(draggingTab, { button: 0, clientX: 260, clientY: 15 })
     fireEvent.pointerMove(window, { clientX: 130, clientY: 15 })
     fireEvent.pointerUp(window, { clientX: 130, clientY: 15 })

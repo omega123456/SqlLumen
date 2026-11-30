@@ -18,10 +18,6 @@ beforeEach(() => {
   setUpCopyToHostDialogTest()
 })
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('CopyToHostDialog', () => {
   it('renders source fields as read-only', async () => {
     render(<CopyToHostDialog {...defaultProps} />)
@@ -75,10 +71,7 @@ describe('CopyToHostDialog', () => {
     await waitForLoaded()
 
     fireEvent.click(screen.getByTestId('copy-target-connection'))
-    // Options render synchronously when the dropdown opens; read them without an
-    // intervening await so a spurious focus-blur cannot close the panel mid-assertion.
     expect(screen.getByTestId('copy-target-connection-option-target-profile')).toBeInTheDocument()
-    // Source host and read-only host are excluded
     expect(
       screen.queryByTestId('copy-target-connection-option-source-profile')
     ).not.toBeInTheDocument()
@@ -190,7 +183,6 @@ describe('CopyToHostDialog', () => {
     await selectFromDropdown(user, 'copy-target-database', '__new__')
     expect(await screen.findByTestId('copy-new-database-name')).toBeInTheDocument()
 
-    // Selecting an existing DB hides the new-name field
     await selectFromDropdown(user, 'copy-target-database', 'target_existing')
     await waitFor(() =>
       expect(screen.queryByTestId('copy-new-database-name')).not.toBeInTheDocument()

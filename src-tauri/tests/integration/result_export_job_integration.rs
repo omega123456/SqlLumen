@@ -1,8 +1,3 @@
-//! Streaming full-export job bookkeeping without MySQL (coverage-visible):
-//! validation and refusals, job state transitions, progress accounting, the
-//! temp-file rename on success, cleanup on cancel and failure, lazy cleanup of
-//! finished jobs and the connection-scoped cancel lookup.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -90,8 +85,6 @@ fn reported_rows_after(rows_accepted: usize, progress_step: usize) -> u64 {
     }
     1
 }
-
-// ── Validation ────────────────────────────────────────────────────────────────
 
 #[test]
 fn temp_path_appends_tmp_to_the_target() {
@@ -229,8 +222,6 @@ fn an_empty_file_path_is_refused() {
     assert_eq!(error, "Choose a file to export to.");
 }
 
-// ── Job registration, progress and cancel bookkeeping ─────────────────────────
-
 #[test]
 fn starting_registers_a_running_job_with_its_connection() {
     let state = state_with(truncated_result());
@@ -252,7 +243,6 @@ fn starting_registers_a_running_job_with_its_connection() {
         vec![prepared.job_id.clone()]
     );
 
-    // IPC shape: exactly the contract's camelCase fields.
     let value = serde_json::to_value(&progress).expect("serialize");
     let mut keys: Vec<&str> = value
         .as_object()
@@ -327,7 +317,6 @@ fn cancel_requests_flag_the_job_and_return_the_kill_target() {
         "no KILL registers once the thread id is cleared"
     );
 
-    // A finished job is not cancelled again.
     register_job(&jobs, "job-3", CONN);
     jobs.write()
         .expect("jobs")
@@ -342,7 +331,6 @@ fn cancel_requests_flag_the_job_and_return_the_kill_target() {
 async fn the_job_waits_for_an_in_flight_cancel_kill_before_releasing_the_session() {
     let jobs = common::test_app_state().result_export_jobs;
     let cancel = register_job(&jobs, "job-1", CONN);
-    // No KILL registered: returns at once.
     assert!(wait_for_cancel_kills(&cancel, "job-1", Duration::from_secs(1)).await);
 
     set_job_thread(&jobs, "job-1", Some(7));
@@ -434,10 +422,9 @@ fn stale_finished_jobs_are_cleaned_up_lazily() {
         let recent = jobs.get_mut("recent").expect("recent");
         recent.status = ResultExportStatus::Cancelled;
         recent.completed_at = Some(SystemTime::now());
-        // A clock that went backwards keeps the job.
-        let mut future = recent.clone();
-        future.completed_at = Some(SystemTime::now() + Duration::from_secs(60));
-        jobs.insert("future".to_string(), future);
+        let mut completed_after_now = recent.clone();
+        completed_after_now.completed_at = Some(SystemTime::now() + Duration::from_secs(60));
+        jobs.insert("future".to_string(), completed_after_now);
     }
 
     let mut map = state.result_export_jobs.read().expect("jobs").clone();
@@ -485,8 +472,6 @@ async fn closing_a_connection_cancels_its_export_jobs_first() {
     assert!(is_cancel_requested(&state.result_export_jobs, "job-1"));
     assert!(!is_cancel_requested(&state.result_export_jobs, "job-other"));
 }
-
-// ── Pipeline: progress, rename and cleanup ────────────────────────────────────
 
 #[test]
 fn a_completed_export_renames_the_temp_file_onto_the_target() {
@@ -537,7 +522,6 @@ fn a_completed_export_renames_the_temp_file_onto_the_target() {
     assert!(progress.error.is_none());
     assert!(!prepared.temp_path.exists());
 
-    // A finished job's elapsed time is frozen.
     let frozen = progress.elapsed_ms;
     std::thread::sleep(Duration::from_millis(5));
     assert_eq!(
@@ -620,7 +604,6 @@ fn completing_without_an_open_file_or_with_a_failed_rename_fails() {
         Some("The query returned no result set to export.")
     );
 
-    // The target is a non-empty directory, so the rename fails.
     let target = dir.path().join("taken");
     std::fs::create_dir(&target).expect("dir target");
     std::fs::write(target.join("inside"), "x").expect("file");

@@ -23,7 +23,7 @@ import {
   setSchemaState,
   setupDatabaseNodes,
   buildSingleObjectNodes,
-  expandToTable,
+  expandToUsersTable,
   setUpObjectBrowserTest,
 } from './test-helpers'
 
@@ -36,7 +36,6 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
 
-    // Set up nodes with a view node visible
     const viewId = makeNodeId('view', ECOMMERCE_DB, 'user_stats')
     const viewsCategoryId = makeNodeId('category', ECOMMERCE_DB, 'view')
     const databaseId = makeNodeId('database', ECOMMERCE_DB, ECOMMERCE_DB)
@@ -183,7 +182,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
     const setActiveDatabase = vi.fn().mockResolvedValue(undefined)
     setConnectionState({ setActiveDatabase })
 

@@ -1,5 +1,3 @@
-//! Integration tests for binary column projection in table-data browsing.
-
 #[cfg(not(coverage))]
 mod binary_projection_integration {
     use crate::common::blob_step_helpers::connect_mock_pool;

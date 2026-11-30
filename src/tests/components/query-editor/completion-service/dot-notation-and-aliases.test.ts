@@ -122,17 +122,11 @@ describe('completionService — multiple syntax types', () => {
       }),
     })
     const labels = items.map(getLabel)
-    // Databases
     expect(labels).toContain('app_db')
     expect(labels).toContain('analytics_db')
-    // Keywords
     expect(labels).toContain('FROM')
   })
 })
-
-// ---------------------------------------------------------------------------
-// Alias resolution integration tests
-// ---------------------------------------------------------------------------
 
 describe('completionService — alias resolution via dot notation', () => {
   it('returns columns for an aliased table (unqualified alias with activeDatabase)', async () => {
@@ -158,7 +152,6 @@ describe('completionService — alias resolution via dot notation', () => {
     expect(labels).toContain('id')
     expect(labels).toContain('email')
     expect(labels).toContain('name')
-    // Should NOT include columns from other tables
     expect(labels).not.toContain('title')
     expect(labels).not.toContain('event_id')
   })
@@ -186,7 +179,6 @@ describe('completionService — alias resolution via dot notation', () => {
     const labels = items.map(getLabel)
     expect(labels).toContain('event_id')
     expect(labels).toContain('event_type')
-    // Should NOT include columns from app_db tables
     expect(labels).not.toContain('email')
     expect(labels).not.toContain('title')
   })
@@ -196,7 +188,6 @@ describe('completionService — alias resolution via dot notation', () => {
     mockGetCache().mockReturnValue(READY_CACHE)
     setActiveConnectionDatabase('app_db')
 
-    // Entity with alias 't', but we type 'app_db.' — should suggest tables, not alias columns
     const entities = [
       makeParsedEntity({
         entityContextType: EntityContextType.TABLE,
@@ -212,7 +203,6 @@ describe('completionService — alias resolution via dot notation', () => {
       triggerChar: '.',
     })
     const labels = items.map(getLabel)
-    // Should suggest tables from app_db, not columns
     expect(labels).toContain('users')
     expect(labels).toContain('products')
   })
@@ -222,7 +212,6 @@ describe('completionService — alias resolution via dot notation', () => {
     mockGetCache().mockReturnValue(READY_CACHE)
     setActiveConnectionDatabase('nonexistent_db')
 
-    // Entity references a table not in the cache
     const entities = [
       makeParsedEntity({
         entityContextType: EntityContextType.TABLE,
@@ -237,7 +226,6 @@ describe('completionService — alias resolution via dot notation', () => {
       entities: entities,
       triggerChar: '.',
     })
-    // No columns found for nonexistent_db.missing_table, falls through
     expect(items).toEqual([])
   })
 })
@@ -304,7 +292,6 @@ describe('completionService — text-based alias fallback (entities null)', () =
     mockGetCache().mockReturnValue(READY_CACHE)
     setActiveConnectionDatabase('app_db')
 
-    // entities is null (parser didn't produce entities) but SQL text has alias
     const items = await callService({
       text: 'SELECT * FROM users t WHERE t.',
       suggestions: buildSuggestions({ syntax: [], keywords: [] }),

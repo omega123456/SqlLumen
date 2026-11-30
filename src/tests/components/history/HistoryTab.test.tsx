@@ -103,10 +103,8 @@ describe('HistoryTab', () => {
 
     const { rerender } = render(<HistoryTab tab={TAB} isActive={false} />)
 
-    // Nothing requested while hidden.
     expect(loadHistorySpy).not.toHaveBeenCalled()
 
-    // Becoming active refreshes (covers the "open the tab" auto-refresh).
     rerender(<HistoryTab tab={TAB} isActive />)
     await waitFor(() => {
       expect(loadHistorySpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, { page: 1, since: null })
@@ -130,7 +128,6 @@ describe('HistoryTab', () => {
       expect(loadHistorySpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, { page: 1, since: null })
     })
 
-    // Switch to "Past 24h" — backend reload requested with a ~24h cutoff.
     await user.click(screen.getByTestId('filter-24h'))
 
     await waitFor(() => {
@@ -160,32 +157,27 @@ describe('HistoryTab', () => {
       success: true,
     })
 
-    // Mock loadHistory so the on-activation refresh does not replace the
-    // pre-seeded rows with the empty default IPC fixture.
+    const loadHistoryKeepingSeededRows = vi.fn()
     useHistoryStore.setState({
       entriesByConnection: { [TEST_CONNECTION_ID]: [entry] },
       totalByConnection: { [TEST_CONNECTION_ID]: 1 },
-      loadHistory: vi.fn(),
+      loadHistory: loadHistoryKeepingSeededRows,
     })
 
     render(<HistoryTab tab={TAB} />)
 
-    // Detail shows empty state
     await waitFor(() => {
       expect(screen.getByTestId('history-detail-empty')).toBeInTheDocument()
     })
 
-    // Click the row
     await user.click(screen.getByTestId('history-table-row-1'))
 
-    // Detail should now show entry data
     await waitFor(() => {
       expect(screen.queryByTestId('history-detail-empty')).not.toBeInTheDocument()
       expect(screen.getByTestId('history-detail-panel').querySelector('pre')).toHaveTextContent(
         'SELECT * FROM users'
       )
       expect(screen.getByText('42 ms')).toBeInTheDocument()
-      // Connection name comes from the active connection profile
       expect(screen.getByText('Test DB')).toBeInTheDocument()
     })
   })
@@ -211,10 +203,8 @@ describe('HistoryTab', () => {
 
     render(<HistoryTab tab={TAB} />)
 
-    // Select the row first
     await user.click(screen.getByTestId('history-table-row-1'))
 
-    // Click "Open in editor"
     await waitFor(() => {
       expect(screen.getByTestId('history-open-in-editor')).toBeInTheDocument()
     })

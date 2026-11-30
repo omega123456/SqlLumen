@@ -66,7 +66,6 @@ describe('AiMessageBubble', () => {
         isStreaming={true}
       />
     )
-    // The streaming cursor is a span with aria-hidden inside the assistant bubble
     const bubble = screen.getByTestId('ai-message-assistant')
     const cursor = bubble.querySelector('[aria-hidden="true"]')
     expect(cursor).toBeInTheDocument()
@@ -79,7 +78,6 @@ describe('AiMessageBubble', () => {
         isStreaming={false}
       />
     )
-    // No cursor elements with aria-hidden inside the assistant bubble's markdown body
     const bubble = screen.getByTestId('ai-message-assistant')
     const cursor = bubble.querySelector('[aria-hidden="true"]')
     expect(cursor).not.toBeInTheDocument()
@@ -145,7 +143,6 @@ describe('AiMessageBubble', () => {
         isStreaming={true}
       />
     )
-    // ThinkingBlock with isStreaming=true shows "Thinking…" label
     expect(screen.getByTestId('thinking-block-header')).toHaveTextContent('Thinking…')
   })
 

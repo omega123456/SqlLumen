@@ -1,5 +1,3 @@
-//! Command-layer log viewer `_impl` functions (`commands/logs.rs`).
-
 use crate::common;
 
 use crate::common::utc_timestamps::utc_timestamp;
@@ -362,8 +360,7 @@ fn list_logs_impl_rejects_invalid_level() {
 }
 
 #[test]
-fn list_logs_impl_surfaces_query_errors() {
-    // No schema initialized, so the underlying query fails and is mapped to a String.
+fn list_logs_impl_surfaces_query_errors_without_log_schema() {
     let state = common::test_app_state();
     let error = list_logs_impl(
         &state,
@@ -412,7 +409,6 @@ fn export_logs_impl_errors_when_output_path_is_unwritable() {
         .expect("seed export logs");
     }
 
-    // The parent directory does not exist, so File::create fails.
     let export_dir = tempdir().expect("create tempdir");
     let export_path = export_dir.path().join("missing-subdir").join("out.csv");
     let error = export_logs_impl(

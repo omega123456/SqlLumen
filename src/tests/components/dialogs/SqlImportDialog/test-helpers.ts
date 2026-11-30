@@ -3,10 +3,6 @@ import type { ImportJobProgress } from '../../../../lib/sql-dump-commands'
 import { ipc } from '../../../ipc-mock'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
-// ---------------------------------------------------------------------------
-// Test data
-// ---------------------------------------------------------------------------
-
 export const MOCK_PROGRESS_RUNNING: ImportJobProgress = {
   jobId: 'job-1',
   status: 'running',

@@ -28,8 +28,6 @@ afterEach(() => {
 })
 
 describe('BlobViewerDialog', () => {
-  // -- Load from file edge cases --------------------------------------------
-
   it('does nothing when the load-from-file picker is cancelled', async () => {
     const user = userEvent.setup()
     let openCalled = false
@@ -182,16 +180,12 @@ describe('BlobViewerDialog', () => {
     fireEvent.dragEnter(root)
     expect(await screen.findByTestId('blob-drop-overlay')).toBeInTheDocument()
 
-    // First leave decrements but stays dragging.
     fireEvent.dragLeave(root)
     expect(screen.getByTestId('blob-drop-overlay')).toBeInTheDocument()
 
-    // Second leave clears the overlay.
     fireEvent.dragLeave(root)
     await waitFor(() => expect(screen.queryByTestId('blob-drop-overlay')).not.toBeInTheDocument())
   })
-
-  // -- ESC / close during drag ----------------------------------------------
 
   it('first close cancels the drag overlay, second close invokes onClose', async () => {
     const user = userEvent.setup()
@@ -202,7 +196,6 @@ describe('BlobViewerDialog', () => {
     fireEvent.dragEnter(root)
     expect(await screen.findByTestId('blob-drop-overlay')).toBeInTheDocument()
 
-    // First close only cancels the drag.
     await user.click(screen.getByTestId('blob-close'))
     expect(onClose).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByTestId('blob-drop-overlay')).not.toBeInTheDocument())

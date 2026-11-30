@@ -57,10 +57,6 @@ beforeEach(() => {
   vi.spyOn(CompletionServiceModule, 'getModelContext').mockReturnValue(undefined)
 })
 
-// ---------------------------------------------------------------------------
-// offsetToLineNumber
-// ---------------------------------------------------------------------------
-
 describe('offsetToLineNumber', () => {
   it('returns 1 for offset 0', () => {
     expect(offsetToLineNumber('abc', 0)).toBe(1)

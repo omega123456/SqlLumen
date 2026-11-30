@@ -3,11 +3,13 @@ import { ipc } from '../ipc-mock'
 import { useThemeStore } from '../../stores/theme-store'
 import { setupMatchMedia } from '../helpers/mock-match-media'
 
+const OS_PREFERS_DARK = true
+const OS_PREFERS_LIGHT = false
+
 beforeEach(() => {
-  // Reset store state between tests
   useThemeStore.setState({ theme: 'system', resolvedTheme: 'light', _previewSnapshot: null })
   document.documentElement.classList.remove('dark')
-  setupMatchMedia(false) // default: system prefers light
+  setupMatchMedia(OS_PREFERS_LIGHT)
 })
 
 describe('useThemeStore — initial state', () => {
@@ -42,11 +44,11 @@ describe('useThemeStore — setTheme', () => {
   })
 
   it('setTheme to "system" resolves based on matchMedia', async () => {
-    setupMatchMedia(false)
+    setupMatchMedia(OS_PREFERS_LIGHT)
     await useThemeStore.getState().setTheme('system')
     expect(useThemeStore.getState().resolvedTheme).toBe('light')
 
-    setupMatchMedia(true)
+    setupMatchMedia(OS_PREFERS_DARK)
     await useThemeStore.getState().setTheme('system')
     expect(useThemeStore.getState().resolvedTheme).toBe('dark')
   })
@@ -62,9 +64,7 @@ describe('useThemeStore — setTheme', () => {
       throw new Error('IPC error')
     })
 
-    // Should not throw
     await expect(useThemeStore.getState().setTheme('dark')).resolves.toBeUndefined()
-    // Theme should still be applied
     expect(useThemeStore.getState().resolvedTheme).toBe('dark')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
   })
@@ -109,7 +109,7 @@ describe('useThemeStore — native title bar sync', () => {
 
 describe('useThemeStore — initialize', () => {
   it('initialize reads system preference when no saved theme', async () => {
-    setupMatchMedia(true) // system prefers dark
+    setupMatchMedia(OS_PREFERS_DARK)
     ipc.override('get_setting', () => null)
 
     await useThemeStore.getState().initialize()
@@ -118,7 +118,7 @@ describe('useThemeStore — initialize', () => {
   })
 
   it('initialize applies saved theme from SQLite', async () => {
-    setupMatchMedia(false) // system prefers light
+    setupMatchMedia(OS_PREFERS_LIGHT)
     ipc.override('get_setting', () => 'dark')
 
     await useThemeStore.getState().initialize()
@@ -128,13 +128,12 @@ describe('useThemeStore — initialize', () => {
   })
 
   it('initialize falls back to system preference when IPC fails', async () => {
-    setupMatchMedia(true) // system prefers dark
+    setupMatchMedia(OS_PREFERS_DARK)
     ipc.override('get_setting', () => {
       throw new Error('IPC error')
     })
 
     await expect(useThemeStore.getState().initialize()).resolves.toBeUndefined()
-    // Should fall back to system dark
     expect(useThemeStore.getState().resolvedTheme).toBe('dark')
   })
 
@@ -148,35 +147,29 @@ describe('useThemeStore — initialize', () => {
 
 describe('useThemeStore — previewTheme', () => {
   it('applies the previewed theme to the DOM without persisting', () => {
-    // Start with light theme
     useThemeStore.setState({ theme: 'light', resolvedTheme: 'light', _previewSnapshot: null })
     document.documentElement.classList.remove('dark')
 
     useThemeStore.getState().previewTheme('dark')
 
-    // DOM should reflect the preview
     expect(document.documentElement.classList.contains('dark')).toBe(true)
     expect(useThemeStore.getState().resolvedTheme).toBe('dark')
-    // The original theme is captured in the snapshot
     expect(useThemeStore.getState()._previewSnapshot).toBe('light')
-    // But the store's `theme` is NOT changed (preview doesn't mutate theme)
     expect(useThemeStore.getState().theme).toBe('light')
   })
 
   it('captures snapshot only on the first preview call', () => {
     useThemeStore.setState({ theme: 'light', resolvedTheme: 'light', _previewSnapshot: null })
 
-    // First preview call — captures 'light' as the snapshot
     useThemeStore.getState().previewTheme('dark')
     expect(useThemeStore.getState()._previewSnapshot).toBe('light')
 
-    // Second preview call — snapshot stays 'light' (not 'dark')
     useThemeStore.getState().previewTheme('system')
     expect(useThemeStore.getState()._previewSnapshot).toBe('light')
   })
 
   it('resolves "system" theme during preview', () => {
-    setupMatchMedia(true) // system prefers dark
+    setupMatchMedia(OS_PREFERS_DARK)
     useThemeStore.setState({ theme: 'light', resolvedTheme: 'light', _previewSnapshot: null })
 
     useThemeStore.getState().previewTheme('system')
@@ -187,8 +180,7 @@ describe('useThemeStore — previewTheme', () => {
 })
 
 describe('useThemeStore — revertPreview', () => {
-  it('reverts to the snapshot theme and clears the snapshot', () => {
-    // Simulate: user was on 'light', then previewed 'dark'
+  it('reverts a dark preview to the light snapshot theme and clears the snapshot', () => {
     useThemeStore.setState({ theme: 'light', resolvedTheme: 'dark', _previewSnapshot: 'light' })
     document.documentElement.classList.add('dark')
 
@@ -206,7 +198,6 @@ describe('useThemeStore — revertPreview', () => {
 
     useThemeStore.getState().revertPreview()
 
-    // State and DOM remain unchanged
     expect(useThemeStore.getState().theme).toBe('dark')
     expect(useThemeStore.getState().resolvedTheme).toBe('dark')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
@@ -216,16 +207,13 @@ describe('useThemeStore — revertPreview', () => {
 
 describe('useThemeStore — getSystemTheme fallback', () => {
   it('returns "light" when matchMedia is unavailable', async () => {
-    // Remove matchMedia entirely to trigger line 11 fallback
     const original = window.matchMedia
     Object.defineProperty(window, 'matchMedia', { writable: true, value: undefined })
 
     try {
       await useThemeStore.getState().setTheme('system')
-      // Without matchMedia, system theme resolves to 'light'
       expect(useThemeStore.getState().resolvedTheme).toBe('light')
     } finally {
-      // Restore matchMedia so other tests aren't affected
       Object.defineProperty(window, 'matchMedia', { writable: true, value: original })
     }
   })
@@ -255,7 +243,7 @@ describe('useThemeStore — follows the OS by default (Fluent redesign decision)
   )
 
   it('an explicit saved theme overrides the OS setting', async () => {
-    setupMatchMedia(true)
+    setupMatchMedia(OS_PREFERS_DARK)
     ipc.override('get_setting', () => 'light')
 
     await useThemeStore.getState().initialize()

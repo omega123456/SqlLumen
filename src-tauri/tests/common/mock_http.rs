@@ -1,5 +1,3 @@
-//! Wiremock routes and responses for the OpenAI-compatible AI endpoints.
-
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockBuilder, MockServer, ResponseTemplate};
 

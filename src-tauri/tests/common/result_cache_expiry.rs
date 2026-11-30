@@ -1,5 +1,3 @@
-//! Waits for `ResultCache` TTL expiry by polling instead of sleeping a fixed time.
-
 use sqllumen_lib::mysql::result_cache::ResultCache;
 use std::time::Duration;
 

@@ -11,15 +11,19 @@ const TEXT_B64 = bytesToBase64(TEXT_BYTES)
 const HI_BYTES = new TextEncoder().encode('hi')
 const SHORT_VIEWPORT_HEIGHT_PX = 260
 
-interface HarnessProps {
+interface AnchoredPopoverHarnessProps {
   isOpen: boolean
   onClose?: () => void
   onApply?: (bytes: Uint8Array) => void
   onError?: (msg: string) => void
 }
 
-/** Renders the popover beside a real anchor button so focus/anchor behave naturally. */
-function Harness({ isOpen, onClose, onApply, onError }: HarnessProps) {
+function AnchoredPopoverHarness({
+  isOpen,
+  onClose,
+  onApply,
+  onError,
+}: AnchoredPopoverHarnessProps) {
   const anchorRef = useRef<HTMLButtonElement>(null)
   return (
     <div>
@@ -63,22 +67,22 @@ afterEach(() => {
 
 describe('BlobPastePopover', () => {
   it('renders when open and is hidden when closed', () => {
-    const { rerender } = render(<Harness isOpen={false} />)
+    const { rerender } = render(<AnchoredPopoverHarness isOpen={false} />)
     expect(screen.queryByTestId('blob-paste-popover')).not.toBeInTheDocument()
 
-    rerender(<Harness isOpen={true} />)
+    rerender(<AnchoredPopoverHarness isOpen={true} />)
     expect(screen.getByTestId('blob-paste-popover')).toBeInTheDocument()
   })
 
   it('focuses the textarea when opened', async () => {
-    render(<Harness isOpen={true} />)
+    render(<AnchoredPopoverHarness isOpen={true} />)
     await waitFor(() => expect(screen.getByTestId('blob-paste-input')).toHaveFocus())
   })
 
   it('closes on Escape and returns focus to the anchor', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    render(<Harness isOpen={true} onClose={onClose} />)
+    render(<AnchoredPopoverHarness isOpen={true} onClose={onClose} />)
 
     await waitFor(() => expect(screen.getByTestId('blob-paste-input')).toHaveFocus())
     await user.keyboard('{Escape}')
@@ -89,7 +93,7 @@ describe('BlobPastePopover', () => {
 
   it('cycles focus forward with Tab inside the popover', async () => {
     const user = userEvent.setup()
-    render(<Harness isOpen={true} />)
+    render(<AnchoredPopoverHarness isOpen={true} />)
 
     const input = screen.getByTestId('blob-paste-input')
     const apply = screen.getByTestId('blob-paste-apply')
@@ -104,7 +108,7 @@ describe('BlobPastePopover', () => {
 
   it('cycles focus backward with Shift+Tab inside the popover', async () => {
     const user = userEvent.setup()
-    render(<Harness isOpen={true} />)
+    render(<AnchoredPopoverHarness isOpen={true} />)
 
     const input = screen.getByTestId('blob-paste-input')
     const apply = screen.getByTestId('blob-paste-apply')
@@ -123,7 +127,7 @@ describe('BlobPastePopover', () => {
   it('closes on outside-click', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    render(<Harness isOpen={true} onClose={onClose} />)
+    render(<AnchoredPopoverHarness isOpen={true} onClose={onClose} />)
 
     await user.click(document.body)
     expect(onClose).toHaveBeenCalledExactlyOnceWith()
@@ -132,7 +136,7 @@ describe('BlobPastePopover', () => {
   it('does not close when clicking inside the popover', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    render(<Harness isOpen={true} onClose={onClose} />)
+    render(<AnchoredPopoverHarness isOpen={true} onClose={onClose} />)
 
     await user.click(screen.getByTestId('blob-paste-input'))
     expect(onClose).not.toHaveBeenCalled()
@@ -142,7 +146,7 @@ describe('BlobPastePopover', () => {
     const user = userEvent.setup()
     const onApply = vi.fn<(bytes: Uint8Array) => void>()
     const onClose = vi.fn()
-    render(<Harness isOpen={true} onApply={onApply} onClose={onClose} />)
+    render(<AnchoredPopoverHarness isOpen={true} onApply={onApply} onClose={onClose} />)
 
     await user.type(screen.getByTestId('blob-paste-input'), TEXT_B64)
     await user.click(screen.getByTestId('blob-paste-apply'))
@@ -155,7 +159,7 @@ describe('BlobPastePopover', () => {
   it('applies bytes for valid hex', async () => {
     const user = userEvent.setup()
     const onApply = vi.fn<(bytes: Uint8Array) => void>()
-    render(<Harness isOpen={true} onApply={onApply} />)
+    render(<AnchoredPopoverHarness isOpen={true} onApply={onApply} />)
 
     await user.type(screen.getByTestId('blob-paste-input'), '68 69')
     await user.click(screen.getByTestId('blob-paste-apply'))
@@ -170,7 +174,9 @@ describe('BlobPastePopover', () => {
     const onApply = vi.fn()
     const onError = vi.fn()
     const onClose = vi.fn()
-    render(<Harness isOpen={true} onApply={onApply} onError={onError} onClose={onClose} />)
+    render(
+      <AnchoredPopoverHarness isOpen={true} onApply={onApply} onError={onError} onClose={onClose} />
+    )
 
     await user.type(screen.getByTestId('blob-paste-input'), '!!! not valid @@@')
     await user.click(screen.getByTestId('blob-paste-apply'))
@@ -183,7 +189,7 @@ describe('BlobPastePopover', () => {
 
   it('flips above the anchor when there is not enough space below', async () => {
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(SHORT_VIEWPORT_HEIGHT_PX)
-    render(<Harness isOpen={true} />)
+    render(<AnchoredPopoverHarness isOpen={true} />)
 
     await waitFor(() =>
       expect(screen.getByTestId('blob-paste-popover')).toHaveAttribute('data-placement', 'above')
@@ -191,7 +197,7 @@ describe('BlobPastePopover', () => {
   })
 
   it('keeps the arrow placement metadata in sync with the rendered position', async () => {
-    render(<Harness isOpen={true} />)
+    render(<AnchoredPopoverHarness isOpen={true} />)
 
     await waitFor(() =>
       expect(screen.getByTestId('blob-paste-popover')).toHaveAttribute('data-placement', 'below')

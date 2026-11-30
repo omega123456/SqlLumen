@@ -96,7 +96,6 @@ describe('DialogShell', () => {
 
   it('applies maxWidth style to dialog container', () => {
     render(<DialogShell {...defaultProps} maxWidth={600} />)
-    // The dialog content wrapper should have maxWidth style
     const dialogContent = screen.getByText('Dialog content').parentElement
     expect(dialogContent?.style.maxWidth).toBe('min(600px, 90vw)')
   })
@@ -175,10 +174,8 @@ describe('DialogShell', () => {
     const onClose = vi.fn()
     const { rerender } = render(<DialogShell {...defaultProps} onClose={onClose} />)
 
-    // Close the dialog
     rerender(<DialogShell {...defaultProps} isOpen={false} onClose={onClose} />)
 
-    // Escape should not call onClose after dialog is closed
     const event = new KeyboardEvent('keydown', { key: 'Escape' })
     document.dispatchEvent(event)
     expect(onClose).not.toHaveBeenCalled()

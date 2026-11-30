@@ -1,5 +1,3 @@
-//! Connection group rows (`db/connection_groups.rs`).
-
 use crate::common;
 use sqllumen_lib::db::ssl_mode::SslMode;
 
@@ -10,7 +8,7 @@ use sqllumen_lib::db::connections::{NewConnectionData, get_connection, insert_co
 
 #[test]
 fn test_insert_group_returns_uuid() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let id = insert_group(&conn, "Production").expect("should insert");
     assert!(!id.is_empty());
     assert!(uuid::Uuid::parse_str(&id).is_ok());
@@ -18,7 +16,7 @@ fn test_insert_group_returns_uuid() {
 
 #[test]
 fn test_get_group_returns_record() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let id = insert_group(&conn, "Production").expect("should insert");
 
     let record = get_group(&conn, &id)
@@ -34,21 +32,21 @@ fn test_get_group_returns_record() {
 
 #[test]
 fn test_get_group_returns_none_for_missing() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let result = get_group(&conn, "nonexistent").expect("should not error");
     assert!(result.is_none());
 }
 
 #[test]
 fn test_list_groups_empty() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let list = list_groups(&conn).expect("should list");
     assert!(list.is_empty());
 }
 
 #[test]
 fn test_list_groups_returns_all_sorted() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     insert_group(&conn, "Beta").expect("should insert");
     insert_group(&conn, "Alpha").expect("should insert");
 
@@ -59,7 +57,7 @@ fn test_list_groups_returns_all_sorted() {
 
 #[test]
 fn test_update_group_writes_name_and_colour() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let id = insert_group(&conn, "Old Name").expect("should insert");
     let inserted = get_group(&conn, &id)
         .expect("should not error")
@@ -88,7 +86,7 @@ fn test_update_group_writes_name_and_colour() {
 
 #[test]
 fn test_update_group_errors_for_missing() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let changes = GroupChanges {
         name: "Name",
         color: None,
@@ -99,7 +97,7 @@ fn test_update_group_errors_for_missing() {
 
 #[test]
 fn test_delete_group_removes_record() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let id = insert_group(&conn, "To Delete").expect("should insert");
 
     delete_group(&conn, &id).expect("should delete");
@@ -110,14 +108,14 @@ fn test_delete_group_removes_record() {
 
 #[test]
 fn test_delete_group_errors_for_missing() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let result = delete_group(&conn, "nonexistent");
     assert!(result.is_err());
 }
 
 #[test]
 fn test_delete_group_nullifies_connections() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let group_id = insert_group(&conn, "My Group").expect("should insert");
 
     let conn_data = NewConnectionData {
@@ -160,11 +158,10 @@ fn test_delete_group_cascades_group_memories_and_vec_table() {
     use sqllumen_lib::ai_memory::types::MemoryScope;
 
     sqllumen_lib::init_sqlite_vec();
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let group_id = insert_group(&conn, "Cascade Group").expect("should insert");
     let other_id = insert_group(&conn, "Other Group").expect("should insert");
 
-    // Group-level memories + vec table for the group being deleted.
     let m1 = storage::insert_memory_scoped(&conn, group_memory_owner(&group_id), "A")
         .expect("insert group memory");
     let table = storage::ensure_vec_table_for_scope(&conn, group_memory_owner(&group_id), 4)
@@ -179,7 +176,6 @@ fn test_delete_group_cascades_group_memories_and_vec_table() {
     )
     .expect("insert vector");
 
-    // A memory in another group must survive.
     storage::insert_memory_scoped(&conn, group_memory_owner(&other_id), "Keep")
         .expect("insert other group memory");
 
@@ -214,7 +210,7 @@ fn test_delete_group_cascades_group_memories_and_vec_table() {
 
 #[test]
 fn test_insert_group_timestamp_is_iso8601() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let id = insert_group(&conn, "Test").expect("should insert");
 
     let record = get_group(&conn, &id)

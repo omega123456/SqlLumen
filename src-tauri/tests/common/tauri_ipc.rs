@@ -1,5 +1,3 @@
-//! Drives Tauri commands through the mock runtime's IPC layer, as the frontend does.
-
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;

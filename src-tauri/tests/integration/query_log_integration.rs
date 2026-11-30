@@ -1,5 +1,3 @@
-//! Integration coverage for `mysql::query_log` (tracing helpers + row formatting).
-
 use crate::common::log_capture::LogCaptureGuard;
 #[cfg(not(coverage))]
 use crate::common::mock_mysql_server::{
@@ -20,6 +18,9 @@ async fn query_log_simple_emitters_run() {
     query_log::log_outgoing_sql_bound("SELECT ?", &["x".to_string()]);
     query_log::log_mysql_async_result(1, Some(7));
 }
+
+#[cfg(not(coverage))]
+const INVALID_UTF8_BYTES: &[u8] = b"\xff\xfe";
 
 #[cfg(not(coverage))]
 fn plain_column(name: &'static str, coltype: ColumnType) -> MockColumnDef {
@@ -46,8 +47,7 @@ async fn query_log_rows_and_execute_hit_formatting_paths() {
             MockCell::Bytes(b"99.10"),
             MockCell::Bytes(b"\xde\xad\xbe\xef"),
             MockCell::Bytes(b"plain"),
-            // Invalid UTF-8 for a string column → `format_cell` decode_error branch.
-            MockCell::Bytes(b"\xff\xfe"),
+            MockCell::Bytes(INVALID_UTF8_BYTES),
         ],
     };
 

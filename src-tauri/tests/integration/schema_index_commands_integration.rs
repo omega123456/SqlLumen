@@ -1,5 +1,3 @@
-//! Integration tests for schema index command `_impl` functions.
-
 use crate::common;
 use crate::common::DEFAULT_DATABASE;
 use crate::common::mock_session::{MockSession, register_unreachable_session};
@@ -19,13 +17,10 @@ use sqllumen_lib::schema_index::types::{IndexMeta, IndexStatus};
 use sqllumen_lib::state::AppState;
 use tokio_util::sync::CancellationToken;
 
-// ── get_index_status_impl ───────────────────────────────────────────────────
-
 #[test]
 fn get_index_status_not_configured_when_no_embedding_model() {
     let state = crate::common::test_app_state();
 
-    // Register a fake session in the session_profile_map
     common::map_session(&state, "sess-1", "profile-1");
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
@@ -38,7 +33,6 @@ fn get_index_status_not_configured_when_no_embedding_model() {
 fn get_index_status_not_configured_when_session_not_found() {
     let state = crate::common::test_app_state();
 
-    // No session registered anywhere
     let result = get_index_status_impl(&state, "unknown-session".to_string());
     assert!(result.is_ok());
     let status = result.unwrap();
@@ -49,7 +43,6 @@ fn get_index_status_not_configured_when_session_not_found() {
 fn get_index_status_stale_when_no_meta_exists() {
     let state = crate::common::test_app_state();
 
-    // Set embedding model setting
     common::configure_embedding(
         &state.db.lock().unwrap(),
         common::EmbeddingSettings {
@@ -58,7 +51,6 @@ fn get_index_status_stale_when_no_meta_exists() {
         },
     );
 
-    // Register session → profile mapping
     common::map_session(&state, "sess-1", "profile-1");
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
@@ -71,7 +63,6 @@ fn get_index_status_stale_when_no_meta_exists() {
 fn get_index_status_stale_when_model_changed() {
     let state = crate::common::test_app_state();
 
-    // Set current embedding model
     common::configure_embedding(
         &state.db.lock().unwrap(),
         common::EmbeddingSettings {
@@ -80,7 +71,6 @@ fn get_index_status_stale_when_model_changed() {
         },
     );
 
-    // Insert meta with a different model
     {
         let conn = state.db.lock().unwrap();
         let meta = IndexMeta {
@@ -94,7 +84,6 @@ fn get_index_status_stale_when_model_changed() {
         storage::upsert_index_meta(&conn, &meta).unwrap();
     }
 
-    // Register session → profile mapping
     common::map_session(&state, "sess-1", "profile-1");
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
@@ -107,7 +96,6 @@ fn get_index_status_stale_when_model_changed() {
 fn get_index_status_ready_when_model_matches() {
     let state = crate::common::test_app_state();
 
-    // Set current embedding model
     common::configure_embedding(
         &state.db.lock().unwrap(),
         common::EmbeddingSettings {
@@ -116,7 +104,6 @@ fn get_index_status_ready_when_model_matches() {
         },
     );
 
-    // Insert meta with the same model, status = ready
     {
         let conn = state.db.lock().unwrap();
         let meta = IndexMeta {
@@ -130,7 +117,6 @@ fn get_index_status_ready_when_model_matches() {
         storage::upsert_index_meta(&conn, &meta).unwrap();
     }
 
-    // Register session → profile mapping
     common::map_session(&state, "sess-1", "profile-1");
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
@@ -143,7 +129,6 @@ fn get_index_status_ready_when_model_matches() {
 fn get_index_status_building_when_token_present() {
     let state = crate::common::test_app_state();
 
-    // Set current embedding model
     common::configure_embedding(
         &state.db.lock().unwrap(),
         common::EmbeddingSettings {
@@ -152,10 +137,8 @@ fn get_index_status_building_when_token_present() {
         },
     );
 
-    // Register session → profile mapping
     common::map_session(&state, "sess-1", "profile-1");
 
-    // Insert a build token for this profile
     {
         let mut tokens = state.index_build_tokens.lock().unwrap();
         tokens.insert("profile-1".to_string(), CancellationToken::new());
@@ -171,7 +154,6 @@ fn get_index_status_building_when_token_present() {
 fn get_index_status_error_when_meta_status_is_error() {
     let state = crate::common::test_app_state();
 
-    // Set current embedding model
     common::configure_embedding(
         &state.db.lock().unwrap(),
         common::EmbeddingSettings {
@@ -180,7 +162,6 @@ fn get_index_status_error_when_meta_status_is_error() {
         },
     );
 
-    // Insert meta with error status
     {
         let conn = state.db.lock().unwrap();
         let meta = IndexMeta {
@@ -194,7 +175,6 @@ fn get_index_status_error_when_meta_status_is_error() {
         storage::upsert_index_meta(&conn, &meta).unwrap();
     }
 
-    // Register session → profile mapping
     common::map_session(&state, "sess-1", "profile-1");
 
     let result = get_index_status_impl(&state, "sess-1".to_string());
@@ -203,13 +183,10 @@ fn get_index_status_error_when_meta_status_is_error() {
     assert_eq!(status.status, "error");
 }
 
-// ── get_index_status via registry fallback ──────────────────────────────────
-
 #[tokio::test]
 async fn get_index_status_resolves_profile_from_registry() {
     let state = crate::common::test_app_state();
 
-    // Set current embedding model
     common::configure_embedding(
         &state.db.lock().unwrap(),
         common::EmbeddingSettings {
@@ -218,24 +195,18 @@ async fn get_index_status_resolves_profile_from_registry() {
         },
     );
 
-    // Don't register in session_profile_map — but register a connection in the registry
-    // with a matching session_id → profile_id
     register_dummy_session(&state, "sess-from-registry", "profile-registry");
 
-    // No meta for this profile → should be stale
     let result = get_index_status_impl(&state, "sess-from-registry".to_string());
     assert!(result.is_ok());
     let status = result.unwrap();
     assert_eq!(status.status, "stale");
 }
 
-// ── list_indexed_tables_impl ────────────────────────────────────────────────
-
 #[tokio::test]
 async fn list_indexed_tables_empty_for_unknown_profile() {
     let state = crate::common::test_app_state();
 
-    // Register a session → profile mapping
     register_dummy_session(&state, "sess-empty", "profile-empty");
 
     let result = list_indexed_tables_impl(&state, "sess-empty".to_string());
@@ -248,11 +219,9 @@ async fn list_indexed_tables_empty_for_unknown_profile() {
 async fn list_indexed_tables_returns_chunks() {
     let state = test_state_with_vec();
 
-    // Register a session in registry
     use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType};
     register_dummy_session(&state, "sess-chunks", "profile-chunks");
 
-    // Create vec table and insert a chunk
     {
         let conn = state.db.lock().unwrap();
         storage::create_vec_table(&conn, "profile-chunks", 4).unwrap();
@@ -302,13 +271,10 @@ fn list_indexed_tables_session_not_in_registry() {
     assert!(result.unwrap_err().contains("not found"));
 }
 
-// ── Session ref count and build tracking ────────────────────────────────────
-
 #[test]
 fn session_profile_map_and_ref_counts_work() {
     let state = crate::common::test_app_state();
 
-    // Simulate adding sessions
     {
         let mut map = state.session_profile_map.lock().unwrap();
         map.insert("sess-a".to_string(), "profile-x".to_string());
@@ -320,13 +286,11 @@ fn session_profile_map_and_ref_counts_work() {
         *counts.entry("profile-x".to_string()).or_insert(0) += 1;
     }
 
-    // Check ref count
     {
         let counts = state.session_ref_counts.lock().unwrap();
         assert_eq!(*counts.get("profile-x").unwrap(), 2);
     }
 
-    // Simulate removing one session
     {
         let mut counts = state.session_ref_counts.lock().unwrap();
         if let Some(count) = counts.get_mut("profile-x") {
@@ -338,13 +302,11 @@ fn session_profile_map_and_ref_counts_work() {
         map.remove("sess-a");
     }
 
-    // Check ref count is 1
     {
         let counts = state.session_ref_counts.lock().unwrap();
         assert_eq!(*counts.get("profile-x").unwrap(), 1);
     }
 
-    // Check sess-b still mapped
     {
         let map = state.session_profile_map.lock().unwrap();
         assert!(map.contains_key("sess-b"));
@@ -359,7 +321,6 @@ fn build_token_cancellation_on_cleanup() {
     let token = CancellationToken::new();
     let token_clone = token.clone();
 
-    // Insert build token
     {
         let mut tokens = state.index_build_tokens.lock().unwrap();
         tokens.insert("profile-y".to_string(), token);
@@ -367,7 +328,6 @@ fn build_token_cancellation_on_cleanup() {
 
     assert!(!token_clone.is_cancelled());
 
-    // Cancel and remove
     {
         let mut tokens = state.index_build_tokens.lock().unwrap();
         if let Some(token) = tokens.remove("profile-y") {
@@ -378,22 +338,18 @@ fn build_token_cancellation_on_cleanup() {
     assert!(token_clone.is_cancelled());
 }
 
-// ── close_connection cleanup integration ────────────────────────────────────
-
 #[tokio::test]
 async fn close_connection_decrements_ref_count() {
     let state = crate::common::test_app_state();
 
     register_dummy_session(&state, "sess-close", "profile-close");
 
-    // Set up session tracking
     common::map_session(&state, "sess-close", "profile-close");
     {
         let mut counts = state.session_ref_counts.lock().unwrap();
         counts.insert("profile-close".to_string(), 1);
     }
 
-    // Insert a build token that should be cancelled on last ref close
     let token = CancellationToken::new();
     let token_clone = token.clone();
     {
@@ -401,14 +357,11 @@ async fn close_connection_decrements_ref_count() {
         tokens.insert("profile-close".to_string(), token);
     }
 
-    // Close the connection
     let result = sqllumen_lib::commands::mysql::close_connection_impl(&state, "sess-close").await;
     assert!(result.is_ok());
 
-    // The build token should have been cancelled (last ref = 0)
     assert!(token_clone.is_cancelled());
 
-    // Session tracking should be cleaned up
     {
         let map = state.session_profile_map.lock().unwrap();
         assert!(!map.contains_key("sess-close"));
@@ -447,20 +400,16 @@ async fn close_connection_does_not_cancel_when_other_sessions_exist() {
         tokens.insert("profile-multi".to_string(), token);
     }
 
-    // Close only one session
     let result = sqllumen_lib::commands::mysql::close_connection_impl(&state, "sess-a").await;
     assert!(result.is_ok());
 
-    // Token should NOT be cancelled (ref count is still 1)
     assert!(!token_clone.is_cancelled());
 
-    // Ref count should be 1
     {
         let counts = state.session_ref_counts.lock().unwrap();
         assert_eq!(*counts.get("profile-multi").unwrap(), 1);
     }
 
-    // sess-a mapping should be gone, sess-b should remain
     {
         let map = state.session_profile_map.lock().unwrap();
         assert!(!map.contains_key("sess-a"));
@@ -468,9 +417,6 @@ async fn close_connection_does_not_cancel_when_other_sessions_exist() {
     }
 }
 
-// ── semantic_search_impl ────────────────────────────────────────────────────
-
-/// Helper to register a lazy pool in the registry for a given session/profile.
 fn test_state_with_vec() -> AppState {
     init_sqlite_vec();
     common::test_app_state()
@@ -490,7 +436,6 @@ fn register_dummy_session(state: &AppState, session_id: &str, profile_id: &str) 
 async fn semantic_search_no_model_configured() {
     let state = crate::common::test_app_state();
 
-    // Register session in registry so resolve_profile_id succeeds
     register_dummy_session(&state, "sess-search", "profile-search");
 
     let result = semantic_search_impl(
@@ -515,13 +460,11 @@ async fn semantic_search_no_model_configured() {
 async fn semantic_search_empty_queries_returns_empty() {
     let state = crate::common::test_app_state();
 
-    // Set embedding model
     {
         let conn = state.db.lock().unwrap();
         settings::set_setting(&conn, "ai.embeddingModel", "nomic-embed-text").unwrap();
     }
 
-    // Register session in registry
     register_dummy_session(&state, "sess-search2", "profile-search2");
 
     let result = semantic_search_impl(
@@ -560,13 +503,11 @@ async fn semantic_search_session_not_found() {
 async fn semantic_search_with_queries_hits_coverage_stub() {
     let state = crate::common::test_app_state();
 
-    // Set embedding model
     {
         let conn = state.db.lock().unwrap();
         settings::set_setting(&conn, "ai.embeddingModel", "nomic-embed-text").unwrap();
     }
 
-    // Register session in registry
     register_dummy_session(&state, "sess-search3", "profile-search3");
 
     let result = semantic_search_impl(
@@ -579,8 +520,6 @@ async fn semantic_search_with_queries_hits_coverage_stub() {
     )
     .await;
 
-    // In coverage mode, returns a stub error; in normal mode, embedding fails
-    // because there's no real endpoint — either way it's an error.
     assert!(result.is_err());
     let err = result.unwrap_err();
     assert!(
@@ -591,8 +530,6 @@ async fn semantic_search_with_queries_hits_coverage_stub() {
         "Expected an error about stub, embedding, or search, got: {err}"
     );
 }
-
-// ── Serde round-trip tests for response types ───────────────────────────────
 
 #[test]
 fn index_status_response_serde_round_trip() {
@@ -641,7 +578,6 @@ fn index_status_response_debug_and_clone() {
     assert_eq!(cloned.status, response.status);
     assert_eq!(cloned.tables_done, response.tables_done);
 
-    // Debug trait
     let debug_str = format!("{:?}", response);
     assert!(debug_str.contains("building"));
 }
@@ -743,8 +679,6 @@ fn indexed_table_info_camel_case_serialization() {
     assert!(json.contains("modelId"));
 }
 
-// ── Endpoint validation ─────────────────────────────────────────────────────
-
 #[test]
 fn get_index_status_should_return_not_configured_when_endpoint_empty_but_model_set() {
     let state = crate::common::test_app_state();
@@ -768,19 +702,10 @@ fn get_index_status_should_return_not_configured_when_endpoint_empty_but_model_s
     );
 }
 
-// ── force_rebuild_schema_index_impl ─────────────────────────────────────────
-
-// The force_rebuild_schema_index_impl function requires a tauri::AppHandle which
-// can't be obtained in non-coverage test builds (Wry ≠ MockRuntime). Instead, we
-// test the individual behaviors it composes:
-//   1. storage::delete_all_chunks wipes chunks (covered in schema_index_storage_integration)
-//   2. Cancellation of in-flight tokens
-//   3. State management (session_profile_map, ref counts)
-// The full pipeline is exercised through E2E tests.
+// force_rebuild needs a Wry AppHandle that tests cannot build, so its steps run separately.
 
 #[test]
 fn force_rebuild_deletes_all_chunks_and_vectors() {
-    // Verifies the core "wipe" step that force_rebuild_schema_index_impl performs
     let state = test_state_with_vec();
     let profile_id = "profile-force-wipe";
 
@@ -814,10 +739,8 @@ fn force_rebuild_deletes_all_chunks_and_vectors() {
             .collect();
         assert_eq!(chunk_keys, vec!["table:mydb.users"]);
 
-        // Wipe — this is the same call force_rebuild_schema_index_impl makes
         storage::delete_all_chunks(&conn, profile_id).unwrap();
 
-        // Verify chunks are gone
         let chunks = storage::list_chunks(&conn, profile_id).unwrap();
         assert!(chunks.is_empty(), "All chunks should be deleted after wipe");
     }
@@ -825,7 +748,6 @@ fn force_rebuild_deletes_all_chunks_and_vectors() {
 
 #[test]
 fn force_rebuild_cancels_inflight_build_token() {
-    // Verifies the cancellation step that force_rebuild_schema_index_impl performs
     let state = crate::common::test_app_state();
     let profile_id = "profile-force-cancel";
 
@@ -842,7 +764,6 @@ fn force_rebuild_cancels_inflight_build_token() {
         "Token should not be cancelled initially"
     );
 
-    // Simulate what force_rebuild does: remove and cancel existing token
     let old_token = state.index_build_tokens.lock().unwrap().remove(profile_id);
     if let Some(old_token) = old_token {
         old_token.cancel();
@@ -856,18 +777,11 @@ fn force_rebuild_cancels_inflight_build_token() {
 
 #[tokio::test]
 async fn force_rebuild_wipe_then_early_return_when_no_model() {
-    // Simulate the force_rebuild_schema_index_impl flow:
-    // 1. resolve profile (via registry)
-    // 2. cancel old token
-    // 3. wipe chunks
-    // 4. read settings → no model → Ok(())
     let state = test_state_with_vec();
     let profile_id = "profile-force-nomodel";
 
-    // Setup: register session in registry
     register_dummy_session(&state, "sess-force-nomodel", profile_id);
 
-    // Setup: insert a chunk
     {
         use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType};
 
@@ -892,27 +806,22 @@ async fn force_rebuild_wipe_then_early_return_when_no_model() {
         storage::insert_chunk(&conn, &chunk).unwrap();
     }
 
-    // Step 1: resolve profile
     let resolved = state.registry.get_profile_id("sess-force-nomodel").unwrap();
     assert_eq!(resolved, profile_id);
 
-    // Step 2: cancel old token (none exists, but the code handles that)
     let old_token = state.index_build_tokens.lock().unwrap().remove(profile_id);
     if let Some(old_token) = old_token {
         old_token.cancel();
     }
 
-    // Step 3: wipe chunks
     {
         let conn = state.db.lock().unwrap();
         storage::delete_all_chunks(&conn, profile_id).unwrap();
 
-        // Verify wipe
         let chunks = storage::list_chunks(&conn, profile_id).unwrap();
         assert!(chunks.is_empty(), "Chunks should be wiped");
     }
 
-    // Step 4: read settings — no model configured → early return Ok
     let embedding_model = {
         let conn = state.db.lock().unwrap();
         settings::get_setting(&conn, "ai.embeddingModel")
@@ -927,8 +836,6 @@ async fn force_rebuild_wipe_then_early_return_when_no_model() {
 
 #[tokio::test]
 async fn force_rebuild_wipe_with_model_but_no_endpoint() {
-    // When embedding model is set but endpoint is empty, force_rebuild should
-    // wipe chunks and return Ok without starting a build.
     let state = test_state_with_vec();
     let profile_id = "profile-force-noep";
 
@@ -957,17 +864,14 @@ async fn force_rebuild_wipe_with_model_but_no_endpoint() {
         };
         storage::insert_chunk(&conn, &chunk).unwrap();
 
-        // Set model but no endpoint
         settings::set_setting(&conn, "ai.embeddingModel", "nomic-embed-text").unwrap();
     }
 
-    // Wipe chunks (simulating force rebuild)
     {
         let conn = state.db.lock().unwrap();
         storage::delete_all_chunks(&conn, profile_id).unwrap();
     }
 
-    // Check endpoint is empty
     let endpoint = {
         let conn = state.db.lock().unwrap();
         settings::get_setting(&conn, "ai.endpoint")
@@ -979,19 +883,12 @@ async fn force_rebuild_wipe_with_model_but_no_endpoint() {
         "Endpoint is empty — force rebuild returns Ok after wipe"
     );
 
-    // Verify chunks are gone
     {
         let conn = state.db.lock().unwrap();
         let chunks = storage::list_chunks(&conn, profile_id).unwrap();
         assert!(chunks.is_empty());
     }
 }
-
-// ── build_schema_index_impl (coverage-mode) ─────────────────────────────
-//
-// In coverage mode, the _impl functions don't take AppHandle (they don't use it).
-// This allows direct testing of all code paths. These tests are gated on
-// #[cfg(coverage)] because the function signatures differ between modes.
 
 #[cfg(coverage)]
 #[tokio::test]
@@ -1008,19 +905,15 @@ async fn build_schema_index_session_not_found() {
 async fn build_schema_index_no_model_returns_ok() {
     let state = crate::common::test_app_state();
 
-    // Register session in registry
     register_dummy_session(&state, "sess-build-nomodel", "profile-build-nomodel");
 
-    // No ai.embeddingModel set → early return Ok
     let result = build_schema_index_impl(&state, "sess-build-nomodel".to_string()).await;
     assert!(result.is_ok());
 
-    // Session should now be tracked in session_profile_map
     {
         let map = state.session_profile_map.lock().unwrap();
         assert!(map.contains_key("sess-build-nomodel"));
     }
-    // Ref count should be 1
     {
         let counts = state.session_ref_counts.lock().unwrap();
         assert_eq!(*counts.get("profile-build-nomodel").unwrap(), 1);
@@ -1034,7 +927,6 @@ async fn build_schema_index_already_registered_no_double_ref_count() {
 
     register_dummy_session(&state, "sess-build-dup", "profile-build-dup");
 
-    // Pre-register the session in session_profile_map (simulate already called once)
     {
         let mut map = state.session_profile_map.lock().unwrap();
         map.insert(
@@ -1047,11 +939,9 @@ async fn build_schema_index_already_registered_no_double_ref_count() {
         counts.insert("profile-build-dup".to_string(), 1);
     }
 
-    // No model → early return, but should NOT increment ref count
     let result = build_schema_index_impl(&state, "sess-build-dup".to_string()).await;
     assert!(result.is_ok());
 
-    // Ref count should still be 1 (not 2)
     {
         let counts = state.session_ref_counts.lock().unwrap();
         assert_eq!(*counts.get("profile-build-dup").unwrap(), 1);
@@ -1065,7 +955,6 @@ async fn build_schema_index_build_already_in_progress_returns_ok() {
 
     register_dummy_session(&state, "sess-build-dup2", "profile-build-dup2");
 
-    // Set model and endpoint
     common::configure_embedding(
         &state.db.lock().unwrap(),
         common::EmbeddingSettings {
@@ -1074,7 +963,6 @@ async fn build_schema_index_build_already_in_progress_returns_ok() {
         },
     );
 
-    // Pre-insert a build token (simulate build in progress)
     {
         let mut tokens = state.index_build_tokens.lock().unwrap();
         tokens.insert("profile-build-dup2".to_string(), CancellationToken::new());
@@ -1094,7 +982,6 @@ async fn build_schema_index_model_set_but_no_endpoint_returns_ok() {
 
     register_dummy_session(&state, "sess-build-noep", "profile-build-noep");
 
-    // Set model but NOT endpoint
     {
         let conn = state.db.lock().unwrap();
         settings::set_setting(&conn, "ai.embeddingModel", "nomic-embed-text").unwrap();
@@ -1103,8 +990,6 @@ async fn build_schema_index_model_set_but_no_endpoint_returns_ok() {
     let result = build_schema_index_impl(&state, "sess-build-noep".to_string()).await;
     assert!(result.is_ok());
 }
-
-// ── force_rebuild_schema_index_impl (coverage-mode) ─────────────────────
 
 #[cfg(coverage)]
 #[tokio::test]
@@ -1124,7 +1009,6 @@ async fn force_rebuild_no_model_returns_ok() {
 
     register_dummy_session(&state, "sess-force-cov-nomodel", profile_id);
 
-    // Create vec table and insert a chunk
     {
         use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType};
         let conn = state.db.lock().unwrap();
@@ -1147,12 +1031,10 @@ async fn force_rebuild_no_model_returns_ok() {
         storage::insert_chunk(&conn, &chunk).unwrap();
     }
 
-    // No model set → should wipe chunks and return Ok
     let result =
         force_rebuild_schema_index_impl(&state, "sess-force-cov-nomodel".to_string()).await;
     assert!(result.is_ok());
 
-    // Chunks should be wiped
     {
         let conn = state.db.lock().unwrap();
         let chunks = storage::list_chunks(&conn, profile_id).unwrap();
@@ -1194,7 +1076,6 @@ async fn force_rebuild_cancels_existing_token() {
         storage::create_vec_table(&conn, profile_id, 4).unwrap();
     }
 
-    // Insert a build token that should be cancelled
     let old_token = CancellationToken::new();
     let old_token_clone = old_token.clone();
     {
@@ -1205,7 +1086,6 @@ async fn force_rebuild_cancels_existing_token() {
     let result = force_rebuild_schema_index_impl(&state, "sess-force-cov-cancel".to_string()).await;
     assert!(result.is_ok());
 
-    // Old token should have been cancelled
     assert!(
         old_token_clone.is_cancelled(),
         "Old token should be cancelled during force rebuild"
@@ -1232,8 +1112,6 @@ async fn force_rebuild_model_and_endpoint_set_returns_ok() {
         );
     }
 
-    // With both model and endpoint set, the coverage stub still returns Ok
-    // (it can't actually build without a real MySQL pool)
     let result = force_rebuild_schema_index_impl(&state, "sess-force-cov-full".to_string()).await;
     assert!(result.is_ok());
 }
@@ -1258,8 +1136,6 @@ async fn force_rebuild_already_registered_no_double_ref_count() {
     let counts = state.session_ref_counts.lock().unwrap();
     assert_eq!(*counts.get(profile_id).unwrap(), 1);
 }
-
-// ── invalidate_schema_index_impl (coverage-mode) ────────────────────────
 
 #[cfg(coverage)]
 #[tokio::test]
@@ -1314,13 +1190,9 @@ async fn invalidate_schema_index_with_empty_tables() {
     assert!(result.is_ok());
 }
 
-// ── read_setting helper ─────────────────────────────────────────────────
-
 #[test]
 fn read_setting_returns_empty_string_when_not_set() {
     let state = crate::common::test_app_state();
-    // read_setting is private but we exercise it through the public _impl functions.
-    // Confirm that get_index_status works when settings are unset (hitting read_setting).
     common::map_session(&state, "sess-rs", "profile-rs");
     let result = get_index_status_impl(&state, "sess-rs".to_string());
     assert!(result.is_ok());
@@ -1338,7 +1210,6 @@ fn read_setting_returns_value_when_set() {
         },
     );
     common::map_session(&state, "sess-rs2", "profile-rs2");
-    // With both settings set and no meta, should return "stale"
     let result = get_index_status_impl(&state, "sess-rs2".to_string());
     assert!(result.is_ok());
     assert_eq!(result.unwrap().status, "stale");
@@ -1394,8 +1265,6 @@ fn get_index_status_returns_lock_error_when_session_map_is_poisoned() {
     assert!(error.contains("Lock error"));
 }
 
-// ── list_indexed_tables with multiple chunk types ───────────────────────
-
 #[tokio::test]
 async fn list_indexed_tables_returns_fk_chunks_too() {
     let state = test_state_with_vec();
@@ -1408,7 +1277,6 @@ async fn list_indexed_tables_returns_fk_chunks_too() {
         let conn = state.db.lock().unwrap();
         storage::create_vec_table(&conn, "profile-list-fk", 4).unwrap();
 
-        // Table chunk
         let table_chunk = ChunkInsert {
             connection_id: "profile-list-fk".to_string(),
             chunk_key: "table:mydb.users".to_string(),
@@ -1426,7 +1294,6 @@ async fn list_indexed_tables_returns_fk_chunks_too() {
         };
         storage::insert_chunk(&conn, &table_chunk).unwrap();
 
-        // FK chunk
         let fk_chunk = ChunkInsert {
             connection_id: "profile-list-fk".to_string(),
             chunk_key: "fk:mydb.orders:fk_user_id".to_string(),
@@ -1454,8 +1321,6 @@ async fn list_indexed_tables_returns_fk_chunks_too() {
     assert_eq!(projected, vec![("fk", "orders"), ("table", "users")]);
 }
 
-// ── get_index_status with Building meta status ──────────────────────────
-
 #[test]
 fn get_index_status_returns_building_from_meta_when_no_token() {
     let state = crate::common::test_app_state();
@@ -1468,7 +1333,6 @@ fn get_index_status_returns_building_from_meta_when_no_token() {
         },
     );
 
-    // Insert meta with building status (but no active token)
     {
         let conn = state.db.lock().unwrap();
         let meta = IndexMeta {

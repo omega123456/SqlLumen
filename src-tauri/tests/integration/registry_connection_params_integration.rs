@@ -1,5 +1,3 @@
-//! Building registry connection params from a saved connection row.
-
 use crate::common;
 use sqllumen_lib::db::ssl_mode::SslMode;
 
@@ -32,7 +30,7 @@ fn saved_connection(
 
 #[test]
 fn from_connection_record_copies_the_row_and_groups_ssl_settings() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let id = insert_connection(&conn, &saved_connection(Some(20), Some(30))).expect("insert");
     let record = get_connection(&conn, &id).expect("query").expect("row");
 
@@ -58,7 +56,7 @@ fn from_connection_record_copies_the_row_and_groups_ssl_settings() {
 
 #[test]
 fn from_connection_record_defaults_and_clamps_timeouts() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let id = insert_connection(&conn, &saved_connection(None, None)).expect("insert");
     let record = get_connection(&conn, &id).expect("query").expect("row");
 

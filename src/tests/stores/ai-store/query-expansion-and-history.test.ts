@@ -42,7 +42,7 @@ describe('useAiStore', () => {
       await waitForSemanticSearchPrompts(['revenue by user'])
 
       const queries = mockSemanticSearch.mock.calls[0][1]
-      expect(queries[0]).toBe('revenue by user') // original always first
+      expect(queries[0]).toBe('revenue by user')
       expect(queries).toContain('q1')
       expect(queries).toContain('q2')
       expect(queries).toContain('SELECT u.* FROM users u JOIN orders o ON u.id = o.user_id')
@@ -134,7 +134,6 @@ describe('useAiStore', () => {
 
   describe('conversation history threading', () => {
     it('threads conversation context into expansion request', async () => {
-      // First send to create a conversation
       useAiStore.getState().sendMessage('tab-ctx', {
         connectionId: TEST_CONNECTION_ID,
         message: 'Hello',
@@ -142,7 +141,6 @@ describe('useAiStore', () => {
       })
       await waitForQueryExpandMessages(['Hello'])
 
-      // Simulate an assistant response
       const streamId = requireActiveStreamId('tab-ctx')
       useAiStore
         .getState()
@@ -151,7 +149,6 @@ describe('useAiStore', () => {
         transport: 'chat_completions',
       })
 
-      // Clear the mock and send a follow-up
       mockAiQueryExpand.mockClear()
       mockSemanticSearch.mockClear()
 

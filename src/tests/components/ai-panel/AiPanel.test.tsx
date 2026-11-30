@@ -11,7 +11,6 @@ import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
 
-/** Convenience: panel-open tab state (AiPanel tests render with the panel open). */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
 }
@@ -49,7 +48,6 @@ describe('AiPanel', () => {
 
     render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-    // Add messages to the store to trigger auto-scroll
     useAiStore.setState({
       tabs: {
         [TEST_TAB_ID]: emptyTabState({
@@ -78,11 +76,9 @@ describe('AiPanel', () => {
     const user = userEvent.setup()
     render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-    // Click a suggestion chip
     const chips = screen.getAllByTestId('ai-suggestion-chip')
     await user.click(chips[0])
 
-    // The textarea should be filled
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await waitFor(() => {
       expect(textarea.value).toBe('Explain this query step by step')
@@ -98,7 +94,6 @@ describe('AiPanel', () => {
         onTriggerDiff={onTriggerDiff}
       />
     )
-    // Panel renders without error with the diff callback
     expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
   })
 
@@ -146,7 +141,6 @@ describe('AiPanel', () => {
       />
     )
     expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
-    // onTriggerDiff should not have been called yet
     expect(onTriggerDiff).not.toHaveBeenCalled()
   })
 
@@ -198,7 +192,6 @@ describe('AiPanel — setup required state', () => {
 
     render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.queryByTestId('ai-chat-messages')).not.toBeInTheDocument()
-    // Chat input should be present but disabled
     expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     expect(textarea.disabled).toBe(true)
@@ -225,7 +218,6 @@ describe('AiPanel — setup required state', () => {
     render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-setup-required')).toBeInTheDocument()
 
-    // Simulate user configuring the embedding model
     resetSettingsStore(
       settingsWith({
         'ai.enabled': 'true',
@@ -244,7 +236,6 @@ describe('AiPanel — setup required state', () => {
 
 describe('AiPanel — re-embedding banner', () => {
   beforeEach(() => {
-    // Set up connection store so conn-1 session maps to profile-1
     useConnectionStore.setState({
       activeConnections: {
         [TEST_CONNECTION_ID]: makeActiveConnection({

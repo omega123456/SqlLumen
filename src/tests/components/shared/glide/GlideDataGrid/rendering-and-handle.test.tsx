@@ -14,14 +14,7 @@ import {
 import { OverlayEditorProbe } from './test-components'
 import { FIRST_CELL, EDITABLE_TEXT_CELL, MockMutationObserver } from './test-constants'
 
-// DataEditor from @glideapps/glide-data-grid is a sealed ESM export that cannot be replaced
-// via Object.defineProperty or assignment. Tests here use real DataEditor with canvas polyfill
-// (provided by jest-canvas-mock in setup.ts) and verify observable behavior through the host
-// container's data attributes, grid handle ref, and the portal overlay constraint logic.
-//
-// Callback-forwarding tests (onColumnResize, onHeaderClicked, etc.) that previously relied on
-// mockDataEditor.mock.lastCall are covered at the CanvasBaseGridView level where GlideDataGrid
-// itself is mockable (local module, mutable namespace).
+// Glide's DataEditor is a sealed ESM export that cannot be mocked, so these tests render the real one
 
 let mockSize = { width: 400, height: 300 }
 
@@ -31,7 +24,7 @@ beforeEach(() => {
   mockSize = { width: 400, height: 300 }
   vi.stubGlobal('MutationObserver', MockMutationObserver)
 
-  // Provide non-zero dimensions so GlideDataGrid renders DataEditor (not the placeholder)
+  // jsdom has no layout, so the element size is stubbed for GlideDataGrid to mount DataEditor
   vi.spyOn(useElementSizeModule, 'useElementSize').mockImplementation(() => mockSize)
 })
 afterEach(() => {
@@ -90,8 +83,6 @@ describe('GlideDataGrid', () => {
     const onHeaderClicked = vi.fn()
     const onCellClicked = vi.fn()
     const onKeyDown = vi.fn()
-    // Verify the component mounts and accepts these props without throwing.
-    // Callback-forwarding logic is covered by CanvasBaseGridView tests (which mock GlideDataGrid).
     render(
       <div style={{ width: 400, height: 300 }}>
         <GlideDataGrid
@@ -107,7 +98,6 @@ describe('GlideDataGrid', () => {
       </div>
     )
     expect(screen.getByTestId('callback-grid')).toBeInTheDocument()
-    // No callbacks are invoked during passive render
     expect(onColumnResize).not.toHaveBeenCalled()
     expect(onHeaderClicked).not.toHaveBeenCalled()
     expect(onCellClicked).not.toHaveBeenCalled()
@@ -130,10 +120,8 @@ describe('GlideDataGrid', () => {
       expect(ref.current).not.toBeNull()
     })
 
-    // The handle exposes scrollToCell and selectCell functions
     expect(ref.current?.scrollToCell).toBeTypeOf('function')
     expect(ref.current?.selectCell).toBeTypeOf('function')
-    // The element getter returns the host div
     expect(ref.current?.element).toBe(screen.getByTestId('handle-grid'))
   })
 
@@ -212,8 +200,6 @@ describe('GlideDataGrid', () => {
       />
     )
     expect(screen.getByTestId('content-grid')).toBeInTheDocument()
-    // getCellContent is called by DataEditor internally when it renders cells
-    // (DataEditor may call it on render; we verify it's passed through by mounting without errors)
   })
 
   it('uses DEFAULT_COLUMN_WIDTH (120) for columns without an explicit numeric width', () => {
@@ -227,7 +213,6 @@ describe('GlideDataGrid', () => {
         />
       </div>
     )
-    // When a column has no numeric width property, getColumnWidth falls back to DEFAULT_COLUMN_WIDTH
     expect(screen.getByTestId('default-width-grid')).toHaveAttribute(
       'data-glide-column-width',
       '[120]'

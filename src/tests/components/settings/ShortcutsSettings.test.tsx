@@ -22,7 +22,6 @@ beforeEach(() => {
     _pendingBinding: null,
     _pendingActionId: null,
   })
-  // Clear pending changes in settings store
   useSettingsStore.setState({ pendingChanges: {} })
 })
 
@@ -31,7 +30,6 @@ describe('ShortcutsSettings', () => {
     render(<ShortcutsSettings />)
     expect(screen.getByTestId('settings-shortcuts')).toBeInTheDocument()
     expect(screen.getByText('Keyboard shortcuts')).toBeInTheDocument()
-    // Verify all action rows are present
     expect(screen.getByTestId('shortcut-row-execute-query')).toBeInTheDocument()
     expect(screen.getByTestId('shortcut-row-execute-all')).toBeInTheDocument()
     expect(screen.getByTestId('shortcut-row-format-query')).toBeInTheDocument()
@@ -48,7 +46,6 @@ describe('ShortcutsSettings', () => {
 
   it('displays default key bindings as KeyCapBadges', () => {
     render(<ShortcutsSettings />)
-    // The execute-query default is F9 — should render as a kbd element
     const recordBtn = screen.getByTestId('shortcut-record-execute-query')
     expect(recordBtn).toBeInTheDocument()
     expect(recordBtn.textContent).toContain('F9')
@@ -62,19 +59,15 @@ describe('ShortcutsSettings', () => {
     await user.click(screen.getByTestId('shortcut-record-execute-query'))
     expect(screen.getByTestId('shortcut-recording-execute-query')).toBeInTheDocument()
     expect(screen.getByText('Press keys...')).toBeInTheDocument()
-    // Recording is now local state in ShortcutsSettings, not in the store
-    // Verify via UI that recording indicator is visible
   })
 
   it('cancels recording when Escape is pressed', async () => {
     const user = userEvent.setup()
     render(<ShortcutsSettings />)
 
-    // Start recording
     await user.click(screen.getByTestId('shortcut-record-execute-query'))
     expect(screen.getByTestId('shortcut-recording-execute-query')).toBeInTheDocument()
 
-    // Press Escape to cancel
     await user.keyboard('{Escape}')
     await waitFor(() => {
       expect(screen.queryByTestId('shortcut-recording-execute-query')).not.toBeInTheDocument()
@@ -85,27 +78,22 @@ describe('ShortcutsSettings', () => {
     const user = userEvent.setup()
     render(<ShortcutsSettings />)
 
-    // Start recording on execute-query (default: F9)
     await user.click(screen.getByTestId('shortcut-record-execute-query'))
     expect(screen.getByTestId('shortcut-recording-execute-query')).toBeInTheDocument()
 
-    // Press F5 — should assign as new binding in local/working state
     await user.keyboard('{F5}')
 
     await waitFor(() => {
       expect(screen.queryByTestId('shortcut-recording-execute-query')).not.toBeInTheDocument()
     })
 
-    // The displayed binding should now show F5
     const recordBtn = screen.getByTestId('shortcut-record-execute-query')
     expect(recordBtn.textContent).toContain('F5')
 
-    // The change should be staged as a pending change, NOT applied to the store yet
     const parsed = parsePendingShortcuts()
     expect(parsed['execute-query'].key).toBe('F5')
     expect(parsed['execute-query'].modifiers).toEqual([])
 
-    // Live store should still have the default binding
     expect(useShortcutStore.getState().shortcuts['execute-query'].key).toBe('F9')
   })
 
@@ -113,18 +101,14 @@ describe('ShortcutsSettings', () => {
     const user = userEvent.setup()
     render(<ShortcutsSettings />)
 
-    // Start recording on save-file (default: Ctrl+S)
     await user.click(screen.getByTestId('shortcut-record-save-file'))
     expect(screen.getByTestId('shortcut-recording-save-file')).toBeInTheDocument()
 
-    // Press F9 — same as execute-query's default, should trigger conflict
     await user.keyboard('{F9}')
 
     await waitFor(() => {
       expect(screen.getByText('Conflict!')).toBeInTheDocument()
     })
-    // Conflict is shown on the conflicting action's row (execute-query)
-    // The conflict state is now local, not in the store
   })
 
   it('reassigns a conflicting shortcut and resets the previous action to its default', async () => {
@@ -214,7 +198,6 @@ describe('ShortcutsSettings', () => {
   })
 
   it('shows reset button when a shortcut is modified', async () => {
-    // Manually set pending changes to simulate a modified shortcut
     const modifiedShortcuts: PendingShortcuts = {
       ...DEFAULT_SHORTCUTS,
       'execute-query': { key: 'F5', modifiers: [] },

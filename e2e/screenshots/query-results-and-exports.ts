@@ -59,16 +59,13 @@ export async function captureResultFormViewFormViewEditModeEditable(
   await openQueryEditorWithResults(page)
   await enableQueryResultEditMode(page)
 
-  // Switch to form view
   await page.getByTestId('view-mode-form').click()
   await expect(page.getByTestId('result-form-view')).toBeVisible({ timeout: APP_READY_MS })
 
-  // Click on an editable field to start editing the row
   const editableInput = page.getByTestId('form-input-name')
   await expect(editableInput).toBeVisible({ timeout: APP_READY_MS })
   await editableInput.click()
 
-  // Wait for save/discard buttons to appear (always visible in edit mode)
   await expect(page.getByTestId('btn-form-save')).toBeVisible({ timeout: APP_READY_MS })
 
   await expect(page.getByTestId('result-form-view')).toHaveScreenshot(
@@ -79,7 +76,6 @@ export async function captureResultFormViewFormViewEditModeEditable(
 
 export async function captureResultTextViewTextView(page: Page, theme: ThemeName): Promise<void> {
   await openQueryEditorWithResults(page)
-  // Switch to text view
   await page.getByTestId('view-mode-text').click()
   await expect(page.getByTestId('result-text-view')).toBeVisible({ timeout: APP_READY_MS })
   await expect(page.getByTestId('result-text-view')).toHaveScreenshot(
@@ -90,21 +86,18 @@ export async function captureResultTextViewTextView(page: Page, theme: ThemeName
 
 export async function captureExportDialogOpen(page: Page, theme: ThemeName): Promise<void> {
   await openQueryEditorWithResults(page)
-  // Click the Export button
   await page.getByTestId('export-button').click()
   await expect(page.getByTestId('export-dialog-panel')).toBeVisible({ timeout: APP_READY_MS })
   await dismissAllToasts(page)
   await page.getByTestId('export-file-path-input').fill('/tmp/playwright-export.csv')
-  // Reset scroll positions for stable screenshots
-  await page.getByTestId('object-browser-scroll').evaluate((el) => {
-    el.scrollTop = 0
+  await page.getByTestId('object-browser-scroll').evaluate((element) => {
+    element.scrollTop = 0
   })
   await page.evaluate(() => {
     window.scrollTo(0, 0)
   })
   await blurActiveElement(page)
   await page.mouse.move(0, 0)
-  // Screenshot the dialog panel rather than the backdrop wrapper to avoid background drift.
   await expect(page.getByTestId('export-dialog-panel')).toHaveScreenshot(
     `export-dialog-${theme}.png`,
     {
@@ -155,7 +148,6 @@ export async function captureResultToolbarFilterActiveQueryResult(
 ): Promise<void> {
   await openQueryEditorWithResults(page)
 
-  // Inject a filterModel into the active query result via the query store
   const activeTabId = await readActiveTabId(page)
   if (!activeTabId) throw new Error('No active query tab found')
   await callWindowStore(page, {
@@ -167,7 +159,6 @@ export async function captureResultToolbarFilterActiveQueryResult(
     ],
   })
 
-  // Wait for filter badge to appear
   await expect(page.getByTestId('filter-badge')).toBeVisible({ timeout: APP_READY_MS })
   await expect(page.getByTestId('btn-clear-filter')).toBeVisible({ timeout: APP_READY_MS })
 
@@ -182,9 +173,7 @@ export async function captureMultiResultTabs3ResultTabs(
   theme: ThemeName
 ): Promise<void> {
   await openQueryEditorWithMultiResults(page)
-  // Active tab should be Result 1 (index 0)
   await expect(page.getByTestId('result-tab-0')).toHaveAttribute('aria-selected', 'true')
-  // Screenshot the result panel showing the tab strip with grid view
   await expect(page.getByTestId('result-panel')).toHaveScreenshot(
     `multi-result-tabs-${theme}.png`,
     { animations: 'disabled' }
@@ -202,9 +191,6 @@ export async function captureQueryEditorTabCombinedBottomPanelResultsScoped(
   await activeResultTab.click()
   await expect(activeResultTab).toHaveAttribute('aria-selected', 'true')
   await expectOnlyActiveBottomPanelContentVisible(page, 'result')
-  // The workspace stack rail + member tab row, the BottomPanelTabs strip, and the ResultToolbar
-  // together consume most of the vertical space, leaving ~88px for the grid at the 720px
-  // viewport — below the default 120px minimum. Assert it is still meaningfully expanded.
   await expectGridRegionToBeExpanded(page, 'result-grid', COMBINED_BOTTOM_PANEL_MIN_GRID_HEIGHT_PX)
 
   await resetChromeScrollPositions(page)

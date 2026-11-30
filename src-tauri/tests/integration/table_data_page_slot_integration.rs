@@ -1,7 +1,3 @@
-//! Table data pages stored as result-cache slots (`fetch_table_page`): the stored
-//! slot, window reads, cell updates and row removal on a table slot, the guards
-//! that keep query-only commands off table pages, and slot replacement ordering.
-
 use std::collections::HashMap;
 
 use serde_json::{Value, json};

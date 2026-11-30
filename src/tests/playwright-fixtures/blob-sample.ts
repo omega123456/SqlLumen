@@ -1,11 +1,5 @@
 import type { PlaywrightListColumn, PlaywrightTableDataResult } from './types'
 
-/**
- * A small table with a binary (`LONGBLOB`) column so E2E flows can double-click a
- * `[BLOB - <size>]` cell and open the BlobViewerDialog. The dialog fetches the
- * actual bytes lazily via `fetch_blob_value` (served by the blob-value fixture,
- * keyed on column name), so the placeholder text here is irrelevant.
- */
 export const BLOB_SAMPLE_LIST_COLUMNS: PlaywrightListColumn[] = [
   {
     name: 'id',

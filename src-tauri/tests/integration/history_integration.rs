@@ -1,5 +1,3 @@
-//! Command-layer history `_impl` functions (`commands/history.rs`).
-
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::DEFAULT_DATABASE;
@@ -133,7 +131,6 @@ fn test_list_history_pagination() {
 fn test_list_history_search() {
     let state = common::test_app_state();
     insert_sample_entries(&state, "p1", 10);
-    // Insert a distinctive entry
     {
         let conn = state.db.lock().expect("db lock");
         let entry = NewHistoryEntry {
@@ -220,7 +217,6 @@ fn test_delete_history_entry() {
     let deleted = delete_history_entry_impl(&state, id).expect("should delete");
     assert!(deleted);
 
-    // Verify it's gone
     let page = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -251,7 +247,6 @@ fn test_clear_history() {
     let cleared = clear_history_impl(&state, "p1").expect("should clear");
     assert_eq!(cleared, 5);
 
-    // p1 should be empty
     let page1 = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -265,7 +260,6 @@ fn test_clear_history() {
     .expect("p1");
     assert_eq!(page1.total, 0);
 
-    // p2 should still have 3
     let page2 = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -280,16 +274,11 @@ fn test_clear_history() {
     assert_eq!(page2.total, 3);
 }
 
-// ── session_id resolution fallback ────────────────────────────────────────
-
 #[test]
 fn test_list_history_unknown_session_id_falls_back_to_raw_id() {
     let state = common::test_app_state();
-    // Insert entries keyed by "profile-abc" (simulating writes via resolved profile_id)
     insert_sample_entries(&state, "profile-abc", 3);
 
-    // When the registry has no entry for "profile-abc", get_profile_id returns None
-    // and unwrap_or_else falls back to the raw id — so we still find the entries.
     let page = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -310,7 +299,6 @@ fn test_clear_history_unknown_session_id_falls_back_to_raw_id() {
     let state = common::test_app_state();
     insert_sample_entries(&state, "profile-xyz", 4);
 
-    // Registry is empty, so clear_history_impl falls back to raw id
     let cleared = clear_history_impl(&state, "profile-xyz").expect("should clear");
     assert_eq!(cleared, 4);
 
@@ -328,8 +316,6 @@ fn test_clear_history_unknown_session_id_falls_back_to_raw_id() {
     assert_eq!(page.total, 0);
 }
 
-// ── prune_all_history ─────────────────────────────────────────────────────
-
 #[test]
 fn test_prune_all_history_empty_db() {
     let state = common::test_app_state();
@@ -339,25 +325,20 @@ fn test_prune_all_history_empty_db() {
 }
 
 #[test]
-fn test_prune_all_history_recent_entries() {
+fn test_prune_all_history_keeps_recent_entries() {
     let state = common::test_app_state();
-    // Insert entries for multiple connections
     insert_sample_entries(&state, "conn-a", 3);
     insert_sample_entries(&state, "conn-b", 2);
 
     let conn = state.db.lock().expect("db lock");
-    // All entries are recent, so nothing should be pruned
     let pruned = history::prune_all_history(&conn).expect("prune should succeed");
     assert_eq!(pruned, 0);
 }
-
-// ── insert_history_batch edge cases ───────────────────────────────────────
 
 #[test]
 fn test_insert_history_batch_empty() {
     let state = common::test_app_state();
     let conn = state.db.lock().expect("db lock");
-    // Empty batch should succeed without inserting anything
     history::insert_history_batch(&conn, &[]).expect("empty batch should succeed");
 
     drop(conn);
@@ -375,13 +356,10 @@ fn test_insert_history_batch_empty() {
     assert_eq!(page.total, 0);
 }
 
-// ── list_history page zero defaults ───────────────────────────────────────
-
 #[test]
 fn test_list_history_page_zero_clamps_to_one() {
     let state = common::test_app_state();
     insert_sample_entries(&state, "p1", 5);
-    // Page 0 should be clamped to page 1 internally
     let page = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -396,8 +374,6 @@ fn test_list_history_page_zero_clamps_to_one() {
     assert_eq!(sorted_sql(&page), sample_sql(5));
     assert_eq!(page.page, 1);
 }
-
-// ── Error entry fields ───────────────────────────────────────────────────
 
 #[test]
 fn test_list_history_error_entry_fields() {
@@ -436,8 +412,6 @@ fn test_list_history_error_entry_fields() {
     assert_eq!(entry.duration_ms, Some(3));
 }
 
-// ── Search with no matches ───────────────────────────────────────────────
-
 #[test]
 fn test_list_history_search_no_matches() {
     let state = common::test_app_state();
@@ -457,10 +431,6 @@ fn test_list_history_search_no_matches() {
     assert_eq!(page.total, 0);
 }
 
-// ── Time-range (`since`) filtering ────────────────────────────────────────
-
-/// Insert a history entry with an explicit `timestamp` so time-range filters
-/// can be exercised deterministically.
 struct TimedEntry<'a> {
     connection_id: &'a str,
     sql_text: &'a str,
@@ -496,14 +466,12 @@ fn insert_p1_entry_at(state: &sqllumen_lib::state::AppState, sql_text: &str, tim
 #[test]
 fn test_list_history_since_filters_total_and_entries() {
     let state = common::test_app_state();
-    // Two recent (within 24h) and three old (well beyond) entries.
     insert_p1_entry_at(&state, "SELECT recent_a", "2025-05-29T10:00:00+00:00");
     insert_p1_entry_at(&state, "SELECT recent_b", "2025-05-29T09:00:00+00:00");
     insert_p1_entry_at(&state, "SELECT old_a", "2025-01-01T00:00:00+00:00");
     insert_p1_entry_at(&state, "SELECT old_b", "2025-01-02T00:00:00+00:00");
     insert_p1_entry_at(&state, "SELECT old_c", "2025-01-03T00:00:00+00:00");
 
-    // Without a cutoff, all five are visible.
     let all = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -527,8 +495,6 @@ fn test_list_history_since_filters_total_and_entries() {
         ]
     );
 
-    // With a cutoff in mid-May, both `total` and `entries` reflect only the
-    // two recent entries — the count is scoped to the time window.
     let recent = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -554,7 +520,6 @@ fn test_list_history_since_combined_with_search() {
     insert_p1_entry_at(&state, "SELECT * FROM users", "2025-05-29T09:00:00+00:00");
     insert_p1_entry_at(&state, "SELECT * FROM orders", "2025-01-01T00:00:00+00:00");
 
-    // search + since must compose: only recent "orders" queries.
     let page = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -573,7 +538,6 @@ fn test_list_history_since_combined_with_search() {
 #[test]
 fn test_list_history_since_paginates_within_window() {
     let state = common::test_app_state();
-    // Five recent entries (descending timestamps) and one old entry.
     for index in 0..5 {
         insert_entry_at(
             &state,
@@ -607,7 +571,6 @@ fn test_list_history_since_paginates_within_window() {
         vec!["SELECT recent_4", "SELECT recent_3"]
     );
 
-    // Page 3 (offset 4) yields the final recent entry; the old one is excluded.
     let page3 = list_history_impl(
         &state,
         &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -644,8 +607,6 @@ fn test_list_history_returns_error_when_db_lock_is_poisoned() {
         "expected poison-lock error, got: {error}"
     );
 }
-
-// ── Batch insert and verify fields ───────────────────────────────────────
 
 #[test]
 fn test_insert_history_batch_with_mixed_entries() {
@@ -690,7 +651,6 @@ fn test_insert_history_batch_with_mixed_entries() {
     )
     .expect("list");
     assert_eq!(page.total, 2);
-    // Entries are ordered by timestamp DESC; both have the same timestamp, so check presence
     let has_success = page
         .entries
         .iter()
@@ -703,10 +663,6 @@ fn test_insert_history_batch_with_mixed_entries() {
     assert!(has_error);
 }
 
-// ── Error-path coverage: trigger map_err closures ────────────────────────
-
-/// Drop the `query_history` table so that subsequent `*_impl` calls hit the
-/// `map_err(|e| e.to_string())` closures in `commands/history.rs`.
 #[test]
 fn test_list_history_impl_error_when_table_missing() {
     let state = common::test_app_state();
@@ -764,8 +720,6 @@ fn test_clear_history_impl_error_when_table_missing() {
         "should error when query_history table is missing"
     );
 }
-
-// ── Serde deserialization coverage ───────────────────────────────────────
 
 #[test]
 fn test_history_entry_deserialize_from_json() {

@@ -14,10 +14,9 @@ import {
 } from './helpers'
 import { activePanel } from './query-editor-helpers'
 
-/**
- * Expand the object browser tree: ecommerce_db → given category.
- * Categories: Tables, Views, Procedures, Functions, Triggers, Events
- */
+const MOCK_PROCEDURE_NAME = 'sp_get_orders'
+const MOCK_VIEW_NAME = 'user_stats_view'
+
 async function expandCategory(page: Page, categoryLabel: string) {
   await page
     .getByTestId('object-browser')
@@ -29,13 +28,9 @@ async function expandCategory(page: Page, categoryLabel: string) {
     timeout: APP_READY_MS,
   })
 
-  // Expand category
   await page.getByTestId('object-browser').getByText(categoryLabel, { exact: true }).click()
 }
 
-/**
- * Open an object-editor tab programmatically via the workspace store.
- */
 async function openObjectEditorTab(
   page: Page,
   opts: {
@@ -69,10 +64,6 @@ async function openObjectEditorTab(
   await expect(page.getByTestId('object-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 test.describe('Object Editor', () => {
   test.beforeEach(async ({ page }) => {
     await waitForApp(page)
@@ -84,25 +75,18 @@ test.describe('Object Editor', () => {
     await connectToSample(page)
     await expandCategory(page, 'Procedures')
 
-    // The mock returns 'sp_get_orders' as the procedure name
-    const procNode = page.getByText('sp_get_orders')
+    const procNode = page.getByText(MOCK_PROCEDURE_NAME)
     await expect(procNode).toBeVisible({ timeout: APP_READY_MS })
 
-    // Right-click to open context menu
     await procNode.click({ button: 'right' })
     await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
 
-    // Click "Alter Procedure..."
     await page.getByTestId('ctx-alter-procedure').click()
 
-    // Verify object editor tab opens
     await expect(page.getByTestId('object-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
 
-    // Verify toolbar shows
     await expect(page.getByTestId('object-editor-toolbar')).toBeVisible()
 
-    // Verify the editor contains DDL content (the mock returns procedure DDL)
-    // The Monaco editor should contain CREATE PROCEDURE text
     const editorTab = page.getByTestId('object-editor-tab')
     await expect(editorTab).toContainText('CREATE PROCEDURE', { timeout: APP_READY_MS })
   })
@@ -111,22 +95,17 @@ test.describe('Object Editor', () => {
     await connectToSample(page)
     await expandCategory(page, 'Views')
 
-    // The mock returns 'user_stats_view' as the view name
-    const viewNode = page.getByText('user_stats_view')
+    const viewNode = page.getByText(MOCK_VIEW_NAME)
     await expect(viewNode).toBeVisible({ timeout: APP_READY_MS })
 
-    // Right-click to open context menu
     await viewNode.click({ button: 'right' })
     await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
 
-    // Click "Alter View..."
     await page.getByTestId('ctx-alter-view').click()
 
-    // Verify object editor tab opens
     await expect(page.getByTestId('object-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
     await expect(page.getByTestId('object-editor-toolbar')).toBeVisible()
 
-    // Verify the editor contains DDL content
     const editorTab = page.getByTestId('object-editor-tab')
     await expect(editorTab).toContainText('CREATE', { timeout: APP_READY_MS })
   })
@@ -135,22 +114,18 @@ test.describe('Object Editor', () => {
     await connectToSample(page)
     await expandCategory(page, 'Procedures')
 
-    const procNode = page.getByText('sp_get_orders')
+    const procNode = page.getByText(MOCK_PROCEDURE_NAME)
     await expect(procNode).toBeVisible({ timeout: APP_READY_MS })
 
-    // Right-click to open context menu
     await procNode.click({ button: 'right' })
     await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
 
-    // Click "Execute"
     await page.getByTestId('ctx-execute').click()
 
-    // Verify a query editor tab opens
     await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
       timeout: APP_READY_MS,
     })
 
-    // Verify the workspace tab label contains "Execute:"
     await expect(activeGroupRailItem(page, 'queries')).toHaveAttribute('aria-selected', 'true', {
       timeout: APP_READY_MS,
     })
@@ -158,8 +133,6 @@ test.describe('Object Editor', () => {
       timeout: APP_READY_MS,
     })
 
-    // Verify the query content contains CALL
-    // We check via the Monaco editor wrapper which should contain the CALL template
     const queryEditorTab = activePanel(page).getByTestId('query-editor-tab')
     await expect(queryEditorTab).toContainText('CALL', { timeout: APP_READY_MS })
   })
@@ -171,19 +144,15 @@ test.describe('Object Editor', () => {
     const funcNode = page.getByText('fn_calculate_total')
     await expect(funcNode).toBeVisible({ timeout: APP_READY_MS })
 
-    // Right-click to open context menu
     await funcNode.click({ button: 'right' })
     await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
 
-    // Click "Execute"
     await page.getByTestId('ctx-execute').click()
 
-    // Verify a query editor tab opens
     await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
       timeout: APP_READY_MS,
     })
 
-    // Verify the query content contains SELECT
     const queryEditorTab = activePanel(page).getByTestId('query-editor-tab')
     await expect(queryEditorTab).toContainText('SELECT', { timeout: APP_READY_MS })
   })
@@ -192,49 +161,40 @@ test.describe('Object Editor', () => {
     await connectToSample(page)
     await expandCategory(page, 'Procedures')
 
-    const procNode = page.getByText('sp_get_orders')
+    const procNode = page.getByText(MOCK_PROCEDURE_NAME)
     await expect(procNode).toBeVisible({ timeout: APP_READY_MS })
 
-    // Right-click to open context menu
     await procNode.click({ button: 'right' })
     await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
 
-    // Click "Drop Procedure..."
     await page.getByTestId('ctx-drop-procedure').click()
 
-    // Verify confirmation dialog appears
     await expect(page.getByTestId('confirm-dialog')).toBeVisible({ timeout: APP_READY_MS })
 
-    // Confirm the drop
     const confirmBtn = page
       .getByTestId('confirm-dialog')
       .getByRole('button', { name: /confirm|drop|yes/i })
     await confirmBtn.click()
 
-    // Verify dialog closes (drop_object returns undefined = success)
     await expect(page.getByTestId('confirm-dialog')).not.toBeVisible({ timeout: APP_READY_MS })
 
-    // Dismiss success toast
     await dismissAllToasts(page)
   })
 
   test('dirty state — closing tab shows unsaved changes dialog', async ({ page }) => {
     await connectToSample(page)
 
-    // Programmatically open an object-editor tab in alter mode
     await openObjectEditorTab(page, {
-      objectName: 'sp_get_orders',
+      objectName: MOCK_PROCEDURE_NAME,
       objectType: 'procedure',
       mode: 'alter',
     })
 
-    // Wait for content to load
     await expect(page.getByTestId('object-editor-toolbar')).toBeVisible({ timeout: APP_READY_MS })
     await expect(page.getByTestId('object-editor-tab')).toContainText('CREATE PROCEDURE', {
       timeout: APP_READY_MS,
     })
 
-    // Modify content to make the tab dirty — set content via the object editor store
     const workspace = await readWindowStore<{
       tabsByConnection: Record<string, Array<{ id: string; type: string }>>
     }>(page, '__workspaceStore__')
@@ -248,14 +208,12 @@ test.describe('Object Editor', () => {
       args: [objEditorTab.id, '-- modified content'],
     })
 
-    // Close the tab via the workspace store (triggers dirty guard)
     await callWindowStore(page, {
       storeName: '__workspaceStore__',
       action: 'closeTab',
       args: [SAMPLE_SESSION_ID, objEditorTab.id],
     })
 
-    // Verify unsaved changes dialog appears
     await expect(page.getByTestId('unsaved-changes-dialog')).toBeVisible({ timeout: APP_READY_MS })
   })
 
@@ -272,23 +230,18 @@ test.describe('Object Editor', () => {
       .click()
     await expect(page.getByText('Procedures')).toBeVisible({ timeout: APP_READY_MS })
 
-    // Right-click on "Procedures" category
     await page.getByText('Procedures', { exact: true }).click({ button: 'right' })
     await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
 
-    // Click "Create Procedure..."
     await page.getByTestId('ctx-create-procedure').click()
 
-    // Verify object editor tab opens in create mode
     await expect(page.getByTestId('object-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
     await expect(page.getByTestId('object-editor-toolbar')).toBeVisible()
 
-    // The toolbar should show "New Stored Procedure" (create mode)
     await expect(page.getByTestId('object-editor-toolbar')).toContainText('New', {
       timeout: APP_READY_MS,
     })
 
-    // Editor should contain the template — CREATE PROCEDURE with placeholder
     const editorTab = page.getByTestId('object-editor-tab')
     await expect(editorTab).toContainText('CREATE PROCEDURE', { timeout: APP_READY_MS })
   })
@@ -306,19 +259,15 @@ test.describe('Object Editor', () => {
     await dbNode.click({ button: 'right' })
     await expect(page.getByTestId('object-browser-context-menu')).toBeVisible()
 
-    // Click "Create View..."
     await page.getByTestId('ctx-create-view').click()
 
-    // Verify object editor tab opens
     await expect(page.getByTestId('object-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
     await expect(page.getByTestId('object-editor-toolbar')).toBeVisible()
 
-    // The toolbar should show "New View" (create mode)
     await expect(page.getByTestId('object-editor-toolbar')).toContainText('New', {
       timeout: APP_READY_MS,
     })
 
-    // Editor should contain the template
     const editorTab = page.getByTestId('object-editor-tab')
     await expect(editorTab).toContainText('CREATE VIEW', { timeout: APP_READY_MS })
   })

@@ -1,11 +1,3 @@
-/**
- * Windowed query results (functional, no screenshots): later pages load on
- * scroll, sort and clear-sort keep the original order, a filter shows
- * "x of y rows", and truncated results show the truncation notice.
- *
- * Rows come from the Playwright IPC mock, which serves windows over a view of
- * the fixture rows through the fixture registry (`query-results.ts`).
- */
 import { test, expect, type Page } from '@playwright/test'
 import {
   APP_READY_MS,
@@ -57,8 +49,8 @@ test.describe('windowed query results', () => {
     await runQuery(page, 'SELECT * FROM large_result;')
     const grid = await waitForResultGrid(page)
     await expect(page.getByTestId('query-rows')).toHaveText(/^12,340 rows/)
-    // The first window came with the result: no page fetch yet.
-    expect(await windowRequestOffsets(page)).toEqual([])
+    const pageFetchesBeforeScroll = await windowRequestOffsets(page)
+    expect(pageFetchesBeforeScroll).toEqual([])
 
     await getGridScroller(grid).evaluate((scroller, divisor) => {
       scroller.scrollTop = scroller.scrollHeight / divisor
@@ -81,8 +73,10 @@ test.describe('windowed query results', () => {
     const grid = await waitForResultGrid(page)
 
     const idHeader = await getGridHeaderCellByColumnName(grid, 'id')
-    await idHeader.click() // ASC
-    await idHeader.click() // DESC
+    const sortAscending = () => idHeader.click()
+    const sortDescending = () => idHeader.click()
+    await sortAscending()
+    await sortDescending()
 
     await activePanel(page).getByTestId('view-mode-text').click()
     await expect
@@ -103,7 +97,9 @@ test.describe('windowed query results', () => {
 
     await activePanel(page).getByTestId('view-mode-grid').click()
     const gridAgain = await waitForResultGrid(page)
-    await (await getGridHeaderCellByColumnName(gridAgain, 'id')).click() // clear
+    const idHeaderAfterViewSwitch = await getGridHeaderCellByColumnName(gridAgain, 'id')
+    const clearSort = () => idHeaderAfterViewSwitch.click()
+    await clearSort()
 
     await activePanel(page).getByTestId('view-mode-text').click()
     await expect
@@ -126,7 +122,6 @@ test.describe('windowed query results', () => {
     await page.getByTestId('filter-value-input').fill('inactive')
     await page.getByTestId('filter-apply-button').click()
 
-    // Every third row is inactive: 4,114 of 12,340.
     await expect(page.getByTestId('query-rows')).toHaveText('4,114 of 12,340 rows', {
       timeout: APP_READY_MS,
     })
@@ -178,7 +173,6 @@ test.describe('windowed query results', () => {
     await page.getByRole('option').nth(1).click()
     await expect(editModeDropdown).not.toHaveText('Read only', { timeout: APP_READY_MS })
 
-    // Check the first two rows (view range [0, 2)) through the store's real action.
     const tabId = await readActiveTabId(page)
     if (!tabId) throw new Error('No active query tab')
     await callWindowStore(page, {

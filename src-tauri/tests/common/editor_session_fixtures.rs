@@ -1,5 +1,3 @@
-//! Mock-server steps and editor requests shared by the editor-session suites.
-
 use sqllumen_lib::mysql::query_executor::{ExecuteCallQueryRequest, ExecuteQueryRequest};
 use sqllumen_lib::state::AppState;
 

@@ -59,7 +59,6 @@ describe('useShortcutStore', () => {
 
       const state = useShortcutStore.getState()
       expect(state.shortcuts['execute-query']).toEqual({ key: 'F5', modifiers: [] })
-      // Other shortcuts keep defaults
       expect(state.shortcuts['format-query']).toEqual({ key: 'F12', modifiers: [] })
     })
 
@@ -113,32 +112,25 @@ describe('useShortcutStore', () => {
     })
 
     it('sets conflictActionId when binding conflicts with another action', () => {
-      // Try to set 'execute-query' to same binding as 'format-query' (F12)
       useShortcutStore.getState().startRecording('execute-query')
       useShortcutStore.getState().finishRecording('execute-query', { key: 'F12', modifiers: [] })
 
       const state = useShortcutStore.getState()
       expect(state.conflictActionId).toBe('format-query')
       expect(state.recordingActionId).toBe(null)
-      // The shortcut should NOT have been changed
       expect(state.shortcuts['execute-query']).toEqual({ key: 'F9', modifiers: [] })
     })
   })
 
   describe('resolveConflict', () => {
     it('applies pending binding and resets conflicting action to default', () => {
-      // Create a conflict
       useShortcutStore.getState().startRecording('execute-query')
       useShortcutStore.getState().finishRecording('execute-query', { key: 'F12', modifiers: [] })
 
-      // Resolve conflict
       useShortcutStore.getState().resolveConflict()
 
       const state = useShortcutStore.getState()
-      // execute-query should now have F12
       expect(state.shortcuts['execute-query']).toEqual({ key: 'F12', modifiers: [] })
-      // format-query should be reset to its default (F12) — but since that conflicts,
-      // the actual behavior is that format-query gets its default binding
       expect(state.shortcuts['format-query']).toEqual(DEFAULT_SHORTCUTS['format-query'])
       expect(state.conflictActionId).toBe(null)
     })
@@ -153,7 +145,6 @@ describe('useShortcutStore', () => {
 
   describe('resetShortcut', () => {
     it('restores default for a specific action', () => {
-      // Modify a shortcut
       useShortcutStore.setState({
         shortcuts: { ...DEFAULT_SHORTCUTS, 'execute-query': { key: 'F5', modifiers: [] } },
       })
@@ -213,7 +204,6 @@ describe('useShortcutStore', () => {
       const serialized = useShortcutStore.getState().saveShortcuts()
       expect(typeof serialized).toBe('string')
 
-      // Load into a fresh state
       useShortcutStore.setState({ shortcuts: { ...DEFAULT_SHORTCUTS } })
       useShortcutStore.getState().loadShortcuts(serialized)
 
@@ -233,7 +223,6 @@ describe('useShortcutStore', () => {
 
       const state = useShortcutStore.getState()
       expect(state.shortcuts['execute-query']).toEqual({ key: 'F5', modifiers: [] })
-      // Other shortcuts keep defaults
       expect(state.shortcuts['format-query']).toEqual({ key: 'F12', modifiers: [] })
     })
 
@@ -281,7 +270,6 @@ describe('useShortcutStore', () => {
       const state = useShortcutStore.getState()
       expect(state.shortcuts['execute-query']).toEqual({ key: 'F5', modifiers: ['ctrl'] })
       expect(state.shortcuts['settings']).toEqual({ key: '.', modifiers: ['ctrl', 'shift'] })
-      // Non-persisted shortcuts remain at defaults
       expect(state.shortcuts['format-query']).toEqual(DEFAULT_SHORTCUTS['format-query'])
       expect(state.shortcuts['save-file']).toEqual(DEFAULT_SHORTCUTS['save-file'])
     })

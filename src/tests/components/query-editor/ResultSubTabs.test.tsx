@@ -291,7 +291,6 @@ describe('ResultSubTabs', () => {
       },
     })
     render(<ResultSubTabs tabId={TEST_TAB_ID} />)
-    // Both tabs should render
     expect(screen.getByTestId('result-tab-0')).toBeInTheDocument()
     expect(screen.getByTestId('result-tab-1')).toBeInTheDocument()
   })

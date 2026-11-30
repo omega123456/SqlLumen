@@ -75,7 +75,6 @@ describe('StatusBar', () => {
       expect(rows).toHaveTextContent(/^100,000\+ rows · truncated$/)
       expect(screen.getByTestId('query-rows-truncated-icon')).toBeInTheDocument()
       expect(screen.getByTestId('query-info').closest('[aria-live]')).toBeNull()
-      // Exec and Total keep their labels and their order after the row count.
       const items = Array.from(screen.getByTestId('query-info').children).map((child) =>
         child.getAttribute('data-testid')
       )
@@ -174,7 +173,6 @@ describe('StatusBar', () => {
       render(<StatusBar />)
       expect(screen.getByTestId('query-running-info')).toBeInTheDocument()
       expect(screen.getByText('Running...')).toBeInTheDocument()
-      // Ensure query info is NOT shown simultaneously
       expect(screen.queryByTestId('query-info')).not.toBeInTheDocument()
     })
 
@@ -220,7 +218,6 @@ describe('StatusBar', () => {
         activeConnections: { [TEST_CONNECTION_ID]: conn },
         activeTabId: TEST_CONNECTION_ID,
       })
-      // No workspace tabs at all
       useWorkspaceStore.setState({
         tabsByConnection: {},
         activeTabByConnection: {},

@@ -18,7 +18,6 @@ function fireKeydown(
     cancelable: true,
   })
 
-  // Override target if provided
   if (target) {
     Object.defineProperty(event, 'target', { value: target, writable: false })
   }
@@ -27,8 +26,29 @@ function fireKeydown(
   return event
 }
 
+function setActiveElement(element: Element): void {
+  Object.defineProperty(document, 'activeElement', {
+    value: element,
+    configurable: true,
+  })
+}
+
+function focusInsideMonacoEditor(): HTMLDivElement {
+  const monacoContainer = document.createElement('div')
+  monacoContainer.classList.add('monaco-editor')
+  const innerElement = document.createElement('div')
+  monacoContainer.appendChild(innerElement)
+  document.body.appendChild(monacoContainer)
+  setActiveElement(innerElement)
+  return monacoContainer
+}
+
+function releaseMonacoEditorFocus(monacoContainer: HTMLDivElement): void {
+  setActiveElement(document.body)
+  document.body.removeChild(monacoContainer)
+}
+
 beforeEach(() => {
-  // Reset shortcut store
   useShortcutStore.setState({
     shortcuts: { ...DEFAULT_SHORTCUTS },
     recordingActionId: null,
@@ -40,7 +60,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  // Clean up any registered actions
   const state = useShortcutStore.getState()
   for (const key of Object.keys(state._actions)) {
     delete state._actions[key]
@@ -114,28 +133,12 @@ describe('useShortcut', () => {
 
     const { unmount } = renderHook(() => useShortcut())
 
-    // Create a mock Monaco editor container
-    const monacoContainer = document.createElement('div')
-    monacoContainer.classList.add('monaco-editor')
-    const innerElement = document.createElement('div')
-    monacoContainer.appendChild(innerElement)
-    document.body.appendChild(monacoContainer)
-
-    // Focus the inner element
-    Object.defineProperty(document, 'activeElement', {
-      value: innerElement,
-      configurable: true,
-    })
+    const monacoContainer = focusInsideMonacoEditor()
 
     fireKeydown('F9')
     expect(callback).toHaveBeenCalledExactlyOnceWith()
 
-    // Cleanup
-    Object.defineProperty(document, 'activeElement', {
-      value: document.body,
-      configurable: true,
-    })
-    document.body.removeChild(monacoContainer)
+    releaseMonacoEditorFocus(monacoContainer)
     unmount()
   })
 
@@ -145,27 +148,12 @@ describe('useShortcut', () => {
 
     const { unmount } = renderHook(() => useShortcut())
 
-    // Create a mock Monaco editor container
-    const monacoContainer = document.createElement('div')
-    monacoContainer.classList.add('monaco-editor')
-    const innerElement = document.createElement('div')
-    monacoContainer.appendChild(innerElement)
-    document.body.appendChild(monacoContainer)
-
-    Object.defineProperty(document, 'activeElement', {
-      value: innerElement,
-      configurable: true,
-    })
+    const monacoContainer = focusInsideMonacoEditor()
 
     fireKeydown('T', { ctrlKey: true })
     expect(callback).toHaveBeenCalledExactlyOnceWith()
 
-    // Cleanup
-    Object.defineProperty(document, 'activeElement', {
-      value: document.body,
-      configurable: true,
-    })
-    document.body.removeChild(monacoContainer)
+    releaseMonacoEditorFocus(monacoContainer)
     unmount()
   })
 
@@ -175,27 +163,12 @@ describe('useShortcut', () => {
 
     const { unmount } = renderHook(() => useShortcut())
 
-    // Create a mock Monaco editor container
-    const monacoContainer = document.createElement('div')
-    monacoContainer.classList.add('monaco-editor')
-    const innerElement = document.createElement('div')
-    monacoContainer.appendChild(innerElement)
-    document.body.appendChild(monacoContainer)
-
-    Object.defineProperty(document, 'activeElement', {
-      value: innerElement,
-      configurable: true,
-    })
+    const monacoContainer = focusInsideMonacoEditor()
 
     fireKeydown(',', { ctrlKey: true })
     expect(callback).not.toHaveBeenCalled()
 
-    // Cleanup
-    Object.defineProperty(document, 'activeElement', {
-      value: document.body,
-      configurable: true,
-    })
-    document.body.removeChild(monacoContainer)
+    releaseMonacoEditorFocus(monacoContainer)
     unmount()
   })
 
@@ -205,7 +178,6 @@ describe('useShortcut', () => {
 
     const { unmount } = renderHook(() => useShortcut())
 
-    // Ctrl+S should match save-file
     fireKeydown('S', { ctrlKey: true })
     expect(callback).toHaveBeenCalledExactlyOnceWith()
 
@@ -218,7 +190,6 @@ describe('useShortcut', () => {
 
     const { unmount } = renderHook(() => useShortcut())
 
-    // Just pressing S without Ctrl should NOT match save-file
     fireKeydown('S')
     expect(callback).not.toHaveBeenCalled()
 
@@ -235,10 +206,6 @@ describe('useShortcut', () => {
     fireKeydown('F9')
     expect(callback).not.toHaveBeenCalled()
   })
-
-  // ---------------------------------------------------------------------------
-  // Global actions (zoom shortcuts) — fire on INPUT/TEXTAREA/SELECT
-  // ---------------------------------------------------------------------------
 
   it('fires global actions (zoom-in) when focus is on INPUT element', () => {
     const callback = vi.fn()
@@ -321,25 +288,12 @@ describe('useShortcut', () => {
 
     const { unmount } = renderHook(() => useShortcut())
 
-    const monacoContainer = document.createElement('div')
-    monacoContainer.classList.add('monaco-editor')
-    const innerElement = document.createElement('div')
-    monacoContainer.appendChild(innerElement)
-    document.body.appendChild(monacoContainer)
-
-    Object.defineProperty(document, 'activeElement', {
-      value: innerElement,
-      configurable: true,
-    })
+    const monacoContainer = focusInsideMonacoEditor()
 
     fireKeydown('=', { ctrlKey: true })
     expect(callback).toHaveBeenCalledExactlyOnceWith()
 
-    Object.defineProperty(document, 'activeElement', {
-      value: document.body,
-      configurable: true,
-    })
-    document.body.removeChild(monacoContainer)
+    releaseMonacoEditorFocus(monacoContainer)
     unmount()
   })
 
@@ -349,7 +303,7 @@ describe('useShortcut', () => {
 
     const { unmount } = renderHook(() => useShortcut())
 
-    // Pressing Shift+= produces '+' as e.key
+    // Browsers report Shift+= with e.key '+'.
     fireKeydown('+', { ctrlKey: true, shiftKey: true })
     expect(callback).toHaveBeenCalledExactlyOnceWith()
 
@@ -371,24 +325,12 @@ describe('useShortcut', () => {
     expect(callback.mock.calls).toEqual([[], []])
     document.body.removeChild(input)
 
-    const monacoContainer = document.createElement('div')
-    monacoContainer.classList.add('monaco-editor')
-    const innerElement = document.createElement('div')
-    monacoContainer.appendChild(innerElement)
-    document.body.appendChild(monacoContainer)
-    Object.defineProperty(document, 'activeElement', {
-      value: innerElement,
-      configurable: true,
-    })
+    const monacoContainer = focusInsideMonacoEditor()
 
     fireKeydown('F1', { shiftKey: true })
     expect(callback.mock.calls).toEqual([[], [], []])
 
-    Object.defineProperty(document, 'activeElement', {
-      value: document.body,
-      configurable: true,
-    })
-    document.body.removeChild(monacoContainer)
+    releaseMonacoEditorFocus(monacoContainer)
 
     fireKeydown('F1')
     expect(callback.mock.calls).toEqual([[], [], []])

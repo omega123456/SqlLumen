@@ -5,10 +5,6 @@ import { ipc } from '../../../ipc-mock'
 import { setInputValue } from '../../../helpers/dom-test-utils'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
-// ---------------------------------------------------------------------------
-// Test data
-// ---------------------------------------------------------------------------
-
 export const MOCK_DATABASES: ExportableDatabase[] = [
   {
     name: 'test_db',
@@ -36,15 +32,10 @@ export const MOCK_PROGRESS_COMPLETED: DumpJobProgress = {
   cancelRequested: false,
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 export function setFilePath(path: string) {
   setInputValue('dump-file-path-input', path)
 }
 
-/** Wait until async object list load completes so subsequent updates run inside RTL act boundaries. */
 export async function waitForDumpDialogLoaded() {
   await screen.findByTestId('dump-object-tree')
 }

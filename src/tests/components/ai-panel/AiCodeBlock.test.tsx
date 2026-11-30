@@ -41,13 +41,11 @@ describe('AiCodeBlock', () => {
   })
 
   it('copy button invokes clipboard writeText', async () => {
-    // Use userEvent.setup with writeToClipboard so clipboard calls go through
     const user = userEvent.setup()
     render(<AiCodeBlock language="sql">SELECT * FROM users</AiCodeBlock>)
 
     await user.click(screen.getByTestId('ai-code-copy-button'))
 
-    // Verify the copy action occurred by checking for the "Copied!" feedback
     await waitFor(() => {
       expect(screen.getByText('Copied!')).toBeInTheDocument()
     })
@@ -190,8 +188,6 @@ describe('AiCodeBlock', () => {
     await user.click(screen.getByTestId('ai-code-diff-button'))
     expect(onTriggerDiff).toHaveBeenCalledWith('SELECT * FROM users')
   })
-
-  // --- Multi-statement diff blocking tests ---
 
   it('hides diff button when SQL contains multiple statements', () => {
     const onTriggerDiff = vi.fn()

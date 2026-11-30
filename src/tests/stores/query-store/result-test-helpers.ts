@@ -32,11 +32,6 @@ export function registerQueryTab(connectionId: string, tabId: string): void {
   })
 }
 
-/**
- * Tests for multi-query store actions: executeMultiQuery, executeCallQuery,
- * setActiveResultIndex, and per-result isolation.
- */
-
 export const QUERY_STORE_MULTI_COMMANDS = [
   'analyze_query_for_edit',
   'cancel_query',

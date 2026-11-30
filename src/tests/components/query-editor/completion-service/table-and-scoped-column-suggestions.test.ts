@@ -202,11 +202,9 @@ describe('completionService — column suggestions scoped', () => {
     })
     const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
-    // Should include columns from 'users' table only
     expect(labels).toContain('id')
     expect(labels).toContain('email')
     expect(labels).toContain('name')
-    // Should NOT include columns from 'products' or 'events'
     expect(labels).not.toContain('title')
     expect(labels).not.toContain('event_id')
   })
@@ -215,7 +213,6 @@ describe('completionService — column suggestions scoped', () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    // Entity text is "analytics_db.events" — a qualified table reference
     const entities = [buildEntity(EntityContextType.TABLE, 'analytics_db.events', true)]
     const items = await callService({
       text: 'SELECT  FROM analytics_db.events WHERE id =',
@@ -228,10 +225,8 @@ describe('completionService — column suggestions scoped', () => {
     })
     const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
-    // Should include columns from analytics_db.events
     expect(labels).toContain('event_id')
     expect(labels).toContain('event_type')
-    // Should NOT include columns from app_db tables
     expect(labels).not.toContain('id')
     expect(labels).not.toContain('email')
     expect(labels).not.toContain('title')

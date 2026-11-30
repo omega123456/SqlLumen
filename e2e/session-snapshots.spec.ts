@@ -1,10 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { APP_READY_MS, overrideFixture, waitForApp } from './helpers'
 
-/**
- * Override the snapshot list fixture (e.g. to an empty array for the empty state)
- * through the fixture registry — never inline in the mock router.
- */
+const SELECTED_SNAPSHOT_CREATED_YEAR = '2026'
+
 async function overrideSnapshotList(page: Page, list: unknown): Promise<void> {
   await overrideFixture(page, {
     domain: 'snapshotList',
@@ -14,7 +12,6 @@ async function overrideSnapshotList(page: Page, list: unknown): Promise<void> {
   })
 }
 
-/** Open the Session Snapshots dialog from the toolbar button and wait for it to mount. */
 async function openSnapshotDialog(page: Page): Promise<void> {
   await page.getByTestId('snapshots-button').click()
   await expect(page.getByTestId('snapshot-dialog')).toBeVisible({ timeout: APP_READY_MS })
@@ -30,16 +27,14 @@ test.describe('session snapshots', () => {
     await expect(page.getByText('Session Snapshots')).toBeVisible()
   })
 
-  test('renders snapshot rows from fixture data', async ({ page }) => {
+  test('renders the three default fixture snapshot rows', async ({ page }) => {
     await openSnapshotDialog(page)
 
-    // Three default fixture rows (ids 3, 2, 1) render newest-first.
     await expect(page.getByTestId('snapshot-row-3')).toBeVisible()
     await expect(page.getByTestId('snapshot-row-2')).toBeVisible()
     await expect(page.getByTestId('snapshot-row-1')).toBeVisible()
 
     const topRow = page.getByTestId('snapshot-row-3')
-    // Trigger label, counts string, and per-connection breakdown.
     await expect(topRow).toContainText('Manual')
     await expect(topRow).toContainText('3 connections · 7 tabs')
     await expect(topRow).toContainText('ProdDB: 4 · Staging: 2 · Analytics: 1')
@@ -66,12 +61,10 @@ test.describe('session snapshots', () => {
     const confirmDialog = page.getByTestId('confirm-dialog')
     await expect(confirmDialog).toBeVisible()
     await expect(confirmDialog).toContainText('Restore this snapshot?')
-    // Timestamp from the selected snapshot's createdAt (2026-06-05T14:32:00Z).
-    await expect(confirmDialog).toContainText('2026')
+    await expect(confirmDialog).toContainText(SELECTED_SNAPSHOT_CREATED_YEAR)
 
     await page.getByTestId('confirm-cancel-button').click()
     await expect(confirmDialog).toBeHidden()
-    // The snapshot dialog remains open after cancelling.
     await expect(page.getByTestId('snapshot-dialog')).toBeVisible()
   })
 
@@ -83,7 +76,6 @@ test.describe('session snapshots', () => {
     const confirmDialog = page.getByTestId('confirm-dialog')
     await expect(confirmDialog).toBeVisible()
     await expect(confirmDialog).toContainText('Create snapshot?')
-    // The confirm action label is the non-destructive "Create Snapshot".
     await expect(page.getByTestId('confirm-confirm-button')).toContainText('Create snapshot')
 
     await page.getByTestId('confirm-cancel-button').click()
@@ -96,7 +88,6 @@ test.describe('session snapshots', () => {
   }) => {
     await openSnapshotDialog(page)
 
-    // The delete button is opacity:0 until the row is hovered/focused.
     const row = page.getByTestId('snapshot-row-1')
     await row.hover()
     const deleteButton = page.getByTestId('snapshot-delete-1')

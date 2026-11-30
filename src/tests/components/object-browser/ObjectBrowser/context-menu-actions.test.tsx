@@ -10,7 +10,7 @@ import {
   setupConnectedState,
   setupDatabaseNodes,
   setupCopyableObjectNodes,
-  expandToTable,
+  expandToUsersTable,
   openContextMenu,
   setUpObjectBrowserTest,
   type CopyableObjectNodeType,
@@ -19,7 +19,7 @@ import {
 function setupNodesForCopy(nodeType: 'table' | CopyableObjectNodeType): void {
   if (nodeType === 'table') {
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
     return
   }
   setupCopyableObjectNodes(nodeType)
@@ -34,7 +34,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
 
     render(
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
@@ -123,7 +123,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
 
     render(
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
@@ -174,7 +174,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState({ readOnly: true })
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
 
     render(
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
@@ -189,7 +189,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState({ readOnly: true })
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
 
     render(
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />

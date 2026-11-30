@@ -1,8 +1,3 @@
-//! Integration tests for schema commands (`commands/schema.rs`).
-//!
-//! Pure logic (`safe_identifier`, registry checks) and command paths that fail before
-//! touching the network (missing connection, read-only guard) run without MySQL.
-
 use crate::common;
 use crate::common::mock_session::{MockSession, register_unreachable_session};
 
@@ -20,10 +15,6 @@ fn register_lazy_pool(state: &AppState, connection_id: &str, read_only: bool) {
         },
     );
 }
-
-// ---------------------------------------------------------------------------
-// safe_identifier tests (pure — no MySQL needed)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn test_safe_identifier_basic() {
@@ -107,10 +98,6 @@ fn test_safe_identifier_with_double_quotes() {
     assert_eq!(safe_identifier("my\"table").unwrap(), "`my\"table`");
 }
 
-// ---------------------------------------------------------------------------
-// Read-only connection rejection tests
-// ---------------------------------------------------------------------------
-
 #[test]
 fn test_registry_is_read_only_returns_false_for_unknown_id() {
     let state = common::test_app_state();
@@ -162,10 +149,6 @@ async fn test_invalidate_metadata_cache_impl_errors_for_missing_connection() {
         "Connection 'missing' is not open".to_string()
     );
 }
-
-// ---------------------------------------------------------------------------
-// Coverage-mode impl function tests (exercise stubs)
-// ---------------------------------------------------------------------------
 
 #[cfg(coverage)]
 mod coverage_stubs {
@@ -290,7 +273,6 @@ mod coverage_stubs {
     #[tokio::test]
     async fn test_create_database_impl_coverage() {
         let state = common::test_app_state();
-        // Registry has no entries, so is_read_only returns false
         let result = create_database_impl(
             &state,
             &sqllumen_lib::commands::schema::DatabaseEncodingRequest {
@@ -467,10 +449,6 @@ mod coverage_stubs {
         assert!(result.is_err());
     }
 }
-
-// ---------------------------------------------------------------------------
-// Command guards (no live MySQL — fail before pool/query)
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn test_list_databases_errors_when_connection_not_open() {

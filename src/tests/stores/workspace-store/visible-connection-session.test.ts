@@ -77,7 +77,6 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
       'query-1'
     )
 
-    // conn-2 has its own query tab with an inactive resident result.
     const secondTabId = useWorkspaceStore.getState().openQueryTab('conn-2', 'Query 2')
     useQueryStore.setState((state) => ({
       tabs: {
@@ -138,7 +137,6 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
   })
 
   it('does not activate row payloads when a background connection changes its active tab', async () => {
-    // conn-1 is visible (top-level beforeEach). conn-2 is a background connection.
     const backgroundTabId = useWorkspaceStore.getState().openQueryTab('conn-2', 'Background')
     useQueryStore.setState((state) => ({
       tabs: {
@@ -169,7 +167,6 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
       .getState()
       .openQueryTab('conn-2', 'Background 2')
 
-    // Selecting a tab in a background connection must not run activation effects.
     useWorkspaceStore.getState().setActiveTab('conn-2', secondBackgroundTabId)
 
     await vi.waitFor(() => {
@@ -177,14 +174,12 @@ describe('useWorkspaceStore — setVisibleConnectionSession', () => {
         secondBackgroundTabId
       )
     })
-    // The previously-active background surface remains untouched (still inactive).
     const result = useQueryStore.getState().tabs[backgroundTabId].results[0]
     expect(result.view.residency.rows.isActive).toBe(false)
     expect(result.view.residency.rows.inactiveSince).toBe(BACKGROUND_INACTIVE_SINCE)
   })
 
   it('restores scoped standalone table-data rows when its connection becomes visible', async () => {
-    // Start conn-bg as a background connection (no globally visible workspace).
     seedVisibleConnection('')
 
     useWorkspaceStore.getState().openTab(makeTab({ connectionId: 'conn-bg' }))

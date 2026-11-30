@@ -15,10 +15,6 @@ beforeEach(() => {
   setUpWorkspaceStoreTest()
 })
 
-// ---------------------------------------------------------------------------
-// AI store cleanup integration
-// ---------------------------------------------------------------------------
-
 describe('useWorkspaceStore — AI store cleanup', () => {
   beforeEach(() => {
     ipc.override('evict_results', () => null)
@@ -27,7 +23,6 @@ describe('useWorkspaceStore — AI store cleanup', () => {
   it('closeTab on query-editor tab cleans up AI store state', () => {
     const tabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
-    // Set up AI state for the tab
     useAiStore.setState({
       tabs: {
         [tabId]: makeAiTabState({
@@ -39,7 +34,6 @@ describe('useWorkspaceStore — AI store cleanup', () => {
 
     useWorkspaceStore.getState().closeTab(TEST_CONNECTION_ID, tabId)
 
-    // AI state should be cleaned up
     expect(useAiStore.getState().tabs[tabId]).toBeUndefined()
   })
 

@@ -65,9 +65,6 @@ afterEach(() => {
 
 describe('useAiStore', () => {
   describe('chat-completions prompt prefix stability', () => {
-    /**
-     * Helper: complete the current stream for a tab using chat_completions transport.
-     */
     function completeCurrentStream(
       tabId: string,
       content = 'Answer',
@@ -81,7 +78,6 @@ describe('useAiStore', () => {
     it('preserves first request as exact prefix when second turn has unchanged retrieval', async () => {
       setSchemaIndexStatus(SCHEMA_SESSION_ID, READY_FIXED_INDEX_STATUS)
 
-      // ── Turn 1 ──
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
         message: 'Hello',
@@ -95,8 +91,6 @@ describe('useAiStore', () => {
 
       completeCurrentStream(TEST_TAB_ID, 'First answer')
 
-      // ── Turn 2: same chunk key returned by semantic search ──
-      // Default mock already returns testdb.users:table (same as turn 1)
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
         message: 'Follow up',
@@ -108,10 +102,8 @@ describe('useAiStore', () => {
       const secondMessages = mockSendAiChat.mock.calls[1][0].messages
       expect(systemMessagesOf(secondMessages)).toEqual([firstMessages[0]])
 
-      // The first request's messages must be an exact prefix of the second request
       expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages)
 
-      // No new schema-context message should be added (dedup — same chunk key)
       const schemaContextMessages = requireTab(TEST_TAB_ID).messages.filter(
         (message) => message.kind === 'schema-context'
       )
@@ -119,7 +111,6 @@ describe('useAiStore', () => {
         expect.objectContaining({ content: DEFAULT_SEMANTIC_CHUNKS[0].ddlText }),
       ])
 
-      // After the prefix: assistant message, then new user message
       expect(secondMessages[firstMessages.length]).toEqual({
         role: 'assistant',
         content: 'First answer',
@@ -133,7 +124,6 @@ describe('useAiStore', () => {
     it('preserves first request as exact prefix when second turn retrieves a new schema chunk', async () => {
       setSchemaIndexStatus(SCHEMA_SESSION_ID, READY_FIXED_INDEX_STATUS)
 
-      // ── Turn 1 ──
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
         message: 'Hello',
@@ -146,7 +136,6 @@ describe('useAiStore', () => {
 
       completeCurrentStream(TEST_TAB_ID, 'First answer')
 
-      // ── Turn 2: different chunk key ──
       mockSemanticSearch.mockResolvedValueOnce([ORDERS_SEMANTIC_CHUNK])
 
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
@@ -161,30 +150,25 @@ describe('useAiStore', () => {
       expect(systemMessagesOf(firstMessages)).toEqual([firstMessages[0]])
       expect(systemMessagesOf(secondMessages)).toEqual([firstMessages[0]])
 
-      // First request messages must be an exact prefix of the second request
       expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages)
 
-      // After the prefix: assistant message at index firstMessages.length
       expect(secondMessages[firstMessages.length]).toEqual({
         role: 'assistant',
         content: 'First answer',
       })
 
-      // New orders schema-context message appears after the assistant and before the second user message
       const afterPrefix = secondMessages.slice(firstMessages.length)
       const ordersContextIdx = afterPrefix.findIndex(
         (message) =>
           message.role === 'user' && message.content.includes('CREATE TABLE `testdb`.`orders`')
       )
-      expect(ordersContextIdx).toBeGreaterThan(0) // after assistant
+      expect(ordersContextIdx).toBeGreaterThan(0)
 
-      // The final message is the second user message
       expect(secondMessages[secondMessages.length - 1]).toEqual({
         role: 'user',
         content: 'Show me orders',
       })
 
-      // The old users schema-context content is still present and unchanged
       expect(
         secondMessages.some((message) => message.content.includes('CREATE TABLE `testdb`.`users`'))
       ).toBe(true)
@@ -193,7 +177,6 @@ describe('useAiStore', () => {
     it('preserves first request as exact prefix when second turn appends novel memory context', async () => {
       setSchemaIndexStatus(SCHEMA_SESSION_ID, READY_FIXED_INDEX_STATUS)
 
-      // ── Turn 1: no memories ──
       mockSearchMemories.mockResolvedValueOnce([])
       useAiStore.getState().sendMessage(TEST_TAB_ID, {
         connectionId: TEST_CONNECTION_ID,
@@ -207,7 +190,6 @@ describe('useAiStore', () => {
 
       completeCurrentStream(TEST_TAB_ID, 'First answer')
 
-      // ── Turn 2: novel memory returned ──
       mockSearchMemories.mockResolvedValueOnce([
         {
           id: 99,
@@ -230,10 +212,8 @@ describe('useAiStore', () => {
       expect(systemMessagesOf(firstMessages)).toEqual([firstMessages[0]])
       expect(systemMessagesOf(secondMessages)).toEqual([firstMessages[0]])
 
-      // First request messages must be an exact prefix of the second request
       expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages)
 
-      // Memory-context message appears after the assistant ('First answer') and before the second user message
       const afterPrefix = secondMessages.slice(firstMessages.length)
       const assistantIdx = afterPrefix.findIndex(
         (message) => message.role === 'assistant' && message.content === 'First answer'

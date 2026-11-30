@@ -17,14 +17,7 @@ import {
   MockMutationObserver,
 } from './test-constants'
 
-// DataEditor from @glideapps/glide-data-grid is a sealed ESM export that cannot be replaced
-// via Object.defineProperty or assignment. Tests here use real DataEditor with canvas polyfill
-// (provided by jest-canvas-mock in setup.ts) and verify observable behavior through the host
-// container's data attributes, grid handle ref, and the portal overlay constraint logic.
-//
-// Callback-forwarding tests (onColumnResize, onHeaderClicked, etc.) that previously relied on
-// mockDataEditor.mock.lastCall are covered at the CanvasBaseGridView level where GlideDataGrid
-// itself is mockable (local module, mutable namespace).
+// Glide's DataEditor is a sealed ESM export that cannot be mocked, so these tests render the real one
 
 let mockSize = { width: 400, height: 300 }
 
@@ -34,7 +27,7 @@ beforeEach(() => {
   mockSize = { width: 400, height: 300 }
   vi.stubGlobal('MutationObserver', MockMutationObserver)
 
-  // Provide non-zero dimensions so GlideDataGrid renders DataEditor (not the placeholder)
+  // jsdom has no layout, so the element size is stubbed for GlideDataGrid to mount DataEditor
   vi.spyOn(useElementSizeModule, 'useElementSize').mockImplementation(() => mockSize)
 })
 afterEach(() => {
@@ -64,7 +57,6 @@ describe('GlideDataGrid', () => {
     )
 
     expect(screen.getByTestId('editor-grid')).toBeInTheDocument()
-    // Providers are not invoked on initial render
     expect(provideEditor).not.toHaveBeenCalled()
   })
 
@@ -93,7 +85,6 @@ describe('GlideDataGrid', () => {
       />
     )
     expect(screen.getByTestId('activation-grid')).toBeInTheDocument()
-    // Callbacks are wired through DataEditor but not invoked on passive render
     expect(onCellActivated).not.toHaveBeenCalled()
     expect(onCellDoubleClicked).not.toHaveBeenCalled()
   })

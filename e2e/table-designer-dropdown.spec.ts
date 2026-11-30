@@ -37,19 +37,17 @@ test('table designer type dropdown opens upward when the bottom row lacks space 
   const dropdown = page.getByRole('listbox')
   await expect(dropdown).toBeVisible({ timeout: APP_READY_MS })
 
-  // Clicking the cell focuses it, which scrolls the (short) column-editor scroller to bring the
-  // row fully into view. The dropdown anchors to the trigger's post-scroll position, so measure
-  // the input only after the dropdown has opened — comparing against the pre-click box would use a
-  // stale position once the scroll shifts the row.
-  const inputBox = await requireBoundingBox(input, 'column-type-4 input')
+  const inputBoxAfterFocusScroll = await requireBoundingBox(input, 'column-type-4 input')
   const dropdownBox = await requireBoundingBox(dropdown, 'type dropdown listbox')
   const scrollerBox = await requireBoundingBox(scroller, 'column-editor-scroller')
 
-  const spaceBelow = scrollerBox.y + scrollerBox.height - (inputBox.y + inputBox.height)
+  const scrollerBottom = scrollerBox.y + scrollerBox.height
+  const inputBottom = inputBoxAfterFocusScroll.y + inputBoxAfterFocusScroll.height
+  const spaceBelow = scrollerBottom - inputBottom
 
   expect(spaceBelow).toBeLessThan(MAX_BELOW_TRIGGER_SPACE_PX)
   expect(dropdownBox.y + dropdownBox.height).toBeLessThanOrEqual(
-    inputBox.y + UPWARD_ANCHOR_TOLERANCE_PX
+    inputBoxAfterFocusScroll.y + UPWARD_ANCHOR_TOLERANCE_PX
   )
 
   await expect(

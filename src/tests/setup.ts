@@ -64,13 +64,9 @@ process.stderr.write = (
   return originalStderrWrite(chunk, encoding, callback)
 }
 
-// Register IPC mock hooks (beforeEach + afterEach) for all tests.
 setupIpc()
 
-// ---------------------------------------------------------------------------
-// Monaco Editor mocks for Vitest (jsdom doesn't support Monaco workers)
-// ---------------------------------------------------------------------------
-
+// jsdom cannot run Monaco's web workers, so the editor API is stubbed.
 vi.mock('monaco-editor', () => ({
   editor: {
     create: vi.fn(() => ({
@@ -131,10 +127,7 @@ vi.mock('monaco-editor', () => ({
   KeyCode: { F5: 63 },
 }))
 
-// ---------------------------------------------------------------------------
-// monaco-sql-languages mocks (its fillers import a Monaco path Vitest cannot resolve)
-// ---------------------------------------------------------------------------
-
+// monaco-sql-languages fillers import a Monaco path Vitest cannot resolve.
 vi.mock('monaco-sql-languages/esm/_.contribution.js', () => ({
   registerLanguage: vi.fn(),
 }))
@@ -198,10 +191,7 @@ vi.mock('dt-sql-parser', () => ({
   },
 }))
 
-// ---------------------------------------------------------------------------
-// react-markdown + rehype/remark mocks (ESM-only packages)
-// ---------------------------------------------------------------------------
-
+// react-markdown and its remark/rehype plugins ship ESM-only.
 vi.mock('react-markdown', async () => {
   const React = await import('react')
   return {
@@ -226,11 +216,7 @@ vi.mock('@monaco-editor/react', async () => {
   return createMonacoReactModuleMock()
 })
 
-// ---------------------------------------------------------------------------
-// Polyfills for jsdom
-// ---------------------------------------------------------------------------
-
-// Polyfill ResizeObserver for jsdom (needed by react-resizable-panels)
+// jsdom lacks ResizeObserver, which react-resizable-panels needs.
 if (typeof globalThis.ResizeObserver === 'undefined') {
   globalThis.ResizeObserver = class ResizeObserver {
     observe() {}
@@ -239,7 +225,7 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   }
 }
 
-// Polyfill matchMedia for jsdom (needed by theme store)
+// jsdom lacks matchMedia, which the theme store reads.
 if (typeof window.matchMedia === 'undefined') {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
@@ -256,7 +242,7 @@ if (typeof window.matchMedia === 'undefined') {
   })
 }
 
-// Polyfill HTMLDialogElement methods for jsdom (needed by ConnectionDialog)
+// jsdom lacks HTMLDialogElement.showModal/close, which ConnectionDialog calls.
 if (typeof HTMLDialogElement !== 'undefined') {
   if (!HTMLDialogElement.prototype.showModal) {
     HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
@@ -270,17 +256,17 @@ if (typeof HTMLDialogElement !== 'undefined') {
   }
 }
 
-// Polyfill Element.scrollIntoView for jsdom (needed by auto-scroll in AI panel)
+// jsdom lacks Element.scrollIntoView, which the AI panel auto-scroll calls.
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = function () {}
 }
 
-// Polyfill Element.setPointerCapture for jsdom (needed by table designer row drag)
+// jsdom lacks Element.setPointerCapture, which the table designer row drag calls.
 if (!Element.prototype.setPointerCapture) {
   Element.prototype.setPointerCapture = function () {}
 }
 
-// Polyfill navigator.clipboard for jsdom (needed by copy-to-clipboard flows)
+// jsdom lacks navigator.clipboard, which copy-to-clipboard flows use.
 if (typeof navigator.clipboard === 'undefined') {
   Object.defineProperty(navigator, 'clipboard', {
     writable: true,
@@ -296,6 +282,5 @@ afterEach(() => {
   act(() => {
     cleanup()
   })
-  // The result page cache is a module-level singleton: start every test empty.
   clearAllResultWindows()
 })

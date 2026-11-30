@@ -1,12 +1,3 @@
-//! Unit-style integration tests for `normalise_openai_url`.
-//!
-//! Covers all branches: bare hosts, `/v1`-suffixed bases, already-normalised
-//! inputs (idempotence), legacy/sibling OpenAI path suffixes that must be
-//! stripped (`/models`, `/embeddings`, `/completions`), and whitespace trimming.
-//!
-//! The shared helper is used by three call sites (chat completions, models,
-//! embeddings), so we also exercise each `final_segment` variant.
-
 use sqllumen_lib::ai::url::normalise_openai_url;
 
 const EXPECTED: &str = "http://host:11434/v1/chat/completions";
@@ -44,8 +35,7 @@ fn v1_base_with_trailing_slash_is_normalised() {
 }
 
 #[test]
-fn already_chat_completions_is_idempotent() {
-    // Legacy stored value — must not become /v1/chat/completions/chat/completions.
+fn legacy_stored_chat_completions_url_is_idempotent() {
     assert_eq!(
         normalise_openai_url("http://host:11434/v1/chat/completions", "chat/completions"),
         EXPECTED
@@ -92,8 +82,6 @@ fn surrounding_whitespace_is_trimmed() {
     );
 }
 
-// ── models segment ────────────────────────────────────────────────────────
-
 #[test]
 fn models_segment_from_bare_host() {
     assert_eq!(
@@ -117,8 +105,6 @@ fn models_segment_strips_chat_completions_suffix() {
         "http://host:11434/v1/models"
     );
 }
-
-// ── embeddings segment ────────────────────────────────────────────────────
 
 #[test]
 fn embeddings_segment_from_bare_host() {

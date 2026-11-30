@@ -39,7 +39,6 @@ describe('DdlPanel', () => {
     render(<DdlPanel ddl={ddl} objectType="table" metadata={makeMetadata()} />)
 
     expect(screen.getByTestId('ddl-panel')).toBeInTheDocument()
-    // The code block should contain the DDL text
     const codeEl = screen.getByTestId('ddl-panel').querySelector('code')
     expect(codeEl?.textContent).toContain('CREATE TABLE')
   })

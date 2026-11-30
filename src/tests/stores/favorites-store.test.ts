@@ -124,7 +124,6 @@ describe('useFavoritesStore', () => {
 
       await useFavoritesStore.getState().deleteFavorite(1)
 
-      // Should have refreshed (mock still returns entries)
       expect(useFavoritesStore.getState().connectionId).toBe(TEST_CONNECTION_ID)
     })
 

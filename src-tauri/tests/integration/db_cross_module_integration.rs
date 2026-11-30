@@ -1,5 +1,3 @@
-//! Cross-table / error-path DB behavior that spans repositories.
-
 use crate::common;
 use crate::common::mock_session::MOCK_HOST;
 use sqllumen_lib::db::ssl_mode::SslMode;
@@ -10,7 +8,7 @@ use sqllumen_lib::db::settings;
 
 #[test]
 fn test_get_setting_errors_on_malformed_json() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     conn.execute(
         "INSERT INTO settings (key, value) VALUES ('bad_key', 'not-valid-json')",
         [],
@@ -27,7 +25,7 @@ fn test_get_setting_errors_on_malformed_json() {
 
 #[test]
 fn test_get_all_settings_errors_on_malformed_json() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     settings::set_setting(&conn, "theme", "dark").expect("should insert valid setting");
     conn.execute(
         "INSERT INTO settings (key, value) VALUES ('bad_key', 'not-valid-json')",
@@ -45,7 +43,7 @@ fn test_get_all_settings_errors_on_malformed_json() {
 
 #[test]
 fn test_connection_group_reports_missing_rows_for_update_and_delete() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     let update_result = connection_groups::update_group(
         &conn,
@@ -69,7 +67,7 @@ fn test_connection_group_reports_missing_rows_for_update_and_delete() {
 
 #[test]
 fn test_connection_reports_missing_rows_for_update_and_delete() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let update = UpdateConnectionData {
         name: "Updated".to_string(),
         host: MOCK_HOST.to_string(),
@@ -103,7 +101,7 @@ fn test_connection_reports_missing_rows_for_update_and_delete() {
 
 #[test]
 fn test_connection_and_group_round_trip_queries_work() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     let group_id = connection_groups::insert_group(&conn, "Alpha").expect("should insert group");
     let mut data = NewConnectionData {

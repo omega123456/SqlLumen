@@ -1,5 +1,3 @@
-//! Waits for SQL import and dump jobs to leave the running state.
-
 use sqllumen_lib::commands::sql_dump::{get_dump_progress_impl, get_import_progress_impl};
 use sqllumen_lib::state::{
     AppState, DumpJobProgress, DumpJobStatus, ImportJobProgress, ImportJobStatus,

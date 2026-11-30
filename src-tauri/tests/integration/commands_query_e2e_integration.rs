@@ -1,5 +1,4 @@
-//! Query IPC against the in-process mock MySQL server. Omitted from `cargo sqllumen-llvm-cov`:
-//! instrumented builds replace the database-executing functions with coverage stubs; `pnpm test:rust` runs this suite.
+//! Coverage builds stub out query execution, so only `pnpm test:rust` runs this suite.
 
 #![cfg(not(coverage))]
 
@@ -476,11 +475,7 @@ async fn execute_query_ipc_serializes_timestamp_and_negative_mysql_time_strings(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn execute_query_ipc_treats_call_as_dml_after_call_removal_from_select_like() {
-    // After removing CALL from is_select_like, CALL statements that leak to
-    // the execute_query path are treated as DML (execute, not fetch_all).
-    // This test verifies that behavior — CALL should now be routed to
-    // execute_call_query instead of execute_query.
+async fn execute_query_ipc_treats_leaked_call_as_dml() {
     let result = execute_query_via_mock(MockQueryResponse {
         query: "CALL sp_list_users()",
         columns: vec![
@@ -499,7 +494,6 @@ async fn execute_query_ipc_treats_call_as_dml_after_call_removal_from_select_lik
     })
     .await;
 
-    // CALL treated as DML: no columns, no rows, affected_rows from execute()
     assert!(
         result.columns.is_empty(),
         "CALL should be treated as DML — no columns"

@@ -1,20 +1,3 @@
-//! Integration tests for the copy-to-host engine's pure helpers (Phase 2).
-//!
-//! Covers:
-//! - DEFINER-strip regex/scan across various definer formats (stripping +
-//!   non-stripping cases), leaving the rest of the DDL intact.
-//! - Adaptive batch sizing (small rows vs. large rows against a fixed byte
-//!   budget; row cap; single oversized row).
-//! - `query_ddl` type strings per object type.
-//! - DDL transform helpers (DROP-IF-EXISTS, CREATE-IF-NOT-EXISTS).
-//! - Byte-budget computation (fallback + fraction).
-//! - Progress/cancel state transitions (running → completed / failed / cancelled)
-//!   and the work-list flattening.
-//!
-//! All helpers are pure, so no MySQL pool is needed; the DB-touching async
-//! orchestration is `#[cfg(not(coverage))]` in the engine module and exercised
-//! against a live server elsewhere.
-
 use sqllumen_lib::export::copy_to_host::{
     BatchLimits, COPY_BATCH_ROW_CAP, CopyObjectType, CopyOptions, CopySelection,
     FALLBACK_PACKET_BYTES, FK_CHECKS_DISABLE, FK_CHECKS_ENABLE, InsertMode, RenderedRow,
@@ -27,8 +10,6 @@ use sqllumen_lib::export::copy_to_host::{
 };
 use sqllumen_lib::export::sql_dump::{SqlDumpValue, value_byte_len, value_to_literal};
 use sqllumen_lib::state::CopyJobStatus;
-
-// ── DEFINER stripping ─────────────────────────────────────────────────────
 
 #[test]
 fn test_strip_definer_backtick_user_host() {
@@ -83,23 +64,17 @@ fn test_strip_definer_no_clause_is_unchanged() {
 }
 
 #[test]
-fn test_strip_definer_only_first_occurrence_token_consumed() {
-    // The user@host token contains no whitespace; the literal value after it is
-    // preserved. A later word that happens to contain "definer" in data is not a
-    // concern for DDL, so we just verify the body survives intact.
+fn test_strip_definer_keeps_definer_word_inside_string_literal() {
     let ddl = "CREATE DEFINER=`a`@`b` PROCEDURE p() SELECT 'definer note'";
     let out = strip_definer(ddl);
     assert_eq!(out, "CREATE PROCEDURE p() SELECT 'definer note'");
 }
 
 #[test]
-fn test_strip_definer_malformed_no_equals_unchanged() {
-    // "DEFINER" without a following '=' is not a valid clause; leave untouched.
+fn test_strip_definer_leaves_definer_without_equals_unchanged() {
     let ddl = "SELECT DEFINER FROM t";
     assert_eq!(strip_definer(ddl), ddl);
 }
-
-// ── DDL type strings ──────────────────────────────────────────────────────
 
 #[test]
 fn test_ddl_type_str_matches_query_ddl_contract() {
@@ -118,8 +93,6 @@ fn test_supports_definer_only_non_tables() {
     assert!(CopyObjectType::Trigger.supports_definer());
     assert!(CopyObjectType::Event.supports_definer());
 }
-
-// ── DDL transforms ────────────────────────────────────────────────────────
 
 #[test]
 fn test_drop_if_exists_statement_per_type() {
@@ -372,8 +345,6 @@ fn test_qualify_table_ddl_schema_leaves_already_qualified_ddl_unchanged() {
     assert_eq!(qualify_table_ddl_schema(ddl, "target", "users"), ddl);
 }
 
-// ── Insert mode ───────────────────────────────────────────────────────────
-
 #[test]
 fn test_insert_mode_keywords() {
     assert_eq!(InsertMode::Insert.keyword(), "INSERT INTO");
@@ -381,11 +352,8 @@ fn test_insert_mode_keywords() {
     assert_eq!(InsertMode::Replace.keyword(), "REPLACE INTO");
 }
 
-// ── Byte budget ───────────────────────────────────────────────────────────
-
 #[test]
 fn test_batch_byte_budget_uses_half_of_packet() {
-    // 8 MiB packet → 4 MiB budget.
     let budget = batch_byte_budget(Some(8 * 1024 * 1024));
     assert_eq!(budget, 4 * 1024 * 1024);
 }
@@ -404,12 +372,9 @@ fn test_batch_byte_budget_zero_uses_fallback() {
 
 #[test]
 fn test_batch_byte_budget_floor_is_1kib() {
-    // A tiny packet still yields at least 1 KiB so an oversized row can ship.
     let budget = batch_byte_budget(Some(100));
     assert_eq!(budget, 1024);
 }
-
-// ── render_row + literal building reuse ───────────────────────────────────
 
 #[test]
 fn test_render_row_matches_value_literals() {
@@ -425,12 +390,9 @@ fn test_render_row_matches_value_literals() {
     assert_eq!(tuple, "(7, 'ab', NULL)");
     let expected_byte_len = "(7, 'ab', NULL)".len();
     assert_eq!(len, expected_byte_len);
-    // The per-cell building is the shared sql_dump helper.
     assert_eq!(value_to_literal(&SqlDumpValue::Int(7)), "7");
     assert_eq!(value_byte_len(&SqlDumpValue::QuotedString("ab".into())), 4);
 }
-
-// ── Adaptive batching ─────────────────────────────────────────────────────
 
 fn rendered(tuple: &str, byte_len: usize) -> RenderedRow {
     RenderedRow {
@@ -492,8 +454,6 @@ fn test_plan_batches_empty_input() {
     assert!(plan_batches(&rows, batch_limits(1000, 1000), 10).is_empty());
 }
 
-// ── FK-check statements ───────────────────────────────────────────────────
-
 #[test]
 fn test_fk_check_statements() {
     assert_eq!(FK_CHECKS_DISABLE, "SET FOREIGN_KEY_CHECKS = 0");
@@ -522,8 +482,6 @@ fn test_terminal_progress_states_preserve_completed_at_for_fk_restore_paths() {
     assert_eq!(cancelled.status, CopyJobStatus::Cancelled);
     assert!(cancelled.completed_at.is_some());
 }
-
-// ── Selection / work list ─────────────────────────────────────────────────
 
 #[test]
 fn test_selection_total_and_work_list_order() {
@@ -647,8 +605,6 @@ fn test_validate_mysql_identifier_token_rejects_sql_injection_chars() {
     assert!(error.contains("refusing to interpolate"));
 }
 
-// ── Progress / cancel transitions ─────────────────────────────────────────
-
 #[test]
 fn test_progress_running_to_completed() {
     let mut progress = new_running_progress("job-1".into(), 3);
@@ -694,7 +650,7 @@ fn test_progress_running_to_failed_stops_with_message() {
         },
         None,
     );
-    complete_object(&mut progress); // 1 of 5 done before failure
+    complete_object(&mut progress);
     progress.mark_failed("ER_NO_SUCH_TABLE: missing privilege");
     assert_eq!(progress.status, CopyJobStatus::Failed);
     assert_eq!(
@@ -739,7 +695,7 @@ fn test_begin_object_non_table_has_no_row_counters() {
 mod copy_run_sessions {
     use crate::common::mock_mysql_server::{
         MockCell, MockColumnDef, MockMySqlServer, MockQueryStep, MockScript, MockStreamRows,
-        MockStreamStep,
+        MockStreamStep, StreamThrottle,
     };
     use crate::common::mock_session::{
         MOCK_HOST, integer_column, mock_connection_params, mock_pool, register_mock_connection,
@@ -858,7 +814,7 @@ mod copy_run_sessions {
 
     fn paused_flag_rows() -> MockStreamStep {
         MockStreamStep {
-            throttle: Some((1, PAUSE_AFTER_STREAMED_ROW)),
+            throttle: Some(StreamThrottle::after_every_row(PAUSE_AFTER_STREAMED_ROW)),
             ..MockStreamStep::new(
                 SOURCE_DATA_SQL,
                 vec![flag_column()],

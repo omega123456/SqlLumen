@@ -1,4 +1,4 @@
-//! Covers `logging::init_logging`, filter reload, and double-init error (nextest runs each test in its own process, so each may install the global subscriber once).
+//! nextest runs each test in its own process, so each test may install the global tracing subscriber once.
 
 use crate::common;
 use std::path::PathBuf;
@@ -8,10 +8,6 @@ const RUST_LOG_DIRECTIVES: &str = "warn";
 
 fn initialized_log_db_path(dir: &TempDir) -> PathBuf {
     let log_db_path = dir.path().join("sqllumen-logs.db");
-    // Mirror production startup ordering: the logs database is initialized
-    // (migrations applied + auto-vacuum conversion) once before logging is wired
-    // up. The log-writer thread then opens the already-migrated database with a
-    // plain open + pragmas via `open_log_database`.
     sqllumen_lib::logging::log_store::initialize_log_database(&log_db_path)
         .expect("initialize log db");
     log_db_path
@@ -26,7 +22,6 @@ fn init_logging_and_reload_helpers() {
         .settings_filter_reload
         .expect("settings drive the filter when RUST_LOG is unset");
 
-    // Emit a tracing event to exercise BracketLevelFormat::format_event
     tracing::info!(target: "sqllumen_lib::logging", "logging init integration test event");
 
     assert!(
@@ -53,7 +48,7 @@ fn init_logging_and_reload_helpers() {
         "expected emitted log event to reach sqlite log store"
     );
 
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     sqllumen_lib::db::settings::set_setting(
         &conn,
         sqllumen_lib::logging::LOG_LEVEL_SETTING_KEY,

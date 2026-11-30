@@ -74,7 +74,6 @@ export const defaultProps: {
   tabId: TEST_TAB_ID,
 }
 
-/** Helper to build a complete tab state for the query store. */
 export function buildTabState(overrides: MakeTabStateOverrides = {}) {
   return makeTabState(
     mergedTabStateOverrides(
@@ -105,10 +104,6 @@ export function setUpDataFormViewTest(): void {
   })
 }
 
-// ---------------------------------------------------------------------------
-// Edit Mode Tests
-// ---------------------------------------------------------------------------
-
 export const editTableColumns: TableDataColumnMeta[] = [
   makeTableColumnMeta({
     name: 'id',
@@ -121,7 +116,6 @@ export const editTableColumns: TableDataColumnMeta[] = [
   makeTableColumnMeta({ name: 'email', dataType: 'VARCHAR' }),
 ]
 
-// Only 'name' (col 1) and 'email' (col 2) are editable; 'id' (col 0) is not
 export const editableColumnMap = NAME_AND_EMAIL_EDITABLE
 
 export const baseEditState: RowEditState = {
@@ -153,10 +147,6 @@ export function buildEditProps(overrides: Partial<EditProps> = {}): EditProps {
     ...overrides,
   }
 }
-
-// ---------------------------------------------------------------------------
-// Temporal field rendering tests
-// ---------------------------------------------------------------------------
 
 export const temporalColumns: ColumnMeta[] = [
   { name: 'id', dataType: 'INT' },

@@ -1,16 +1,6 @@
 import type { SnapshotSummary } from '../../lib/session-snapshot-commands'
 import { PLAYWRIGHT_MOCK_CONNECTION_ID, PLAYWRIGHT_MOCK_DATABASE } from './connections'
 
-/**
- * Playwright fixture data for session snapshot list / get / create / delete.
- *
- * All data lives here (not inline in the mock router). The registry in
- * `index.ts` exposes lookups and override hooks so individual specs can replace
- * the snapshot list, the fetched state JSON, the created id, or the empty state
- * without editing the mock switch.
- */
-
-/** Default fixture snapshot summaries, newest first. */
 export const DEFAULT_SNAPSHOT_SUMMARIES: SnapshotSummary[] = [
   {
     id: 3,
@@ -45,7 +35,6 @@ export const DEFAULT_SNAPSHOT_SUMMARIES: SnapshotSummary[] = [
   },
 ]
 
-/** Sample full `state_json` returned by the get command at restore time. */
 export const DEFAULT_SNAPSHOT_STATE_JSON: string = JSON.stringify({
   version: 1,
   activeConnectionIndex: 0,
@@ -71,5 +60,4 @@ export const DEFAULT_SNAPSHOT_STATE_JSON: string = JSON.stringify({
   ],
 })
 
-/** New snapshot id returned by the create command. */
 export const DEFAULT_CREATED_SNAPSHOT_ID = 4

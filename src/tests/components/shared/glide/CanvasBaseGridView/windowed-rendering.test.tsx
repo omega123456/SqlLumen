@@ -135,7 +135,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
     it('re-requests the visible range when the source is re-seeded (re-run without a remount)', () => {
       const source = fakeSource(WINDOWED_ROW_COUNT, new Set())
       renderWindowed(source)
-      // Before any region was reported, a re-seed has nothing to re-request.
       act(() => {
         source.emit(FULL_WINDOWED_RANGE, { reseeded: true })
       })

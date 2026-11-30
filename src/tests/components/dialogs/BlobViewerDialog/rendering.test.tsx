@@ -50,7 +50,6 @@ describe('BlobViewerDialog', () => {
     const user = userEvent.setup()
     render(<BlobViewerDialog {...baseProps} mode="view" initialBase64={TEXT_B64} />)
 
-    // Non-image bytes -> image tab shows the not-an-image state.
     expect(await screen.findByTestId('blob-not-image')).toBeInTheDocument()
 
     await user.click(screen.getByTestId('blob-tab-text'))
@@ -58,7 +57,6 @@ describe('BlobViewerDialog', () => {
 
     await user.click(screen.getByTestId('blob-tab-hex'))
     const hex = screen.getByTestId('blob-hex')
-    // 'h' = 0x68
     await waitFor(() => expect(hex).toHaveTextContent('68 65 6c 6c 6f'))
     expect(screen.queryByTestId('blob-preview-truncated')).not.toBeInTheDocument()
   })
@@ -118,11 +116,9 @@ describe('BlobViewerDialog', () => {
       tooLarge: true,
     }))
     render(<BlobViewerDialog {...baseProps} loader={loader} />)
-    // The byte-size chip carries the warning tint and an alert role.
     const sizeChip = await screen.findByTestId('blob-chip-size')
     expect(sizeChip).toHaveAttribute('role', 'alert')
     expect(screen.getByTestId('blob-too-large-content')).toHaveTextContent('Preview limit reached')
-    // Save-to-file disabled (no bytes held).
     expect(screen.getByTestId('blob-save-file')).toBeDisabled()
   })
 
@@ -191,8 +187,6 @@ describe('BlobViewerDialog', () => {
     expect(screen.getByTestId('blob-panel')).toHaveAttribute('aria-labelledby', 'blob-tab-image')
   })
 
-  // -- Tab keyboard navigation ----------------------------------------------
-
   it('cycles tabs with arrow keys (wrapping both directions)', async () => {
     render(<BlobViewerDialog {...baseProps} mode="view" initialBase64={TEXT_B64} />)
     const imageTab = await screen.findByTestId('blob-tab-image')
@@ -203,11 +197,9 @@ describe('BlobViewerDialog', () => {
     fireEvent.keyDown(screen.getByTestId('blob-tab-text'), { key: 'ArrowRight' })
     expect(screen.getByTestId('blob-tab-hex')).toHaveAttribute('aria-selected', 'true')
 
-    // Wrap forward from last back to first.
     fireEvent.keyDown(screen.getByTestId('blob-tab-hex'), { key: 'ArrowRight' })
     expect(screen.getByTestId('blob-tab-image')).toHaveAttribute('aria-selected', 'true')
 
-    // Wrap backward from first to last.
     fireEvent.keyDown(screen.getByTestId('blob-tab-image'), { key: 'ArrowLeft' })
     expect(screen.getByTestId('blob-tab-hex')).toHaveAttribute('aria-selected', 'true')
   })

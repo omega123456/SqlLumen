@@ -153,20 +153,16 @@ describe('WorkspaceTabs', () => {
     const scrollIntoViewMock = vi.fn()
     Element.prototype.scrollIntoView = scrollIntoViewMock
 
-    // Open two tabs
     openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     openTableDataTab({ label: 'orders', databaseName: 'mydb', objectName: 'orders' })
 
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
-    // Reset mock after initial render
     scrollIntoViewMock.mockClear()
 
-    // Click the first tab to switch to it
     const user = userEvent.setup()
     await user.click(screen.getByText('users'))
 
-    // The active tab element should have been scrolled into view
     expect(scrollIntoViewMock).toHaveBeenCalled()
   })
 
@@ -177,9 +173,6 @@ describe('WorkspaceTabs', () => {
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} connectionActive={false} />)
 
     const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
-    // The WorkspaceTabs scroll effect resolves its target via
-    // document.querySelector('[data-testid="workspace-tab-<id>"]'). While the
-    // connection is hidden and inert, that lookup must be skipped entirely.
     const querySpy = vi.spyOn(document, 'querySelector')
 
     act(() => {

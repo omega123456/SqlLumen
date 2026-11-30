@@ -3,7 +3,12 @@ import { ipc, expectToast } from '../../ipc-mock'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { useSchemaStore } from '../../../stores/schema-store'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
-import { resetStores, defaultMeta } from './test-helpers'
+import {
+  resetStores,
+  defaultMeta,
+  cacheDefaultRoutineLookup,
+  cachedDefaultRoutineLookup,
+} from './test-helpers'
 
 beforeEach(() => {
   resetStores()
@@ -156,8 +161,7 @@ describe('ObjectEditorStore', () => {
     })
 
     it('does nothing for non-existent tab', async () => {
-      await useObjectEditorStore.getState().saveBody('nonexistent')
-      // No error thrown
+      await expect(useObjectEditorStore.getState().saveBody('nonexistent')).resolves.toBeUndefined()
     })
 
     it('invalidates routine cache after saving a procedure', async () => {
@@ -171,20 +175,15 @@ describe('ObjectEditorStore', () => {
       const store = useObjectEditorStore.getState()
       store.initTab(TEST_TAB_ID, { ...defaultMeta, objectType: 'procedure' })
       store.setContent(TEST_TAB_ID, 'CREATE PROCEDURE...')
+      await cacheDefaultRoutineLookup()
+      expect(cachedDefaultRoutineLookup()).toBeNull()
 
       await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      // The cache was invalidated — verify by checking that the underlying
-      // IPC call (get_routine_parameters_with_return_type) would be re-triggered
-      // on next cache access. We confirm save completed successfully instead.
       const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.isSaving).toBe(false)
-      // Successful save for procedure should have called cache invalidation.
-      // We can't directly assert on invalidateRoutineCache since it's not a spy,
-      // but we can verify the save succeeded and the cache is clear by checking
-      // that the underlying IPC gets called on next fetch (cache miss behavior).
-      // Since real caches are cleared in afterEach via setupIpc(), this is safe.
       expect(tab.originalContent).toBe('CREATE PROCEDURE...')
+      expect(cachedDefaultRoutineLookup()).toBeUndefined()
     })
 
     it('invalidates routine cache after saving a function', async () => {
@@ -198,16 +197,18 @@ describe('ObjectEditorStore', () => {
       const store = useObjectEditorStore.getState()
       store.initTab(TEST_TAB_ID, { ...defaultMeta, objectType: 'function' })
       store.setContent(TEST_TAB_ID, 'CREATE FUNCTION...')
+      await cacheDefaultRoutineLookup()
+      expect(cachedDefaultRoutineLookup()).toBeNull()
 
       await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
       const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.isSaving).toBe(false)
       expect(tab.originalContent).toBe('CREATE FUNCTION...')
+      expect(cachedDefaultRoutineLookup()).toBeUndefined()
     })
 
     it('does not invalidate routine cache after saving a view', async () => {
-      // For views, we verify that save succeeds and toast shown
       ipc.override('save_object', () => ({
         success: true,
         errorMessage: null,
@@ -218,15 +219,13 @@ describe('ObjectEditorStore', () => {
       const store = useObjectEditorStore.getState()
       store.initTab(TEST_TAB_ID, { ...defaultMeta, objectType: 'view' })
       store.setContent(TEST_TAB_ID, 'CREATE VIEW...')
+      await cacheDefaultRoutineLookup()
 
       await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
       const tab = useObjectEditorStore.getState().tabs[TEST_TAB_ID]
       expect(tab.isSaving).toBe(false)
-      // Save succeeded but get_routine_parameters_with_return_type should NOT
-      // have been called (views don't have routine caches to invalidate)
-      const routineParamCalls = ipc.payloads('get_routine_parameters_with_return_type')
-      expect(routineParamCalls).toEqual([])
+      expect(cachedDefaultRoutineLookup()).toBeNull()
     })
 
     it('does not invalidate routine cache on save failure', async () => {
@@ -240,11 +239,11 @@ describe('ObjectEditorStore', () => {
       const store = useObjectEditorStore.getState()
       store.initTab(TEST_TAB_ID, { ...defaultMeta, objectType: 'procedure' })
       store.setContent(TEST_TAB_ID, 'bad content')
+      await cacheDefaultRoutineLookup()
 
       await useObjectEditorStore.getState().saveBody(TEST_TAB_ID)
 
-      const routineParamCalls = ipc.payloads('get_routine_parameters_with_return_type')
-      expect(routineParamCalls).toEqual([])
+      expect(cachedDefaultRoutineLookup()).toBeNull()
     })
   })
 })

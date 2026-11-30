@@ -5,7 +5,7 @@ import {
   invalidateRoutineCache,
 } from '../../../../components/query-editor/routine-parameter-cache'
 import type { RoutineParametersWithFoundResponse } from '../../../../lib/object-editor-commands'
-import { requireDefined } from '../../../helpers/assertion-utils'
+import { createDeferred, requireDefined } from '../../../helpers/assertion-utils'
 import { silenceConsole } from '../../../helpers/console-test-utils'
 import {
   FUNCTION_ARGUMENT_PARAMETERS,
@@ -37,7 +37,6 @@ describe('routine-parameter-cache', () => {
     })
     expect(entry).toBeNull()
 
-    // Should NOT be cached — next call should fetch again
     mockGetRoutineParams().mockResolvedValue(foundResponse([]))
     const entry2 = await getRoutineParameters({
       connectionId: 'conn1',
@@ -52,10 +51,6 @@ describe('routine-parameter-cache', () => {
     ])
   })
 
-  // -------------------------------------------------------------------------
-  // Fix — missing procedure returns found=false, treated as cache miss
-  // -------------------------------------------------------------------------
-
   it('should return null for missing procedure (found=false) and cache it', async () => {
     mockGetRoutineParams().mockResolvedValue(notFoundResponse())
 
@@ -67,7 +62,6 @@ describe('routine-parameter-cache', () => {
     })
     expect(entry).toBeNull()
 
-    // Should BE cached as a permanent miss — no second IPC call
     const entry2 = await getRoutineParameters({
       connectionId: 'conn1',
       database: 'mydb',
@@ -78,7 +72,7 @@ describe('routine-parameter-cache', () => {
     expect(mockGetRoutineParams().mock.calls).toEqual([MISSING_PROC_REQUEST])
   })
 
-  it('getCachedRoutineParameters returns null (not undefined) for found=false', async () => {
+  it('getCachedRoutineParameters returns null (confirmed not found), not undefined (never fetched), for found=false', async () => {
     mockGetRoutineParams().mockResolvedValue(notFoundResponse())
     await getRoutineParameters({
       connectionId: 'conn1',
@@ -88,69 +82,48 @@ describe('routine-parameter-cache', () => {
     })
 
     const cached = getCachedRoutineParameters('conn1', 'mydb', 'gone')
-    // null means "confirmed not found", undefined means "never fetched"
     expect(cached).toBeNull()
   })
 
-  // -------------------------------------------------------------------------
-  // Fix 3 — stale pendingFetches reference after invalidation
-  // -------------------------------------------------------------------------
-
   it('should not break dedup when old fetch finishes after invalidation and new fetch starts', async () => {
-    let resolveA!: (value: RoutineParametersWithFoundResponse) => void
-    let resolveB!: (value: RoutineParametersWithFoundResponse) => void
+    const pendingStaleFetch = createDeferred<RoutineParametersWithFoundResponse>()
+    const pendingFreshFetch = createDeferred<RoutineParametersWithFoundResponse>()
+    mockGetRoutineParams().mockReturnValueOnce(pendingStaleFetch.promise)
 
-    mockGetRoutineParams().mockReturnValueOnce(
-      new Promise<RoutineParametersWithFoundResponse>((resolve) => {
-        resolveA = resolve
-      })
-    )
-
-    // Start fetch A
-    const promiseA = getRoutineParameters({
+    const staleFetch = getRoutineParameters({
       connectionId: 'conn1',
       database: 'mydb',
       routineName: 'my_func',
       routineType: 'function',
     })
 
-    // Invalidate while A is in-flight
     invalidateRoutineCache('conn1')
 
-    // Start fetch B (after invalidation)
-    mockGetRoutineParams().mockReturnValueOnce(
-      new Promise<RoutineParametersWithFoundResponse>((resolve) => {
-        resolveB = resolve
-      })
-    )
-    const promiseB = getRoutineParameters({
+    mockGetRoutineParams().mockReturnValueOnce(pendingFreshFetch.promise)
+    const freshFetch = getRoutineParameters({
       connectionId: 'conn1',
       database: 'mydb',
       routineName: 'my_func',
       routineType: 'function',
     })
 
-    // Resolve A first — it should be discarded (generation mismatch)
-    resolveA(foundResponse(mockFunctionRows))
-    const resultA = await promiseA
-    expect(resultA).toBeNull()
+    pendingStaleFetch.resolve(foundResponse(mockFunctionRows))
+    const staleResult = await staleFetch
+    expect(staleResult).toBeNull()
 
-    // Resolve B — it should succeed
-    resolveB(foundResponse(mockFunctionRows))
-    const resultB = requireDefined(await promiseB, 'resultB')
-    expect(resultB.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
+    pendingFreshFetch.resolve(foundResponse(mockFunctionRows))
+    const freshResult = requireDefined(await freshFetch, 'freshResult')
+    expect(freshResult.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
 
-    // Both IPCs were called
     expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
 
-    // Subsequent call should hit cache (B's result was cached)
     const cached = await getRoutineParameters({
       connectionId: 'conn1',
       database: 'mydb',
       routineName: 'my_func',
       routineType: 'function',
     })
-    expect(cached).toBe(resultB)
+    expect(cached).toBe(freshResult)
     expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
   })
   it('getCachedRoutineParameters returns entry when cached', async () => {

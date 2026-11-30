@@ -1,9 +1,3 @@
-//! Integration tests for the copy-to-host command module (Phase 1).
-//!
-//! Covers the object-enumeration shaping helpers (grouping into five categories,
-//! view exclusion, system-schema exclusion, routine splitting), the `_impl`
-//! error paths and the `CopyJobProgress` camelCase serialization.
-
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
 use sqllumen_lib::db::ssl_mode::SslMode;
@@ -21,8 +15,6 @@ use sqllumen_lib::export::copy_to_host::{
 use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConnectionParams};
 use sqllumen_lib::state::{AppState, CopyJobProgress, CopyJobStatus};
 use tokio_util::sync::CancellationToken;
-
-// ── Pure shaping helpers: tables ──────────────────────────────────────────
 
 #[test]
 fn test_build_copyable_tables_keeps_base_tables_with_rows() {
@@ -74,8 +66,6 @@ fn test_build_copyable_tables_clamps_negative_rows_and_skips_empty_names() {
     );
 }
 
-// ── Pure shaping helpers: routines ────────────────────────────────────────
-
 #[test]
 fn test_split_routines_groups_procedures_and_functions() {
     let rows = vec![
@@ -106,8 +96,6 @@ fn test_split_routines_ignores_unknown_and_empty() {
     assert!(functions.is_empty());
 }
 
-// ── Pure shaping helpers: names ───────────────────────────────────────────
-
 #[test]
 fn test_collect_names_filters_empty() {
     let rows = vec![
@@ -117,8 +105,6 @@ fn test_collect_names_filters_empty() {
     ];
     assert_eq!(collect_names(&rows), vec!["trg_audit", "trg_log"]);
 }
-
-// ── Classification helpers ────────────────────────────────────────────────
 
 #[test]
 fn test_is_base_table_classification() {
@@ -137,8 +123,6 @@ fn test_is_system_schema_classification() {
     assert!(!is_system_schema("shop"));
     assert!(!is_system_schema("my_app"));
 }
-
-// ── `_impl` error paths (no live MySQL pool required) ─────────────────────
 
 #[tokio::test]
 async fn test_list_copyable_objects_rejects_system_schema() {
@@ -171,8 +155,6 @@ async fn test_list_copyable_objects_missing_connection_errors() {
     assert!(result.unwrap_err().contains("not found in registry"));
 }
 
-// ── IPC serialization shape ───────────────────────────────────────────────
-
 #[test]
 fn test_copyable_objects_serializes_to_camel_case() {
     let objects = CopyableObjects {
@@ -192,7 +174,6 @@ fn test_copyable_objects_serializes_to_camel_case() {
     assert_eq!(json["functions"][0], "fn_total");
     assert_eq!(json["triggers"][0], "trg_audit");
     assert_eq!(json["events"][0], "ev_nightly");
-    // snake_case must not leak over IPC
     assert!(json["tables"][0].get("estimated_rows").is_none());
 }
 
@@ -221,7 +202,6 @@ fn test_copy_job_progress_serializes_to_camel_case() {
     assert_eq!(json["rowsTotal"], 50_000);
     assert_eq!(json["rowsDone"], 15_420);
     assert_eq!(json["cancelRequested"], false);
-    // `completed_at` is `#[serde(skip)]`
     assert!(json.get("completedAt").is_none());
     assert!(json.get("completed_at").is_none());
 }
@@ -242,16 +222,12 @@ fn test_copy_job_status_serializes_lowercase() {
     );
 }
 
-// ── AppState scaffolding ──────────────────────────────────────────────────
-
 #[test]
 fn test_app_state_exposes_copy_jobs_map() {
     let state = common::test_app_state();
     let jobs = state.copy_jobs.read().expect("copy_jobs lock");
     assert!(jobs.is_empty());
 }
-
-// ── Same-host comparison helpers ──────────────────────────────────────────
 
 #[test]
 fn test_normalize_host_trims_and_lowercases() {
@@ -268,11 +244,6 @@ fn test_is_same_host_is_case_and_whitespace_insensitive() {
     assert!(!is_same_host("10.0.0.1", "10.0.0.2"));
 }
 
-// ── start / progress / cancel helpers ─────────────────────────────────────
-
-/// A lazy MySQL pool that never actually connects — sufficient for registry
-/// entries whose host is read for validation but whose pool is never used by the
-/// command `_impl` paths under test.
 fn dummy_lazy_pool() -> sqllumen_lib::mysql::pool::BackgroundPool {
     crate::common::mock_session::unreachable_pool()
 }
@@ -293,7 +264,6 @@ fn dummy_stored_params(profile_id: &str, host: &str) -> StoredConnectionParams {
     }
 }
 
-/// Register a source session in the registry bound to `host`.
 fn register_source(state: &AppState, session_id: &str, host: &str) {
     let entry = RegistryEntry {
         pool: dummy_lazy_pool(),
@@ -308,7 +278,6 @@ fn register_source(state: &AppState, session_id: &str, host: &str) {
     state.registry.insert(session_id.to_string(), entry);
 }
 
-/// Save a target connection profile with `host` and return its id.
 fn save_target(state: &AppState, name: &str, host: &str) -> String {
     save_connection_impl(state, target_input(name, host)).expect("should save target connection")
 }
@@ -394,7 +363,6 @@ async fn test_start_copy_rejects_same_host() {
         "expected same-host rejection, got: {err}"
     );
 
-    // No job should have been registered on rejection.
     let jobs = state.copy_jobs.read().expect("copy_jobs lock");
     assert!(jobs.is_empty(), "rejected copy must not register a job");
 }

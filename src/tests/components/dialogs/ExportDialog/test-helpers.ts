@@ -26,7 +26,6 @@ export interface ExportResultsCallPayload {
 }
 
 export function setUpExportDialogTest(): void {
-  // Default: export_results returns success; plugin:dialog|save returns a path
   ipc.override('export_results', () => ({ bytesWritten: 1024, rowsExported: 5 }))
   ipc.override('plugin:dialog|save', () => '/mock/path/export.csv')
   useQueryStore.setState({ tabs: {} })

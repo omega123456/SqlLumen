@@ -8,7 +8,6 @@ import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 
-/** Convenience: panel-open tab state for AiChatMessages tests. */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
 }

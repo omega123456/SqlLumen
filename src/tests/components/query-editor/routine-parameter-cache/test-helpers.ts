@@ -10,7 +10,6 @@ import {
   PROCEDURE_PARAMETER_ROWS,
 } from './routine-parameter-cache.fixtures'
 
-/** Helper to wrap parameters in the { parameters, found } response shape. */
 export function foundResponse(parameters: RoutineParameter[]): RoutineParametersWithFoundResponse {
   return { parameters: parameters, found: true }
 }

@@ -24,13 +24,8 @@ function tableCol(name: string, overrides: Partial<TableDataColumnMeta> = {}): T
   }
 }
 
-// ---------------------------------------------------------------------------
-// buildUpdatePayload
-// ---------------------------------------------------------------------------
-
 describe('buildUpdatePayload', () => {
   it('uses rowKey for PK values even when PK columns are modified', () => {
-    // If the user edits a PK column, originalPkValues should reflect the ORIGINAL key
     const editState: RowEditState = {
       rowKey: { id: 1 },
       originalValues: { id: 1, name: 'Alice' },
@@ -108,10 +103,6 @@ describe('buildUpdatePayload', () => {
     expect(rejected.ok).toBe(false)
   })
 })
-
-// ---------------------------------------------------------------------------
-// buildInsertPayload
-// ---------------------------------------------------------------------------
 
 describe('buildInsertPayload', () => {
   it('includes only modified columns in values', () => {

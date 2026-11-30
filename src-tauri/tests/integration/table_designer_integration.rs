@@ -821,7 +821,6 @@ async fn assert_generate_table_ddl_validation_error(
     );
 }
 
-// ── CREATE TABLE: FULLTEXT index ──────────────────────────────────
 #[test]
 fn test_create_table_with_fulltext_index() {
     let mut table = schema(vec![column("title")]);
@@ -836,7 +835,6 @@ fn test_create_table_with_fulltext_index() {
     );
 }
 
-// ── CREATE TABLE: type_modifier (UNSIGNED) ───────────────────────
 #[test]
 fn test_create_table_with_type_modifier() {
     let mut col = column("age");
@@ -850,7 +848,6 @@ fn test_create_table_with_type_modifier() {
     );
 }
 
-// ── CREATE TABLE: type_modifier with length ──────────────────────
 #[test]
 fn test_create_table_with_type_modifier_and_length() {
     let mut col = column("counter");
@@ -865,7 +862,6 @@ fn test_create_table_with_type_modifier_and_length() {
     );
 }
 
-// ── CREATE TABLE: all table properties ───────────────────────────
 #[test]
 fn test_create_table_with_all_properties() {
     let mut table = schema(vec![column("id")]);
@@ -900,7 +896,6 @@ fn test_create_table_with_all_properties() {
     );
 }
 
-// ── ALTER TABLE: charset change ──────────────────────────────────
 #[test]
 fn test_alter_table_charset_change() {
     let original = schema(vec![column("id")]);
@@ -914,7 +909,6 @@ fn test_alter_table_charset_change() {
     );
 }
 
-// ── ALTER TABLE: collation change ────────────────────────────────
 #[test]
 fn test_alter_table_collation_change() {
     let original = schema(vec![column("id")]);
@@ -928,7 +922,6 @@ fn test_alter_table_collation_change() {
     );
 }
 
-// ── ALTER TABLE: auto_increment change ───────────────────────────
 #[test]
 fn test_alter_table_auto_increment_change() {
     let original = schema(vec![column("id")]);
@@ -942,7 +935,6 @@ fn test_alter_table_auto_increment_change() {
     );
 }
 
-// ── ALTER TABLE: row_format change ───────────────────────────────
 #[test]
 fn test_alter_table_row_format_change() {
     let original = schema(vec![column("id")]);
@@ -956,7 +948,6 @@ fn test_alter_table_row_format_change() {
     );
 }
 
-// ── ALTER TABLE: comment change ──────────────────────────────────
 #[test]
 fn test_alter_table_comment_change() {
     let original = schema(vec![column("id")]);
@@ -970,7 +961,6 @@ fn test_alter_table_comment_change() {
     );
 }
 
-// ── ALTER TABLE: comment cleared to empty ────────────────────────
 #[test]
 fn test_alter_table_comment_cleared() {
     let mut original = schema(vec![column("id")]);
@@ -984,7 +974,6 @@ fn test_alter_table_comment_cleared() {
     );
 }
 
-// ── ALTER TABLE: primary key addition ────────────────────────────
 #[test]
 fn test_alter_table_add_primary_key() {
     let original = schema(vec![column("id")]);
@@ -999,7 +988,6 @@ fn test_alter_table_add_primary_key() {
     );
 }
 
-// ── ALTER TABLE: primary key removal ─────────────────────────────
 #[test]
 fn test_alter_table_drop_primary_key() {
     let mut pk_col = column("id");
@@ -1014,7 +1002,6 @@ fn test_alter_table_drop_primary_key() {
     );
 }
 
-// ── ALTER TABLE: primary key swap ────────────────────────────────
 #[test]
 fn test_alter_table_change_primary_key_columns() {
     let mut pk_id = column("id");
@@ -1036,7 +1023,6 @@ fn test_alter_table_change_primary_key_columns() {
     );
 }
 
-// ── ALTER TABLE: add FULLTEXT index ──────────────────────────────
 #[test]
 fn test_alter_table_add_fulltext_index() {
     let original = schema(vec![column("body")]);
@@ -1052,7 +1038,6 @@ fn test_alter_table_add_fulltext_index() {
     );
 }
 
-// ── ALTER TABLE: add regular INDEX (not UNIQUE/FULLTEXT) ─────────
 #[test]
 fn test_alter_table_add_regular_index() {
     let original = schema(vec![column("email")]);
@@ -1068,7 +1053,6 @@ fn test_alter_table_add_regular_index() {
     );
 }
 
-// ── ALTER TABLE: column type_modifier change triggers MODIFY ─────
 #[test]
 fn test_alter_table_modify_column_type_modifier_change() {
     let original = schema(vec![column("age")]);
@@ -1083,7 +1067,6 @@ fn test_alter_table_modify_column_type_modifier_change() {
     );
 }
 
-// ── ALTER TABLE: column auto_increment change triggers MODIFY ────
 #[test]
 fn test_alter_table_modify_column_auto_increment_change() {
     let original = schema(vec![column("id")]);
@@ -1098,7 +1081,6 @@ fn test_alter_table_modify_column_auto_increment_change() {
     );
 }
 
-// ── ALTER TABLE: invalid original schema returns empty DDL ───────
 #[test]
 fn test_alter_table_invalid_original_schema_returns_empty() {
     let original = schema(vec![column("")]);
@@ -1110,7 +1092,6 @@ fn test_alter_table_invalid_original_schema_returns_empty() {
     assert!(warnings.is_empty());
 }
 
-// ── ALTER TABLE: invalid current schema returns empty DDL ────────
 #[test]
 fn test_alter_table_invalid_current_schema_returns_empty() {
     let original = schema(vec![column("id")]);
@@ -1122,7 +1103,6 @@ fn test_alter_table_invalid_current_schema_returns_empty() {
     assert!(warnings.is_empty());
 }
 
-// ── ALTER TABLE: invalid database returns empty DDL ──────────────
 #[test]
 fn test_alter_table_invalid_database_returns_empty() {
     let original = schema(vec![column("id")]);
@@ -1134,7 +1114,6 @@ fn test_alter_table_invalid_database_returns_empty() {
     assert!(warnings.is_empty());
 }
 
-// ── ALTER TABLE: blank table name returns empty DDL ──────────────
 #[test]
 fn test_alter_table_blank_table_name_returns_empty() {
     let original = schema(vec![column("id")]);
@@ -1147,7 +1126,6 @@ fn test_alter_table_blank_table_name_returns_empty() {
     assert!(warnings.is_empty());
 }
 
-// ── Serde: DefaultValueModel round-trips all variants ────────────
 #[test]
 fn test_default_value_model_serde_round_trips() {
     let variants = vec![
@@ -1169,7 +1147,6 @@ fn test_default_value_model_serde_round_trips() {
     }
 }
 
-// ── Serde: DesignerColumnDef round-trip ──────────────────────────
 #[test]
 fn test_designer_column_def_serde_round_trip() {
     let col = DesignerColumnDef {
@@ -1193,7 +1170,6 @@ fn test_designer_column_def_serde_round_trip() {
     assert!(json.contains("\"typeModifier\":\"UNSIGNED\""));
 }
 
-// ── Serde: DesignerIndexDef round-trip ───────────────────────────
 #[test]
 fn test_designer_index_def_serde_round_trip() {
     let idx = index("idx_email", "UNIQUE", &["email"]);
@@ -1202,7 +1178,6 @@ fn test_designer_index_def_serde_round_trip() {
     assert_eq!(idx, deserialized);
 }
 
-// ── Serde: DesignerForeignKeyDef round-trip ──────────────────────
 #[test]
 fn test_designer_foreign_key_def_serde_round_trip() {
     let fk = foreign_key("fk_test", "user_id");
@@ -1212,7 +1187,6 @@ fn test_designer_foreign_key_def_serde_round_trip() {
     assert_eq!(fk, deserialized);
 }
 
-// ── Serde: DesignerTableProperties round-trip ────────────────────
 #[test]
 fn test_designer_table_properties_serde_round_trip() {
     let props = DesignerTableProperties {
@@ -1229,7 +1203,6 @@ fn test_designer_table_properties_serde_round_trip() {
     assert_eq!(props, deserialized);
 }
 
-// ── Serde: DesignerTableSchema round-trip ────────────────────────
 #[test]
 fn test_designer_table_schema_serde_round_trip() {
     let mut table = schema(vec![column("id"), column("email")]);
@@ -1243,7 +1216,6 @@ fn test_designer_table_schema_serde_round_trip() {
     assert_eq!(table, deserialized);
 }
 
-// ── ALTER TABLE: multiple table option changes at once ───────────
 #[test]
 fn test_alter_table_multiple_option_changes() {
     let original = schema(vec![column("id")]);
@@ -1264,7 +1236,6 @@ fn test_alter_table_multiple_option_changes() {
     assert!(ddl.contains("COMMENT='new comment'"), "got: {ddl}");
 }
 
-// ── CREATE TABLE: comment with single quote escaping ─────────────
 #[test]
 fn test_create_table_comment_with_single_quote() {
     let mut col = column("name");
@@ -1277,7 +1248,6 @@ fn test_create_table_comment_with_single_quote() {
     );
 }
 
-// ── CREATE TABLE: table-level comment with single quote ──────────
 #[test]
 fn test_create_table_table_comment_with_single_quote() {
     let mut table = schema(vec![column("id")]);
@@ -1290,10 +1260,6 @@ fn test_create_table_table_comment_with_single_quote() {
     );
 }
 
-// ── Query functions return non-empty strings ─────────────────────
-// These are public functions that are only called from `#[cfg(not(coverage))]`
-// code during normal execution, so they show as uncovered. Calling them here
-// ensures the coverage instrumenter counts them.
 #[test]
 fn test_load_columns_query_returns_sql() {
     use sqllumen_lib::mysql::table_designer::{
@@ -1342,9 +1308,6 @@ fn test_load_columns_query_returns_sql() {
     );
 }
 
-// ── ALTER TABLE: unchanged index is not dropped or re-added ──────
-// This exercises the `indexes_equal` function which compares matching indexes
-// between original and current schemas, returning true when they match.
 #[test]
 fn test_alter_table_unchanged_index_is_preserved() {
     let mut original = schema(vec![column("email"), column("name")]);
@@ -1356,13 +1319,11 @@ fn test_alter_table_unchanged_index_is_preserved() {
     current
         .indexes
         .push(index("idx_email", "INDEX", &["email"]));
-    // Only change the column to trigger MODIFY, not index changes
     let mut changed_name = column("name");
     changed_name.nullable = true;
     current.columns[1] = changed_name;
 
     let GenerateDdlResponse { ddl, .. } = generate_alter_table_ddl(&original, &current, "appdb");
-    // The MODIFY should be present but no index changes
     assert!(
         ddl.contains("MODIFY COLUMN `name` INT NULL"),
         "should still MODIFY the changed column, got: {ddl}"
@@ -1377,9 +1338,6 @@ fn test_alter_table_unchanged_index_is_preserved() {
     );
 }
 
-// ── ALTER TABLE: unchanged foreign key is not dropped or re-added ─
-// This exercises the `foreign_keys_equal` function which compares matching
-// foreign keys between original and current schemas.
 #[test]
 fn test_alter_table_unchanged_foreign_key_is_preserved() {
     let mut original = schema(vec![column("role_id"), column("name")]);
@@ -1391,7 +1349,6 @@ fn test_alter_table_unchanged_foreign_key_is_preserved() {
     current
         .foreign_keys
         .push(foreign_key("fk_users_role", "role_id"));
-    // Only change a column to trigger MODIFY
     let mut changed_name = column("name");
     changed_name.nullable = true;
     current.columns[1] = changed_name;
@@ -1411,7 +1368,6 @@ fn test_alter_table_unchanged_foreign_key_is_preserved() {
     );
 }
 
-// ── ALTER TABLE: auto_increment removed (Some → None) ────────────
 #[test]
 fn test_alter_table_auto_increment_removed() {
     let mut original = schema(vec![column("id")]);
@@ -1419,9 +1375,7 @@ fn test_alter_table_auto_increment_removed() {
     let current = schema(vec![column("id")]);
 
     let GenerateDdlResponse { ddl, .. } = generate_alter_table_ddl(&original, &current, "appdb");
-    // When auto_increment becomes None, the diff_table_options does NOT emit a clause
-    // (since there's no "unset auto_increment" in MySQL ALTER TABLE).
-    // The DDL should be empty since nothing else changed.
+    // MySQL ALTER TABLE has no clause that unsets AUTO_INCREMENT.
     assert_eq!(ddl, "", "removing auto_increment should not produce DDL");
 }
 

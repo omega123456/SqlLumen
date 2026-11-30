@@ -1,15 +1,8 @@
-//! Integration tests for the SQL dump export module.
-//!
-//! Tests cover the dump engine (header/footer, CREATE TABLE/VIEW formatting,
-//! INSERT batching, value escaping) and the command-level progress tracking.
-
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
 
 use sqllumen_lib::export::sql_dump::{self, DumpOptions, INSERT_BATCH_SIZE, SqlDumpValue};
 use sqllumen_lib::state::{DumpJobProgress, DumpJobStatus};
-
-// ── Header/Footer generation ──────────────────────────────────────────────
 
 #[test]
 fn test_write_header_includes_database_and_version() {
@@ -75,8 +68,6 @@ async fn a_dump_whose_connection_fails_ends_failed() {
     assert_eq!(progress.status, DumpJobStatus::Failed);
     assert!(progress.error_message.is_some());
 }
-
-// ── Structure writing ─────────────────────────────────────────────────────
 
 #[test]
 fn test_write_structure_table_with_drop() {
@@ -157,12 +148,9 @@ fn test_write_structure_strips_trailing_semicolon() {
     .expect("write_structure should succeed");
     let output = String::from_utf8(buf).unwrap();
 
-    // Should have exactly one semicolon at the end, not double
     assert!(output.contains("(`id` int);"));
     assert!(!output.contains("(`id` int);;"));
 }
-
-// ── INSERT batching ───────────────────────────────────────────────────────
 
 #[test]
 fn test_write_data_inserts_basic() {
@@ -220,7 +208,6 @@ fn test_write_data_inserts_multi_row_values() {
     .expect("write_data_inserts should succeed");
     let output = String::from_utf8(buf).unwrap();
 
-    // Should use multi-row VALUES: VALUES\n(...),\n(...),\n(...);
     assert!(output.contains("VALUES\n(1),\n(2),\n(3);"));
 }
 
@@ -269,7 +256,6 @@ fn test_write_data_inserts_batching() {
     let mut buf = Vec::new();
     let columns = vec!["id".to_string()];
 
-    // Create more than INSERT_BATCH_SIZE rows
     let row_count = INSERT_BATCH_SIZE + 5;
     let rows: Vec<Vec<SqlDumpValue>> = (0..row_count)
         .map(|index| {
@@ -291,12 +277,9 @@ fn test_write_data_inserts_batching() {
     let output = String::from_utf8(buf).unwrap();
 
     assert_eq!(count, u64::try_from(row_count).expect("row count fits u64"));
-    // Should have 2 INSERT statements
     let insert_count = output.matches("INSERT INTO `t`").count();
     assert_eq!(insert_count, 2);
 }
-
-// ── Value escaping ────────────────────────────────────────────────────────
 
 #[test]
 fn test_write_data_inserts_null_values() {
@@ -387,8 +370,6 @@ fn test_write_data_inserts_backtick_in_names() {
     assert!(output.contains("`col``name`"));
 }
 
-// ── Identifier/value escape functions ─────────────────────────────────────
-
 #[test]
 fn test_escape_identifier_basic() {
     assert_eq!(sql_dump::escape_identifier("users"), "users");
@@ -402,7 +383,6 @@ fn test_escape_string_value_basic() {
     assert_eq!(sql_dump::escape_string_value("it's"), "it''s");
     assert_eq!(sql_dump::escape_string_value("a\\b"), "a\\\\b");
     assert_eq!(sql_dump::escape_string_value("a'\\b"), "a''\\\\b");
-    // New: null bytes, newlines, carriage returns
     assert_eq!(sql_dump::escape_string_value("a\0b"), "a\\0b");
     assert_eq!(
         sql_dump::escape_string_value("line1\nline2"),
@@ -410,8 +390,6 @@ fn test_escape_string_value_basic() {
     );
     assert_eq!(sql_dump::escape_string_value("cr\rhere"), "cr\\rhere");
 }
-
-// ── Transaction wrappers ──────────────────────────────────────────────────
 
 #[test]
 fn test_transaction_wrappers() {
@@ -427,8 +405,6 @@ fn test_transaction_wrappers() {
     assert!(end.contains("SET FOREIGN_KEY_CHECKS = 1;"));
     assert!(end.contains("COMMIT;"));
 }
-
-// ── DumpOptions defaults ──────────────────────────────────────────────────
 
 #[test]
 fn test_dump_options_default() {
@@ -457,8 +433,6 @@ fn test_dump_options_serde_round_trip() {
     assert!(!round_trip.include_data);
     assert!(!round_trip.use_transaction);
 }
-
-// ── DumpJobProgress/DumpJobStatus ─────────────────────────────────────────
 
 #[test]
 fn test_dump_job_progress_serde() {
@@ -504,8 +478,6 @@ fn test_dump_job_status_variants() {
     assert_ne!(running, DumpJobStatus::Failed);
 }
 
-// ── get_dump_progress_impl ────────────────────────────────────────────────
-
 #[test]
 fn test_get_dump_progress_not_found() {
     let state = common::test_app_state();
@@ -518,7 +490,6 @@ fn test_get_dump_progress_not_found() {
 fn test_get_dump_progress_found() {
     let state = common::test_app_state();
 
-    // Insert a progress entry
     {
         let mut jobs = state.dump_jobs.write().unwrap();
         jobs.insert(
@@ -546,8 +517,6 @@ fn test_get_dump_progress_found() {
     assert_eq!(progress.tables_done, 5);
     assert_eq!(progress.bytes_written, 1024);
 }
-
-// ── ExportableDatabase / ExportableTable serde ────────────────────────────
 
 #[test]
 fn test_exportable_database_serde() {
@@ -585,8 +554,6 @@ fn test_exportable_database_serde() {
     );
     assert_eq!(tables[0]["estimatedRows"], serde_json::json!(1000));
 }
-
-// ── StartDumpInput serde ──────────────────────────────────────────────────
 
 #[test]
 fn test_start_dump_input_serde_with_object_entries() {
@@ -681,12 +648,9 @@ fn test_dump_object_type_serde_round_trip() {
     let view: DumpObjectType = serde_json::from_str("\"view\"").unwrap();
     assert_eq!(view, DumpObjectType::View);
 
-    // Invalid value rejected
     let bad: Result<DumpObjectType, _> = serde_json::from_str("\"procedure\"");
     assert!(bad.is_err());
 }
-
-// ── Full header + data + footer integration ───────────────────────────────
 
 #[test]
 fn test_full_dump_output_structure() {
@@ -734,7 +698,6 @@ fn test_full_dump_output_structure() {
 
     let output = String::from_utf8(buf).unwrap();
 
-    // Verify order: header → transaction start → structure → data → transaction end → footer
     let header_pos = output.find("SQL Dump").expect("header present");
     let tx_start_pos = output.find("SET AUTOCOMMIT = 0").expect("tx start present");
     let drop_pos = output.find("DROP TABLE IF EXISTS").expect("drop present");
@@ -754,8 +717,6 @@ fn test_full_dump_output_structure() {
     assert!(insert_pos < tx_end_pos);
     assert!(tx_end_pos < footer_pos);
 }
-
-// ── SqlDumpValue type-aware serialization ─────────────────────────────────
 
 #[test]
 fn test_sql_dump_value_uint() {
@@ -837,7 +798,6 @@ fn test_sql_dump_value_decimal_preserves_exact_string() {
     .unwrap();
     let output = String::from_utf8(buf).unwrap();
 
-    // Decimals are emitted unquoted, preserving the exact string
     assert!(output.contains("(00123.4500)"));
     assert!(output.contains("(99999999999999999.99)"));
 }
@@ -871,11 +831,8 @@ fn test_sql_dump_value_quoted_string_with_special_chars() {
     let mut buf = Vec::new();
     let columns = vec!["text".to_string()];
     let rows = vec![
-        // Leading zeros preserved as quoted string
         vec![SqlDumpValue::QuotedString("00123".to_string())],
-        // Null byte, newline, carriage return
         vec![SqlDumpValue::QuotedString("a\0b\nc\rd".to_string())],
-        // JSON content
         vec![SqlDumpValue::QuotedString(
             "{\"key\": \"value\"}".to_string(),
         )],
@@ -931,8 +888,6 @@ fn test_sql_dump_value_mixed_types_in_row() {
     assert!(output.contains("(42, 'Alice', 1234.56, 0xFF00, 1, NULL)"));
 }
 
-// ── Import progress commands ──────────────────────────────────────────────
-
 #[test]
 fn test_get_import_progress_not_found() {
     let state = common::test_app_state();
@@ -972,8 +927,6 @@ fn test_get_import_progress_found() {
     assert_eq!(progress.statements_done, 10);
 }
 
-// ── Cancel import ─────────────────────────────────────────────────────────
-
 #[test]
 fn test_cancel_import_success() {
     use sqllumen_lib::state::{ImportJobProgress, ImportJobStatus};
@@ -1000,7 +953,6 @@ fn test_cancel_import_success() {
     sqllumen_lib::commands::sql_dump::cancel_import_impl(&state, "import-cancel")
         .expect("cancel should succeed");
 
-    // Verify cancel_requested is set
     let jobs = state.import_jobs.read().unwrap();
     assert!(jobs.get("import-cancel").unwrap().cancel_requested);
 }
@@ -1013,15 +965,12 @@ fn test_cancel_import_not_found() {
     assert!(result.unwrap_err().contains("not found"));
 }
 
-// ── Stale job cleanup ─────────────────────────────────────────────────────
-
 #[test]
 fn test_stale_dump_job_cleanup() {
     let state = common::test_app_state();
 
     {
         let mut jobs = state.dump_jobs.write().unwrap();
-        // Insert a completed job with old completed_at
         jobs.insert(
             "stale-dump".to_string(),
             DumpJobProgress {
@@ -1040,7 +989,6 @@ fn test_stale_dump_job_cleanup() {
                 ),
             },
         );
-        // Insert a running job (should never be cleaned up)
         jobs.insert(
             "running-dump".to_string(),
             DumpJobProgress {
@@ -1059,11 +1007,9 @@ fn test_stale_dump_job_cleanup() {
         );
     }
 
-    // Accessing get_dump_progress_impl triggers cleanup
     let result = sqllumen_lib::commands::sql_dump::get_dump_progress_impl(&state, "running-dump");
     assert!(result.is_ok());
 
-    // Stale job should be cleaned up
     let stale = sqllumen_lib::commands::sql_dump::get_dump_progress_impl(&state, "stale-dump");
     assert!(stale.is_err());
 }
@@ -1076,7 +1022,6 @@ fn test_stale_import_job_cleanup() {
 
     {
         let mut jobs = state.import_jobs.write().unwrap();
-        // Insert a completed import job with old completed_at
         jobs.insert(
             "stale-import".to_string(),
             ImportJobProgress {
@@ -1092,7 +1037,6 @@ fn test_stale_import_job_cleanup() {
                 ),
             },
         );
-        // Insert a running import job
         jobs.insert(
             "running-import".to_string(),
             ImportJobProgress {
@@ -1108,17 +1052,13 @@ fn test_stale_import_job_cleanup() {
         );
     }
 
-    // Accessing get_import_progress_impl triggers cleanup
     let result =
         sqllumen_lib::commands::sql_dump::get_import_progress_impl(&state, "running-import");
     assert!(result.is_ok());
 
-    // Stale import job should be cleaned up
     let stale = sqllumen_lib::commands::sql_dump::get_import_progress_impl(&state, "stale-import");
     assert!(stale.is_err());
 }
-
-// ── StartImportInput serde ────────────────────────────────────────────────
 
 #[test]
 fn test_start_import_input_serde() {
@@ -1135,14 +1075,11 @@ fn test_start_import_input_serde() {
     assert_eq!(input.file_path, "/tmp/import.sql");
     assert!(input.stop_on_error);
 
-    // Round-trip
     let json = serde_json::to_value(&input).expect("serialize");
     assert_eq!(json["connectionId"], serde_json::json!("conn-2"));
     assert_eq!(json["filePath"], serde_json::json!("/tmp/import.sql"));
     assert_eq!(json["stopOnError"], serde_json::json!(true));
 }
-
-// ── Float infinity ────────────────────────────────────────────────────────
 
 #[test]
 fn test_sql_dump_value_float_infinity_becomes_null() {
@@ -1164,12 +1101,9 @@ fn test_sql_dump_value_float_infinity_becomes_null() {
     .unwrap();
     let output = String::from_utf8(buf).unwrap();
 
-    // Both infinity values should become NULL
     let null_count = output.matches("(NULL)").count();
     assert_eq!(null_count, 2);
 }
-
-// ── DumpJobProgress with error message ────────────────────────────────────
 
 #[test]
 fn test_dump_job_progress_with_error() {
@@ -1192,8 +1126,6 @@ fn test_dump_job_progress_with_error() {
     assert_eq!(json["errorMessage"], serde_json::json!("Connection lost"));
     assert_eq!(json["tablesDone"], serde_json::json!(2));
 }
-
-// ── StartDumpInput with empty tables map ──────────────────────────────────
 
 #[test]
 fn test_start_dump_input_empty_tables_is_no_work() {
@@ -1218,8 +1150,6 @@ fn test_start_dump_input_empty_tables_is_no_work() {
     assert!(!input.options.include_structure);
     assert!(!input.options.use_transaction);
 
-    // Empty tables map is accepted for deserialization but results in zero
-    // total objects to export — it is NOT treated as "export all objects".
     let total_objects: usize = input
         .databases
         .iter()

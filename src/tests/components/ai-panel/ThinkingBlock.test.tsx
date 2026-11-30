@@ -21,7 +21,6 @@ describe('ThinkingBlock', () => {
   it('renders with isStreaming=false — shows "Reasoning" label and is collapsed', () => {
     render(<ThinkingBlock content="I thought about this." isStreaming={false} />)
     expect(screen.getByTestId('thinking-block-header')).toHaveTextContent('Reasoning')
-    // Content should not be rendered when collapsed
     expect(screen.queryByTestId('thinking-block-content')).not.toBeInTheDocument()
   })
 
@@ -36,10 +35,8 @@ describe('ThinkingBlock', () => {
   it('clicking header when expanded collapses content', async () => {
     const user = userEvent.setup()
     render(<ThinkingBlock content="Some reasoning" isStreaming={false} />)
-    // Expand first
     await user.click(screen.getByTestId('thinking-block-header'))
     expect(screen.getByTestId('thinking-block-content')).toBeInTheDocument()
-    // Collapse
     await user.click(screen.getByTestId('thinking-block-header'))
     expect(screen.queryByTestId('thinking-block-content')).not.toBeInTheDocument()
   })

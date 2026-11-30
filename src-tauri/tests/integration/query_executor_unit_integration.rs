@@ -80,15 +80,12 @@ fn test_find_with_main_keyword() {
 fn test_has_top_level_limit() {
     assert!(has_top_level_limit("SELECT * FROM t LIMIT 10"));
     assert!(!has_top_level_limit("SELECT * FROM t"));
-    // LIMIT inside subquery should not count
     assert!(!has_top_level_limit(
         "SELECT * FROM (SELECT id FROM users LIMIT 10) t"
     ));
-    // LIMIT inside string should not count
     assert!(!has_top_level_limit(
         "SELECT * FROM t WHERE desc = 'LIMIT 1000'"
     ));
-    // Top-level LIMIT should count even with subqueries
     assert!(has_top_level_limit(
         "SELECT * FROM (SELECT id FROM users) t LIMIT 10"
     ));

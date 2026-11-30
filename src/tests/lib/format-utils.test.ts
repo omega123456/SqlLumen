@@ -22,7 +22,7 @@ async function expectParseFallbackLogged(source: string): Promise<void> {
 describe('formatTableTimestamp', () => {
   it('formats a valid ISO timestamp', () => {
     const result = formatTableTimestamp('2025-06-15T10:30:00Z')
-    // Locale-dependent, but should contain month abbreviation and time
+    // The formatted text depends on the test runner's locale.
     expect(result).toBeTruthy()
     expect(result).not.toBe('2025-06-15T10:30:00Z')
   })
@@ -43,7 +43,6 @@ describe('formatShortDate', () => {
     const result = formatShortDate('2025-06-15T10:30:00Z')
     expect(result).toBeTruthy()
     expect(result).not.toBe('2025-06-15T10:30:00Z')
-    // Should include year
     expect(result).toContain('2025')
   })
 

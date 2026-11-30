@@ -98,10 +98,9 @@ describe('useFetchModels', () => {
 
     const { result } = renderHook(() => useFetchModels('http://localhost/v1'))
 
-    // Kick off the first (slow) fetch, then a second (fast) fetch.
-    let firstFetch: Promise<void>
+    let supersededFetch: Promise<void>
     act(() => {
-      firstFetch = result.current.fetch()
+      supersededFetch = result.current.fetch()
     })
     await act(async () => {
       await result.current.fetch()
@@ -109,10 +108,9 @@ describe('useFetchModels', () => {
 
     expect(result.current.models).toEqual(MODELS)
 
-    // Now resolve the stale first request with different data — it must be ignored.
     await act(async () => {
       resolveFirst?.({ models: [{ id: 'stale', name: 'Stale', category: 'chat' }] })
-      await firstFetch
+      await supersededFetch
     })
 
     expect(result.current.models).toEqual(MODELS)
@@ -147,7 +145,6 @@ describe('useFetchModels', () => {
     expect(result.current.error).toBeNull()
     expect(result.current.models).toEqual([])
 
-    // The in-flight fetch resolving must not revive state.
     await act(async () => {
       resolveFetch?.({ models: MODELS })
       await pending

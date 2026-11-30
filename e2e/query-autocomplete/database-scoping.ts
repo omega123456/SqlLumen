@@ -67,9 +67,7 @@ export async function assertFromWithSelectedDatabaseScopesTables(page: Page): Pr
   await expect(suggestWidget).not.toContainText('events')
 }
 
-export async function assertObjectBrowserDatabaseChangesSessionDatabase(
-  page: Page
-): Promise<void> {
+export async function assertObjectBrowserDatabaseChangesSessionDatabase(page: Page): Promise<void> {
   await openQueryTabForSelectedDatabase(page, 'analytics_db')
 
   await typeQuery(page, 'SELECT DATABASE();')

@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { StatsRow } from '../../../components/schema-info/StatsRow'
 import type { TableMetadata } from '../../../types/schema'
+import { BYTES_PER_GIGABYTE, BYTES_PER_MEGABYTE } from '../../../lib/units'
 
 const SAMPLE_TABLE_ROWS = 45000
 const SAMPLE_COLUMN_COUNT = 12
+const EIGHT_KILOBYTES = 8192
 
 function makeMetadata(overrides: Partial<TableMetadata> = {}): TableMetadata {
   return {
@@ -48,22 +50,19 @@ describe('StatsRow', () => {
   })
 
   it('shows formatted index size in KB', () => {
-    // 8192 bytes = 8.0 KB
-    render(<StatsRow metadata={makeMetadata({ indexLength: 8192 })} />)
+    render(<StatsRow metadata={makeMetadata({ indexLength: EIGHT_KILOBYTES })} />)
 
     expect(screen.getByText('8.0 KB')).toBeInTheDocument()
   })
 
   it('shows formatted index size in MB', () => {
-    // 1048576 bytes = 1.0 MB
-    render(<StatsRow metadata={makeMetadata({ indexLength: 1048576 })} />)
+    render(<StatsRow metadata={makeMetadata({ indexLength: BYTES_PER_MEGABYTE })} />)
 
     expect(screen.getByText('1.0 MB')).toBeInTheDocument()
   })
 
   it('shows formatted index size in GB', () => {
-    // 1073741824 bytes = 1.0 GB
-    render(<StatsRow metadata={makeMetadata({ indexLength: 1073741824 })} />)
+    render(<StatsRow metadata={makeMetadata({ indexLength: BYTES_PER_GIGABYTE })} />)
 
     expect(screen.getByText('1.0 GB')).toBeInTheDocument()
   })

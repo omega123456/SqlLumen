@@ -1,5 +1,3 @@
-//! In-memory credential backend for integration tests (no OS secure-storage dependency).
-
 use sqllumen_lib::credentials::{TestCredentialBackend, set_test_credential_backend};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, Once};
@@ -37,7 +35,6 @@ fn clear_keychain_state() {
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
 }
 
-/// Install the in-memory credential backend once per integration test process.
 pub fn ensure_fake_backend_once() {
     INSTALL_BACKEND.call_once(|| {
         set_test_credential_backend(Some(TestCredentialBackend {
@@ -48,12 +45,10 @@ pub fn ensure_fake_backend_once() {
     });
 }
 
-/// Serializes tests that need a clean fake keychain; does not remove the test backend on drop.
 pub struct FakeKeychainIsolationGuard {
     _guard: std::sync::MutexGuard<'static, ()>,
 }
 
-/// Lock, clear map/errors, return guard. Always installs fake backend first.
 pub fn isolate_fake_keychain() -> FakeKeychainIsolationGuard {
     ensure_fake_backend_once();
     let guard = KEYCHAIN_ISOLATION_LOCK

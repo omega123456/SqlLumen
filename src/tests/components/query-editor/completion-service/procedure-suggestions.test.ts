@@ -37,12 +37,10 @@ describe('completionService — procedure suggestions', () => {
         keywords: [],
       }),
     })
-    // Procedures use Module kind per the implementation
     const procItems = items.filter(
       (item) => item.kind === languages.CompletionItemKind.Module && getLabel(item) === 'sp_cleanup'
     )
     expect(procItems.map(getLabel)).toEqual(['sp_cleanup'])
-    // FUNCTION should NOT be included
     const fnItems = items.filter(
       (item) =>
         item.kind === languages.CompletionItemKind.Function && getLabel(item) === 'get_user_count'

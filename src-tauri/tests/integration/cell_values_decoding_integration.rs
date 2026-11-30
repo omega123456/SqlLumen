@@ -1,7 +1,3 @@
-//! The shared cell decoder (`cell_values`): every MySQL column type in the text and binary
-//! protocols, cross-protocol temporal and FLOAT equality, renderers, accessors and the
-//! column-type source-scan guard.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

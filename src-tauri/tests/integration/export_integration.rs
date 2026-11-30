@@ -1,5 +1,3 @@
-//! Integration tests for the export module — CSV, JSON, SQL, and XLSX writers.
-
 use sqllumen_lib::commands::export::{export_results_impl, export_with_data};
 use sqllumen_lib::export::csv_writer::write_csv;
 use sqllumen_lib::export::json_writer::write_json;
@@ -49,8 +47,6 @@ fn temp_export_path(prefix: &str, extension: &str) -> std::path::PathBuf {
     ))
 }
 
-// ── CSV tests ─────────────────────────────────────────────────────────────────
-
 #[test]
 fn test_csv_with_headers() {
     let columns = sample_columns();
@@ -88,7 +84,6 @@ fn test_csv_without_headers() {
     .expect("write_csv should succeed");
     let output = String::from_utf8(buf).unwrap();
 
-    // Should NOT start with header row
     assert!(!output.contains("id,name,email"));
     assert!(output.starts_with("1,Alice,alice@example.com"));
 }
@@ -114,14 +109,19 @@ fn test_csv_escaping() {
     .expect("write_csv should succeed");
     let output = String::from_utf8(buf).unwrap();
 
-    // Comma in value: wrapped in double quotes
-    assert!(output.contains("\"hello, world\""));
-    // Double quotes in value: doubled and wrapped
-    assert!(output.contains("\"she said \"\"hi\"\"\""));
-    // Newline in value: wrapped in double quotes
-    assert!(output.contains("\"line1\nline2\""));
-    // Normal value: no wrapping
-    assert!(output.contains("\nnormal\n"));
+    assert!(
+        output.contains("\"hello, world\""),
+        "a value with a comma is quoted"
+    );
+    assert!(
+        output.contains("\"she said \"\"hi\"\"\""),
+        "double quotes are doubled and the value quoted"
+    );
+    assert!(
+        output.contains("\"line1\nline2\""),
+        "a value with a newline is quoted"
+    );
+    assert!(output.contains("\nnormal\n"), "a plain value is not quoted");
 }
 
 #[test]
@@ -140,8 +140,7 @@ fn test_csv_null_values() {
     .expect("write_csv should succeed");
     let output = String::from_utf8(buf).unwrap();
 
-    // NULL is an empty field (just comma separator, no content)
-    assert_eq!(output.trim(), "1,");
+    assert_eq!(output.trim(), "1,", "NULL is an empty field");
 }
 
 #[test]
@@ -167,8 +166,6 @@ fn test_csv_boolean_values() {
     assert_eq!(lines[0], "1");
     assert_eq!(lines[1], "0");
 }
-
-// ── JSON tests ────────────────────────────────────────────────────────────────
 
 #[test]
 fn test_json_format() {
@@ -214,7 +211,6 @@ fn test_json_ignores_include_headers() {
     let columns = vec!["id".to_string()];
     let rows = vec![vec![serde_json::json!(42)]];
 
-    // Both include_headers=true and include_headers=false should produce the same output
     let mut buf_with = Vec::new();
     let mut buf_without = Vec::new();
     write_json(
@@ -263,8 +259,6 @@ fn test_json_writer_surfaces_underlying_writer_errors() {
     assert_eq!(error.kind(), io::ErrorKind::Other);
 }
 
-// ── SQL INSERT tests ──────────────────────────────────────────────────────────
-
 #[test]
 fn test_sql_insert() {
     let columns = sample_columns();
@@ -305,7 +299,6 @@ fn test_sql_escaping() {
     .expect("write_sql should succeed");
     let output = String::from_utf8(buf).unwrap();
 
-    // Single quote should be doubled
     assert!(output.contains("'it''s a test'"));
 }
 
@@ -403,7 +396,6 @@ fn test_sql_backtick_in_table_name() {
     )
     .expect("write_sql should succeed");
     let output = String::from_utf8(buf).unwrap();
-    // Backtick in table name should be doubled
     assert!(output.contains("INSERT INTO `foo``bar`"));
 }
 
@@ -422,7 +414,6 @@ fn test_sql_backtick_in_column_name() {
     )
     .expect("write_sql should succeed");
     let output = String::from_utf8(buf).unwrap();
-    // Backtick in column name should be doubled
     assert!(output.contains("`col``name`"));
 }
 
@@ -441,11 +432,8 @@ fn test_sql_backslash_in_string_value() {
     )
     .expect("write_sql should succeed");
     let output = String::from_utf8(buf).unwrap();
-    // Backslashes should be escaped
     assert!(output.contains("'C:\\\\Users\\\\test'"));
 }
-
-// ── XLSX tests ────────────────────────────────────────────────────────────────
 
 #[test]
 fn test_xlsx_creates_file() {
@@ -467,11 +455,8 @@ fn test_xlsx_creates_file() {
     assert!(bytes > 0, "file should be non-empty");
     assert!(path.exists(), "file should exist on disk");
 
-    // Cleanup
     let _ = std::fs::remove_file(&path);
 }
-
-// ── export_with_data SQL insert default table name ────────────────────────
 
 #[test]
 fn test_export_with_data_sql_default_table_name() {
@@ -485,7 +470,7 @@ fn test_export_with_data_sql_default_table_name() {
         format: ExportFormat::SqlInsert,
         file_path: path_str.clone(),
         include_headers: true,
-        table_name: None, // should default to "exported_results"
+        table_name: None,
     };
 
     let result =
@@ -498,8 +483,6 @@ fn test_export_with_data_sql_default_table_name() {
 
     let _ = std::fs::remove_file(&path);
 }
-
-// ── export_with_data XLSX error path ──────────────────────────────────────
 
 #[test]
 fn test_export_with_data_xlsx_invalid_path() {
@@ -519,8 +502,6 @@ fn test_export_with_data_xlsx_invalid_path() {
     let error = export_with_data(&columns, &rows, options).expect_err("create should fail");
     assert!(!error.is_empty());
 }
-
-// ── export_with_data SQL with explicit table name ─────────────────────────
 
 #[test]
 fn test_export_with_data_sql_with_custom_table_name() {
@@ -545,8 +526,6 @@ fn test_export_with_data_sql_with_custom_table_name() {
 
     let _ = std::fs::remove_file(&path);
 }
-
-// ── Serde round-trip tests for export types ─────────────────────────────────
 
 #[test]
 fn export_format_serde_round_trip() {
@@ -644,8 +623,6 @@ fn export_result_debug() {
     assert!(debug_str.contains("10"));
 }
 
-// ── ExportFormat::from_format_str ─────────────────────────────────────────
-
 #[test]
 fn test_from_format_str_csv() {
     assert_eq!(
@@ -693,8 +670,6 @@ fn test_from_format_str_unknown() {
     assert!(err.contains("parquet"));
 }
 
-// ── ExportFormat serde round-trips ────────────────────────────────────────
-
 #[test]
 fn test_export_format_serde_csv() {
     let json = serde_json::to_string(&ExportFormat::Csv).unwrap();
@@ -727,8 +702,6 @@ fn test_export_format_serde_sql_insert() {
     assert_eq!(deser, ExportFormat::SqlInsert);
 }
 
-// ── ExportOptions serde round-trip ────────────────────────────────────────
-
 #[test]
 fn test_export_options_serde_round_trip() {
     let options = ExportOptions {
@@ -759,8 +732,6 @@ fn test_export_options_serde_camel_case() {
     assert!(value.get("tableName").is_some());
 }
 
-// ── ExportResult serde round-trip ─────────────────────────────────────────
-
 #[test]
 fn test_export_result_serde_round_trip() {
     use sqllumen_lib::export::ExportResult;
@@ -785,8 +756,6 @@ fn test_export_result_serde_camel_case() {
     assert!(value.get("bytesWritten").is_some());
     assert!(value.get("rowsExported").is_some());
 }
-
-// ── export_with_data CSV path ─────────────────────────────────────────────
 
 #[test]
 fn test_export_with_data_csv() {
@@ -813,8 +782,6 @@ fn test_export_with_data_csv() {
     let _ = std::fs::remove_file(&path);
 }
 
-// ── export_with_data JSON path ────────────────────────────────────────────
-
 #[test]
 fn test_export_with_data_json() {
     let columns = sample_columns();
@@ -840,8 +807,6 @@ fn test_export_with_data_json() {
     let _ = std::fs::remove_file(&path);
 }
 
-// ── export_with_data XLSX success path ────────────────────────────────────
-
 #[test]
 fn test_export_with_data_xlsx() {
     let columns = sample_columns();
@@ -864,8 +829,6 @@ fn test_export_with_data_xlsx() {
     let _ = std::fs::remove_file(&path);
 }
 
-// ── export_with_data CSV error path (invalid path) ────────────────────────
-
 #[test]
 fn test_export_with_data_csv_invalid_path() {
     let columns = sample_columns();
@@ -881,8 +844,6 @@ fn test_export_with_data_csv_invalid_path() {
     let err = export_with_data(&columns, &rows, options).expect_err("should fail for invalid path");
     assert!(err.contains("Failed to create file"));
 }
-
-// ── export_with_data JSON error path (invalid path) ───────────────────────
 
 #[test]
 fn test_export_with_data_json_invalid_path() {
@@ -900,8 +861,6 @@ fn test_export_with_data_json_invalid_path() {
     assert!(err.contains("Failed to create file"));
 }
 
-// ── export_with_data SQL error path (invalid path) ────────────────────────
-
 #[test]
 fn test_export_with_data_sql_invalid_path() {
     let columns = sample_columns();
@@ -918,8 +877,6 @@ fn test_export_with_data_sql_invalid_path() {
     assert!(err.contains("Failed to create file"));
 }
 
-// ── ExportFormat debug impl ───────────────────────────────────────────────
-
 #[test]
 fn test_export_format_debug() {
     let debug_str = format!("{:?}", ExportFormat::Csv);
@@ -928,8 +885,6 @@ fn test_export_format_debug() {
     let debug_str = format!("{:?}", ExportFormat::SqlInsert);
     assert_eq!(debug_str, "SqlInsert");
 }
-
-// ── ExportOptions clone and debug ─────────────────────────────────────────
 
 #[test]
 fn test_export_options_clone() {
@@ -945,8 +900,6 @@ fn test_export_options_clone() {
     assert!(!cloned.include_headers);
     assert_eq!(cloned.table_name, Some("tbl".to_string()));
 }
-
-// ── export_results_impl missing tab ───────────────────────────────────────
 
 #[test]
 fn test_export_results_impl_missing_tab() {
@@ -971,8 +924,6 @@ fn test_export_results_impl_missing_tab() {
     assert!(err.contains("No results found"));
 }
 
-// ── export_results_impl with specific result_index ────────────────────────
-
 #[test]
 fn test_export_results_impl_with_query_id() {
     let state = crate::common::test_app_state();
@@ -980,7 +931,6 @@ fn test_export_results_impl_with_query_id() {
     let path = dir.join(format!("test_impl_qid_{}.csv", std::process::id()));
     let path_str = path.to_string_lossy().to_string();
 
-    // Insert two stored results
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new("conn-m", "tab-m"),
         vec![
@@ -1004,7 +954,6 @@ fn test_export_results_impl_with_query_id() {
         table_name: None,
     };
 
-    // Export the second result using result_index
     let result = export_results_impl(
         &state,
         sqllumen_lib::commands::export::ExportResultsRequest {
@@ -1023,8 +972,6 @@ fn test_export_results_impl_with_query_id() {
 
     let _ = std::fs::remove_file(&path);
 }
-
-// ── export_results_impl with invalid result_index ─────────────────────────
 
 #[test]
 fn test_export_results_impl_invalid_query_id() {
@@ -1059,8 +1006,6 @@ fn test_export_results_impl_invalid_query_id() {
     assert!(err.contains("out of range") || err.contains("No result"));
 }
 
-// ── ExportFormat debug and clone ──────────────────────────────────────────
-
 #[test]
 fn test_export_format_clone_and_eq() {
     let fmt = ExportFormat::Csv;
@@ -1071,8 +1016,6 @@ fn test_export_format_clone_and_eq() {
     assert_ne!(ExportFormat::Json, ExportFormat::Xlsx);
     assert_ne!(ExportFormat::Xlsx, ExportFormat::SqlInsert);
 }
-
-// ── CSV with all value types ──────────────────────────────────────────────
 
 #[test]
 fn test_csv_with_numeric_and_object_values() {
@@ -1095,11 +1038,8 @@ fn test_csv_with_numeric_and_object_values() {
     let output = String::from_utf8(buf).unwrap();
 
     assert!(output.contains("42.5"));
-    // JSON objects and arrays get serialized as strings
     assert!(!output.is_empty());
 }
-
-// ── SQL writer with various value types ───────────────────────────────────
 
 #[test]
 fn test_sql_with_float_values() {
@@ -1143,11 +1083,8 @@ fn test_sql_with_array_and_object_values() {
     .expect("write_sql should succeed");
     let output = String::from_utf8(buf).unwrap();
 
-    // JSON values should be quoted as strings
     assert!(output.contains("INSERT INTO `json_data`"));
 }
-
-// ── export_results_impl with SQL and default table_name ───────────────────
 
 #[test]
 fn test_export_results_impl_sql_default_table_name() {
@@ -1169,7 +1106,7 @@ fn test_export_results_impl_sql_default_table_name() {
         format: ExportFormat::SqlInsert,
         file_path: path_str.clone(),
         include_headers: true,
-        table_name: None, // should default to "exported_results"
+        table_name: None,
     };
 
     let result = export_results_impl(
@@ -1189,8 +1126,6 @@ fn test_export_results_impl_sql_default_table_name() {
 
     let _ = std::fs::remove_file(&path);
 }
-
-// ── export_results_impl follows the current view ─────────────────────────
 
 fn insert_names(state: &AppState) {
     state.result_cache.insert(

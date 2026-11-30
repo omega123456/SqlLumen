@@ -3,10 +3,6 @@ import { buildExecuteTemplate } from '../../lib/execute-template-builder'
 import type { RoutineParameter } from '../../types/schema'
 
 describe('buildExecuteTemplate', () => {
-  // ---------------------------------------------------------------------------
-  // Procedure tests
-  // ---------------------------------------------------------------------------
-
   it('builds CALL template for procedure with IN, OUT, INOUT parameters', () => {
     const params: RoutineParameter[] = [
       { name: 'p_id', dataType: 'INT', mode: 'IN', ordinalPosition: 1 },
@@ -42,12 +38,4 @@ describe('buildExecuteTemplate', () => {
 
     expect(result).toBe('CALL `mydb`.`no_params`();')
   })
-
-  // ---------------------------------------------------------------------------
-  // Function tests
-  // ---------------------------------------------------------------------------
-
-  // ---------------------------------------------------------------------------
-  // Edge cases
-  // ---------------------------------------------------------------------------
 })

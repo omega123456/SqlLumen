@@ -34,7 +34,6 @@ describe('ObjectEditorToolbar', () => {
     expect(screen.getByText('test_db')).toBeInTheDocument()
   })
 
-  // Test all 5 object types render correctly
   const objectTypes: EditableObjectType[] = ['procedure', 'function', 'trigger', 'event', 'view']
 
   for (const objectType of objectTypes) {

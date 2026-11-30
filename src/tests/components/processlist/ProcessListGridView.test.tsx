@@ -269,7 +269,7 @@ describe('column layout in the Playwright build', () => {
         import('../../../components/processlist/InfoCellPopover'),
       ])
 
-    // Apply mocks to the newly-loaded module instances (vi.resetModules creates fresh instances)
+    // vi.resetModules hands out fresh module instances, so the mocks are applied to them again
     applyCanvasBaseGridViewMock(canvasMod)
     applyInfoCellPopoverMock(infoMod)
 

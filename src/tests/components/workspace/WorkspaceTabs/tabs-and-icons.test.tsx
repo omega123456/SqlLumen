@@ -74,11 +74,9 @@ describe('WorkspaceTabs', () => {
 
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
 
-    // orders is active (last opened)
     const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
     expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(tabs[1].id)
 
-    // Click users tab
     await user.click(screen.getByText('users'))
 
     expect(useWorkspaceStore.getState().activeTabByConnection[TEST_CONNECTION_ID]).toBe(tabs[0].id)
@@ -221,9 +219,7 @@ describe('WorkspaceTabs', () => {
     })
 
     render(<WorkspaceTabs connectionId={TEST_CONNECTION_ID} />)
-    // No tab labels from conn-2 visible
     expect(screen.queryByText('users')).not.toBeInTheDocument()
-    // But "+" button is present
     expect(screen.getByTestId('new-query-tab-button')).toBeInTheDocument()
   })
 

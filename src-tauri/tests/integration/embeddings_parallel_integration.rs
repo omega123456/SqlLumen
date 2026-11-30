@@ -1,6 +1,3 @@
-//! Integration tests for the embeddings module — verifying concurrency,
-//! output ordering, and halving-retry under HTTP 413.
-
 use crate::common::mock_http::{
     API_BASE_PATH, EMBEDDINGS_PATH, json_response, mount_json, post_route, server_endpoint,
 };
@@ -14,9 +11,6 @@ fn test_client() -> reqwest::Client {
     sqllumen_lib::http_client()
 }
 
-/// A wiremock responder that echoes back one embedding per input, where each
-/// embedding is a single-element vector containing the global text index
-/// (derived from parsing the input text `"text_<N>"`).
 fn index_as_f32(index: usize) -> f32 {
     f32::from(u16::try_from(index).expect("input index fits u16"))
 }
@@ -31,27 +25,22 @@ impl Respond for EchoEmbeddings {
             .iter()
             .enumerate()
             .map(|(index, input_val)| {
-                // Extract the numeric suffix from "text_N" to use as the embedding value,
-                // so we can verify ordering after collection.
-                let val = input_val
+                let embedding_value = input_val
                     .as_str()
                     .and_then(|text| text.strip_prefix("text_"))
                     .and_then(|number| number.parse::<f32>().ok())
                     .unwrap_or_else(|| index_as_f32(index));
-                serde_json::json!({ "embedding": [val], "index": index })
+                serde_json::json!({ "embedding": [embedding_value], "index": index })
             })
             .collect();
         ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": data }))
     }
 }
 
-// ── Output ordering preserved across multiple batches ────────────────────
-
 #[tokio::test]
 async fn embed_texts_preserves_output_ordering_across_batches() {
     let server = MockServer::start().await;
 
-    // Return embeddings where the value matches the index so we can verify order.
     mount_json(
         &server,
         EMBEDDINGS_PATH,
@@ -87,13 +76,10 @@ async fn embed_texts_preserves_output_ordering_across_batches() {
     assert_eq!(vecs, vec![vec![0.0], vec![1.0], vec![2.0]]);
 }
 
-// ── Multi-batch parallel ordering with 70 texts (3 batches) ──────────────
-
 #[tokio::test]
 async fn embed_texts_multi_batch_parallel_preserves_ordering() {
     let server = MockServer::start().await;
 
-    // Use a dynamic responder that echoes back one embedding per input
     post_route(EMBEDDINGS_PATH)
         .respond_with(EchoEmbeddings)
         .mount(&server)
@@ -102,7 +88,6 @@ async fn embed_texts_multi_batch_parallel_preserves_ordering() {
     let client = test_client();
     let base_url = server_endpoint(&server, API_BASE_PATH);
 
-    // 70 texts → 3 batches (32 + 32 + 6) with MAX_BATCH_SIZE=32
     let texts: Vec<String> = (0..PARALLEL_INPUT_COUNT)
         .map(|index| format!("text_{index}"))
         .collect();
@@ -131,13 +116,10 @@ async fn embed_texts_multi_batch_parallel_preserves_ordering() {
     );
 }
 
-// ── Halving retry on 413 produces correct output ─────────────────────────
-
 #[tokio::test]
 async fn embed_texts_halving_retry_on_413_produces_correct_output() {
     let server = MockServer::start().await;
 
-    // First request (batch of 2) → 413
     post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(413).set_body_string("too large"))
         .up_to_n_times(1)
@@ -145,7 +127,6 @@ async fn embed_texts_halving_retry_on_413_produces_correct_output() {
         .mount(&server)
         .await;
 
-    // Subsequent requests (batch of 1) → succeed
     mount_json(
         &server,
         EMBEDDINGS_PATH,
@@ -183,8 +164,6 @@ async fn embed_texts_halving_retry_on_413_produces_correct_output() {
         "should return vectors for all inputs"
     );
 }
-
-// ── Dimensions parameter is plumbed through ─────────────────────────────
 
 #[tokio::test]
 async fn embed_texts_with_dimensions_sends_field() {

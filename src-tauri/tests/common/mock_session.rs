@@ -1,5 +1,3 @@
-//! Registers an in-process mock MySQL server as an open connection in `AppState`.
-
 use opensrv_mysql::{ColumnFlags, ColumnType};
 use sqllumen_lib::mysql::connection_options::mysql_opts;
 use sqllumen_lib::mysql::pool::{BackgroundPool, ConnectionParams, PoolSettings, SslSettings};
@@ -16,7 +14,6 @@ pub const MOCK_HOST: &str = "127.0.0.1";
 pub const UNREACHABLE_MYSQL_PORT: u16 = 13306;
 pub const REGISTERED_SERVER_VERSION: &str = "8.0.0";
 
-/// A registry entry for an already-open session; `port` only lands in the stored params.
 #[derive(Debug, Clone, Copy)]
 pub struct MockSession<'a> {
     pub session_id: &'a str,
@@ -149,7 +146,6 @@ pub fn integer_column(name: &'static str) -> MockColumnDef {
     MockColumnDef::new(name, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty())
 }
 
-/// A lazily connecting pool aimed at a port nothing listens on.
 pub fn unreachable_pool() -> BackgroundPool {
     mock_pool(UNREACHABLE_MYSQL_PORT)
 }

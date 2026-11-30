@@ -1,6 +1,3 @@
-//! Integration tests for `schema_index::graph::bfs_related` — bounded BFS
-//! over FK adjacency edges.
-
 use rusqlite::Connection;
 use sqllumen_lib::schema_index::graph::bfs_related;
 use sqllumen_lib::schema_index::storage::{self, IndexedTableRef};
@@ -59,7 +56,6 @@ fn bfs_3_table_chain_returns_hop_distances() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let cid = DEFAULT_CONNECTION_ID;
 
-    // Chain: A -> B -> C
     for tbl in &["A", "B", "C"] {
         insert_table_chunk(
             &conn,
@@ -151,7 +147,6 @@ fn bfs_respects_depth_limit() {
         },
     );
 
-    // Depth 1 — should only find B
     let nodes = bfs_related(
         &conn,
         &[("db1".into(), "A".into())],
@@ -170,7 +165,6 @@ fn bfs_respects_edge_budget() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let cid = DEFAULT_CONNECTION_ID;
 
-    // Star: center -> A, center -> B, center -> C
     for tbl in &["center", "A", "B", "C"] {
         insert_table_chunk(
             &conn,
@@ -210,7 +204,6 @@ fn bfs_respects_edge_budget() {
         },
     );
 
-    // Edge budget of 2 — should stop after exploring 2 edges
     let nodes = bfs_related(
         &conn,
         &[("db1".into(), "center".into())],
@@ -229,7 +222,6 @@ fn bfs_handles_cycles() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let cid = DEFAULT_CONNECTION_ID;
 
-    // Cycle: A -> B -> C -> A
     for tbl in &["A", "B", "C"] {
         insert_table_chunk(
             &conn,
@@ -269,7 +261,6 @@ fn bfs_handles_cycles() {
         },
     );
 
-    // Should not loop forever; visited set prevents revisiting
     let nodes = bfs_related(
         &conn,
         &[("db1".into(), "A".into())],

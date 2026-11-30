@@ -17,10 +17,6 @@ beforeEach(() => {
 })
 
 describe('ObjectBrowserContextMenu', () => {
-  // ---------------------------------------------------------------------------
-  // Phase 3 — View Data context menu item
-  // ---------------------------------------------------------------------------
-
   it('view context menu has "View data" option', () => {
     const { nodes, viewId } = makeNodes()
     setNodes(nodes)
@@ -114,10 +110,6 @@ describe('ObjectBrowserContextMenu', () => {
     ])
     expect(state.activeTabByConnection[CONN_ID]).toBe(activeQueryTabId)
   })
-
-  // ---------------------------------------------------------------------------
-  // Phase 8.5 — Execute routine
-  // ---------------------------------------------------------------------------
 
   it('Execute is enabled for procedure when onExecuteRoutine is provided', () => {
     const { nodes, procId } = makeNodes()

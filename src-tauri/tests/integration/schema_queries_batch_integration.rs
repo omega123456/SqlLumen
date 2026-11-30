@@ -21,8 +21,6 @@ fn sorted_keys<V>(map: &std::collections::HashMap<String, V>) -> Vec<&str> {
     keys
 }
 
-// ── FK batch: multiple databases ────────────────────────────────────────────
-
 #[cfg(not(coverage))]
 fn fk_columns() -> Vec<crate::common::mock_mysql_server::MockColumnDef> {
     vec![
@@ -104,8 +102,6 @@ async fn fk_batch_multiple_databases() {
     );
 }
 
-// ── FK batch: single database ───────────────────────────────────────────────
-
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn fk_batch_single_database() {
@@ -148,11 +144,8 @@ async fn fk_batch_single_database() {
     assert_eq!(posts[0].referenced_table, "authors");
 }
 
-// ── FK batch: empty input ───────────────────────────────────────────────────
-
 #[tokio::test]
 async fn fk_batch_empty_input() {
-    // No mock server needed — empty input returns immediately
     #[cfg(not(coverage))]
     {
         let pool = crate::common::mock_session::unreachable_pool();
@@ -170,8 +163,6 @@ async fn fk_batch_empty_input() {
         assert!(result.is_empty());
     }
 }
-
-// ── FK batch: error path ────────────────────────────────────────────────────
 
 #[cfg(not(coverage))]
 #[tokio::test]
@@ -191,8 +182,6 @@ async fn fk_batch_error() {
         .expect_err("should fail");
     assert!(err.contains("Failed to get batch foreign keys"));
 }
-
-// ── Index batch: multiple databases ─────────────────────────────────────────
 
 #[cfg(not(coverage))]
 fn two_database_statistics_step() -> MockQueryStep {
@@ -273,7 +262,6 @@ async fn index_batch_multiple_databases() {
     );
     assert!(app_users[0].is_unique);
     assert_eq!(app_users[0].columns, vec!["id"]);
-    // Composite index
     assert_eq!(app_users[1].name, "idx_composite");
     assert!(!app_users[1].is_unique);
     assert_eq!(app_users[1].columns, vec!["first_name", "last_name"]);
@@ -289,8 +277,6 @@ async fn index_batch_multiple_databases() {
         vec!["PRIMARY"]
     );
 }
-
-// ── Index batch: single database ────────────────────────────────────────────
 
 #[cfg(not(coverage))]
 #[tokio::test]
@@ -329,8 +315,6 @@ async fn index_batch_single_database() {
     let posts = result.get("mydb.posts").expect("mydb.posts key");
     assert_eq!(posts[0].name, "PRIMARY");
 }
-
-// ── Index batch: empty input ────────────────────────────────────────────────
 
 #[tokio::test]
 async fn index_batch_empty_input() {
@@ -413,8 +397,6 @@ async fn index_batch_coverage_stub_repeated_calls_stay_empty() {
     assert!(first.is_empty());
     assert!(second.is_empty());
 }
-
-// ── Index batch: error path ─────────────────────────────────────────────────
 
 #[cfg(not(coverage))]
 #[tokio::test]

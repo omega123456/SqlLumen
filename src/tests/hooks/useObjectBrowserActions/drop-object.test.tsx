@@ -50,7 +50,6 @@ describe('useObjectBrowserActions — object editor actions', () => {
         result.onDropObject(TEST_DATABASE, 'my_view', 'view')
       })
 
-      // Confirm the drop
       const confirmButton = screen.getByRole('button', { name: /Drop view/i })
       await user.click(confirmButton)
 
@@ -134,7 +133,6 @@ describe('useObjectBrowserActions — object editor actions', () => {
         expect(screen.getByRole('heading', { name: label })).toBeInTheDocument()
         expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
 
-        // Cancel the dialog for cleanup
         act(() => {
           screen.getByTestId('confirm-cancel-button').click()
         })

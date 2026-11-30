@@ -21,14 +21,9 @@ afterEach(() => {
   cleanUpSqlImportDialogTest()
 })
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('SqlImportDialog', () => {
   it('shows "Importing..." and disables Import button while running', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    // Make get_import_progress hang so status stays running
     ipc.override('get_import_progress', () => new Promise(() => {}))
     render(<SqlImportDialog {...defaultProps} />)
 
@@ -98,9 +93,7 @@ describe('SqlImportDialog', () => {
       expect(screen.getByTestId('import-status')).toHaveTextContent('Import completed successfully')
     })
 
-    // Should show Close button (not Import or Cancel)
     expect(screen.getByTestId('import-done-button')).toBeInTheDocument()
-    // Import button should not be shown
     expect(screen.queryByTestId('import-submit-button')).not.toBeInTheDocument()
   })
 
@@ -117,7 +110,6 @@ describe('SqlImportDialog', () => {
       )
     })
 
-    // Error list should be visible
     expect(screen.getByTestId('import-error-list')).toBeInTheDocument()
     expect(screen.getByTestId('import-error-0')).toHaveTextContent("Table 'missing_tbl'")
     expect(screen.getByTestId('import-error-1')).toHaveTextContent("Unknown column 'bad_col'")
@@ -134,7 +126,6 @@ describe('SqlImportDialog', () => {
       expect(screen.getByTestId('import-status')).toHaveTextContent('Import stopped due to error')
     })
 
-    // Error list should be visible
     expect(screen.getByTestId('import-error-list')).toBeInTheDocument()
     expect(screen.getByTestId('import-error-0')).toHaveTextContent('Permission denied')
   })

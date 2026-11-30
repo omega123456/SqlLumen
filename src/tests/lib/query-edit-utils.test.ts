@@ -9,10 +9,6 @@ import {
 } from '../../lib/query-edit-utils'
 import { TEST_DATABASE } from '../helpers/test-constants'
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function col(name: string, dataType = 'VARCHAR'): ColumnMeta {
   return { name, dataType }
 }
@@ -58,10 +54,6 @@ const SAMPLE_USER_ID = 42
 
 const userTableColumns = [tableCol('id'), tableCol('name'), tableCol('email')]
 
-// ---------------------------------------------------------------------------
-// findAmbiguousColumns
-// ---------------------------------------------------------------------------
-
 describe('findAmbiguousColumns', () => {
   it('returns empty set for empty input', () => {
     expect(findAmbiguousColumns([])).toEqual(new Set())
@@ -72,10 +64,6 @@ describe('findAmbiguousColumns', () => {
     expect(findAmbiguousColumns(columns)).toEqual(new Set())
   })
 })
-
-// ---------------------------------------------------------------------------
-// buildEditableColumnMap
-// ---------------------------------------------------------------------------
 
 describe('buildEditableColumnMap', () => {
   it('marks non-matching and generated columns as not editable', () => {
@@ -108,10 +96,6 @@ describe('buildEditableColumnMap', () => {
     expect(map.get(THIRD_COLUMN_INDEX)).toBe(false)
   })
 })
-
-// ---------------------------------------------------------------------------
-// validateKeyColumnsPresent
-// ---------------------------------------------------------------------------
 
 describe('validateKeyColumnsPresent', () => {
   it('returns valid when all keys are present', () => {
@@ -350,10 +334,6 @@ describe('buildQueryEditColumnBindings', () => {
     expect(bindings).toEqual(new Map())
   })
 })
-
-// ---------------------------------------------------------------------------
-// buildRowEditState
-// ---------------------------------------------------------------------------
 
 describe('buildRowEditState', () => {
   it('extracts editable column values by index', () => {

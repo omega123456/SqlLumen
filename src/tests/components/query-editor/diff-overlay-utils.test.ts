@@ -1,19 +1,18 @@
-/**
- * Tests for diff-overlay-utils — pure-logic helpers for the diff overlay.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   buildDiffState,
   applyDiff,
   restoreTabAfterDiff,
+  computeUpdatedRange,
   DIFF_OVERLAY_INITIAL,
 } from '../../../components/query-editor/diff-overlay-utils'
 import type { DiffOverlayState } from '../../../components/query-editor/diff-overlay-utils'
 import { useAiStore } from '../../../stores/ai-store'
 import { useQueryStore } from '../../../stores/query-store'
-import { useToastStore } from '../../../stores/toast-store'
-import { _resetToastTimeoutsForTests } from '../../../stores/toast-store'
+import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 import { requireDefined } from '../../helpers/assertion-utils'
+import { silenceConsole } from '../../helpers/console-test-utils'
+import { TEST_TAB_ID } from '../../helpers/test-constants'
 import type * as MonacoType from 'monaco-editor'
 
 beforeEach(() => {
@@ -131,7 +130,7 @@ describe('applyDiff', () => {
 })
 
 describe('restoreTabAfterDiff', () => {
-  it('returns true and calls model.pushEditOperations with the provided finalSql', () => {
+  it('returns true and writes finalSql through model.pushEditOperations, bypassing the read-only ai-reviewing editor', () => {
     const editor = makeMockEditor(() => 'SELECT * FROM users')
     const state: DiffOverlayState = {
       visible: true,
@@ -146,7 +145,6 @@ describe('restoreTabAfterDiff', () => {
       finalSql: 'SELECT id, name FROM users WHERE active = 1',
     })
     expect(result).toBe(true)
-    // Uses model.pushEditOperations to bypass readOnly (editor is locked during ai-reviewing)
     expect(editor._mockModel.pushEditOperations).toHaveBeenCalledWith(
       [],
       [expect.objectContaining({ text: 'SELECT id, name FROM users WHERE active = 1' })],
@@ -155,7 +153,6 @@ describe('restoreTabAfterDiff', () => {
   })
 
   it('calls useAiStore restoreTabStatus', () => {
-    // Set up query store tab in ai-reviewing state
     useQueryStore.getState().setTabStatus('test-tab', 'ai-reviewing')
 
     const spy = vi.spyOn(useAiStore.getState(), 'restoreTabStatus')
@@ -167,15 +164,12 @@ describe('restoreTabAfterDiff', () => {
 
 describe('handleDiffAccept flow — attachedContext staleness', () => {
   it('updates attachedContext.sql to finalSql after applyDiff + restoreTabAfterDiff', () => {
-    // Simulate the full handleDiffAccept flow:
-    // 1. User clicks "Ask AI" which sets attachedContext with the original SQL
     const originalSql = 'SELECT * FROM users'
     const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
 
     useAiStore.getState().setAttachedContext(TEST_TAB_ID, { sql: originalSql, range: range })
     expect(useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext?.sql).toBe(originalSql)
 
-    // 2. AI proposes a change, user accepts — handleDiffAccept calls applyDiff + restoreTabAfterDiff
     const finalSql = 'SELECT id, name FROM users WHERE active = 1'
     const editor = makeMockEditor(() => originalSql)
     const state: DiffOverlayState = {
@@ -185,7 +179,6 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
       originalRange: range,
     }
 
-    // Set up query store tab so restoreTabAfterDiff works
     useQueryStore.getState().setTabStatus(TEST_TAB_ID, 'ai-reviewing')
 
     const applied = applyDiff({
@@ -202,14 +195,6 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// computeUpdatedRange — additional coverage
-// ---------------------------------------------------------------------------
-
-import { computeUpdatedRange } from '../../../components/query-editor/diff-overlay-utils'
-import { silenceConsole } from '../../helpers/console-test-utils'
-import { TEST_TAB_ID } from '../../helpers/test-constants'
-
 describe('computeUpdatedRange', () => {
   it('handles single-line replacement: end col = startColumn + sql.length', () => {
     const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
@@ -224,7 +209,6 @@ describe('computeUpdatedRange', () => {
 describe('applyDiff — attachedContext sync edge cases', () => {
   it('does NOT update attachedContext when tab has no context set', () => {
     const range = { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 20 }
-    // tab-empty has no attachedContext
     const editor = makeMockEditor()
     const state: DiffOverlayState = {
       visible: true,
@@ -233,7 +217,6 @@ describe('applyDiff — attachedContext sync edge cases', () => {
       originalRange: range,
     }
 
-    // Should not throw
     applyDiff({
       editor: editor,
       state: state,

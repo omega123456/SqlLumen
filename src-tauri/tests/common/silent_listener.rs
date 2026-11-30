@@ -1,5 +1,3 @@
-//! Localhost listeners for connection-failure tests.
-
 use tokio::net::{TcpListener, TcpStream};
 
 pub struct SilentListener {

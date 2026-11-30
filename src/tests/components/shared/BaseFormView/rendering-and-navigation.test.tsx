@@ -22,7 +22,6 @@ describe('BaseFormView — basic rendering', () => {
 
   it('formats record position with toLocaleString for large numbers', () => {
     renderForm({ currentAbsoluteIndex: 999, totalRows: 10000 })
-    // toLocaleString() produces locale-dependent separators; just check the text exists
     const title = screen.getByTestId('form-record-label')
     expect(title.textContent).toContain('1,000')
     expect(title.textContent).toContain('10,000')
@@ -195,9 +194,7 @@ describe('BaseFormView — optional insert/delete capabilities', () => {
       canInsert: true,
       canDelete: true,
     })
-    // The form renders fine with these props — they're part of the shared contract
     expect(screen.getByTestId('base-form-view')).toBeInTheDocument()
-    // The form itself doesn't call these — they're for toolbar/parent consumption
     expect(onInsertRow).not.toHaveBeenCalled()
     expect(onDeleteRow).not.toHaveBeenCalled()
   })
@@ -230,7 +227,6 @@ describe('BaseFormView — optional insert/delete capabilities', () => {
       currentRow: ['John', 'Doe'],
     })
 
-    // Labels should preserve exact casing, not be uppercased
     expect(screen.getByText('firstName')).toBeInTheDocument()
     expect(screen.getByText('LastName')).toBeInTheDocument()
     expect(screen.queryByText('FIRSTNAME')).not.toBeInTheDocument()

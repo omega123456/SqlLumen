@@ -27,10 +27,6 @@ beforeEach(() => {
 })
 
 describe('MonacoEditorWrapper', () => {
-  // -----------------------------------------------------------------------
-  // Settings integration tests
-  // -----------------------------------------------------------------------
-
   describe('settings integration', () => {
     it('registers F9, F12, and CtrlCmd+T keybindings via addCommand on mount', () => {
       render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)

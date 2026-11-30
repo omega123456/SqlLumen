@@ -128,14 +128,14 @@ describe('expired results', () => {
       evictFilteredFirstResult()
 
       ipc.override('touch_results', () => ({ status: 'available' }))
-      // The Rust view still applies the filter: the refetched window is filtered.
-      ipc.override('fetch_result_window', () => ({
+      const filteredWindow = {
         offset: 0,
         rows: SECOND_RESULT_ROWS,
         baseIndices: [1],
         viewRowCount: 1,
         viewVersion: 3,
-      }))
+      }
+      ipc.override('fetch_result_window', () => filteredWindow)
 
       await act(async () => {
         await useQueryStore.getState().markResultSurfaceActive(TAB_ID, 0)

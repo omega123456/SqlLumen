@@ -16,10 +16,6 @@ beforeEach(() => {
 })
 
 describe('MonacoEditorWrapper', () => {
-  // -----------------------------------------------------------------------
-  // Override prop tests (used by object-editor)
-  // -----------------------------------------------------------------------
-
   describe('override props', () => {
     it('uses override value instead of query-store content when value prop is provided', () => {
       useQueryStore.getState().setContent(TEST_TAB_ID, 'store content')
@@ -47,7 +43,6 @@ describe('MonacoEditorWrapper', () => {
       const editor = screen.getByTestId('monaco-editor')
       fireEvent.change(editor, { target: { value: 'new value' } })
       expect(onChange).toHaveBeenCalledWith('new value')
-      // Query store should NOT have been updated
       expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.content ?? '').toBe('')
     })
 
@@ -98,7 +93,6 @@ describe('MonacoEditorWrapper', () => {
     })
 
     it('uses override readOnly=false even when status is running', () => {
-      // Set status to running in query store
       useQueryStore.setState({
         tabs: {
           [TEST_TAB_ID]: {
@@ -135,10 +129,6 @@ describe('MonacoEditorWrapper', () => {
       expect(useQueryStore.getState().tabs[TEST_TAB_ID]?.content).toBe('NEW CONTENT')
     })
   })
-
-  // -----------------------------------------------------------------------
-  // AI pending overlay tests
-  // -----------------------------------------------------------------------
 
   describe('ai pending overlay', () => {
     it('shows ai-pending-overlay when status is ai-pending', () => {

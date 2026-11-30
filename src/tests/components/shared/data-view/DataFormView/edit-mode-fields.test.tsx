@@ -32,7 +32,6 @@ describe('DataFormView — Edit Mode', () => {
   it('renders lock icon on non-editable columns', () => {
     renderForm(<ResultFormView {...defaultProps} {...buildEditProps()} />)
     expect(screen.getByTestId('lock-icon-id')).toBeInTheDocument()
-    // Editable columns should not have lock icons
     expect(screen.queryByTestId('lock-icon-name')).not.toBeInTheDocument()
     expect(screen.queryByTestId('lock-icon-email')).not.toBeInTheDocument()
   })
@@ -109,10 +108,8 @@ describe('DataFormView — Edit Mode', () => {
 
   it('renders non-editable columns as read-only divs and editable as inputs', () => {
     renderForm(<ResultFormView {...defaultProps} {...buildEditProps()} />)
-    // id (non-editable) should be a read-only div
     const idField = screen.getByTestId('form-input-id')
     expect(idField.tagName).toBe('DIV')
-    // name (editable) should be an input
     const nameField = screen.getByTestId('form-input-name')
     expect(nameField.tagName).toBe('INPUT')
   })

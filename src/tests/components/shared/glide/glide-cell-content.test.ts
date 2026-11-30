@@ -40,8 +40,6 @@ describe('glide-cell-content', () => {
       { __sqllumen_blob__: true, kind: 'bytes', base64: '@@not base64@@' },
       'photo'
     )
-    // isBlobEnvelope requires a string base64; malformed-but-string still routes
-    // through the envelope arm and decodes to 0 bytes.
     expect(cell.displayValue).toBe('[BLOB - 0 B*]')
   })
 
@@ -49,8 +47,8 @@ describe('glide-cell-content', () => {
     expect(formatBlobDisplayValue(TWO_BYTE_BLOB)).toBe('[BLOB - 2 B]')
     expect(formatBlobDisplayValue(new ArrayBuffer(THREE_BYTES))).toBe('[BLOB - 3 B]')
     expect(formatBlobDisplayValue('plain')).toBe('[BLOB]')
-    // A blob column whose value arrives as inlined base64 derives its size.
-    expect(formatBlobDisplayValue('aGk=', true)).toBe('[BLOB - 2 B]')
+    const isBlobColumn = true
+    expect(formatBlobDisplayValue('aGk=', isBlobColumn)).toBe('[BLOB - 2 B]')
 
     const flags = classifyCellValue(new Uint8Array([1]), 'avatar', {
       isBlobColumn: true,

@@ -1,6 +1,3 @@
-//! Integration tests for `RetrievalHints` serde round-trip and hint-based
-//! score boosting in the extended search pipeline.
-
 use sqllumen_lib::schema_index::search::{RetrievalHints, TableHint, TableRef};
 
 const RECENT_WEIGHT: f64 = 0.9;

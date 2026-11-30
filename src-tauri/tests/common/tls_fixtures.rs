@@ -1,5 +1,3 @@
-//! TLS server configurations for the fake MySQL server, built from `tests/fixtures/tls/`.
-
 use opensrv_rustls::server::WebPkiClientVerifier;
 use opensrv_rustls::{RootCertStore, ServerConfig};
 use rustls_pki_types::pem::PemObject;

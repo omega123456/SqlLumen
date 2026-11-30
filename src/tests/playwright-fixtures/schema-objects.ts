@@ -1,4 +1,3 @@
-/** Object names returned by `list_schema_objects`, keyed by object type. */
 export const DEFAULT_SCHEMA_OBJECTS_BY_TYPE: Record<string, string[]> = {
   table: ['users', 'orders', 'products', 'bit_test'],
   view: ['user_stats_view'],

@@ -19,10 +19,6 @@ describe('buildAliasMap', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// buildAliasMapFromText tests (text-based fallback)
-// ---------------------------------------------------------------------------
-
 describe('buildAliasMapFromText', () => {
   it('returns empty map for empty text', () => {
     const map = buildAliasMapFromText('', 'ecommerce_db')

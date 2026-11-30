@@ -4,8 +4,6 @@ use sqllumen_lib::db::ssl_mode::SslMode;
 use sqllumen_lib::db::connection_groups;
 use sqllumen_lib::db::connections::{self, NewConnectionData};
 
-// --- Connection CRUD Integration Tests ---
-
 fn production_connection_data() -> NewConnectionData {
     NewConnectionData {
         name: "Production DB".to_string(),
@@ -48,18 +46,15 @@ fn production_update_data() -> connections::UpdateConnectionData {
 
 #[test]
 fn test_full_connection_crud_workflow() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
-    // Initially empty
     let list = connections::list_connections(&conn).expect("should list connections");
     assert!(list.is_empty(), "connections should be empty initially");
 
-    // Create a connection
     let data = production_connection_data();
     let id = connections::insert_connection(&conn, &data).expect("should insert connection");
     assert!(!id.is_empty(), "should return UUID");
 
-    // Read it back
     let record = connections::get_connection(&conn, &id)
         .expect("should not error")
         .expect("should find connection");
@@ -76,11 +71,9 @@ fn test_full_connection_crud_workflow() {
     assert_eq!(record.connect_timeout_secs, Some(15));
     assert_eq!(record.keepalive_interval_secs, Some(30));
 
-    // Update it
     let update = production_update_data();
     connections::update_connection(&conn, &id, &update).expect("should update");
 
-    // Verify update
     let updated = connections::get_connection(&conn, &id)
         .expect("should not error")
         .expect("should find updated connection");
@@ -95,21 +88,18 @@ fn test_full_connection_crud_workflow() {
     let ids: Vec<&str> = list.iter().map(|record| record.id.as_str()).collect();
     assert_eq!(ids, vec![id.as_str()]);
 
-    // Delete it
     connections::delete_connection(&conn, &id).expect("should delete");
 
-    // Verify deletion
     let deleted = connections::get_connection(&conn, &id).expect("should not error");
     assert!(deleted.is_none(), "connection should be deleted");
 
-    // Verify list returns 0
     let list = connections::list_connections(&conn).expect("should list");
     assert!(list.is_empty());
 }
 
 #[test]
 fn test_keychain_ref_is_set_to_connection_id() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     let data = NewConnectionData {
         name: "Test".to_string(),
@@ -130,7 +120,6 @@ fn test_keychain_ref_is_set_to_connection_id() {
     };
     let id = connections::insert_connection(&conn, &data).expect("should insert");
 
-    // Verify keychain_ref equals the connection ID
     let keychain_ref: String = conn
         .query_row(
             "SELECT keychain_ref FROM connections WHERE id = ?1",
@@ -140,7 +129,6 @@ fn test_keychain_ref_is_set_to_connection_id() {
         .expect("should find connection");
     assert_eq!(keychain_ref, id);
 
-    // Verify has_password is true
     let record = connections::get_connection(&conn, &id)
         .expect("should not error")
         .expect("should find");
@@ -149,15 +137,13 @@ fn test_keychain_ref_is_set_to_connection_id() {
 
 #[test]
 fn test_list_connections_sort_order() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
-    // Create two groups with different sort orders
     let group_b_id =
         connection_groups::insert_group(&conn, "Group B").expect("should insert group B");
     let group_a_id =
         connection_groups::insert_group(&conn, "Group A").expect("should insert group A");
 
-    // Set sort_order: Group A = 0, Group B = 1
     conn.execute(
         "UPDATE connection_groups SET sort_order = 0 WHERE id = ?1",
         [&group_a_id],
@@ -169,7 +155,6 @@ fn test_list_connections_sort_order() {
     )
     .expect("should update sort_order");
 
-    // Create connections: ungrouped, in group B, in group A
     let ungrouped = NewConnectionData {
         name: "Ungrouped".to_string(),
         host: "localhost".to_string(),
@@ -221,9 +206,8 @@ fn test_list_connections_sort_order() {
 
 #[test]
 fn test_migration_002_adds_timeout_columns() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
-    // Verify the columns exist by inserting with values
     let data = NewConnectionData {
         name: "Timeout Test".to_string(),
         host: "localhost".to_string(),
@@ -250,21 +234,16 @@ fn test_migration_002_adds_timeout_columns() {
     assert_eq!(record.keepalive_interval_secs, Some(90));
 }
 
-// --- Connection Group CRUD Integration Tests ---
-
 #[test]
 fn test_full_group_crud_workflow() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
-    // Initially empty
     let list = connection_groups::list_groups(&conn).expect("should list groups");
     assert!(list.is_empty(), "groups should be empty initially");
 
-    // Create a group
     let id = connection_groups::insert_group(&conn, "Production").expect("should insert group");
     assert!(!id.is_empty());
 
-    // Read it back
     let record = connection_groups::get_group(&conn, &id)
         .expect("should not error")
         .expect("should find group");
@@ -272,7 +251,6 @@ fn test_full_group_crud_workflow() {
     assert!(record.parent_id.is_none());
     assert_eq!(record.sort_order, 0);
 
-    // Update it
     connection_groups::update_group(
         &conn,
         &id,
@@ -291,7 +269,6 @@ fn test_full_group_crud_workflow() {
     let names: Vec<&str> = list.iter().map(|group| group.name.as_str()).collect();
     assert_eq!(names, vec!["Prod Servers"]);
 
-    // Delete it
     connection_groups::delete_group(&conn, &id).expect("should delete");
     let deleted = connection_groups::get_group(&conn, &id).expect("should not error");
     assert!(deleted.is_none(), "group should be deleted");
@@ -299,12 +276,10 @@ fn test_full_group_crud_workflow() {
 
 #[test]
 fn test_delete_group_nullifies_contained_connections() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
-    // Create a group
     let group_id = connection_groups::insert_group(&conn, "Staging").expect("should insert group");
 
-    // Create two connections in the group
     let data1 = NewConnectionData {
         name: "DB 1".to_string(),
         host: "localhost".to_string(),
@@ -330,10 +305,8 @@ fn test_delete_group_nullifies_contained_connections() {
     let id1 = connections::insert_connection(&conn, &data1).expect("should insert 1");
     let id2 = connections::insert_connection(&conn, &data2).expect("should insert 2");
 
-    // Delete the group
     connection_groups::delete_group(&conn, &group_id).expect("should delete group");
 
-    // Both connections should still exist but with group_id = NULL
     let rec1 = connections::get_connection(&conn, &id1)
         .expect("should not error")
         .expect("connection 1 should exist");
@@ -353,13 +326,12 @@ fn test_delete_group_nullifies_contained_connections() {
 
 #[test]
 fn test_list_groups_sorted_by_sort_order() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     let id1 = connection_groups::insert_group(&conn, "Third").expect("should insert");
     let id2 = connection_groups::insert_group(&conn, "First").expect("should insert");
     let id3 = connection_groups::insert_group(&conn, "Second").expect("should insert");
 
-    // Set explicit sort orders
     conn.execute(
         "UPDATE connection_groups SET sort_order = 2 WHERE id = ?1",
         [&id1],
@@ -383,7 +355,7 @@ fn test_list_groups_sorted_by_sort_order() {
 
 #[test]
 fn test_connection_timestamps_are_iso8601() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     let data = NewConnectionData {
         name: "Timestamp Test".to_string(),
@@ -408,9 +380,9 @@ fn test_connection_timestamps_are_iso8601() {
         .expect("should not error")
         .expect("should find");
 
-    // Verify ISO 8601 format: YYYY-MM-DDTHH:MM:SSZ
+    let is_iso_8601_utc = record.created_at.contains('T') && record.created_at.ends_with('Z');
     assert!(
-        record.created_at.contains('T') && record.created_at.ends_with('Z'),
+        is_iso_8601_utc,
         "created_at should be ISO 8601 format, got: {}",
         record.created_at
     );
@@ -423,7 +395,7 @@ fn test_connection_timestamps_are_iso8601() {
 
 #[test]
 fn test_group_timestamps_are_iso8601() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     let id = connection_groups::insert_group(&conn, "Test").expect("should insert");
 
@@ -431,8 +403,9 @@ fn test_group_timestamps_are_iso8601() {
         .expect("should not error")
         .expect("should find");
 
+    let is_iso_8601_utc = record.created_at.contains('T') && record.created_at.ends_with('Z');
     assert!(
-        record.created_at.contains('T') && record.created_at.ends_with('Z'),
+        is_iso_8601_utc,
         "created_at should be ISO 8601 format, got: {}",
         record.created_at
     );

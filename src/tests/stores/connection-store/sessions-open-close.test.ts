@@ -20,8 +20,6 @@ describe('connection store sessions', () => {
     setUpConnectionSessionsTest()
   })
 
-  // --- Tests ---
-
   describe('useConnectionStore — initial state', () => {
     it('has correct initial state', () => {
       const state = useConnectionStore.getState()
@@ -257,7 +255,6 @@ describe('connection store sessions', () => {
 
       const state = useConnectionStore.getState()
       expect(state.error).toBe('Close failed')
-      // Connection should still be in activeConnections since IPC failed
       expect(state.activeConnections['sess-1']).toBeDefined()
     })
   })

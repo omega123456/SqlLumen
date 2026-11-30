@@ -19,10 +19,6 @@ beforeEach(() => {
   setUpSignatureHelpTest()
 })
 
-// ---------------------------------------------------------------------------
-// Tests for stored routine lookup paths
-// ---------------------------------------------------------------------------
-
 describe('provideSignatureHelp — database-qualified stored routine', () => {
   it('returns undefined when database-qualified routine is not found', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
@@ -37,7 +33,6 @@ describe('provideSignatureHelp — database-qualified stored routine', () => {
   it('returns undefined when cancelled during database-qualified lookup', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
     setSessionDatabase('mydb')
-    // Simulate slow fetch — token becomes cancelled before result
     let resolveRoutine: ((value: unknown) => void) | undefined
     mockGetRoutineParameters().mockReturnValue(
       new Promise((resolve) => {
@@ -48,7 +43,6 @@ describe('provideSignatureHelp — database-qualified stored routine', () => {
     const token = mockToken(false)
     const promise = provideHelp('SELECT mydb.my_func(', token)
 
-    // Cancel while waiting
     token.isCancellationRequested = true
     requireDefined(
       resolveRoutine,
@@ -129,10 +123,6 @@ describe('provideSignatureHelp — unqualified stored routine via cache', () => 
   })
 })
 
-// ---------------------------------------------------------------------------
-// Tests for qualified CALL, same-name disambiguation, line comments (Fix 1/5)
-// ---------------------------------------------------------------------------
-
 describe('provideSignatureHelp — qualified CALL should look up procedure', () => {
   it('CALL mydb.my_proc( returns procedure signature from cache', async () => {
     mockGetModelConnectionId().mockReturnValue(TEST_CONNECTION_ID)
@@ -164,13 +154,9 @@ describe('provideSignatureHelp — qualified CALL should look up procedure', () 
 
 describe('provideSignatureHelp — same-name disambiguation', () => {
   it('unqualified non-CALL foo( prefers built-in FOO over stored routine', async () => {
-    // The built-in map has FOO (e.g. ABS). Even if a stored routine named abs exists,
-    // the unqualified non-CALL case should return the built-in.
     const result = await requireHelp('SELECT abs(')
 
-    // The built-in ABS label includes the uppercase function name
     expect(result.value.signatures[0].label).toContain('ABS')
-    // Should NOT have attempted a routine cache lookup
     expect(mockGetRoutineParameters()).not.toHaveBeenCalled()
   })
 })

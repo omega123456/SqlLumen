@@ -61,7 +61,6 @@ describe('Model-URI registry', () => {
     const labels = items.map(getLabel)
     expect(labels).toContain('SELECT')
     expect(labels).toContain('SET')
-    // No schema items since no connectionId
     const tableItems = items.filter((item) => item.kind === languages.CompletionItemKind.Class)
     expect(tableItems).toEqual([])
   })
@@ -76,7 +75,6 @@ describe('Model-URI registry', () => {
       text: 'SE',
       suggestions: buildSuggestions({ keywords: ['SELECT'] }),
     })
-    // No schema items since no connectionId after reset
     const moduleItems = items.filter((item) => item.kind === languages.CompletionItemKind.Module)
     expect(moduleItems).toEqual([])
   })
@@ -104,27 +102,21 @@ describe('completionService — parse-failure fallback', () => {
     })
     const labels = items.map(getLabel)
 
-    // Basic SQL keywords
     expect(labels).toContain('SELECT')
     expect(labels).toContain('FROM')
     expect(labels).toContain('WHERE')
 
-    // Databases
     expect(labels).toContain('app_db')
     expect(labels).toContain('analytics_db')
 
-    // Tables
     expect(labels).toContain('users')
     expect(labels).toContain('products')
     expect(labels).toContain('events')
 
-    // Columns
     expect(labels).toContain('id')
     expect(labels).toContain('email')
 
-    // Routines
     expect(labels).toContain('get_user_count')
-    // PROCEDURE should NOT be included in SELECT parse-fallback
     expect(labels).not.toContain('sp_cleanup')
   })
 
@@ -134,15 +126,11 @@ describe('completionService — parse-failure fallback', () => {
 
     expect(labels).toContain('SELECT')
     expect(labels).toContain('FROM')
-    // No schema items
     const classItems = items.filter((item) => item.kind === languages.CompletionItemKind.Class)
     expect(classItems).toEqual([])
   })
 
-  // dt-sql-parser degrades to a non-null but fully-empty suggestions object
-  // when it chokes earlier in the statement — e.g. an unquoted non-reserved
-  // keyword used as an identifier (`smp.active`) starves every caret after it
-  // of context. Treat that the same as a parse failure so completions recover.
+  // dt-sql-parser returns fully empty suggestions after choking on a non-reserved keyword used as an identifier
   it('falls back to schema dump + keywords when suggestions has empty syntax AND keywords', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
@@ -154,10 +142,8 @@ describe('completionService — parse-failure fallback', () => {
     })
     const labels = items.map(getLabel)
 
-    // Basic SQL keywords come back instead of nothing
     expect(labels).toContain('SELECT')
     expect(labels).toContain('FROM')
-    // Schema items are restored too (select-list scope dumps columns/tables)
     expect(labels).toContain('users')
     expect(labels).toContain('email')
   })

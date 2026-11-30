@@ -13,10 +13,6 @@ beforeEach(() => {
   setUpCopyToHostDialogTest()
 })
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('CopyToHostDialog', () => {
   it('renders five categories and disables empty categories', async () => {
     render(<CopyToHostDialog {...defaultProps} />)
@@ -26,7 +22,6 @@ describe('CopyToHostDialog', () => {
     expect(screen.getByTestId('copy-category-procedures')).toBeInTheDocument()
     expect(screen.getByTestId('copy-category-functions')).toBeInTheDocument()
     expect(screen.getByTestId('copy-category-triggers')).toBeInTheDocument()
-    // Events category is empty (0) -> disabled
     expect(screen.getByTestId('copy-category-events')).toBeDisabled()
   })
 
@@ -50,13 +45,11 @@ describe('CopyToHostDialog', () => {
 
     const categoryCheckbox = screen.getByTestId<HTMLInputElement>('copy-category-tables')
 
-    // Select all
     await user.click(categoryCheckbox)
     expect(screen.getByTestId<HTMLInputElement>('copy-object-tables-users').checked).toBe(true)
     expect(screen.getByTestId<HTMLInputElement>('copy-object-tables-orders').checked).toBe(true)
     expect(categoryCheckbox.checked).toBe(true)
 
-    // Deselect one -> indeterminate
     await user.click(screen.getByTestId('copy-object-tables-users'))
     expect(categoryCheckbox.indeterminate).toBe(true)
     expect(categoryCheckbox.checked).toBe(false)
@@ -67,13 +60,11 @@ describe('CopyToHostDialog', () => {
     render(<CopyToHostDialog {...defaultProps} />)
     await waitForLoaded()
 
-    // Structure only -> data block disabled with note
     await selectFromDropdown(user, 'copy-type', 'structureOnly')
     expect(screen.getByTestId('copy-data-group')).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByTestId('copy-data-na')).toBeInTheDocument()
     expect(screen.getByTestId('copy-truncate')).toBeDisabled()
 
-    // Data only -> structure block disabled with note
     await selectFromDropdown(user, 'copy-type', 'dataOnly')
     expect(screen.getByTestId('copy-structure-group')).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByTestId('copy-structure-na')).toBeInTheDocument()

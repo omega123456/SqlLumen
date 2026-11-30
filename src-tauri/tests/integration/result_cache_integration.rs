@@ -1,6 +1,3 @@
-//! Integration tests for `ResultCache` core operations:
-//! insert/get/remove, TTL, LRU tracking, multiple entries.
-
 use sqllumen_lib::mysql::query_executor::StoredResult;
 use sqllumen_lib::mysql::result_cache::{
     MemorySnapshot, ResultCache, SlotWrite, SysinfoMemorySnapshot,

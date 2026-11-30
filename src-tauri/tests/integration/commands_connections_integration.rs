@@ -1,5 +1,3 @@
-//! Command-layer connection `_impl` functions (`commands/connections.rs`).
-
 use crate::common;
 use sqllumen_lib::db::ssl_mode::SslMode;
 
@@ -260,8 +258,6 @@ fn test_delete_connection_without_password_marker_succeeds() {
     assert!(result.is_none());
 }
 
-// ── Serde deserialization coverage ───────────────────────────────────────
-
 #[test]
 fn test_save_connection_input_deserialize_from_json() {
     use sqllumen_lib::commands::connections::SaveConnectionInput;
@@ -343,7 +339,6 @@ fn test_update_connection_input_deserialize_from_json() {
 
 #[test]
 fn test_update_connection_input_deserialize_clear_password_default() {
-    // When clearPassword is omitted, #[serde(default)] should set it to false
     let json = serde_json::json!({
         "name": "Test",
         "host": "localhost",
@@ -359,12 +354,9 @@ fn test_update_connection_input_deserialize_clear_password_default() {
     assert!(!input.clear_password);
 }
 
-// ── clear_password path coverage ─────────────────────────────────────────
-
 #[test]
 fn test_update_clear_password_on_connection_with_password() {
     let state = common::test_app_state();
-    // Save a connection WITH a password so the saved-password marker is set
     let mut input = common::sample_save_input();
     input.password = Some("initial_secret".to_string());
     let id = save_connection_impl(&state, input).expect("should save");
@@ -374,7 +366,6 @@ fn test_update_clear_password_on_connection_with_password() {
         .expect("should find");
     assert!(record.has_password, "has_password should be true initially");
 
-    // Now clear the password
     let update = UpdateConnectionInput {
         name: "Test DB".to_string(),
         host: "localhost".to_string(),
@@ -415,7 +406,6 @@ fn test_update_clear_password_on_connection_with_password() {
 #[test]
 fn test_update_password_on_connection_that_already_has_password() {
     let state = common::test_app_state();
-    // Save with a password
     let mut input = common::sample_save_input();
     input.password = Some("old_password".to_string());
     let id = save_connection_impl(&state, input).expect("should save");
@@ -425,7 +415,6 @@ fn test_update_password_on_connection_that_already_has_password() {
         .expect("should find");
     assert!(record.has_password);
 
-    // Update with a new password and keep the saved-password marker present
     let update = UpdateConnectionInput {
         name: "Test DB".to_string(),
         host: "localhost".to_string(),
@@ -466,7 +455,6 @@ fn test_update_password_on_connection_that_already_has_password() {
 #[test]
 fn test_delete_connection_with_password() {
     let state = common::test_app_state();
-    // Save with a password so the saved-password marker is set
     let mut input = common::sample_save_input();
     input.password = Some("my_secret".to_string());
     let id = save_connection_impl(&state, input).expect("should save");
@@ -476,7 +464,6 @@ fn test_delete_connection_with_password() {
         .expect("should find");
     assert!(record.has_password);
 
-    // Delete the connection and its saved credential
     delete_connection_impl(&state, &id).expect("should delete");
 
     let result = get_connection_impl(&state, &id).expect("should not error");

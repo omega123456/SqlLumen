@@ -1,5 +1,3 @@
-//! Integration tests for `schema_index::storage` — vec0 virtual table + chunk CRUD.
-
 use rusqlite::Connection;
 use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::schema_index::storage;
@@ -46,8 +44,6 @@ fn sample_chunk(connection_id: &str, chunk_key: &str, dimension: usize) -> Chunk
     }
 }
 
-// ── vec_version ──────────────────────────────────────────────────────────
-
 #[test]
 fn test_vec_version_returns_non_empty_string() {
     init_sqlite_vec();
@@ -65,16 +61,13 @@ fn test_vec_version_returns_non_empty_string() {
     );
 }
 
-// ── create_vec_table ─────────────────────────────────────────────────────
-
 #[test]
 fn test_create_vec_table() {
     init_sqlite_vec();
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     storage::create_vec_table(&conn, "test_profile", 384).expect("create vec table");
 
-    // Verify the virtual table exists by querying sqlite_master
     let table_name = storage::vec_table_name("test_profile");
     let count: i64 = conn
         .query_row(
@@ -87,8 +80,6 @@ fn test_create_vec_table() {
         .expect("query sqlite_master");
     assert_eq!(count, 1, "per-profile vec table should exist");
 }
-
-// ── insert and retrieve chunk ────────────────────────────────────────────
 
 #[test]
 fn test_insert_chunk_and_retrieve() {
@@ -120,13 +111,10 @@ fn test_insert_chunk_and_retrieve() {
     assert!(retrieved.ref_table_name.is_none());
 }
 
-// ── list_chunks ──────────────────────────────────────────────────────────
-
 #[test]
 fn test_list_chunks() {
     let dim = 4;
     let conn = setup_vec_db(dim);
-    // Also create vec table for conn-2
     storage::create_vec_table(&conn, "conn-2", dim).expect("create vec table for conn-2");
 
     let chunk1 = sample_chunk(DEFAULT_CONNECTION_ID, "testdb.users.table", dim);
@@ -136,7 +124,6 @@ fn test_list_chunks() {
     chunk2.table_name = "orders".to_string();
     storage::insert_chunk(&conn, &chunk2).expect("insert chunk2");
 
-    // Different connection
     let chunk3 = sample_chunk("conn-2", "testdb.users.table", dim);
     storage::insert_chunk(&conn, &chunk3).expect("insert chunk3");
 
@@ -155,8 +142,6 @@ fn test_list_chunks() {
     );
 }
 
-// ── chunk_key uniqueness constraint ──────────────────────────────────────
-
 #[test]
 fn test_chunk_key_uniqueness_prevents_duplicates() {
     let dim = 4;
@@ -171,8 +156,6 @@ fn test_chunk_key_uniqueness_prevents_duplicates() {
         "duplicate chunk_key for same connection should fail"
     );
 }
-
-// ── delete_chunks_by_table ───────────────────────────────────────────────
 
 fn insert_users_fk_and_products_chunks(conn: &rusqlite::Connection, dim: usize) {
     let fk_chunk = ChunkInsert {
@@ -249,8 +232,6 @@ fn test_delete_chunks_by_table_removes_source_and_reference() {
     assert_eq!(vec_count, 1, "only the products vector should remain");
 }
 
-// ── get_chunk_hashes ─────────────────────────────────────────────────────
-
 #[test]
 fn test_get_chunk_hashes() {
     let dim = 4;
@@ -275,8 +256,6 @@ fn test_get_chunk_hashes() {
         ]
     );
 }
-
-// ── update_chunk_embedding ───────────────────────────────────────────────
 
 #[test]
 fn test_update_chunk_embedding() {
@@ -314,8 +293,6 @@ fn test_update_chunk_embedding() {
     assert_eq!(updated.model_id, "gpt-4");
 }
 
-// ── upsert_index_meta & get_index_meta ───────────────────────────────────
-
 #[test]
 fn test_upsert_and_get_index_meta() {
     let conn = setup_vec_db(4);
@@ -343,7 +320,6 @@ fn test_upsert_and_get_index_meta() {
     );
     assert_eq!(retrieved.status, IndexStatus::Ready);
 
-    // Upsert again with different values
     let meta2 = IndexMeta {
         connection_id: DEFAULT_CONNECTION_ID.to_string(),
         model_id: "gpt-4".to_string(),
@@ -363,8 +339,6 @@ fn test_upsert_and_get_index_meta() {
     assert!(retrieved2.last_build_at.is_none());
     assert_eq!(retrieved2.status, IndexStatus::Stale);
 }
-
-// ── update_index_status ──────────────────────────────────────────────────
 
 #[test]
 fn test_update_index_status() {
@@ -389,16 +363,12 @@ fn test_update_index_status() {
     assert_eq!(retrieved.status, IndexStatus::Building);
 }
 
-// ── get_index_meta returns None ──────────────────────────────────────────
-
 #[test]
 fn test_get_index_meta_returns_none_when_missing() {
     let conn = setup_vec_db(4);
     let result = storage::get_index_meta(&conn, "nonexistent").expect("get meta");
     assert!(result.is_none());
 }
-
-// ── get_chunk_by_key returns None ────────────────────────────────────────
 
 #[test]
 fn test_get_chunk_by_key_returns_none_when_missing() {
@@ -408,8 +378,6 @@ fn test_get_chunk_by_key_returns_none_when_missing() {
     assert!(result.is_none());
 }
 
-// ── drop and recreate vec table (model change scenario) ──────────────────
-
 #[test]
 fn test_drop_and_recreate_vec_table() {
     let dim = 4;
@@ -418,14 +386,11 @@ fn test_drop_and_recreate_vec_table() {
     let chunk = sample_chunk(DEFAULT_CONNECTION_ID, "testdb.users.table", dim);
     storage::insert_chunk(&conn, &chunk).expect("insert chunk");
 
-    // Drop the virtual table
     storage::drop_vec_table(&conn, DEFAULT_CONNECTION_ID).expect("drop vec table");
 
-    // Recreate with different dimension (simulating model change)
     let new_dim = 8;
     storage::create_vec_table(&conn, DEFAULT_CONNECTION_ID, new_dim).expect("recreate vec table");
 
-    // Verify the new table works with the new dimension
     let new_chunk = ChunkInsert {
         connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "testdb.orders.table".to_string(),
@@ -442,24 +407,19 @@ fn test_drop_and_recreate_vec_table() {
         row_count_approx: None,
     };
 
-    // Need to clear old chunks from the metadata table since their vectors are gone
     conn.execute("DELETE FROM schema_index_chunks", [])
-        .expect("clear chunks");
+        .expect("clear chunk rows whose vectors were dropped");
 
     let id = storage::insert_chunk(&conn, &new_chunk).expect("insert with new dimension");
     assert!(id > 0);
 }
 
-// ── delete_all_chunks ────────────────────────────────────────────────────
-
 #[test]
 fn test_delete_all_chunks() {
     let dim = 4;
     let conn = setup_vec_db(dim);
-    // Also create vec table for conn-2
     storage::create_vec_table(&conn, "conn-2", dim).expect("create vec table for conn-2");
 
-    // Insert multiple chunks for conn-1
     let chunk1 = sample_chunk(DEFAULT_CONNECTION_ID, "testdb.users.table", dim);
     storage::insert_chunk(&conn, &chunk1).expect("insert chunk1");
 
@@ -467,11 +427,9 @@ fn test_delete_all_chunks() {
     chunk2.table_name = "orders".to_string();
     storage::insert_chunk(&conn, &chunk2).expect("insert chunk2");
 
-    // Insert a chunk for conn-2
     let chunk3 = sample_chunk("conn-2", "testdb.products.table", dim);
     storage::insert_chunk(&conn, &chunk3).expect("insert chunk3");
 
-    // Delete all chunks for conn-1
     storage::delete_all_chunks(&conn, DEFAULT_CONNECTION_ID).expect("delete all");
 
     let conn1_chunks = storage::list_chunks(&conn, DEFAULT_CONNECTION_ID).expect("list conn-1");
@@ -484,7 +442,6 @@ fn test_delete_all_chunks() {
         "conn-2 should still have 1 chunk"
     );
 
-    // Verify vectors for conn-1 were also deleted
     let vec_table_1 = storage::vec_table_name(DEFAULT_CONNECTION_ID);
     let vec_count_1: i64 = conn
         .query_row(&format!("SELECT COUNT(*) FROM {vec_table_1}"), [], |row| {
@@ -493,7 +450,6 @@ fn test_delete_all_chunks() {
         .expect("count vectors conn-1");
     assert_eq!(vec_count_1, 0, "conn-1 vectors should be empty");
 
-    // Verify conn-2 vectors are intact
     let vec_table_2 = storage::vec_table_name("conn-2");
     let vec_count_2: i64 = conn
         .query_row(&format!("SELECT COUNT(*) FROM {vec_table_2}"), [], |row| {
@@ -502,8 +458,6 @@ fn test_delete_all_chunks() {
         .expect("count vectors conn-2");
     assert_eq!(vec_count_2, 1, "conn-2 vector should remain");
 }
-
-// ── FK chunk type ────────────────────────────────────────────────────────
 
 #[test]
 fn test_insert_fk_chunk() {
@@ -538,8 +492,6 @@ fn test_insert_fk_chunk() {
     assert_eq!(retrieved.ref_db_name.as_deref(), Some(DEFAULT_DATABASE));
     assert_eq!(retrieved.ref_table_name.as_deref(), Some("users"));
 }
-
-// ── Serde coverage for types ─────────────────────────────────────────────
 
 #[test]
 fn test_chunk_type_serde() {
@@ -642,8 +594,6 @@ fn test_index_meta_serde() {
     assert_eq!(json["status"], "ready");
 }
 
-// ── ChunkType/IndexStatus from_str edge cases ───────────────────────────
-
 #[test]
 fn test_chunk_type_from_str_unknown() {
     assert!(ChunkType::from_storage_str("unknown").is_none());
@@ -659,14 +609,11 @@ use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::DEFAULT_DATABASE;
 use crate::common::schema_index_chunks::{setup_vec_db, test_embedding};
 
-// ── delete_chunk_by_key ──────────────────────────────────────────────────
-
 #[test]
 fn test_delete_chunk_by_key_removes_only_target_chunk() {
     let dim = 4;
     let conn = setup_vec_db(dim);
 
-    // Insert a table chunk and an FK chunk for the same table
     let table_chunk = sample_chunk(DEFAULT_CONNECTION_ID, "table:testdb.users", dim);
     storage::insert_chunk(&conn, &table_chunk).expect("insert table chunk");
 
@@ -689,11 +636,9 @@ fn test_delete_chunk_by_key_removes_only_target_chunk() {
     };
     storage::insert_chunk(&conn, &fk_chunk).expect("insert fk chunk");
 
-    // Delete only the FK chunk by key
     storage::delete_chunk_by_key(&conn, DEFAULT_CONNECTION_ID, "fk:testdb.orders:fk_user_id")
         .expect("delete by key");
 
-    // Table chunk should still exist
     let remaining = storage::list_chunks(&conn, DEFAULT_CONNECTION_ID).expect("list remaining");
     assert_eq!(
         sorted_chunk_keys(&remaining),
@@ -701,7 +646,6 @@ fn test_delete_chunk_by_key_removes_only_target_chunk() {
         "only the table chunk should remain"
     );
 
-    // Only 1 vector row should remain
     let vec_table = storage::vec_table_name(DEFAULT_CONNECTION_ID);
     let vec_count: i64 = conn
         .query_row(&format!("SELECT COUNT(*) FROM {vec_table}"), [], |row| {
@@ -719,20 +663,15 @@ fn test_delete_chunk_by_key_noop_for_missing_key() {
     let chunk = sample_chunk(DEFAULT_CONNECTION_ID, "table:testdb.users", dim);
     storage::insert_chunk(&conn, &chunk).expect("insert chunk");
 
-    // Delete a non-existent key — should succeed without error
     storage::delete_chunk_by_key(&conn, DEFAULT_CONNECTION_ID, "table:testdb.nonexistent")
         .expect("delete missing key should succeed");
 
-    // Original chunk should still exist
     let remaining = storage::list_chunks(&conn, DEFAULT_CONNECTION_ID).expect("list remaining");
     assert_eq!(sorted_chunk_keys(&remaining), vec!["table:testdb.users"]);
 }
 
-// ── vec_schema_version in IndexMeta ──────────────────────────────────────
-
 #[test]
 fn test_index_meta_lacks_vec_schema_version_field() {
-    // Verify that IndexMeta serializes with a "vecSchemaVersion" field.
     let meta = IndexMeta {
         connection_id: DEFAULT_CONNECTION_ID.to_string(),
         model_id: "model-a".to_string(),
@@ -751,19 +690,9 @@ fn test_index_meta_lacks_vec_schema_version_field() {
 }
 
 #[test]
-fn test_old_l2_table_survives_when_same_model_id_used() {
-    // Simulates the scenario: a vec0 table was created WITHOUT cosine distance
-    // (L2 default), and IndexMeta has the same model_id as the config.
-    // After the fix, `handle_model_change` should detect the stale
-    // vec_schema_version and trigger a rebuild.
-    //
-    // We verify this by checking the storage layer: when vec_schema_version is
-    // None/NULL (legacy row), upsert_index_meta writes the current version,
-    // and get_index_meta returns it so the builder can compare.
+fn test_legacy_meta_without_vec_schema_version_is_upgraded_on_upsert() {
     let conn = setup_vec_db(4);
 
-    // Simulate a legacy IndexMeta row without vec_schema_version (NULL).
-    // We write directly to SQLite to mimic an old-format row.
     conn.execute(
         "INSERT OR REPLACE INTO schema_index_meta (connection_id, model_id, embedding_dimension, status)
          VALUES ('conn-1', 'nomic-embed-text', 384, 'ready')",
@@ -771,7 +700,6 @@ fn test_old_l2_table_survives_when_same_model_id_used() {
     )
     .expect("insert legacy meta row");
 
-    // Read it back — vec_schema_version should be None (NULL)
     let meta = storage::get_index_meta(&conn, DEFAULT_CONNECTION_ID)
         .expect("get meta")
         .expect("meta should exist");
@@ -782,16 +710,12 @@ fn test_old_l2_table_survives_when_same_model_id_used() {
         meta.vec_schema_version
     );
 
-    // The builder's check is:
-    //   meta.vec_schema_version != Some(VEC_SCHEMA_VERSION as i64)
-    // With None != Some(1), this triggers the rebuild branch.
     assert_ne!(
         meta.vec_schema_version,
         Some(i64::from(storage::VEC_SCHEMA_VERSION)),
         "Legacy meta should NOT match current VEC_SCHEMA_VERSION — this triggers rebuild"
     );
 
-    // After upsert, vec_schema_version should be written as the current version
     storage::upsert_index_meta(&conn, &meta).expect("upsert meta");
     let updated = storage::get_index_meta(&conn, DEFAULT_CONNECTION_ID)
         .expect("get updated meta")
@@ -802,8 +726,6 @@ fn test_old_l2_table_survives_when_same_model_id_used() {
         "After upsert, vec_schema_version should be set to current VEC_SCHEMA_VERSION"
     );
 }
-
-// ── schema_index_table_signatures CRUD ──────────────────────────────────
 
 #[test]
 fn test_signatures_roundtrip_and_partition_by_connection() {
@@ -929,7 +851,6 @@ fn test_delete_all_chunks_also_wipes_signatures() {
     let dim = 4;
     let conn = setup_vec_db(dim);
 
-    // Seed both a chunk and a signature for the same connection.
     let chunk = sample_chunk(DEFAULT_CONNECTION_ID, "table:testdb.users", dim);
     storage::insert_chunk(&conn, &chunk).expect("insert chunk");
     storage::upsert_signatures(
@@ -943,7 +864,6 @@ fn test_delete_all_chunks_also_wipes_signatures() {
     )
     .expect("upsert sig");
 
-    // Sanity: both are present.
     assert_eq!(
         storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read"),
         signature_map(&[[DEFAULT_DATABASE, "users", "initial-sig"]])

@@ -65,13 +65,10 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps()
     render(<DateTimeCellEditor {...props} />)
 
-    // Picker should NOT be visible yet
     expect(screen.queryByTestId('date-time-picker-popup')).not.toBeInTheDocument()
 
-    // Click the calendar button
     fireEvent.click(screen.getByTestId('grid-calendar-btn'))
 
-    // Picker should now be visible
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
   })
 
@@ -79,7 +76,6 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps()
     render(<DateTimeCellEditor {...props} />)
 
-    // Open picker
     fireEvent.click(screen.getByTestId('grid-calendar-btn'))
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
 
@@ -112,16 +108,13 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps()
     render(<DateTimeCellEditor {...props} />)
 
-    // Open picker
     fireEvent.click(screen.getByTestId('grid-calendar-btn'))
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('btn-picker-cancel'))
 
-    // Picker should be closed
     expect(screen.queryByTestId('date-time-picker-popup')).not.toBeInTheDocument()
 
-    // Value should remain unchanged
     const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('2023-11-24')
   })
@@ -130,17 +123,14 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps()
     render(<DateTimeCellEditor {...props} />)
 
-    // Open picker
     fireEvent.click(screen.getByTestId('grid-calendar-btn'))
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
 
-    // Toggle NULL on — picker should close
     const nullToggle = screen.getByText('NULL')
     fireEvent.click(nullToggle)
 
     expect(screen.queryByTestId('date-time-picker-popup')).not.toBeInTheDocument()
 
-    // onRowChange should have been called with null
     expect(props.onRowChange).toHaveBeenCalledWith(expect.objectContaining({ created_at: null }))
   })
 
@@ -148,14 +138,11 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps()
     render(<DateTimeCellEditor {...props} />)
 
-    // Should have NULL toggle since isNullable=true
     const nullToggle = screen.getByText('NULL')
     expect(nullToggle).toBeInTheDocument()
 
-    // Toggle NULL on
     fireEvent.click(nullToggle)
 
-    // Input should be empty
     const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('')
   })
@@ -164,11 +151,9 @@ describe('DateTimeCellEditor', () => {
     const props = makeMockProps({ row: { id: 1, created_at: null } })
     render(<DateTimeCellEditor {...props} />)
 
-    // Should start as null (empty input)
     const input = screen.getByRole<HTMLInputElement>('textbox')
     expect(input.value).toBe('')
 
-    // Toggle NULL off
     const nullToggle = screen.getByText('NULL')
     fireEvent.click(nullToggle)
 

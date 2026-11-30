@@ -143,7 +143,10 @@ export const cleanEditState: RowEditState = {
   isNewRow: false,
 }
 
-export const dirtyEditState: RowEditState = { ...cleanEditState, modifiedColumns: new Set(['name']) }
+export const dirtyEditState: RowEditState = {
+  ...cleanEditState,
+  modifiedColumns: new Set(['name']),
+}
 
 export const editFixture: DataViewFixture = {
   columns: [{ name: 'name', dataType: 'VARCHAR' }],

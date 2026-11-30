@@ -76,10 +76,6 @@ describe('connection store sessions', () => {
     setUpConnectionSessionsTest()
   })
 
-  // ---------------------------------------------------------------------------
-  // closeConnection — aborts when save fails
-  // ---------------------------------------------------------------------------
-
   describe('useConnectionStore — closeConnection aborts on failed save', () => {
     it('does not close connection when query-editor saveCurrentRow fails', async () => {
       const closeConnectionSpy = vi.fn()
@@ -90,7 +86,6 @@ describe('connection store sessions', () => {
 
       seedSessionWithWorkspaceTab(QUERY_EDITOR_WORKSPACE_TAB)
 
-      // Set up query store with pending edits that will fail to save
       useQueryStore.setState({
         tabs: {
           'qt-1': makeTabState({
@@ -102,7 +97,7 @@ describe('connection store sessions', () => {
                     database: TEST_DATABASE,
                     table: 'users',
                     columns: [],
-                    primaryKey: null, // No PK → save will fail
+                    primaryKey: null,
                     foreignKeys: [],
                   },
                 },
@@ -116,7 +111,6 @@ describe('connection store sessions', () => {
 
       await useConnectionStore.getState().closeConnection('sess-1')
 
-      // Connection should NOT have been closed
       expect(closeConnectionSpy).not.toHaveBeenCalled()
       expect(useConnectionStore.getState().activeConnections['sess-1']).toBeDefined()
       await expectToast('error', 'Connection not closed')
@@ -165,7 +159,6 @@ describe('connection store sessions', () => {
 
       await useConnectionStore.getState().closeConnection('sess-1')
 
-      // Connection should NOT have been closed
       expect(closeConnectionSpy).not.toHaveBeenCalled()
       expect(useConnectionStore.getState().activeConnections['sess-1']).toBeDefined()
       await expectToast('error', 'Connection not closed')
@@ -179,7 +172,6 @@ describe('connection store sessions', () => {
 
       seedSessionWithWorkspaceTab(QUERY_EDITOR_WORKSPACE_TAB)
 
-      // Set up query store with pending edits that will succeed
       useQueryStore.setState({
         tabs: {
           'qt-1': makeTabState({
@@ -217,7 +209,6 @@ describe('connection store sessions', () => {
 
       await useConnectionStore.getState().closeConnection('sess-1')
 
-      // Connection should have been closed
       expect(useConnectionStore.getState().activeConnections['sess-1']).toBeUndefined()
     })
   })

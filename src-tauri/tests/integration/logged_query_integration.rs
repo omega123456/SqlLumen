@@ -1,7 +1,3 @@
-//! The shared logged-query helpers against the in-process fake MySQL server: rows, first
-//! row, execute and streams in both protocols, over a held connection or a pool, with the
-//! SQL, binds, rows, results and errors visible in the captured `mysql_traffic` log.
-
 use mysql_async::Value;
 use sqllumen_lib::mysql::logged_query::{BoundStatement, ExecuteOutcome, LoggedStatement};
 

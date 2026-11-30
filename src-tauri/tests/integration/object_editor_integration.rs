@@ -1,9 +1,3 @@
-//! Integration tests for object editor commands (`commands/object_editor.rs`).
-//!
-//! Pure logic (`parse_ddl_name`, `validate_view_ddl_prefix`, validation checks)
-//! and command paths that fail before touching the network (missing connection,
-//! read-only guard, identifier validation, name mismatch) run without MySQL.
-
 use crate::common;
 #[cfg(not(coverage))]
 use crate::common::mock_session::register_session_pool;
@@ -54,10 +48,6 @@ fn make_request(fields: RequestFields<'_>) -> SaveObjectRequest {
         mode: mode.to_string(),
     }
 }
-
-// ===========================================================================
-// parse_ddl_name — pure tests (no MySQL needed)
-// ===========================================================================
 
 #[test]
 fn test_parse_ddl_name_simple_procedure() {
@@ -208,10 +198,6 @@ fn test_parse_ddl_name_case_insensitive() {
     assert_eq!(type_kw, "PROCEDURE");
 }
 
-// ===========================================================================
-// parse_ddl_name — unquoted identifier tests
-// ===========================================================================
-
 #[test]
 fn test_parse_ddl_name_unquoted_procedure() {
     let ParsedDdlName {
@@ -296,10 +282,6 @@ fn test_parse_ddl_name_quoted_db_with_escaped_backtick() {
     assert_eq!(type_kw, "PROCEDURE");
 }
 
-// ===========================================================================
-// validate_view_ddl_prefix — pure tests
-// ===========================================================================
-
 #[test]
 fn test_view_prefix_alter_accepts_create_or_replace_view() {
     let result = validate_view_ddl_prefix("CREATE OR REPLACE VIEW `v1` AS SELECT 1", "alter");
@@ -358,10 +340,6 @@ fn test_view_prefix_with_leading_whitespace() {
     assert!(result.is_ok());
 }
 
-// ===========================================================================
-// validate_view_ddl_prefix — with ALGORITHM/DEFINER/SQL SECURITY clauses
-// ===========================================================================
-
 #[test]
 fn test_view_prefix_alter_with_algorithm_definer_sql_security() {
     let result = validate_view_ddl_prefix(
@@ -405,10 +383,6 @@ fn test_view_prefix_create_rejects_or_replace_with_clauses() {
     assert!(result.unwrap_err().contains("must not use"));
 }
 
-// ===========================================================================
-// get_object_body_impl — command guard tests
-// ===========================================================================
-
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn test_get_object_body_errors_when_connection_not_open() {
@@ -430,10 +404,6 @@ async fn test_get_object_body_errors_when_connection_not_open() {
         "expected connection or type error, got: {err}"
     );
 }
-
-// ===========================================================================
-// save_object_impl — validation tests (work in both coverage and non-coverage)
-// ===========================================================================
 
 #[tokio::test]
 async fn test_save_object_rejects_read_only() {
@@ -643,10 +613,6 @@ async fn test_save_object_rejects_function_as_procedure() {
     );
 }
 
-// ===========================================================================
-// drop_object_impl — validation tests
-// ===========================================================================
-
 #[tokio::test]
 async fn test_drop_object_rejects_read_only() {
     let state = common::test_app_state();
@@ -704,10 +670,6 @@ async fn test_drop_object_rejects_unknown_object_type() {
     assert!(result.unwrap_err().contains("Unknown object type"));
 }
 
-// ===========================================================================
-// get_routine_parameters_impl — command guard tests
-// ===========================================================================
-
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn test_get_routine_parameters_errors_when_connection_not_open() {
@@ -722,11 +684,9 @@ async fn test_get_routine_parameters_errors_when_connection_not_open() {
         },
     )
     .await;
-    assert!(result.is_err());
-    let err = result.unwrap_err();
-    assert!(
-        err.contains("not open") || err.is_empty(), // coverage stub returns Ok(vec![])
-        "expected connection error, got: {err}"
+    assert_eq!(
+        result.expect_err("missing connection should fail"),
+        "Connection 'missing' is not open"
     );
 }
 
@@ -744,20 +704,11 @@ async fn test_get_routine_parameters_with_return_type_errors_when_connection_not
         },
     )
     .await;
-    assert!(result.is_err());
-    let err = result.unwrap_err();
-    assert!(
-        err.contains("not open") || err.is_empty(),
-        "expected connection error, got: {err}"
+    assert_eq!(
+        result.expect_err("missing connection should fail"),
+        "Connection 'missing' is not open"
     );
 }
-
-// ===========================================================================
-// Success-path tests via mock MySQL server (non-coverage only)
-// ===========================================================================
-//
-// These tests start an in-process MySQL protocol mock and exercise the full
-// save_object_impl code path including USE, DROP, and CREATE execution.
 
 #[cfg(not(coverage))]
 mod mock_success_paths {
@@ -767,7 +718,6 @@ mod mock_success_paths {
     };
     use opensrv_mysql::{ColumnFlags, ColumnType};
 
-    /// Start mock server + register a real pool on `state` returning the connection id.
     async fn setup_mock_pool_with_steps(
         state: &AppState,
         connection_id: &str,
@@ -798,8 +748,6 @@ mod mock_success_paths {
     }
 
     async fn setup_mock_pool(state: &AppState, connection_id: &str) -> MockMySqlServer {
-        // Empty steps list — mock returns OkResponse for all unmatched queries,
-        // which covers USE, DROP, and CREATE statements.
         setup_mock_pool_with_steps(state, connection_id, vec![]).await
     }
 
@@ -1185,10 +1133,6 @@ mod ipc_paths {
         assert!(!response.drop_succeeded);
     }
 }
-
-// ===========================================================================
-// Coverage-mode stub tests
-// ===========================================================================
 
 #[cfg(coverage)]
 mod coverage_stubs {

@@ -7,10 +7,6 @@ import { dispatchWorkspaceTabDeactivated } from '../../../lib/workspace-tab-acti
 import { domRect } from '../../helpers/dom-test-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 const AUTO_FOCUS_SETTLE_MS = 60
 const SAMPLE_DATETIME = '2023-11-24 14:30:00'
 const SAMPLE_DATE = '2023-11-24'
@@ -47,18 +43,12 @@ function renderPicker(
   return { ...render(<DateTimePicker {...props} />), props }
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   anchorEl = createAnchorEl()
   vi.clearAllMocks()
 })
 
 describe('DateTimePicker', () => {
-  // ---- Mode rendering ----
-
   it('renders popup portal with data-testid', () => {
     renderPicker()
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
@@ -87,8 +77,6 @@ describe('DateTimePicker', () => {
     expect(screen.queryByTestId('calendar-section')).not.toBeInTheDocument()
     expect(screen.getByTestId('time-section')).toBeInTheDocument()
   })
-
-  // ---- Apply button ----
 
   it('Apply button calls onApply with formatted MySQL string', () => {
     const onApply = vi.fn()
@@ -127,8 +115,6 @@ describe('DateTimePicker', () => {
     expect(onApply).toHaveBeenCalledWith('2023-11-15 14:30:00')
   })
 
-  // ---- Cancel button ----
-
   it('Cancel button calls onCancel', () => {
     const onCancel = vi.fn()
     renderPicker({ onCancel })
@@ -147,8 +133,6 @@ describe('DateTimePicker', () => {
     expect(onApply).not.toHaveBeenCalled()
   })
 
-  // ---- Escape key ----
-
   it('Escape key calls onCancel', () => {
     const onCancel = vi.fn()
     renderPicker({ onCancel })
@@ -157,8 +141,6 @@ describe('DateTimePicker', () => {
     expect(onCancel).toHaveBeenCalledExactlyOnceWith()
   })
 
-  // ---- Enter key ----
-
   it('Enter key does NOT call onApply directly (day selection is handled by react-datepicker)', () => {
     const onApply = vi.fn()
     renderPicker({ onApply })
@@ -166,8 +148,6 @@ describe('DateTimePicker', () => {
     fireEvent.keyDown(document, { key: 'Enter' })
     expect(onApply).not.toHaveBeenCalled()
   })
-
-  // ---- Today button ----
 
   it('Today button is rendered in calendar modes', () => {
     renderPicker({ columnType: 'DATE', value: '2023-11-24' })
@@ -181,8 +161,6 @@ describe('DateTimePicker', () => {
     fireEvent.click(screen.getByTestId('btn-today'))
     expect(onApply).not.toHaveBeenCalled()
   })
-
-  // ---- Click outside ----
 
   it('click outside calls onCancel', () => {
     const onCancel = vi.fn()
@@ -214,8 +192,6 @@ describe('DateTimePicker', () => {
     expect(onCancel).not.toHaveBeenCalled()
   })
 
-  // ---- Time input ----
-
   it('time input shows initial time value', () => {
     renderPicker({ columnType: 'DATETIME', value: '2023-11-24 14:30:00' })
 
@@ -231,22 +207,16 @@ describe('DateTimePicker', () => {
     expect(timeInput.value).toBe('16:45:30')
   })
 
-  // ---- Null value handling ----
-
   it('renders with null value without crashing', () => {
     renderPicker({ value: null, columnType: 'DATETIME' })
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
   })
-
-  // ---- Calendar header ----
 
   it('calendar header shows month navigation arrows', () => {
     renderPicker({ columnType: 'DATE', value: '2023-11-24' })
     expect(screen.getByTestId('btn-prev-month')).toBeInTheDocument()
     expect(screen.getByTestId('btn-next-month')).toBeInTheDocument()
   })
-
-  // ---- Value prop sync (controlled behavior) ----
 
   it('syncs localDate and timeInput when value prop changes externally', () => {
     const onApply = vi.fn()
@@ -261,11 +231,9 @@ describe('DateTimePicker', () => {
       />
     )
 
-    // Time input should show initial time
     const timeInput = screen.getByTestId<HTMLInputElement>('time-input')
     expect(timeInput.value).toBe('14:30:00')
 
-    // Re-render with a different value (simulating parent change)
     rerender(
       <DateTimePicker
         value="2024-06-15 09:00:00"
@@ -276,10 +244,8 @@ describe('DateTimePicker', () => {
       />
     )
 
-    // Time input should reflect the new value
     expect(timeInput.value).toBe('09:00:00')
 
-    // Apply should emit the new value, not the stale initial value
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
     expect(onApply).toHaveBeenCalledWith('2024-06-15 09:00:00')
   })
@@ -297,7 +263,6 @@ describe('DateTimePicker', () => {
       />
     )
 
-    // Re-render with a different date
     rerender(
       <DateTimePicker
         value="2024-01-15"
@@ -308,7 +273,6 @@ describe('DateTimePicker', () => {
       />
     )
 
-    // Apply should emit the new date
     fireEvent.click(screen.getByTestId('btn-picker-apply'))
     expect(onApply).toHaveBeenCalledWith('2024-01-15')
   })
@@ -326,12 +290,10 @@ describe('DateTimePicker', () => {
       />
     )
 
-    // Change the time input manually
     const timeInput = screen.getByTestId<HTMLInputElement>('time-input')
     fireEvent.change(timeInput, { target: { value: '16:45:30' } })
     expect(timeInput.value).toBe('16:45:30')
 
-    // Re-render with the SAME value (parent re-rendered but didn't change value)
     rerender(
       <DateTimePicker
         value="2023-11-24 14:30:00"
@@ -342,7 +304,6 @@ describe('DateTimePicker', () => {
       />
     )
 
-    // User's in-progress edit should NOT be wiped
     expect(timeInput.value).toBe('16:45:30')
   })
 

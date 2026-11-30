@@ -1,13 +1,9 @@
-//! Integration tests for multi-level `ai_memory` — scope-aware storage,
-//! move, and group cascade.
-
 use crate::common::insert_memory_vector_or_panic;
 use rusqlite::{Connection, params};
 use sqllumen_lib::ai_memory::storage;
 use sqllumen_lib::ai_memory::types::{AiMemory, MemoryOwner, MemoryScope, MemoryVector};
 use sqllumen_lib::init_sqlite_vec;
 
-/// Register sqlite-vec, open an in-memory DB, run all migrations.
 fn global_owner() -> MemoryOwner<'static> {
     MemoryOwner {
         scope: MemoryScope::Global,
@@ -29,7 +25,6 @@ fn connection_owner(connection_id: &str) -> MemoryOwner<'_> {
     }
 }
 
-/// KNN-query a vec table joined back to its row table; returns matched contents.
 struct ScopedVecTable<'a> {
     scope: MemoryScope,
     vec_table: &'a str,
@@ -93,15 +88,12 @@ fn knn_contents(conn: &Connection, table: ScopedVecTable<'_>, query: &[f32]) -> 
         .unwrap()
 }
 
-// ── Migration ────────────────────────────────────────────────────────────
-
 #[test]
 fn migration_creates_all_three_tables() {
     let conn = common::test_db_with_vec();
     assert!(table_exists(&conn, "connection_memories"));
     assert!(table_exists(&conn, "group_memories"));
     assert!(table_exists(&conn, "global_memories"));
-    // Old name no longer present.
     assert!(!table_exists(&conn, "ai_memories"));
 }
 
@@ -117,8 +109,6 @@ fn migration_creates_group_index() {
         .unwrap();
     assert_eq!(count, 1);
 }
-
-// ── Vec-table naming ──────────────────────────────────────────────────────
 
 #[test]
 fn vec_table_names_per_scope() {
@@ -147,8 +137,6 @@ fn vec_table_for_scope_resolves_and_validates() {
     assert!(storage::vec_table_for_scope(MemoryScope::Connection, None).is_err());
     assert!(storage::vec_table_for_scope(MemoryScope::Group, None).is_err());
 }
-
-// ── Insert / list / delete per scope ──────────────────────────────────────
 
 fn memory_summaries(memories: &[AiMemory]) -> Vec<(MemoryScope, Option<&str>, Option<&str>, &str)> {
     memories
@@ -253,7 +241,6 @@ fn get_group_memory_texts_returns_id_content_pairs() {
     let conn = common::test_db_with_vec();
     let alpha_memory = storage::insert_group_memory(&conn, "g-1", "Alpha").unwrap();
     let beta_memory = storage::insert_group_memory(&conn, "g-1", "Beta").unwrap();
-    // A different group is excluded.
     storage::insert_group_memory(&conn, "g-2", "Other").unwrap();
 
     let texts = storage::get_group_memory_texts(&conn, "g-1").unwrap();
@@ -269,8 +256,6 @@ fn get_group_memory_texts_returns_id_content_pairs() {
 #[test]
 fn scoped_helpers_error_when_owner_missing() {
     let conn = common::test_db_with_vec();
-    // Connection and Group scopes require an owner id; passing None must error
-    // before touching the database (covers the owner-validation branches).
     assert!(
         storage::insert_memory_scoped(
             &conn,
@@ -302,8 +287,6 @@ fn scoped_helpers_error_when_owner_missing() {
 #[test]
 fn ensure_vec_table_named_reports_error_for_invalid_table() {
     let conn = common::test_db_with_vec();
-    // A syntactically invalid table name makes CREATE VIRTUAL TABLE fail, which
-    // must surface as an error rather than panicking.
     let result = storage::ensure_vec_table_named(&conn, "bad name!", 4);
     assert!(result.is_err());
 }
@@ -321,8 +304,6 @@ fn get_by_id_and_texts_per_scope() {
     let texts = storage::get_memory_texts_scoped(&conn, MemoryScope::Global, None).unwrap();
     assert_eq!(texts, vec![(glob, "World".to_string())]);
 }
-
-// ── Vectors per scope ─────────────────────────────────────────────────────
 
 #[test]
 fn ensure_and_insert_vector_each_scope() {
@@ -355,7 +336,6 @@ fn ensure_and_insert_vector_each_scope() {
     assert!(table_exists(&conn, &g_table));
     assert!(table_exists(&conn, &gr_table));
 
-    // delete vector scoped clears it (and is graceful for missing tables).
     storage::delete_memory_vector_scoped(&conn, global_owner(), g_id).unwrap();
     let remaining: i64 = conn
         .query_row(&format!("SELECT COUNT(*) FROM {g_table}"), [], |row| {
@@ -366,15 +346,12 @@ fn ensure_and_insert_vector_each_scope() {
     storage::delete_memory_vector_scoped(&conn, connection_owner("missing"), 1).unwrap();
 }
 
-// ── Move ──────────────────────────────────────────────────────────────────
-
 #[test]
 fn move_transfers_row_and_vector_and_is_knn_searchable() {
     let mut conn = common::test_db_with_vec();
     let dim = 4;
     let embedding = vec![1.0f32, 0.0, 0.0, 0.0];
 
-    // Source: a connection memory with a vector.
     let src_id =
         storage::insert_memory_scoped(&conn, connection_owner("c-1"), "Moved note").unwrap();
     let src_table =
@@ -388,7 +365,6 @@ fn move_transfers_row_and_vector_and_is_knn_searchable() {
         },
     );
 
-    // Move to global (caller-provided embedding bytes).
     let moved = storage::move_memory(
         &mut conn,
         &sqllumen_lib::ai_memory::types::MemoryMove {
@@ -403,7 +379,6 @@ fn move_transfers_row_and_vector_and_is_knn_searchable() {
     assert_eq!(moved.scope, MemoryScope::Global);
     assert_eq!(moved.content, "Moved note");
 
-    // Source row + vector gone.
     assert!(
         storage::get_memory_by_id_scoped(&conn, MemoryScope::Connection, src_id)
             .unwrap()
@@ -416,7 +391,6 @@ fn move_transfers_row_and_vector_and_is_knn_searchable() {
         .unwrap();
     assert_eq!(src_vec_count, 0);
 
-    // Target row present and KNN-searchable.
     let global_table = storage::global_vec_table_name();
     let found = knn_contents(
         &conn,
@@ -444,15 +418,12 @@ fn move_errors_for_missing_source() {
     assert!(result.is_err());
 }
 
-// ── Group cascade ─────────────────────────────────────────────────────────
-
 #[test]
 fn group_cascade_deletes_rows_and_drops_vec_table() {
     let conn = common::test_db_with_vec();
     let dim = 4;
     let id1 = storage::insert_memory_scoped(&conn, group_owner("g-1"), "A").unwrap();
     storage::insert_memory_scoped(&conn, group_owner("g-1"), "B").unwrap();
-    // A different group is untouched.
     storage::insert_memory_scoped(&conn, group_owner("g-2"), "Keep").unwrap();
 
     let table = storage::ensure_vec_table_for_scope(&conn, group_owner("g-1"), dim).unwrap();
@@ -474,12 +445,9 @@ fn group_cascade_deletes_rows_and_drops_vec_table() {
             .is_empty()
     );
     assert!(!table_exists(&conn, &table));
-    // Other group preserved.
     let preserved = storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-2")).unwrap();
     assert_eq!(sorted_memory_contents(&preserved), vec!["Keep"]);
 }
-
-// ── Existing connection rows survive (preservation contract) ──────────────
 
 #[test]
 fn connection_rows_and_vectors_preserved_under_new_table_name() {
@@ -497,15 +465,12 @@ fn connection_rows_and_vectors_preserved_under_new_table_name() {
         },
     );
 
-    // Listing returns the unified AiMemory.
     let list: Vec<AiMemory> = storage::list_memories(&conn, "c-1").unwrap();
     assert_eq!(
         memory_summaries(&list),
         vec![(MemoryScope::Connection, Some("c-1"), None, "Preserved")]
     );
 }
-
-// ── Command `_impl` tests (correctness; commands/ai_memory.rs is llvm-cov-excluded) ──
 
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
@@ -648,7 +613,6 @@ fn save_memory_group_scope_without_group_errors_and_writes_nothing() {
         },
     );
     assert!(result.is_err());
-    // Nothing should have been written at any scope.
     let conn = state.db.lock().unwrap();
     assert!(storage::list_global_memories(&conn).unwrap().is_empty());
 }
@@ -682,7 +646,6 @@ fn granular_list_commands_return_correct_level() {
         ),
         vec!["C1"]
     );
-    // A connection with nothing returns empty.
     assert!(
         list_connection_memories_impl(&state, "conn-2")
             .unwrap()
@@ -773,7 +736,6 @@ fn move_memory_prepare_validates_target_and_reads_content() {
         storage::insert_global_memory(&conn, "Movable").unwrap()
     };
 
-    // Global → Group (valid target).
     let to_group_request = MoveMemoryRequest {
         memory_id: mem_id,
         from_scope: MemoryScope::Global,
@@ -791,7 +753,6 @@ fn move_memory_prepare_validates_target_and_reads_content() {
     assert_eq!(content, "Movable");
     assert_eq!(to_owner.as_deref(), Some(group_id.as_str()));
 
-    // Missing target group is rejected.
     let missing_group_request = MoveMemoryRequest {
         to_group_id: Some("nonexistent-group".to_string()),
         ..to_group_request
@@ -829,7 +790,6 @@ fn move_memory_storage_relocates_and_is_retrievable() {
     assert_eq!(moved.scope, MemoryScope::Group);
     assert_eq!(moved.content, "Relocate me");
 
-    // Retrievable at the target level via KNN.
     let found = knn_contents(
         &conn,
         ScopedVecTable {
@@ -839,14 +799,11 @@ fn move_memory_storage_relocates_and_is_retrievable() {
         &[1.0, 0.0, 0.0, 0.0],
     );
     assert!(found.contains(&"Relocate me".to_string()));
-    // Source gone.
     assert!(storage::list_global_memories(&conn).unwrap().is_empty());
 }
 
 #[test]
 fn merged_knn_orders_levels_by_distance() {
-    // Mirrors search.rs fan-out semantics: results from global + group +
-    // connection vec tables, merged and sorted by ascending distance.
     let conn = common::test_db_with_vec();
     let dim = 4;
 
@@ -858,7 +815,6 @@ fn merged_knn_orders_levels_by_distance() {
     let gpt = storage::ensure_vec_table_for_scope(&conn, group_owner("grp"), dim).unwrap();
     let ct = storage::ensure_vec_table_for_scope(&conn, connection_owner("cn"), dim).unwrap();
 
-    // Query vector [1,0,0,0]; pick embeddings so connection is closest, then group, then global.
     insert_memory_vector_or_panic(
         &conn,
         &ct,
@@ -953,7 +909,6 @@ fn reembed_targets_covers_global_groups_and_connections() {
     };
 
     let targets = reembed_targets(&state).unwrap();
-    // Global + one group + one connection.
     assert!(
         targets
             .iter()

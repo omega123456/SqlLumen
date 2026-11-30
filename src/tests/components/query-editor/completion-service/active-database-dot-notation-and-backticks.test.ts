@@ -34,10 +34,6 @@ afterEach(() => {
   resetModelConnections()
 })
 
-// ---------------------------------------------------------------------------
-// Issue: Unqualified table dot-notation prefers activeDatabase
-// ---------------------------------------------------------------------------
-
 describe('completionService — dot notation prefers activeDatabase for unqualified tables', () => {
   const MULTI_SCHEMA_CACHE = {
     status: 'ready' as const,
@@ -70,8 +66,6 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
     mockGetCache().mockReturnValue(MULTI_SCHEMA_CACHE)
     setActiveConnectionDatabase('db_beta')
 
-    // Type "users." — both db_alpha and db_beta have a "users" table.
-    // With activeDatabase = db_beta, columns from db_beta.users should be returned.
     const items = await callService({
       text: 'SELECT users.',
       suggestions: buildSuggestions({ syntax: [], keywords: [] }),
@@ -81,7 +75,6 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
     const labels = items.map(getLabel)
     expect(labels).toContain('beta_id')
     expect(labels).toContain('beta_name')
-    // Should NOT include columns from db_alpha.users
     expect(labels).not.toContain('alpha_id')
     expect(labels).not.toContain('alpha_email')
   })
@@ -89,7 +82,6 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
   it('unqualified table dot-notation falls back to first match when no activeDatabase', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(MULTI_SCHEMA_CACHE)
-    // No activeDatabase set
     ConnectionStoreModule.useConnectionStore.setState({ activeConnections: {} })
 
     const items = await callService({
@@ -99,7 +91,6 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
       triggerChar: '.',
     })
     const labels = items.map(getLabel)
-    // Should return columns from the first database in the list (db_alpha)
     expect(labels).toContain('alpha_id')
     expect(labels).toContain('alpha_email')
     expect(labels).not.toContain('beta_id')
@@ -111,7 +102,6 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
     mockGetCache().mockReturnValue(MULTI_SCHEMA_CACHE)
     setActiveConnectionDatabase('db_beta')
 
-    // Entity references unqualified "users" table in caret statement
     const entities = [buildEntity(EntityContextType.TABLE, 'users', true)]
     const items = await callService({
       text: 'SELECT  FROM users',
@@ -124,27 +114,18 @@ describe('completionService — dot notation prefers activeDatabase for unqualif
     })
     const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
-    // activeDatabase is db_beta, so db_beta.users columns should come first
     expect(labels).toContain('beta_id')
     expect(labels).toContain('beta_name')
-    // db_alpha.users columns are also added (addColumnsForTable iterates all)
     expect(labels).toContain('alpha_id')
     expect(labels).toContain('alpha_email')
   })
 })
-
-// ---------------------------------------------------------------------------
-// Issue: Dot-notation activated on manual invoke (no triggerCharacter)
-// ---------------------------------------------------------------------------
 
 describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () => {
   it('dot-notation activated when cursor is in middle of dotted word (manual invoke)', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    // User typed "users.em" and then pressed Ctrl+Space (no triggerCharacter).
-    // The cursor is at col 9 ("users.em|"), triggerCharacter is undefined.
-    // hasDottedPrefixBeforeWord should detect "users." before "em".
     const items = await callService({
       text: 'SELECT users.em',
       suggestions: buildSuggestions({
@@ -154,11 +135,9 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
       entities: null,
     })
     const labels = items.map(getLabel)
-    // Should still resolve "users." columns via dot-notation
     expect(labels).toContain('id')
     expect(labels).toContain('email')
     expect(labels).toContain('name')
-    // Should NOT include columns from other tables
     expect(labels).not.toContain('title')
     expect(labels).not.toContain('event_id')
   })
@@ -167,7 +146,6 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
     mockGetCache().mockReturnValue(READY_CACHE)
 
-    // User typed "app_db.us" and hit Ctrl+Space
     const items = await callService({
       text: 'SELECT * FROM app_db.us',
       suggestions: buildSuggestions({
@@ -177,7 +155,6 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
       entities: null,
     })
     const labels = items.map(getLabel)
-    // Should resolve "app_db." → tables from app_db
     expect(labels).toContain('users')
     expect(labels).toContain('products')
     expect(labels).not.toContain('events')
@@ -194,7 +171,6 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
       },
     })
 
-    // User typed "SELECT " and hit Ctrl+Space — no dot in the text
     const items = await callService({
       text: 'SELECT ',
       suggestions: buildSuggestions({
@@ -204,7 +180,6 @@ describe('completionService — dot-notation on manual invoke (Ctrl+Space)', () 
       entities: null,
     })
     const labels = items.map(getLabel)
-    // Should return normal table suggestions + keywords (not dot-notation)
     expect(labels).toContain('users')
     expect(labels).toContain('products')
     expect(labels).not.toContain('events')
@@ -234,12 +209,10 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
       const [type, database, name] = nodeId.split(':')
       return { type: type as NodeType, database: database ?? '', name: name ?? '' }
     })
-    // Enable backtick quoting
     resetSettingsStore({ 'editor.autocompleteBackticks': 'true' })
   })
 
   afterEach(() => {
-    // Reset store so other tests are unaffected
     resetSettingsStore()
     resetModelConnections()
   })
@@ -314,7 +287,6 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
   })
 
   it('escapes internal backticks in identifier names', async () => {
-    // Simulate a cache with a table name containing a backtick
     const cacheWithBacktick = {
       ...READY_CACHE,
       tables: {
@@ -348,7 +320,6 @@ describe('backtick quoting (editor.autocompleteBackticks)', () => {
   })
 
   it('does NOT wrap items when quoteIdentifiers is false (default)', async () => {
-    // Override store back to false
     resetSettingsStore({ 'editor.autocompleteBackticks': 'false' })
 
     const items = await callService({

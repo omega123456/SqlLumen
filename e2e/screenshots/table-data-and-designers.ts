@@ -24,9 +24,7 @@ export async function captureTableDataGridGridViewData(
   theme: ThemeName
 ): Promise<void> {
   await openTableDataTab(page)
-  // Wait for the data grid to be rendered with data
   await expect(page.getByTestId('table-data-grid')).toBeVisible({ timeout: APP_READY_MS })
-  // Wait for at least one data row to render
   await expect(page.getByTestId('table-data-grid').locator('canvas').first()).toBeVisible({
     timeout: APP_READY_MS,
   })
@@ -66,15 +64,12 @@ export async function captureFkLookupDialogOpenDataLoadedOrdersTable(
     rowIdx: 0,
     geometry: geometry,
   })
-  // Wait for the FK lookup dialog to appear and data to load
   await expect(page.getByTestId('fk-lookup-dialog')).toBeVisible({ timeout: APP_READY_MS })
   await expect(page.getByTestId('fk-lookup-grid')).toBeVisible({ timeout: APP_READY_MS })
   await expect(page.getByTestId('fk-lookup-grid').locator('canvas').first()).toBeVisible({
     timeout: APP_READY_MS,
   })
-  // Reset scroll positions for stable screenshots
   await resetChromeScrollPositions(page)
-  // Full viewport screenshot — dialog is a modal
   await expect(page).toHaveScreenshot(`fk-lookup-dialog-open-${theme}.png`, {
     animations: 'disabled',
   })
@@ -112,7 +107,6 @@ export async function captureTableDataFormViewFormViewRecord(
   theme: ThemeName
 ): Promise<void> {
   await openTableDataTab(page)
-  // Switch to form view
   await page.getByTestId('view-mode-form').click()
   await expect(page.getByTestId('table-data-form-view')).toBeVisible({ timeout: APP_READY_MS })
   await resetChromeScrollPositions(page)
@@ -161,15 +155,12 @@ export async function captureTableDesignerTabColumnsView(
 
 export async function captureFilterDialogConditions(page: Page, theme: ThemeName): Promise<void> {
   await openTableDataTab(page)
-  // Open filter dialog
   await page.getByTestId('btn-filter').click()
   await expect(page.getByTestId('filter-dialog')).toBeVisible({ timeout: APP_READY_MS })
 
-  // Add a condition
   await page.getByTestId('filter-add-button').first().click()
   await expect(page.getByTestId('filter-row')).toBeVisible({ timeout: APP_READY_MS })
 
-  // Set values for the condition
   await page.getByTestId('filter-column-select-0').click()
   await page.getByRole('option', { name: 'name', exact: true }).click()
   await page.getByTestId('filter-operator-select-0').click()
@@ -178,10 +169,8 @@ export async function captureFilterDialogConditions(page: Page, theme: ThemeName
 
   await blurActiveElement(page)
 
-  // Reset scroll positions for stable screenshots
   await resetChromeScrollPositions(page)
 
-  // Full viewport screenshot — dialog with condition rows
   await expect(page).toHaveScreenshot(`filter-dialog-with-conditions-${theme}.png`, {
     animations: 'disabled',
   })
@@ -193,7 +182,6 @@ export async function captureObjectEditorTabAlterModeProcedureDDL(
 ): Promise<void> {
   await connectToSample(page)
 
-  // Open an object-editor tab in alter mode via the workspace store
   await openWorkspaceTab(page, {
     type: 'object-editor',
     label: 'Stored Procedure: sp_get_orders',
@@ -206,7 +194,6 @@ export async function captureObjectEditorTabAlterModeProcedureDDL(
 
   await expect(page.getByTestId('object-editor-tab')).toBeVisible({ timeout: APP_READY_MS })
   await expect(page.getByTestId('object-editor-toolbar')).toBeVisible({ timeout: APP_READY_MS })
-  // Wait for DDL to load (alter mode fetches from mock)
   await expect(page.getByTestId('object-editor-tab')).toContainText('CREATE PROCEDURE', {
     timeout: APP_READY_MS,
   })

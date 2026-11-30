@@ -9,7 +9,6 @@ import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 beforeEach(() => {
   resetConnectionStore()
-  // Mock loadDatabases to prevent real IPC calls in tests
   useSchemaStore.setState({
     connectionStates: {},
     revealRequest: null,
@@ -64,7 +63,6 @@ describe('Sidebar', () => {
 
     expect(await screen.findByTestId('filter-input')).toBeInTheDocument()
 
-    // Favourites can still be reopened after a reveal
     await user.click(screen.getByTestId('favourites-toggle'))
     expect(await screen.findByTestId('favourites-empty')).toBeInTheDocument()
   })

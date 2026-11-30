@@ -1,7 +1,3 @@
-//! Integration tests for the LLM-based re-ranking module.
-//!
-//! Tests the parsing and reordering logic without a real LLM endpoint.
-
 use crate::common::DEFAULT_DATABASE;
 use crate::common::mock_http::{json_response, post_route};
 use sqllumen_lib::schema_index::rerank::{parse_rerank_response, reorder_by_ids};
@@ -172,8 +168,6 @@ fn test_search_result_clone_and_fields() {
     assert_eq!(cloned.score, 0.95);
 }
 
-// ── parse_rerank_response tests ─────────────────────────────────────────
-
 #[test]
 fn parse_response_direct_json() {
     let body = r#"{"ranked": [3, 1, 2]}"#;
@@ -225,8 +219,6 @@ fn parse_response_missing_ranked_key() {
     let body = r#"{"other": [1, 2, 3]}"#;
     assert!(parse_rerank_response(body).is_none());
 }
-
-// ── reorder_by_ids tests ────────────────────────────────────────────────
 
 #[test]
 fn reorder_exact_match() {

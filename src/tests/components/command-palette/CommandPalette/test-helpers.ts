@@ -22,9 +22,9 @@ import { ORDERS_SNAPSHOT } from './CommandPalette.fixtures'
 export const SEARCH_DEBOUNCE_ADVANCE_MS = 85
 export const MAX_NAVIGATION_ATTEMPTS = 6
 
-export const activateObjectFromPaletteMock = vi.fn<
-  (target: PaletteObjectTarget) => Promise<void>
->(() => Promise.resolve())
+export const activateObjectFromPaletteMock = vi.fn<(target: PaletteObjectTarget) => Promise<void>>(
+  () => Promise.resolve()
+)
 export const activateColumnFromPaletteMock = vi.fn<(target: PaletteColumnTarget) => void>()
 
 export function ordersTableTab(overrides: Partial<TableDataTab> = {}): TableDataTab {

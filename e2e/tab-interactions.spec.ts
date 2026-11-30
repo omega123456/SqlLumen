@@ -22,6 +22,8 @@ const TWO_CONNECTION_TABS = 2
 const EXPECTED_TAB_STRIP_HEIGHT_PX = 38
 const MAX_OVERFLOW_OPEN_ATTEMPTS = 12
 const NARROW_STRIP_VIEWPORT = { width: 585, height: 600 }
+const TAB_WIDER_THAN_STRIP_MINUS_START_CHIP = 'forest_finance_import_results'
+const SEMIBOLD_FONT_WEIGHT = '600'
 const OVERFLOW_TEST_VIEWPORT = { width: 900, height: 720 }
 
 async function openQueryTab(page: Page) {
@@ -126,15 +128,14 @@ test.describe('Tab interactions', () => {
 
   test('moves workspace query tabs with context menu actions', async ({ page }) => {
     await connectToSample(page)
-    // A new connection starts with one blank, active query tab
-    const firstQueryTabId = await readActiveTabId(page)
+    const initialBlankQueryTabId = await readActiveTabId(page)
     const secondQueryTabId = await openQueryTab(page)
     await expect(activePanel(page).getByTestId('query-editor-tab')).toBeVisible({
       timeout: APP_READY_MS,
     })
 
     await activeWorkspaceTabMembers(page)
-      .getByTestId(`workspace-tab-${firstQueryTabId}`)
+      .getByTestId(`workspace-tab-${initialBlankQueryTabId}`)
       .click({ button: 'right' })
     await expect(page.getByTestId('tab-context-menu')).toBeVisible({ timeout: APP_READY_MS })
     await page.getByTestId('tab-context-menu-item-move-right').click()
@@ -215,12 +216,11 @@ test.describe('Tab interactions', () => {
     await expect(activeGroupRailItem(page, 'schema')).toHaveAttribute('aria-selected', 'true')
     await expect(members.getByText('users')).toBeVisible()
 
-    // The selected document's label is the only accent: the primary colour, semibold.
     const selectedLabel = members
       .locator('[data-active] [aria-selected="true"]')
       .getByText('users', { exact: true })
     const theme = await currentTheme(page)
-    const primary = await page.evaluate((themeName) => {
+    const primaryColor = await page.evaluate((themeName) => {
       const probe = document.createElement('span')
       probe.style.color = `var(--color-${themeName}-primary)`
       document.body.append(probe)
@@ -228,8 +228,8 @@ test.describe('Tab interactions', () => {
       probe.remove()
       return color
     }, theme)
-    await expect(selectedLabel).toHaveCSS('color', primary)
-    await expect(selectedLabel).toHaveCSS('font-weight', '600')
+    await expect(selectedLabel).toHaveCSS('color', primaryColor)
+    await expect(selectedLabel).toHaveCSS('font-weight', SEMIBOLD_FONT_WEIGHT)
 
     await activeGroupRailItem(page, 'queries').click()
     await expect(activeGroupRailItem(page, 'queries')).toHaveAttribute('aria-selected', 'true')
@@ -239,12 +239,13 @@ test.describe('Tab interactions', () => {
     )
     await expect(members.getByText('users')).toHaveCount(0)
 
-    // The selected connection tab covers the coloured edge, so the line breaks under it.
     const bar = page.getByTestId('connection-tab-bar')
     const activeConnection = page.getByTestId(`connection-session-tab-${SAMPLE_SESSION_ID}`)
     const barBox = await requireBoundingBox(bar, 'connection-tab-bar')
     const tabBox = await requireBoundingBox(activeConnection, 'active connection tab')
-    expect(tabBox.y + tabBox.height).toBe(barBox.y + barBox.height)
+    const activeTabBottom = tabBox.y + tabBox.height
+    const coloredEdgeBottom = barBox.y + barBox.height
+    expect(activeTabBottom).toBe(coloredEdgeBottom)
   })
 
   test('end chip scrolls past a selected tab wider than the strip minus the start chip', async ({
@@ -252,10 +253,7 @@ test.describe('Tab interactions', () => {
   }) => {
     await page.setViewportSize(NARROW_STRIP_VIEWPORT)
     await connectToSample(page)
-    // The long tab fits the strip but not the strip minus the 52px start chip, so
-    // scrollIntoView('nearest') alone would leave it in place. 585px leaves the strip about 370px
-    // beside the sidebar, the group rail and the + button.
-    for (const name of ['a1', 'a2', 'a3', 'forest_finance_import_results', 'b1', 'b2']) {
+    for (const name of ['a1', 'a2', 'a3', TAB_WIDER_THAN_STRIP_MINUS_START_CHIP, 'b1', 'b2']) {
       await openWorkspaceTab(page, {
         type: 'schema-info',
         label: name,
@@ -267,7 +265,7 @@ test.describe('Tab interactions', () => {
     }
 
     const members = activeWorkspaceTabMembers(page)
-    await members.getByText('forest_finance_import_results').click()
+    await members.getByText(TAB_WIDER_THAN_STRIP_MINUS_START_CHIP).click()
     const endChip = members.getByTestId('tab-strip-scroll-end')
     await expect(endChip).toHaveAccessibleName('Scroll tabs right, 3 hidden')
 
@@ -312,7 +310,6 @@ test.describe('Tab interactions', () => {
     )
     expect(stripBox.y + stripBox.height).toBeLessThanOrEqual(bodyBox.y)
 
-    // The newest tab is active, so the strip sits at the end with tabs hidden on the left.
     await expect(endChip).toBeDisabled()
     await expect(endChip).toHaveAccessibleName('Scroll tabs right, no more tabs')
     await expect(startChip).toHaveAccessibleName(/^Scroll tabs left, \d+ hidden$/)

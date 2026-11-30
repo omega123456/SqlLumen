@@ -8,8 +8,6 @@ fn get_app_info_without_handle() -> AppInfo {
 fn test_get_app_info_without_app_handle() {
     let info: AppInfo = get_app_info_without_handle();
 
-    // app_version should be the package version from Cargo.toml (set by Cargo at build time)
-    // or "dev" if CARGO_PKG_VERSION is not set
     assert!(
         !info.app_version.is_empty(),
         "app_version should not be empty"
@@ -26,7 +24,6 @@ fn test_rust_log_override_reflects_the_process_environment() {
 #[test]
 fn test_app_version_has_value() {
     let info = get_app_info_without_handle();
-    // CARGO_PKG_VERSION is always set during a cargo build
     assert!(!info.app_version.is_empty(), "app_version should be set");
 }
 

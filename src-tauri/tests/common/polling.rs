@@ -1,5 +1,3 @@
-//! Condition polling for tests that wait on background work.
-
 use std::future::Future;
 use std::time::{Duration, Instant};
 

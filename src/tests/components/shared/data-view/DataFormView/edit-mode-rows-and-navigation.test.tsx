@@ -69,7 +69,6 @@ describe('DataFormView — Edit Mode', () => {
     )
     await waitFor(() => expect(screen.getByTestId('form-input-name')).toHaveTextContent('Far'))
 
-    // The store saved the row: base index 3499, column 1 changed.
     act(() => {
       applySavedRowValues({
         tabId: TEST_TAB_ID,
@@ -80,7 +79,6 @@ describe('DataFormView — Edit Mode', () => {
       })
     })
     await waitFor(() => expect(screen.getByTestId('form-input-name')).toHaveTextContent('Farther'))
-    // A save of another row leaves the shown row alone.
     act(() => {
       applySavedRowValues({
         tabId: TEST_TAB_ID,

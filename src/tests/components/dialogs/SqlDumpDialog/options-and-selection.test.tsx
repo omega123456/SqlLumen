@@ -15,35 +15,26 @@ beforeEach(() => {
   setUpSqlDumpDialogTest()
 })
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('SqlDumpDialog', () => {
   it('renders dialog with title, options, object tree, file path, and buttons', async () => {
     render(<SqlDumpDialog {...defaultProps} />)
     await waitForDumpDialogLoaded()
 
-    // Title
     expect(screen.getByRole('heading', { name: /Export SQL dump/ })).toBeInTheDocument()
 
-    // Option checkboxes
     expect(screen.getByTestId('dump-include-structure')).toBeInTheDocument()
     expect(screen.getByTestId('dump-include-data')).toBeInTheDocument()
     expect(screen.getByTestId('dump-include-drop')).toBeInTheDocument()
     expect(screen.getByTestId('dump-use-transaction')).toBeInTheDocument()
 
-    // File path input and browse button
     expect(screen.getByTestId('dump-file-path-input')).toBeInTheDocument()
     expect(screen.getByTestId('dump-browse-button')).toBeInTheDocument()
 
-    // Buttons
     expect(screen.getByTestId('dump-submit-button')).toBeInTheDocument()
     expect(screen.getByTestId('dump-cancel-button')).toBeInTheDocument()
   })
 
   it('shows loading state while objects are being fetched', () => {
-    // Make list_exportable_objects hang
     ipc.override('list_exportable_objects', () => new Promise(() => {}))
     render(<SqlDumpDialog {...defaultProps} />)
 
@@ -66,11 +57,9 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} />)
     await waitForDumpDialogLoaded()
 
-    // Database checkboxes
     expect(screen.getByTestId('dump-db-test_db')).toBeInTheDocument()
     expect(screen.getByTestId('dump-db-other_db')).toBeInTheDocument()
 
-    // Table checkboxes
     expect(screen.getByTestId('dump-table-test_db-users')).toBeInTheDocument()
     expect(screen.getByTestId('dump-table-test_db-orders')).toBeInTheDocument()
     expect(screen.getByTestId('dump-table-test_db-user_stats_view')).toBeInTheDocument()
@@ -105,13 +94,10 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} schemaOnly />)
     await waitForDumpDialogLoaded()
 
-    // Title should be "Export schema DDL"
     expect(screen.getByRole('heading', { name: /Export schema DDL/ })).toBeInTheDocument()
 
-    // Data checkbox should be unchecked
     expect(screen.getByTestId('dump-include-data')).not.toBeChecked()
 
-    // Structure should still be checked
     expect(screen.getByTestId('dump-include-structure')).toBeChecked()
   })
 
@@ -121,18 +107,15 @@ describe('SqlDumpDialog', () => {
 
     await waitForDumpDialogLoaded()
 
-    // Initially no tables selected
     expect(screen.getByTestId('dump-table-test_db-users')).not.toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-orders')).not.toBeChecked()
 
-    // Click database checkbox to select all
     await user.click(screen.getByTestId('dump-db-test_db'))
 
     expect(screen.getByTestId('dump-table-test_db-users')).toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-orders')).toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-user_stats_view')).toBeChecked()
 
-    // Click again to deselect all
     await user.click(screen.getByTestId('dump-db-test_db'))
 
     expect(screen.getByTestId('dump-table-test_db-users')).not.toBeChecked()
@@ -144,12 +127,10 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} />)
     await waitForDumpDialogLoaded()
 
-    // Toggle individual table
     await user.click(screen.getByTestId('dump-table-test_db-users'))
     expect(screen.getByTestId('dump-table-test_db-users')).toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-orders')).not.toBeChecked()
 
-    // Toggle it off
     await user.click(screen.getByTestId('dump-table-test_db-users'))
     expect(screen.getByTestId('dump-table-test_db-users')).not.toBeChecked()
   })
@@ -161,7 +142,6 @@ describe('SqlDumpDialog', () => {
     await waitForDumpDialogLoaded()
     await user.click(screen.getByTestId('dump-db-test_db'))
 
-    // No file path set
     expect(screen.getByTestId('dump-submit-button')).toBeDisabled()
   })
 
@@ -169,7 +149,6 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} />)
     await waitForDumpDialogLoaded()
 
-    // Set file path but no selection
     setFilePath('/tmp/dump.sql')
     expect(screen.getByTestId('dump-submit-button')).toBeDisabled()
   })
@@ -178,12 +157,10 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} initialDatabase="test_db" />)
     await waitForDumpDialogLoaded()
 
-    // All tables in test_db should be selected
     expect(screen.getByTestId('dump-table-test_db-users')).toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-orders')).toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-user_stats_view')).toBeChecked()
 
-    // other_db tables should NOT be selected
     expect(screen.getByTestId('dump-table-other_db-events')).not.toBeChecked()
   })
 
@@ -191,7 +168,6 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} initialDatabase="test_db" initialTable="users" />)
     await waitForDumpDialogLoaded()
 
-    // Only users should be selected
     expect(screen.getByTestId('dump-table-test_db-users')).toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-orders')).not.toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-user_stats_view')).not.toBeChecked()
@@ -215,10 +191,8 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} />)
     await waitForDumpDialogLoaded()
 
-    // Select one table
     await user.click(screen.getByTestId('dump-table-test_db-users'))
 
-    // Should show count
     expect(screen.getByText(/Objects to Export.*\(1\)/)).toBeInTheDocument()
   })
 

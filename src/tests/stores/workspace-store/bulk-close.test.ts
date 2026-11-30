@@ -137,7 +137,6 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
       .closeTabsByObject(TEST_CONNECTION_ID, { databaseName: 'mydb', objectName: 'my_proc' })
 
     const state = useWorkspaceStore.getState()
-    // Both object-editor tabs should be closed
     expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
       { type: 'table-data', label: 'orders' },
     ])
@@ -147,13 +146,10 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
   })
 
   it("closeTabsByObject with objectType='procedure' does NOT close table-data tabs for same-named table", () => {
-    // A table-data tab for a table named "orders"
     useWorkspaceStore.getState().openTab(makeTab({ objectName: 'orders', label: 'orders data' }))
-    // A table-designer tab for that same table
     useWorkspaceStore
       .getState()
       .openTab(makeDesignerTab({ objectName: 'orders', label: 'orders designer' }))
-    // An object-editor tab for a procedure also named "orders"
     useWorkspaceStore.getState().openTab(
       makeObjectEditorTab({
         objectName: 'orders',
@@ -162,7 +158,6 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
       })
     )
 
-    // Dropping the procedure named "orders" should NOT touch the table tabs
     useWorkspaceStore.getState().closeTabsByObject(TEST_CONNECTION_ID, {
       databaseName: 'mydb',
       objectName: 'orders',
@@ -170,7 +165,6 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
     })
 
     const state = useWorkspaceStore.getState()
-    // table-data and table-designer tabs should survive
     expect(tabSummaries(state.tabsByConnection[TEST_CONNECTION_ID])).toEqual([
       { type: 'table-data', label: 'orders data' },
       { type: 'table-designer', label: 'orders designer' },
@@ -178,7 +172,6 @@ describe('useWorkspaceStore — closeTabsByObject', () => {
     const types = state.tabsByConnection[TEST_CONNECTION_ID].map((tab) => tab.type)
     expect(types).toContain('table-data')
     expect(types).toContain('table-designer')
-    // The procedure object-editor tab should be gone
     expect(types).not.toContain('object-editor')
   })
 

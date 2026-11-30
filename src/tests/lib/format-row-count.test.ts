@@ -10,19 +10,18 @@ const base: RowCountInput = {
   appliedRowLimit: null,
 }
 
-/** The unified row-count line as the toolbar renders it: count, then " · segment". */
-function formatRowCount(input: RowCountInput): string {
+function formatRowCountAsToolbarLine(input: RowCountInput): string {
   const parts = formatRowCountParts(input)
   return parts.segment ? `${parts.count} · ${parts.segment}` : parts.count
 }
 
 describe('formatRowCountParts as one line (wireframe 3)', () => {
   it('formats a plain count with locale separators', () => {
-    expect(formatRowCount(base)).toBe('12,340 rows')
+    expect(formatRowCountAsToolbarLine(base)).toBe('12,340 rows')
   })
 
   it('uses the singular for one row', () => {
-    expect(formatRowCount({ ...base, viewRowCount: 1, totalRows: 1 })).toBe('1 row')
+    expect(formatRowCountAsToolbarLine({ ...base, viewRowCount: 1, totalRows: 1 })).toBe('1 row')
   })
 })
 

@@ -24,7 +24,6 @@ describe('ObjectBrowser', () => {
     setupConnectedState()
     setupDatabaseNodes()
 
-    // Set filter to "users" — should show ecommerce_db > Tables > users
     act(() => {
       useSchemaStore.getState().setFilter('users', CONN_ID)
     })
@@ -33,12 +32,9 @@ describe('ObjectBrowser', () => {
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
     )
 
-    // "users" table matches
     expect(screen.getByText('users')).toBeInTheDocument()
-    // Parent nodes should be visible as ancestors
     expect(screen.getByText(ECOMMERCE_DB)).toBeInTheDocument()
     expect(screen.getByText('Tables')).toBeInTheDocument()
-    // analytics_db should be hidden (no matching descendants)
     expect(screen.queryByText(ANALYTICS_DB)).not.toBeInTheDocument()
   })
 

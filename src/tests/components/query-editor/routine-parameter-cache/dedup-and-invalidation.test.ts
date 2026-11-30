@@ -4,7 +4,7 @@ import {
   invalidateRoutineCache,
 } from '../../../../components/query-editor/routine-parameter-cache'
 import type { RoutineParametersWithFoundResponse } from '../../../../lib/object-editor-commands'
-import { requireDefined } from '../../../helpers/assertion-utils'
+import { createDeferred, requireDefined } from '../../../helpers/assertion-utils'
 import { silenceConsole } from '../../../helpers/console-test-utils'
 import {
   CONN2_MY_PROC_REQUEST,
@@ -25,12 +25,8 @@ beforeEach(() => {
 
 describe('routine-parameter-cache', () => {
   it('should deduplicate concurrent requests for the same key', async () => {
-    let resolveIpc!: (value: RoutineParametersWithFoundResponse) => void
-    mockGetRoutineParams().mockReturnValue(
-      new Promise<RoutineParametersWithFoundResponse>((resolve) => {
-        resolveIpc = resolve
-      })
-    )
+    const pendingLookup = createDeferred<RoutineParametersWithFoundResponse>()
+    mockGetRoutineParams().mockReturnValue(pendingLookup.promise)
 
     const firstLookup = getRoutineParameters({
       connectionId: 'conn1',
@@ -45,7 +41,7 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
 
-    resolveIpc(foundResponse(mockFunctionRows))
+    pendingLookup.resolve(foundResponse(mockFunctionRows))
 
     const [firstResult, duplicateResult] = await Promise.all([firstLookup, duplicateLookup])
 
@@ -77,7 +73,6 @@ describe('routine-parameter-cache', () => {
 
     invalidateRoutineCache('conn1')
 
-    // conn1 entry should be cleared — fetches again
     const refetchedFirstConnectionEntry = await getRoutineParameters({
       connectionId: 'conn1',
       database: 'mydb',
@@ -91,7 +86,6 @@ describe('routine-parameter-cache', () => {
     ])
     expect(refetchedFirstConnectionEntry).not.toBe(initialFirstConnectionEntry)
 
-    // conn2 entry should still be cached — no additional fetch
     const cachedSecondConnectionEntry = await getRoutineParameters({
       connectionId: 'conn2',
       database: 'mydb',
@@ -109,7 +103,6 @@ describe('routine-parameter-cache', () => {
   it('should succeed on retry after a transient IPC failure', async () => {
     silenceConsole()
 
-    // First call fails (transient error)
     mockGetRoutineParams().mockRejectedValueOnce(new Error('Connection refused'))
     const failedAttemptEntry = await getRoutineParameters({
       connectionId: 'conn1',
@@ -120,7 +113,6 @@ describe('routine-parameter-cache', () => {
     expect(failedAttemptEntry).toBeNull()
     expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST])
 
-    // Second call succeeds — the failed fetch was NOT cached
     mockGetRoutineParams().mockResolvedValueOnce(foundResponse(mockFunctionRows))
     const retriedEntry = requireDefined(
       await getRoutineParameters({
@@ -135,7 +127,6 @@ describe('routine-parameter-cache', () => {
     expect(retriedEntry.returnType).toBe('int')
     expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
 
-    // Third call hits the cache (retriedEntry was properly cached on success)
     const cachedEntry = await getRoutineParameters({
       connectionId: 'conn1',
       database: 'mydb',
@@ -147,12 +138,8 @@ describe('routine-parameter-cache', () => {
   })
 
   it('should not repopulate cache if invalidation occurs during fetch', async () => {
-    let resolveIpc!: (value: RoutineParametersWithFoundResponse) => void
-    mockGetRoutineParams().mockReturnValue(
-      new Promise<RoutineParametersWithFoundResponse>((resolve) => {
-        resolveIpc = resolve
-      })
-    )
+    const pendingLookup = createDeferred<RoutineParametersWithFoundResponse>()
+    mockGetRoutineParams().mockReturnValue(pendingLookup.promise)
 
     const fetchPromise = getRoutineParameters({
       connectionId: 'conn1',
@@ -161,17 +148,13 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
 
-    // Invalidate while fetch is in-flight
     invalidateRoutineCache('conn1')
 
-    // Now resolve the fetch
-    resolveIpc(foundResponse(mockFunctionRows))
+    pendingLookup.resolve(foundResponse(mockFunctionRows))
 
     const result = await fetchPromise
-    // Result is null because invalidation happened during fetch
     expect(result).toBeNull()
 
-    // Cache should still be empty for this key — next call should trigger a new fetch
     mockGetRoutineParams().mockResolvedValue(foundResponse(mockFunctionRows))
     const freshResult = await getRoutineParameters({
       connectionId: 'conn1',
@@ -183,26 +166,12 @@ describe('routine-parameter-cache', () => {
     expect(mockGetRoutineParams().mock.calls).toEqual([MY_FUNC_REQUEST, MY_FUNC_REQUEST])
   })
 
-  // -------------------------------------------------------------------------
-  // Fix 2 — empty function lookup returns null without caching
-  // -------------------------------------------------------------------------
-
   it('should not discard a valid conn2 fetch when conn1 is invalidated concurrently', async () => {
-    // Start in-flight fetches for both conn1 and conn2
-    let resolveInvalidatedConnection!: (value: RoutineParametersWithFoundResponse) => void
-    let resolveUnaffectedConnection!: (value: RoutineParametersWithFoundResponse) => void
-
+    const pendingInvalidatedConnection = createDeferred<RoutineParametersWithFoundResponse>()
+    const pendingUnaffectedConnection = createDeferred<RoutineParametersWithFoundResponse>()
     mockGetRoutineParams()
-      .mockReturnValueOnce(
-        new Promise<RoutineParametersWithFoundResponse>((resolve) => {
-          resolveInvalidatedConnection = resolve
-        })
-      )
-      .mockReturnValueOnce(
-        new Promise<RoutineParametersWithFoundResponse>((resolve) => {
-          resolveUnaffectedConnection = resolve
-        })
-      )
+      .mockReturnValueOnce(pendingInvalidatedConnection.promise)
+      .mockReturnValueOnce(pendingUnaffectedConnection.promise)
 
     const invalidatedConnectionFetch = getRoutineParameters({
       connectionId: 'conn1',
@@ -217,12 +186,10 @@ describe('routine-parameter-cache', () => {
       routineType: 'function',
     })
 
-    // Invalidate conn1 while both fetches are in-flight
     invalidateRoutineCache('conn1')
 
-    // Resolve both fetches
-    resolveInvalidatedConnection(foundResponse(mockFunctionRows))
-    resolveUnaffectedConnection(foundResponse(mockFunctionRows))
+    pendingInvalidatedConnection.resolve(foundResponse(mockFunctionRows))
+    pendingUnaffectedConnection.resolve(foundResponse(mockFunctionRows))
 
     const invalidatedConnectionResult = await invalidatedConnectionFetch
     const unaffectedConnectionResult = requireDefined(
@@ -230,10 +197,8 @@ describe('routine-parameter-cache', () => {
       'unaffectedConnectionResult'
     )
 
-    // conn1 fetch should be discarded (invalidated during flight)
     expect(invalidatedConnectionResult).toBeNull()
 
-    // conn2 fetch should succeed — its generation was NOT affected
     expect(unaffectedConnectionResult.parameters).toEqual(FUNCTION_ARGUMENT_PARAMETERS)
     expect(unaffectedConnectionResult.returnType).toBe('int')
   })

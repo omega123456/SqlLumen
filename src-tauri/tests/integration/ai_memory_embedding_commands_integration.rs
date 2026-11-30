@@ -1,6 +1,3 @@
-//! AI memory commands that call the embedding endpoint (save, move, search,
-//! re-embed), against a wiremock embeddings server and in-memory SQLite.
-
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;

@@ -1,12 +1,3 @@
-//! Cascade-aware connection deletion (`commands/connections.rs`
-//! `delete_connection_impl`) plus migration 013 orphan-purge behavior.
-//!
-//! These tests require foreign-key enforcement so the `ON DELETE CASCADE`
-//! foreign keys added by migration 013 actually remove the per-connection child
-//! rows. They therefore use the dedicated FK-enabled helpers in `common`
-//! (`test_db_fk_enabled` / `test_app_state_fk_enabled`); the default FK-off
-//! helpers cannot observe cascade.
-
 use crate::common;
 use crate::common::table_exists;
 use sqllumen_lib::db::ssl_mode::SslMode;
@@ -18,7 +9,6 @@ use sqllumen_lib::db::migrations::run_migrations;
 use sqllumen_lib::init_sqlite_vec;
 use sqllumen_lib::{ai_memory, schema_index};
 
-/// Insert a saved connection profile and return its generated id.
 fn seed_connection(conn: &Connection, name: &str) -> String {
     let id = connections::insert_connection(
         conn,
@@ -41,15 +31,14 @@ fn seed_connection(conn: &Connection, name: &str) -> String {
         },
     )
     .expect("should insert connection");
-    // insert_connection sets keychain_ref to the id as a password-present
-    // marker; clear it so delete_connection_impl does not attempt a keychain
-    // delete for a password that was never stored.
-    connections::set_keychain_ref(conn, &id, None).expect("clear keychain ref");
+    mark_password_as_never_stored(conn, &id);
     id
 }
 
-/// Seed exactly one child row into each of the eight cascade-managed tables for
-/// the given connection id.
+fn mark_password_as_never_stored(conn: &Connection, id: &str) {
+    connections::set_keychain_ref(conn, id, None).expect("clear keychain ref");
+}
+
 fn seed_all_child_rows(conn: &Connection, id: &str) {
     conn.execute(
         "INSERT INTO schema_cache_snapshots (connection_id, snapshot_json, updated_at)
@@ -112,7 +101,6 @@ fn seed_all_child_rows(conn: &Connection, id: &str) {
     .expect("seed favorites");
 }
 
-/// Count the rows in `table` whose `connection_id` matches `id`.
 fn child_row_count(conn: &Connection, table: &str, id: &str) -> i64 {
     conn.query_row(
         &format!("SELECT COUNT(*) FROM {table} WHERE connection_id = ?1"),
@@ -122,7 +110,6 @@ fn child_row_count(conn: &Connection, table: &str, id: &str) -> i64 {
     .unwrap_or_else(|error| panic!("count {table}: {error}"))
 }
 
-/// All eight cascade-managed table names.
 const CASCADE_TABLES: &[&str] = &[
     "schema_cache_snapshots",
     "schema_index_meta",
@@ -142,7 +129,6 @@ fn test_delete_connection_cascades_all_eight_tables() {
         let conn = state.db.lock().unwrap();
         let id = seed_connection(&conn, "Cascade DB");
         seed_all_child_rows(&conn, &id);
-        // Sanity: every child table has the seeded row before deletion.
         for table in CASCADE_TABLES {
             assert_eq!(child_row_count(&conn, table, &id), 1, "{table} pre-delete");
         }
@@ -168,11 +154,8 @@ fn test_delete_connection_cascades_all_eight_tables() {
 }
 
 #[test]
-fn test_cascade_requires_fk_enforcement() {
-    // Same scenario against an FK-OFF connection: deleting the parent row must
-    // NOT remove child rows, proving the cascade is observable only with the
-    // FK-enabled helper.
-    let conn = common::test_db();
+fn test_child_rows_survive_parent_delete_without_fk_enforcement() {
+    let conn = common::migrated_test_db_without_foreign_keys();
     let id = seed_connection(&conn, "No-Cascade DB");
     seed_all_child_rows(&conn, &id);
 
@@ -194,7 +177,6 @@ fn test_delete_connection_drops_both_vector_tables() {
     let id = {
         let conn = state.db.lock().unwrap();
         let id = seed_connection(&conn, "Vector DB");
-        // Create both dynamically-named vec0 virtual tables for this connection.
         schema_index::storage::create_vec_table(&conn, &id, 8)
             .expect("create schema-index vec table");
         ai_memory::storage::ensure_vec_table(&conn, &id, 8).expect("create ai-memory vec table");
@@ -228,14 +210,12 @@ fn test_global_favorites_survive_connection_deletion() {
     let id = {
         let conn = state.db.lock().unwrap();
         let id = seed_connection(&conn, "Fav DB");
-        // A connection-scoped favorite (should cascade away) ...
         conn.execute(
             "INSERT INTO favorites (name, sql_text, connection_id, created_at, updated_at)
              VALUES ('scoped', 'SELECT 1', ?1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
             params![id],
         )
         .expect("seed scoped favorite");
-        // ... and a global favorite with NULL connection_id (should survive).
         conn.execute(
             "INSERT INTO favorites (name, sql_text, connection_id, created_at, updated_at)
              VALUES ('global', 'SELECT 2', NULL, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
@@ -267,12 +247,7 @@ fn test_global_favorites_survive_connection_deletion() {
 }
 
 #[test]
-fn test_delete_connection_is_atomic_on_failure() {
-    // Force a mid-transaction failure: a child table with an FK to connections
-    // declared WITHOUT cascade (NO ACTION/RESTRICT) holds a row, so the
-    // `DELETE FROM connections` step inside delete_connection_impl is rejected
-    // by foreign-key enforcement. The whole transaction must roll back, leaving
-    // the connection and all of its cascade-managed data intact.
+fn test_delete_connection_rolls_back_when_a_non_cascading_fk_blocks_it() {
     init_sqlite_vec();
     let state = common::test_app_state_fk_enabled();
     let id = {
@@ -280,8 +255,6 @@ fn test_delete_connection_is_atomic_on_failure() {
         let id = seed_connection(&conn, "Atomic DB");
         seed_all_child_rows(&conn, &id);
 
-        // Create both dynamically-named vec0 virtual tables so the rollback of
-        // their DROP TABLE during a failed deletion is verified below.
         schema_index::storage::create_vec_table(&conn, &id, 8)
             .expect("create schema-index vec table");
         ai_memory::storage::ensure_vec_table(&conn, &id, 8).expect("create ai-memory vec table");
@@ -313,14 +286,12 @@ fn test_delete_connection_is_atomic_on_failure() {
     );
 
     let conn = state.db.lock().unwrap();
-    // The connection itself is intact ...
     assert!(
         connections::get_connection(&conn, &id)
             .expect("get")
             .is_some(),
         "connection should remain after rollback"
     );
-    // ... and every cascade-managed child row was rolled back into place.
     for table in CASCADE_TABLES {
         assert_eq!(
             child_row_count(&conn, table, &id),
@@ -328,8 +299,6 @@ fn test_delete_connection_is_atomic_on_failure() {
             "{table} should be intact after rollback"
         );
     }
-    // ... and both vec0 virtual tables survive: their DROP TABLE was rolled back
-    // atomically with the rest of the failed deletion.
     let schema_vec = schema_index::storage::vec_table_name(&id);
     let memory_vec = ai_memory::storage::vec_table_name(&id);
     assert!(
@@ -344,34 +313,19 @@ fn test_delete_connection_is_atomic_on_failure() {
 
 #[test]
 fn test_migration_013_purges_orphans_and_keeps_valid_and_global_rows() {
-    // Build a database at the pre-013 state, insert valid rows, orphan rows
-    // (connection_id not in connections), and a global favorite (NULL), then
-    // apply migration 013 and assert the orphans are purged while valid and
-    // global rows survive.
     init_sqlite_vec();
     let mut conn = Connection::open_in_memory().expect("open in-memory db");
 
-    // Apply migrations through 012 only (pre-013) by seeding the tracking table
-    // with 013 marked applied is the wrong direction; instead run the full set
-    // (013 included) to create the tables, turn FK OFF so we can insert orphans
-    // freely, seed data, drop the 013 bookkeeping row + recreate pre-013 table
-    // shapes is unnecessary — migration 013 is idempotent only via the runner.
-    //
-    // Simplest correct approach: run migrations up to 012 by applying them
-    // manually, seed orphans with FK off, then apply 013 alone and verify.
     run_migrations(&mut conn).expect("run all migrations");
     conn.execute_batch("PRAGMA foreign_keys = OFF;")
         .expect("disable fk for orphan seeding");
 
-    // Valid connection + its valid child rows.
     let valid_id = seed_connection(&conn, "Valid DB");
     seed_all_child_rows(&conn, &valid_id);
 
-    // Orphan rows whose connection_id has no matching connections row.
     let orphan_id = "orphan-connection-id";
     seed_all_child_rows(&conn, orphan_id);
 
-    // Global favorite with NULL connection_id.
     conn.execute(
         "INSERT INTO favorites (name, sql_text, connection_id, created_at, updated_at)
          VALUES ('global', 'SELECT 9', NULL, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
@@ -379,15 +333,10 @@ fn test_migration_013_purges_orphans_and_keeps_valid_and_global_rows() {
     )
     .expect("seed global favorite");
 
-    // Re-running the 013 SQL directly purges orphans (the migration's
-    // INSERT ... SELECT copies forward only connection_id IN connections, plus
-    // NULL for favorites). We invoke the migration body again to exercise the
-    // copy-forward purge over the seeded orphan data.
     let migration_013 = include_str!("../../migrations/main/V13__connection_cascade_cleanup.sql");
     conn.execute_batch(migration_013)
         .expect("re-apply migration 013 body");
 
-    // Valid rows survive in every table.
     for table in CASCADE_TABLES {
         assert_eq!(
             child_row_count(&conn, table, &valid_id),
@@ -401,7 +350,6 @@ fn test_migration_013_purges_orphans_and_keeps_valid_and_global_rows() {
         );
     }
 
-    // The global (NULL) favorite survives.
     let global: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM favorites WHERE name = 'global' AND connection_id IS NULL",
@@ -446,25 +394,18 @@ fn sqlite_sequence_value(conn: &Connection, table_name: &str) -> i64 {
 
 #[test]
 fn test_migration_013_retains_autoincrement_high_water_after_orphan_purge() {
-    // Regression: the migration rebuilds AUTOINCREMENT tables via INSERT...SELECT
-    // of only non-orphan rows. If the highest-id rows are orphans that get
-    // purged, sqlite_sequence must NOT drop below the original high-water mark,
-    // otherwise a future insert reuses an id that belonged to a deleted row.
     init_sqlite_vec();
     let mut conn = Connection::open_in_memory().expect("open in-memory db");
     run_migrations(&mut conn).expect("run all migrations");
     conn.execute_batch("PRAGMA foreign_keys = OFF;")
         .expect("disable fk for orphan seeding");
 
-    // A valid connection keeps a low-id row that survives the purge.
     let valid_id = seed_connection(&conn, "Seq DB");
     let orphan_id = "orphan-seq-id";
 
-    // query_history: id=1 valid (survives), id=2 orphan (purged, highest id).
     insert_history_row(&conn, &valid_id, "SELECT 1");
     insert_history_row(&conn, orphan_id, "SELECT 2");
 
-    // schema_index_chunks: id=1 valid (survives), id=2 orphan (purged, highest).
     insert_chunk_row(&conn, &valid_id, 1);
     insert_chunk_row(&conn, orphan_id, 2);
 
@@ -473,12 +414,10 @@ fn test_migration_013_retains_autoincrement_high_water_after_orphan_purge() {
     assert_eq!(original_qh_hwm, 2, "query_history high-water before purge");
     assert_eq!(original_chunk_hwm, 2, "chunks high-water before purge");
 
-    // Re-apply the migration body to purge the orphan (highest-id) rows.
     let migration_013 = include_str!("../../migrations/main/V13__connection_cascade_cleanup.sql");
     conn.execute_batch(migration_013)
         .expect("re-apply migration 013 body");
 
-    // sqlite_sequence must still report the original high-water mark.
     let qh_seq: i64 = sqlite_sequence_value(&conn, "query_history");
     let chunk_seq: i64 = sqlite_sequence_value(&conn, "schema_index_chunks");
     assert_eq!(
@@ -487,8 +426,6 @@ fn test_migration_013_retains_autoincrement_high_water_after_orphan_purge() {
     );
     assert_eq!(chunk_seq, 2, "chunks seq must retain original high-water");
 
-    // A subsequent insert must get an id GREATER than the original high-water,
-    // proving the purged orphan id (2) is not reused.
     insert_history_row(&conn, &valid_id, "SELECT 3");
     let new_qh_id = conn.last_insert_rowid();
     assert!(

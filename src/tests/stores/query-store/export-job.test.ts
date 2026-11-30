@@ -23,10 +23,6 @@ import {
 
 registerQueryStoreSetup()
 
-// ---------------------------------------------------------------------------
-// Streaming full export job (Phase 2, D22): owned and polled by the store.
-// ---------------------------------------------------------------------------
-
 describe('full export job', () => {
   const TAB = 'tab-export'
   const CONN = 'conn-export'
@@ -131,10 +127,9 @@ describe('full export job', () => {
     await expectToast('success', 'Export completed')
     await expectToast('success', '250,000 rows saved to /tmp/all.csv')
 
-    // Polling stopped.
-    const calls = progressCalls()
+    const progressCallsAtCompletion = progressCalls()
     await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS * POLLS_AFTER_COMPLETION)
-    expect(progressCalls()).toBe(calls)
+    expect(progressCalls()).toBe(progressCallsAtCompletion)
   })
 
   it('mentions the Excel sheet limit and a failed database restore', async () => {
@@ -154,7 +149,6 @@ describe('full export job', () => {
   it('keeps polling and never cancels when the dialog closes on a tab switch', async () => {
     seedTruncatedTab()
     await startAndFirstPoll()
-    // ResultPanel closes the dialog whenever its tab goes inactive.
     useQueryStore.getState().closeExportDialog(activeQuerySurfaceRef(TAB))
 
     const calls = progressCalls()
@@ -163,7 +157,6 @@ describe('full export job', () => {
     expect(ipc.calls('cancel_result_export')).toEqual([])
     expect(job()?.status).toBe('running')
 
-    // Completion while the tab is inactive still shows the toast.
     progress = { ...running(INACTIVE_TAB_ROWS_WRITTEN), status: 'completed' }
     await vi.advanceTimersByTimeAsync(RESULT_EXPORT_POLL_MS)
     await expectToast('success', '42 rows saved to /tmp/all.csv')
@@ -220,7 +213,6 @@ describe('full export job', () => {
     await expectToast('error', 'Export failed')
     expect(job()).toMatchObject({ status: 'failed', error: 'Query failed: Deadlock found' })
 
-    // Closing the dialog dismisses the finished job.
     useQueryStore.getState().closeExportDialog(activeQuerySurfaceRef(TAB))
     expect(job()).toBeUndefined()
   })
@@ -259,7 +251,7 @@ describe('full export job', () => {
     expect(job()?.cancelRequested).toBe(false)
   })
 
-  it('a cancel while starting is sent as soon as the job id arrives', async () => {
+  it('a cancel while starting is sent when the job id arrives, and the job is polled to its end so a new export can start', async () => {
     seedTruncatedTab()
     let resolveStart: (id: string) => void = () => {}
     ipc.override(
@@ -277,8 +269,6 @@ describe('full export job', () => {
     await started
     await vi.advanceTimersByTimeAsync(0)
     expect(ipc.calls('cancel_result_export')).toEqual([{ jobId: 'job-queued' }])
-    // The job is tracked and polled to its end, so the dialog can close and a
-    // new export can start (it used to stay "Cancelling…" with no job id).
     expect(ipc.calls('get_result_export_progress')).toEqual([{ jobId: 'job-queued' }])
     expect(job()).toMatchObject({
       jobId: 'job-queued',

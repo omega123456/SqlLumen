@@ -8,7 +8,6 @@ test('app loads and has correct title', async ({ page }) => {
 
 test('layout sections are visible', async ({ page }) => {
   await page.goto('/')
-  // Wait for layout to render
   await expect(page.getByText('Ready')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Connect to Sample MySQL' })).toBeVisible()

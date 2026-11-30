@@ -23,8 +23,7 @@ function makeFavourite(overrides: Partial<FavoriteEntry> = {}): FavoriteEntry {
   }
 }
 
-/** No-op loadFavorites — prevents useEffect from clearing pre-set state. */
-const noopLoadFavorites = vi.fn()
+const loadFavoritesKeepingPresetState = vi.fn()
 
 beforeEach(() => {
   useFavoritesStore.setState({
@@ -42,25 +41,25 @@ beforeEach(() => {
 
 describe('FavouritesView', () => {
   it('renders header with title', () => {
-    useFavoritesStore.setState({ loadFavorites: noopLoadFavorites })
+    useFavoritesStore.setState({ loadFavorites: loadFavoritesKeepingPresetState })
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByText('Favourites')).toBeInTheDocument()
   })
 
   it('renders New Snippet button', () => {
-    useFavoritesStore.setState({ loadFavorites: noopLoadFavorites })
+    useFavoritesStore.setState({ loadFavorites: loadFavoritesKeepingPresetState })
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('favourites-new-snippet')).toBeInTheDocument()
   })
 
   it('renders search input', () => {
-    useFavoritesStore.setState({ loadFavorites: noopLoadFavorites })
+    useFavoritesStore.setState({ loadFavorites: loadFavoritesKeepingPresetState })
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('favourites-search')).toBeInTheDocument()
   })
 
   it('shows empty state when there are no favourites', () => {
-    useFavoritesStore.setState({ loadFavorites: noopLoadFavorites })
+    useFavoritesStore.setState({ loadFavorites: loadFavoritesKeepingPresetState })
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('favourites-empty')).toHaveTextContent('No favourites yet')
   })
@@ -68,7 +67,7 @@ describe('FavouritesView', () => {
   it('renders favourite cards when entries exist', () => {
     useFavoritesStore.setState({
       entries: [makeFavourite({ id: 1 }), makeFavourite({ id: 2, name: 'Second Query' })],
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
@@ -84,7 +83,7 @@ describe('FavouritesView', () => {
         makeFavourite({ id: 1, name: 'Alpha Query' }),
         makeFavourite({ id: 2, name: 'Beta Query' }),
       ],
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
@@ -102,7 +101,7 @@ describe('FavouritesView', () => {
         makeFavourite({ id: 1, name: 'Alpha', description: 'Finds all users' }),
         makeFavourite({ id: 2, name: 'Beta', description: 'Finds all orders' }),
       ],
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
@@ -117,7 +116,7 @@ describe('FavouritesView', () => {
     const user = userEvent.setup()
     useFavoritesStore.setState({
       entries: [makeFavourite({ id: 1, name: 'My query', sqlText: 'SELECT 1' })],
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
@@ -133,7 +132,7 @@ describe('FavouritesView', () => {
 
   it('create new opens dialog with null', async () => {
     const user = userEvent.setup()
-    useFavoritesStore.setState({ loadFavorites: noopLoadFavorites })
+    useFavoritesStore.setState({ loadFavorites: loadFavoritesKeepingPresetState })
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
 
     await user.click(screen.getByTestId('favourites-new-snippet'))
@@ -146,7 +145,7 @@ describe('FavouritesView', () => {
   it('edit opens dialog with favourite data', async () => {
     const user = userEvent.setup()
     const entry = makeFavourite({ id: 1 })
-    useFavoritesStore.setState({ entries: [entry], loadFavorites: noopLoadFavorites })
+    useFavoritesStore.setState({ entries: [entry], loadFavorites: loadFavoritesKeepingPresetState })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
 
@@ -164,24 +163,20 @@ describe('FavouritesView', () => {
     useFavoritesStore.setState({
       entries: [entry],
       deleteFavorite: deleteFavoriteSpy,
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
 
-    // Select the card first to show detail panel with delete button
     await user.click(screen.getByTestId('favourites-snippet-card-1'))
 
     await user.click(screen.getByTestId('favourites-detail-delete'))
 
-    // Confirmation dialog should appear
     expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
     expect(screen.getByText('Delete favourite')).toBeInTheDocument()
 
-    // deleteFavorite should NOT have been called yet
     expect(deleteFavoriteSpy).not.toHaveBeenCalled()
 
-    // Confirm deletion
     await user.click(screen.getByTestId('confirm-confirm-button'))
     expect(deleteFavoriteSpy).toHaveBeenCalledWith(1)
   })
@@ -193,24 +188,20 @@ describe('FavouritesView', () => {
     useFavoritesStore.setState({
       entries: [entry],
       deleteFavorite: deleteFavoriteSpy,
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
 
-    // Select the card first to show detail panel with delete button
     await user.click(screen.getByTestId('favourites-snippet-card-1'))
 
     await user.click(screen.getByTestId('favourites-detail-delete'))
 
-    // Confirmation dialog should appear
     expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
 
-    // Cancel deletion
     await user.click(screen.getByTestId('confirm-cancel-button'))
     expect(deleteFavoriteSpy).not.toHaveBeenCalled()
 
-    // Dialog should be closed
     expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
   })
 
@@ -227,7 +218,7 @@ describe('FavouritesView', () => {
     useFavoritesStore.setState({
       dialogOpen: true,
       editingFavorite: null,
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
 
@@ -235,7 +226,10 @@ describe('FavouritesView', () => {
   })
 
   it('shows error state with retry button', () => {
-    useFavoritesStore.setState({ error: 'Failed to load', loadFavorites: noopLoadFavorites })
+    useFavoritesStore.setState({
+      error: 'Failed to load',
+      loadFavorites: loadFavoritesKeepingPresetState,
+    })
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('favourites-error')).toBeInTheDocument()
@@ -247,7 +241,7 @@ describe('FavouritesView', () => {
     const user = userEvent.setup()
     useFavoritesStore.setState({
       entries: [makeFavourite({ id: 1, name: 'Alpha Query' })],
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
@@ -261,18 +255,15 @@ describe('FavouritesView', () => {
     const user = userEvent.setup()
     useFavoritesStore.setState({
       entries: [makeFavourite({ id: 1 })],
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
 
-    // Detail panel shouldn't be visible initially
     expect(screen.queryByTestId('favourites-detail-panel')).not.toBeInTheDocument()
 
-    // Click the card to select it
     await user.click(screen.getByTestId('favourites-snippet-card-1'))
 
-    // Detail panel should now be visible
     expect(screen.getByTestId('favourites-detail-panel')).toBeInTheDocument()
   })
 
@@ -280,16 +271,14 @@ describe('FavouritesView', () => {
     const user = userEvent.setup()
     useFavoritesStore.setState({
       entries: [makeFavourite({ id: 1 })],
-      loadFavorites: noopLoadFavorites,
+      loadFavorites: loadFavoritesKeepingPresetState,
     })
 
     render(<FavouritesView connectionId={TEST_CONNECTION_ID} />)
 
-    // Select the card
     await user.click(screen.getByTestId('favourites-snippet-card-1'))
     expect(screen.getByTestId('favourites-detail-panel')).toBeInTheDocument()
 
-    // Click again to deselect
     await user.click(screen.getByTestId('favourites-snippet-card-1'))
     expect(screen.queryByTestId('favourites-detail-panel')).not.toBeInTheDocument()
   })

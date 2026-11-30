@@ -92,19 +92,16 @@ describe('ObjectBrowserContextMenu', () => {
       />
     )
 
-    // Always-disabled items
     const selectRows = screen.getByText('Select top 100 rows')
     expect(selectRows.closest('button')).toBeDisabled()
     expect(screen.getByText('Create table...').closest('button')).toBeEnabled()
     const designTable = screen.getByText('Alter table...')
     expect(designTable.closest('button')).toBeEnabled()
 
-    // Enabled items
     expect(screen.getByText('Schema info')).toBeInTheDocument()
     expect(screen.getByText('Copy table name')).toBeInTheDocument()
     expect(screen.getByText('Refresh')).toBeInTheDocument()
 
-    // Mutating items disabled when callbacks not provided
     const truncate = screen.getByText('Truncate table...')
     expect(truncate.closest('button')).toBeDisabled()
     const drop = screen.getByText('Drop table...')
@@ -130,7 +127,6 @@ describe('ObjectBrowserContextMenu', () => {
     )
 
     expect(screen.getByText('Copy column name')).toBeInTheDocument()
-    // Should not show other items
     expect(screen.queryByText('Schema info')).not.toBeInTheDocument()
     expect(screen.queryByText('Refresh')).not.toBeInTheDocument()
   })
@@ -151,7 +147,6 @@ describe('ObjectBrowserContextMenu', () => {
       />
     )
 
-    // Only refresh should be visible
     expect(screen.getByText('Refresh')).toBeInTheDocument()
     expect(screen.queryByText('Create database...')).not.toBeInTheDocument()
     expect(screen.queryByText('Create table...')).not.toBeInTheDocument()

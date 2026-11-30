@@ -213,7 +213,6 @@ describe('useAiStore', () => {
       const tokenAfterTurn2 = tabBefore.cumulativeSchemaTokens
       expect(tokenAfterTurn2).toBeGreaterThan(tokenAfterTurn1)
 
-      // Mock empty results for the retry's sendMessage call so no new context is added
       mockSemanticSearch.mockResolvedValueOnce([])
       mockSearchMemories.mockResolvedValueOnce([])
 
@@ -222,36 +221,28 @@ describe('useAiStore', () => {
 
       const tabAfter = requireTab('tab-retry2')
 
-      // === Turn-1 keys/IDs still present ===
       expect(tabAfter.providedChunkKeys['db.t1:table']).toBe(true)
       expect(tabAfter.providedMemoryIds['connection-1']).toBe(true)
 
-      // === Turn-2 chunk keys ABSENT from providedChunkKeys ===
       expect(tabAfter.providedChunkKeys['db.t2:table']).toBeUndefined()
 
-      // === Turn-2 memory IDs ABSENT from providedMemoryIds ===
       expect(tabAfter.providedMemoryIds['connection-2']).toBeUndefined()
 
-      // Verify via the messages sent to sendAiChat on call 3 (the retry)
       const retryParams = mockSendAiChat.mock.calls[2][0]
       const retryMessages = retryParams.messages
 
-      // Messages before the retry's user message should not contain turn-2 context
       const historyBeforeRetryUser = messagesBeforeLastUserMessage(retryMessages)
 
-      // === Turn-2 schema-context message ABSENT ===
       const turn2SchemaInHistory = historyBeforeRetryUser.filter((message) =>
         message.content.includes('CREATE TABLE t2')
       )
       expect(turn2SchemaInHistory).toEqual([])
 
-      // === Turn-2 memory-context message ABSENT ===
       const turn2MemoryInHistory = historyBeforeRetryUser.filter((message) =>
         message.content.includes('Memory turn 2')
       )
       expect(turn2MemoryInHistory).toEqual([])
 
-      // === Turn-1 context still present in history ===
       const turn1SchemaInHistory = historyBeforeRetryUser.filter((message) =>
         message.content.includes('CREATE TABLE t1')
       )
@@ -266,11 +257,6 @@ describe('useAiStore', () => {
         expect.objectContaining({ content: expect.stringContaining('Memory turn 1') }),
       ])
 
-      // === cumulativeSchemaTokens dropped from turn-2 level ===
-      // After rollback (before retry re-adds), tokens should equal turn-1 level.
-      // === cumulativeSchemaTokens dropped after rollback ===
-      // With empty semantic search results for the retry, no new schema tokens are added,
-      // so cumulativeSchemaTokens should be back to turn-1 level (less than after turn 2).
       expect(tabAfter.cumulativeSchemaTokens).toBeLessThan(tokenAfterTurn2)
     })
   })

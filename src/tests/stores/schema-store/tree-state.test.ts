@@ -9,20 +9,12 @@ beforeEach(() => {
   setUpSchemaStoreTest()
 })
 
-// ---------------------------------------------------------------------------
-// Initial state
-// ---------------------------------------------------------------------------
-
 describe('useSchemaStore — initial state', () => {
   it('has correct initial state', () => {
     const state = useSchemaStore.getState()
     expect(state.connectionStates).toEqual({})
   })
 })
-
-// ---------------------------------------------------------------------------
-// loadDatabases
-// ---------------------------------------------------------------------------
 
 describe('useSchemaStore — loadDatabases', () => {
   it('creates database nodes from backend response', async () => {
@@ -61,10 +53,6 @@ describe('useSchemaStore — loadDatabases', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// toggleExpand — database node creates category nodes
-// ---------------------------------------------------------------------------
-
 describe('useSchemaStore — toggleExpand on database', () => {
   it('creates category child nodes (no backend call)', async () => {
     ipc.override('list_databases', () => ['mydb'])
@@ -73,7 +61,6 @@ describe('useSchemaStore — toggleExpand on database', () => {
     const dbNodeId = makeNodeId('database', 'mydb', 'mydb')
     useSchemaStore.getState().toggleExpand(dbNodeId, TEST_CONNECTION_ID)
 
-    // Should NOT call any backend function for categories
     expect(ipc.payloads('list_schema_objects')).toEqual([])
 
     const connState = useSchemaStore.getState().connectionStates[TEST_CONNECTION_ID]
@@ -82,7 +69,6 @@ describe('useSchemaStore — toggleExpand on database', () => {
     expect(children.every((child) => child.type === 'category')).toBe(true)
     expect(children.map((child) => child.label)).toEqual(CATEGORY_LABELS)
 
-    // Each category should have metadata
     const tablesCategory = requireDefined(
       children.find((child) => child.label === 'Tables'),
       'tablesCategory'
@@ -109,8 +95,8 @@ describe('useSchemaStore — toggleExpand on database', () => {
     await useSchemaStore.getState().loadDatabases(TEST_CONNECTION_ID)
 
     const dbNodeId = makeNodeId('database', 'mydb', 'mydb')
-    useSchemaStore.getState().toggleExpand(dbNodeId, TEST_CONNECTION_ID) // expand
-    useSchemaStore.getState().toggleExpand(dbNodeId, TEST_CONNECTION_ID) // collapse
+    useSchemaStore.getState().toggleExpand(dbNodeId, TEST_CONNECTION_ID)
+    useSchemaStore.getState().toggleExpand(dbNodeId, TEST_CONNECTION_ID)
 
     const connState = useSchemaStore.getState().connectionStates[TEST_CONNECTION_ID]
     expect(connState.expandedNodes.has(dbNodeId)).toBe(false)
@@ -128,25 +114,18 @@ describe('useSchemaStore — toggleExpand on database', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// toggleExpand — category node triggers backend fetch
-// ---------------------------------------------------------------------------
-
 describe('useSchemaStore — toggleExpand on category', () => {
   it('triggers backend fetch and creates object nodes', async () => {
     ipc.override('list_databases', () => ['mydb'])
     ipc.override('list_schema_objects', () => ['users', 'orders'])
     await useSchemaStore.getState().loadDatabases(TEST_CONNECTION_ID)
 
-    // Expand database first
     const dbNodeId = makeNodeId('database', 'mydb', 'mydb')
     useSchemaStore.getState().toggleExpand(dbNodeId, TEST_CONNECTION_ID)
 
-    // Now expand the Tables category
     const tablesCatId = makeNodeId('category', 'mydb', 'table')
     useSchemaStore.getState().toggleExpand(tablesCatId, TEST_CONNECTION_ID)
 
-    // Wait for async load to complete
     await vi.waitFor(() => {
       const connState = useSchemaStore.getState().connectionStates[TEST_CONNECTION_ID]
       expect(connState.nodes[tablesCatId].isLoaded).toBe(true)
@@ -189,10 +168,6 @@ describe('useSchemaStore — toggleExpand on category', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// loadChildren — table node loads columns
-// ---------------------------------------------------------------------------
-
 describe('useSchemaStore — loadChildren for table node', () => {
   it('loads columns from backend', async () => {
     ipc.override('list_databases', () => ['mydb'])
@@ -220,7 +195,6 @@ describe('useSchemaStore — loadChildren for table node', () => {
 
     await useSchemaStore.getState().loadDatabases(TEST_CONNECTION_ID)
 
-    // Expand db → categories, then Tables → tables
     const dbNodeId = makeNodeId('database', 'mydb', 'mydb')
     useSchemaStore.getState().toggleExpand(dbNodeId, TEST_CONNECTION_ID)
 
@@ -232,7 +206,6 @@ describe('useSchemaStore — loadChildren for table node', () => {
       expect(cs.nodes[tablesCatId].isLoaded).toBe(true)
     })
 
-    // Now expand the users table
     const usersNodeId = makeNodeId('table', 'mydb', 'users')
     useSchemaStore.getState().toggleExpand(usersNodeId, TEST_CONNECTION_ID)
 
@@ -254,10 +227,6 @@ describe('useSchemaStore — loadChildren for table node', () => {
     expect(colNodes[0].hasChildren).toBe(false)
   })
 })
-
-// ---------------------------------------------------------------------------
-// selectNode
-// ---------------------------------------------------------------------------
 
 describe('useSchemaStore — selectNode', () => {
   it('updates selectedNodeId in connection state', async () => {
@@ -282,10 +251,6 @@ describe('useSchemaStore — selectNode', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// setFilter
-// ---------------------------------------------------------------------------
-
 describe('useSchemaStore — setFilter', () => {
   it('updates filterText in connection state', async () => {
     ipc.override('list_databases', () => ['db1'])
@@ -305,16 +270,11 @@ describe('useSchemaStore — setFilter', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// clearConnectionState
-// ---------------------------------------------------------------------------
-
 describe('useSchemaStore — clearConnectionState', () => {
   it('removes all state for the connection', async () => {
     ipc.override('list_databases', () => ['db1'])
     await useSchemaStore.getState().loadDatabases(TEST_CONNECTION_ID)
 
-    // Verify state exists
     expect(useSchemaStore.getState().connectionStates[TEST_CONNECTION_ID]).toBeDefined()
 
     useSchemaStore.getState().clearConnectionState(TEST_CONNECTION_ID)

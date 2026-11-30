@@ -73,7 +73,6 @@ describe('MemoryScopePicker', () => {
     const onSelect = vi.fn()
     render(<MemoryScopePicker hasGroup onSelect={onSelect} onCancel={vi.fn()} />)
 
-    // Default highlight is Connection; ArrowDown -> Group, ArrowDown -> Global
     await user.keyboard('{Enter}')
     expect(onSelect).toHaveBeenCalledWith('connection')
   })
@@ -83,7 +82,6 @@ describe('MemoryScopePicker', () => {
     const onSelect = vi.fn()
     render(<MemoryScopePicker hasGroup={false} onSelect={onSelect} onCancel={vi.fn()} />)
 
-    // Default highlight Connection -> ArrowDown should skip Group and land on Global
     await user.keyboard('{ArrowDown}')
     await user.keyboard('{Enter}')
     expect(onSelect).toHaveBeenCalledWith('global')

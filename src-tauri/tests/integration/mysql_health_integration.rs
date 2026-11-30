@@ -1,5 +1,3 @@
-//! Health monitor helpers: backoff schedule, cancellation token behavior, status payload JSON.
-
 #[cfg(coverage)]
 use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::test_app_state;

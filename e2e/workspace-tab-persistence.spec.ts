@@ -124,7 +124,6 @@ async function activateWorkspaceTab(page: Page, tabId: string): Promise<void> {
   }
   const stackKey = stackKeyByType[tab.type] ?? null
 
-  // Only the shown group's tabs are rendered; switch groups through the rail first.
   const memberTab = activeWorkspaceTabMembers(page).getByTestId(`workspace-tab-${tabId}`)
   const isMemberTabHidden = (await memberTab.count()) === 0
   if (stackKey && isMemberTabHidden) {
@@ -253,7 +252,6 @@ test.describe('Workspace tab persistence', () => {
     })
     await activePanel(page).getByTestId('processlist-filter-dropdown').click()
     await expect(page.getByTestId('processlist-filter-dropdown-option-show-all')).toBeVisible()
-    // The tab strip (and its + button) is hidden on Process list, so switch away from the rail
     await expect(activeWorkspaceTabs(page)).toBeHidden()
 
     await activeGroupRailItem(page, 'queries').click()
@@ -266,14 +264,7 @@ test.describe('Workspace tab persistence', () => {
 
 const SECOND_SESSION_ID = 'session-playwright-2'
 
-/**
- * Open a second session through the real connections page.
- *
- * Adds a Staging profile beside Sample MySQL and connects to it, which the
- * deterministic Playwright mock allocates as `session-playwright-2`. Toasts are
- * dismissed first so tile text is not ambiguous with an overlapping connect toast.
- */
-async function openSecondSession(page: Page): Promise<void> {
+async function connectStagingAsSecondSession(page: Page): Promise<void> {
   await dismissAllToasts(page)
   await overrideSavedConnections(page, {
     savedConnections: [PLAYWRIGHT_MOCK_CONNECTION, STAGING_MOCK_CONNECTION],
@@ -294,7 +285,6 @@ async function openSecondSession(page: Page): Promise<void> {
   await dismissAllToasts(page)
 }
 
-/** Click a connection session tab and wait for it to become the visible workspace. */
 async function switchToSession(page: Page, sessionId: string): Promise<void> {
   await page.getByTestId(`connection-session-tab-${sessionId}`).click()
   await expect(activeConnectionWorkspace(page)).toHaveAttribute('data-session-id', sessionId, {
@@ -314,7 +304,7 @@ test.describe('Multi-session workspace persistence', () => {
     const scrolledTop = await scrollGrid(tableGrid, GRID_SCROLL_TARGET_PX)
     expect(scrolledTop).toBeGreaterThan(0)
 
-    await openSecondSession(page)
+    await connectStagingAsSecondSession(page)
     await switchToSession(page, SAMPLE_SESSION_ID)
 
     await expect(activePanel(page).getByTestId('table-data-grid')).toBeVisible({
@@ -332,7 +322,7 @@ test.describe('Multi-session workspace persistence', () => {
     const scrolledTop = await scrollGrid(resultGrid, GRID_SCROLL_TARGET_PX)
     expect(scrolledTop).toBeGreaterThan(0)
 
-    await openSecondSession(page)
+    await connectStagingAsSecondSession(page)
     await switchToSession(page, SAMPLE_SESSION_ID)
 
     await expect(activePanel(page).getByTestId('result-grid')).toBeVisible({
@@ -347,13 +337,11 @@ test.describe('Multi-session workspace persistence', () => {
     page,
   }) => {
     await openScrollTableDataTab(page)
-    await openSecondSession(page)
+    await connectStagingAsSecondSession(page)
 
-    // Exactly one connection workspace is active; the other is retained but hidden.
     await expect(page.getByTestId('active-connection-workspace')).toHaveCount(1)
     await expect(page.getByTestId('inactive-connection-workspace')).toHaveCount(1)
 
-    // The retained inactive workspace still has its panels mounted but inert.
     const inactiveWorkspace = page.getByTestId('inactive-connection-workspace')
     await expect(inactiveWorkspace).toHaveAttribute('aria-hidden', 'true')
     const animatedProbe = await appendAnimatedProbe(inactiveWorkspace)
@@ -364,10 +352,9 @@ test.describe('Multi-session workspace persistence', () => {
   test('closing a session removes its retained subtree and reveals a fallback root', async ({
     page,
   }) => {
-    await openSecondSession(page)
+    await connectStagingAsSecondSession(page)
     await expect(page.getByTestId('inactive-connection-workspace')).toHaveCount(1)
 
-    // Close the active (second) session via its connection tab close control.
     const secondTab = page.getByTestId(`connection-session-tab-${SECOND_SESSION_ID}`)
     await secondTab.getByRole('button', { name: /close/i }).click()
 

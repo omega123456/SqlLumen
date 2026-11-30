@@ -57,13 +57,11 @@ describe('useAiStore', () => {
         settings: {},
       })
 
-      // Wait for the error state to be set (async path completes)
       await vi.waitFor(() => {
         const tab = requireTab(TEST_TAB_ID)
         expect(tab.error).toBe('Network error')
       })
 
-      // _unlisten should be cleared
       expect(requireTab(TEST_TAB_ID)._unlisten).toBeNull()
     })
 
@@ -111,7 +109,6 @@ describe('useAiStore', () => {
       await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Token2 ', kind: 'content' })
       await ipc.emit('ai-stream-chunk', { streamId: streamId, content: 'Token3', kind: 'content' })
 
-      // Read state directly (no React subscriber needed)
       const tab = requireTab(TEST_TAB_ID)
       const assistantMsg = requireDefined(
         tab.messages.find((message) => message.role === 'assistant'),

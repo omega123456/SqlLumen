@@ -185,7 +185,6 @@ describe('AI sidebar open state (Monaco layout)', () => {
       })
       render(<QueryEditorTab tab={mockTab} />)
 
-      // Wait for the lazy-loaded MonacoEditorWrapper to mount and fire onMount
       await waitFor(() => {
         expect(screen.getByTestId('monaco-editor')).toBeInTheDocument()
       })

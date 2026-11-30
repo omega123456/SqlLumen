@@ -1,5 +1,3 @@
-//! Integration tests for `fetch_blob_value_impl` against the in-process MySQL mock.
-
 #[cfg(not(coverage))]
 mod fetch_blob_value_against_mock {
     use crate::common::blob_step_helpers::{
@@ -71,7 +69,6 @@ mod fetch_blob_value_against_mock {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn flags_too_large_without_transporting_bytes() {
-        // Length exceeds the cap: only the length query runs; bytes are never fetched.
         let over_cap = BLOB_FETCH_CAP + 1;
         let server =
             MockMySqlServer::start_script(vec![len_step(LEN_SQL, byte_length_cell(over_cap))])
@@ -100,7 +97,6 @@ mod fetch_blob_value_against_mock {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn at_cap_boundary_still_returns_bytes() {
-        // Exactly at the cap is allowed (cap is an exclusive upper bound check).
         let raw: &'static [u8] = b"boundary";
         let server = MockMySqlServer::start_script(vec![
             len_step(LEN_SQL, byte_length_cell(BLOB_FETCH_CAP)),
@@ -192,9 +188,8 @@ mod blob_file_bytes_integration {
     fn read_rejects_files_over_the_cap() {
         let path = temp_path("toobig.bin");
         let path_str = path.to_string_lossy().to_string();
-        // One byte over the cap.
-        let big = vec![0u8; BLOB_FETCH_CAP + 1];
-        std::fs::write(&path, &big).expect("setup write should succeed");
+        let one_byte_over_cap = vec![0u8; BLOB_FETCH_CAP + 1];
+        std::fs::write(&path, &one_byte_over_cap).expect("setup write should succeed");
 
         let err = read_file_bytes_impl(&path_str).expect_err("over-cap read should error");
         assert!(

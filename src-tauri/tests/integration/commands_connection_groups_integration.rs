@@ -1,5 +1,3 @@
-//! Command-layer connection group `_impl` functions (`commands/connection_groups.rs`).
-
 use crate::common;
 use sqllumen_lib::db::ssl_mode::SslMode;
 

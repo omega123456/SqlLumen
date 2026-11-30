@@ -1,5 +1,3 @@
-//! Integration tests for `analyze_query_for_edit_impl` and `update_result_cell_impl`.
-
 use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::editor_session_fixtures::EDITOR_TAB;
 use crate::common::test_app_state;
@@ -21,13 +19,10 @@ fn users_q1_result(rows: Vec<Vec<serde_json::Value>>) -> StoredResult {
     )
 }
 
-// ── update_result_cell_impl tests ──────────────────────────────────────────────
-
 #[test]
 fn update_result_cell_successful() {
     let state = test_app_state();
 
-    // Insert a stored result
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
         vec![users_q1_result(vec![
@@ -44,7 +39,6 @@ fn update_result_cell_successful() {
         ])],
     );
 
-    // Update name in row 0
     let mut updates = HashMap::new();
     updates.insert(1, serde_json::json!("Alice Updated"));
 
@@ -61,7 +55,6 @@ fn update_result_cell_successful() {
     );
     assert!(result.is_ok());
 
-    // Verify the update
     let entry = state
         .result_cache
         .get(DEFAULT_CONNECTION_ID, EDITOR_TAB)
@@ -69,10 +62,8 @@ fn update_result_cell_successful() {
         .unwrap();
     let stored = &entry.value[0];
     assert_eq!(stored.rows[0][1], serde_json::json!("Alice Updated"));
-    // Other cells should be unchanged
     assert_eq!(stored.rows[0][0], serde_json::json!(1));
     assert_eq!(stored.rows[0][2], serde_json::json!("alice@example.com"));
-    // Other row should be unchanged
     assert_eq!(stored.rows[1][1], serde_json::json!("Bob"));
 }
 
@@ -104,7 +95,6 @@ fn update_result_cell_result_not_found() {
 fn update_result_cell_row_index_out_of_bounds() {
     let state = test_app_state();
 
-    // Insert a stored result with 1 row
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
         vec![crate::common::stored_result(
@@ -134,7 +124,6 @@ fn update_result_cell_row_index_out_of_bounds() {
 fn update_result_cell_multiple_columns() {
     let state = test_app_state();
 
-    // Insert a stored result
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
         vec![users_q1_result(vec![vec![
@@ -144,7 +133,6 @@ fn update_result_cell_multiple_columns() {
         ]])],
     );
 
-    // Update both name and email at once
     let mut updates = HashMap::new();
     updates.insert(1, serde_json::json!("Alice New"));
     updates.insert(2, serde_json::json!("alice.new@example.com"));
@@ -162,22 +150,19 @@ fn update_result_cell_multiple_columns() {
     );
     assert!(result.is_ok());
 
-    // Verify both updates
     let entry = state
         .result_cache
         .get(DEFAULT_CONNECTION_ID, EDITOR_TAB)
         .into_entry()
         .unwrap();
     let stored = &entry.value[0];
-    assert_eq!(stored.rows[0][0], serde_json::json!(1)); // id unchanged
+    assert_eq!(stored.rows[0][0], serde_json::json!(1));
     assert_eq!(stored.rows[0][1], serde_json::json!("Alice New"));
     assert_eq!(
         stored.rows[0][2],
         serde_json::json!("alice.new@example.com")
     );
 }
-
-// ── analyze_query_for_edit_impl coverage-stub tests ────────────────────────────
 
 #[tokio::test]
 async fn analyze_query_for_edit_connection_not_found() {
@@ -199,7 +184,6 @@ async fn analyze_query_for_edit_connection_not_found() {
 async fn analyze_query_for_edit_non_select() {
     let state = test_app_state();
 
-    // Non-SELECT statements return empty vec without needing a connection
     let result = analyze_query_for_edit_impl(
         &state,
         &sqllumen_lib::mysql::query_executor::AnalyzeQueryForEditRequest {
@@ -208,8 +192,6 @@ async fn analyze_query_for_edit_non_select() {
         },
     )
     .await;
-    // Under coverage: extract_tables returns empty → Ok(vec![])
-    // Under real: extract_tables returns empty → Ok(vec![])
     assert!(result.is_ok());
     assert!(result.unwrap().is_empty());
 }
@@ -230,8 +212,6 @@ async fn analyze_query_for_edit_empty_sql() {
     assert!(result.unwrap().is_empty());
 }
 
-// ── update_result_cell_impl row sharing ────────────────────────────────────────
-
 fn insert_three_row_result(state: &sqllumen_lib::state::AppState) {
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
@@ -250,7 +230,6 @@ fn insert_three_row_result(state: &sqllumen_lib::state::AppState) {
     );
 }
 
-/// The cached row list of the tab's first result (shared pointer).
 fn cached_rows(
     state: &sqllumen_lib::state::AppState,
 ) -> sqllumen_lib::mysql::query_executor::SharedRows {
@@ -284,7 +263,6 @@ fn update_result_cell_leaves_previously_fetched_rows_untouched_and_shares_other_
     )
     .expect("edit succeeds");
 
-    // The Arc handed out before the edit still holds the old value.
     assert_eq!(before[1][1], serde_json::json!("Bob"));
 
     let after = cached_rows(&state);
@@ -372,8 +350,6 @@ fn update_result_cell_expired_results_error_unchanged() {
 fn update_result_cell_refuses_a_save_for_a_replaced_query() {
     let state = test_app_state();
     insert_three_row_result(&state);
-    // A re-run replaces the slot with a new query id; insert does not bump the
-    // invalidation version, so only the query-id check can catch the race.
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
         vec![crate::common::stored_result(
@@ -416,6 +392,7 @@ mod edit_analysis_database {
     use crate::common::editor_session_fixtures::database_step;
     use crate::common::mock_mysql_server::{
         MockCell, MockColumnDef, MockMySqlServer, MockScript, MockStreamRows, MockStreamStep,
+        StreamThrottle,
     };
     use crate::common::mock_session::{
         mock_connection_params, mock_pool, register_mock_connection,
@@ -459,7 +436,7 @@ mod edit_analysis_database {
             make_row: session_database_row,
         };
         MockStreamStep {
-            throttle: Some((1, SERVER_STALL)),
+            throttle: Some(StreamThrottle::after_every_row(SERVER_STALL)),
             ..MockStreamStep::new("SELECT DATABASE()", vec![database_column], one_row)
         }
     }

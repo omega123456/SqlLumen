@@ -33,13 +33,11 @@ fn insert_overwrites_existing_entry() {
 }
 
 #[test]
-fn evicts_lru_when_capacity_exceeded() {
+fn evicts_lru_when_capacity_exceeded_after_reading_older_entry() {
     let cache = EmbeddingCache::with_capacity(2);
     cache.insert(EmbeddingCacheKey::new("m", "a"), vec![1.0]);
     cache.insert(EmbeddingCacheKey::new("m", "b"), vec![2.0]);
-    // Access "a" to make it more recently used
     cache.get("m", "a");
-    // Insert "c" — should evict "b" (LRU)
     cache.insert(EmbeddingCacheKey::new("m", "c"), vec![3.0]);
     assert!(cache.get("m", "b").is_none());
     assert_eq!(cache.get("m", "a").unwrap(), vec![1.0]);
@@ -52,10 +50,8 @@ fn eviction_removes_least_recently_used() {
     cache.insert(EmbeddingCacheKey::new("m", "a"), vec![1.0]);
     cache.insert(EmbeddingCacheKey::new("m", "b"), vec![2.0]);
     cache.insert(EmbeddingCacheKey::new("m", "c"), vec![3.0]);
-    // Access "a" and "c" but not "b"
     cache.get("m", "a");
     cache.get("m", "c");
-    // Insert "d" — should evict "b"
     cache.insert(EmbeddingCacheKey::new("m", "d"), vec![4.0]);
     assert!(cache.get("m", "b").is_none());
     assert!(cache.get("m", "a").is_some());

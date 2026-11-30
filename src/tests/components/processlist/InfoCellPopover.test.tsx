@@ -42,7 +42,6 @@ describe('InfoCellPopover', () => {
   })
 
   it('shows success toast after copying SQL', async () => {
-    // navigator.clipboard.writeText is polyfilled in setup.ts as vi.fn() resolving to undefined
     render(<InfoCellPopover sql="SELECT 1" anchorEl={anchor} onClose={vi.fn()} />)
 
     await userEvent.click(screen.getByTestId('info-popover-copy'))
@@ -53,7 +52,6 @@ describe('InfoCellPopover', () => {
   })
 
   it('shows error toast when copying SQL fails', async () => {
-    // Spy on navigator.clipboard.writeText to make it reject
     const writeTextSpy = vi
       .spyOn(navigator.clipboard, 'writeText')
       .mockRejectedValueOnce(new Error('clipboard denied'))

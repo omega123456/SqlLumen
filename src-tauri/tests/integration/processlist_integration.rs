@@ -1,11 +1,3 @@
-//! Integration tests for processlist commands (`commands/processlist.rs`).
-//!
-//! Tests that open real MySQL connections via `MockMySqlServer` are gated
-//! behind `#[cfg(not(coverage))]` because the `#[cfg(coverage)]` build
-//! stubs out `open_connection_impl` (it creates a pool, immediately closes
-//! it, and never registers the session in the connection registry).
-//! This matches the pattern used in `table_data_integration.rs`.
-
 use crate::common;
 use sqllumen_lib::commands::processlist::{get_processlist_impl, kill_queries_impl};
 

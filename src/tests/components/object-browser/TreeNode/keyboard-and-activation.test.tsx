@@ -135,7 +135,6 @@ describe('TreeNode', () => {
         <TreeNode nodeId="nonexistent" connectionId={CONN_ID} level={0} />
       </div>
     )
-    // Only the tree wrapper, no tree items
     expect(container.querySelector('[role="treeitem"]')).not.toBeInTheDocument()
   })
 

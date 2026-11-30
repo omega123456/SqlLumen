@@ -66,7 +66,6 @@ beforeEach(() => {
 
 describe('SchemaInfoTab', () => {
   it('renders loading state while fetching', () => {
-    // Never resolve the promise to keep loading
     ipc.override('get_schema_info', () => new Promise(() => {}))
     const tab = makeTab()
 
@@ -233,7 +232,6 @@ describe('SchemaInfoTab', () => {
     const user = userEvent.setup()
     ipc.override('get_schema_info', () => makeSchemaInfoResponse())
 
-    // Set up the tab in the workspace store to track sub-tab changes
     useWorkspaceStore.getState().openTab(schemaInfoTabInput({ databaseName: 'mydb' }))
 
     const tabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]

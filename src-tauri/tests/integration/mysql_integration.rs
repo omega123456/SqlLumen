@@ -84,8 +84,6 @@ fn dummy_entry(id: &str) -> RegistryEntry {
     }
 }
 
-// --- Registry Tests ---
-
 #[tokio::test]
 async fn test_registry_insert_and_contains() {
     let registry = ConnectionRegistry::new();
@@ -163,7 +161,6 @@ async fn test_registry_get_status_returns_none_for_missing() {
 #[tokio::test]
 async fn test_registry_update_status_noop_for_missing() {
     let registry = ConnectionRegistry::new();
-    // Should not panic
     registry.update_status("nonexistent", ConnectionStatus::Connected);
 }
 
@@ -179,8 +176,6 @@ async fn test_registry_default_matches_new() {
     assert!(!registry.contains("anything"));
     assert!(registry.get_pool_by_profile("missing-profile").is_none());
 }
-
-// --- Registry Health Monitor Support Tests ---
 
 #[tokio::test]
 async fn test_registry_remove_cancels_token() {
@@ -210,7 +205,6 @@ async fn test_registry_insert_replacement_cancels_old_token() {
     registry.insert("test-replace".to_string(), entry1);
     assert!(!token1_clone.is_cancelled());
 
-    // Insert a replacement entry with the same ID
     let entry2 = dummy_entry("test-replace");
     let token2_clone = entry2.cancellation_token.clone();
     let old = registry.insert("test-replace".to_string(), entry2);
@@ -235,18 +229,15 @@ async fn test_registry_replace_pool() {
     let entry = dummy_entry("test-pool-replace");
     registry.insert("test-pool-replace".to_string(), entry);
 
-    // Replace with a new pool
     let new_pool = dummy_pool();
     registry.replace_pool("test-pool-replace", new_pool);
 
-    // Should still be accessible
     assert!(registry.get_pool("test-pool-replace").is_some());
 }
 
 #[tokio::test]
 async fn test_registry_replace_pool_noop_for_missing() {
     let registry = ConnectionRegistry::new();
-    // Should not panic
     registry.replace_pool("nonexistent", dummy_pool());
 }
 
@@ -342,8 +333,6 @@ async fn test_registry_lists_sessions_in_runtime_id_order() {
     );
 }
 
-// --- Credential Tests (in-memory test backend; no OS keychain) ---
-
 #[test]
 fn test_credential_store_and_retrieve() {
     common::ensure_fake_backend_once();
@@ -394,8 +383,6 @@ fn test_credential_retrieve_nonexistent() {
     );
 }
 
-// --- Pool Creation Tests (require live MySQL) ---
-
 #[test]
 fn test_pool_creation_with_live_mysql() {
     let url = match std::env::var("MYSQL_TEST_URL") {
@@ -433,7 +420,6 @@ fn test_create_pool_with_live_mysql() {
         }
     };
 
-    // Parse URL manually: mysql://user:pass@host:port/database
     let url_str = url
         .strip_prefix("mysql://")
         .expect("MYSQL_TEST_URL should start with mysql://");
@@ -474,8 +460,7 @@ async fn fetch_first_live_row(
         .expect("query should return a row")
 }
 
-/// `information_schema` identifier columns can be `VARBINARY` (e.g. MariaDB); the text
-/// accessors must read those cells as UTF-8 text (requires `MYSQL_TEST_URL`).
+// MariaDB can return information_schema identifier columns as VARBINARY.
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn test_schema_text_decode_accepts_varbinary_like_information_schema() {
@@ -541,8 +526,7 @@ async fn test_schema_text_decode_accepts_varbinary_like_information_schema() {
     pool.disconnect().await.expect("pool disconnects");
 }
 
-/// `insert_table_row_impl` must use the driver's `last_insert_id()` (`u64`). Decoding
-/// `SELECT LAST_INSERT_ID()` as `i64` fails when the AI column is `BIGINT UNSIGNED`.
+// LAST_INSERT_ID() can exceed i64 for BIGINT UNSIGNED keys, so the driver's u64 value is used.
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn insert_table_row_impl_refetches_unsigned_bigint_autoincrement_pk() {

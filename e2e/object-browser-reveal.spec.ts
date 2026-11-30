@@ -14,13 +14,13 @@ const MANY_TABLE_COUNT = 60
 const TABLE_NUMBER_PAD_WIDTH = 3
 const SCROLL_PAST_HEADER_PX = 600
 const SUBPIXEL_ROUNDING_TOLERANCE_PX = 0.5
+const NO_FOCUS_RING_SHADOW = 'none'
 
 const MANY_TABLES = Array.from(
   { length: MANY_TABLE_COUNT },
   (_, index) => `table_${String(index + 1).padStart(TABLE_NUMBER_PAD_WIDTH, '0')}`
 )
 
-/** Serve a long table list through the fixture registry so the tree scrolls. */
 async function overrideTableList(page: Page, tables: string[]): Promise<void> {
   await overrideFixture(page, {
     domain: 'schemaObjects',
@@ -84,7 +84,6 @@ test.describe('object browser pinned database row and reveal', () => {
     await sticky.getByRole('treeitem').click()
 
     await expect(sticky).not.toHaveAttribute('data-pinned', 'true')
-    // The database stays expanded: clicking the pinned row reveals instead of collapsing
     await expect(treeRow(page, 'table_001')).toBeVisible()
   })
 
@@ -127,13 +126,11 @@ test.describe('object browser pinned database row and reveal', () => {
 
     await expect(row).toBeFocused({ timeout: APP_READY_MS })
     await expect(row).toBeInViewport()
-    // Revealing shows the selection, not the keyboard focus ring
-    await expect.poll(() => visibleBoxShadow(row)).toBe('none')
+    await expect.poll(() => visibleBoxShadow(row)).toBe(NO_FOCUS_RING_SHADOW)
 
-    // The ring comes back as soon as the user navigates with the keyboard
     await page.keyboard.press('ArrowDown')
     const nextRow = treeRow(page, 'table_046')
     await expect(nextRow).toBeFocused()
-    await expect.poll(() => visibleBoxShadow(nextRow)).not.toBe('none')
+    await expect.poll(() => visibleBoxShadow(nextRow)).not.toBe(NO_FOCUS_RING_SHADOW)
   })
 })

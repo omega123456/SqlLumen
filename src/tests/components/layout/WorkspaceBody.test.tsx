@@ -90,7 +90,6 @@ describe('WorkspaceBody', () => {
 
   it('renders the query AI rail only for the active query tab when AI is enabled', () => {
     renderWorkspaceBody('query-1')
-    // Real QueryWorkspaceAiRail renders data-testid="ai-workspace-rail"
     expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
   })
 
@@ -152,19 +151,12 @@ describe('WorkspaceBody', () => {
   })
 
   it('collapses on a non-query tab without mutating stored AiPanel preference', () => {
-    // Render on a non-query tab; store preference for query-1 should remain true
     renderWorkspaceBody('table-1')
-    // The AI store should not have been mutated by the render
     expect(useAiStore.getState().tabs['query-1']?.isPanelOpen).toBe(true)
   })
 
   it('starts the AI side panel with zero default size when no query tab is active', () => {
-    // When rendering on a non-query tab, shouldExpandAiPanel is false
-    // The component uses aiPanelDefaultSize = '0%'
-    // We verify by checking the AI store state is unchanged (panel is not open for non-query tabs)
     renderWorkspaceBody('table-1')
-    // No query tab is active, so the AI panel should not expand
-    // Verify the workspace renders without errors
     expect(screen.getByTestId('workspace-body')).toBeInTheDocument()
     expect(screen.queryByTestId('ai-workspace-rail')).not.toBeInTheDocument()
   })
@@ -173,11 +165,8 @@ describe('WorkspaceBody', () => {
     const listener = vi.fn()
     window.addEventListener(WORKSPACE_LAYOUT_EVENT, listener)
     try {
-      // The WorkspaceBody dispatches WORKSPACE_LAYOUT_EVENT when panels resize.
-      // We verify the component renders and the event infrastructure is present.
       renderWorkspaceBody('query-1')
       expect(screen.getByTestId('workspace-body')).toBeInTheDocument()
-      // Dispatch the event manually to verify the listener works
       window.dispatchEvent(new CustomEvent(WORKSPACE_LAYOUT_EVENT))
       expect(listener).toHaveBeenCalledExactlyOnceWith(expect.any(CustomEvent))
     } finally {

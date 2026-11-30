@@ -1,5 +1,3 @@
-//! `list_copyable_objects_impl` against the in-process mock MySQL server.
-
 use opensrv_mysql::ErrorKind;
 use sqllumen_lib::commands::copy_to_host::list_copyable_objects_impl;
 use sqllumen_lib::commands::requests::DatabaseRequest;

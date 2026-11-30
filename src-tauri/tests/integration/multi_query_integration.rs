@@ -1,10 +1,3 @@
-//! Integration tests for multi-query result storage and result_index handling.
-//!
-//! Tests verify:
-//! - `result_index` handling on fetch_result_window, set_result_view, update_result_cell
-//! - `reexecute_single_result_impl` replaces only the targeted index
-//! - Export with `result_index=Some(1)` exports the second result
-
 use crate::common::multi_result_fixtures::{
     alice_row, bob_row, first_result_rows, query_ids, second_result_rows, shared_row_list,
     two_results,
@@ -19,7 +12,6 @@ use sqllumen_lib::mysql::result_view::{
 };
 use std::collections::HashMap;
 
-/// Helper: insert a multi-result vector into state.
 fn insert_multi_results(
     state: &sqllumen_lib::state::AppState,
     key: CacheKey,
@@ -27,8 +19,6 @@ fn insert_multi_results(
 ) {
     state.result_cache.insert(key, result_vec);
 }
-
-// ── fetch_result_window with result_index ───────────────────────────────────
 
 #[test]
 fn fetch_result_window_at_index_zero() {
@@ -99,8 +89,6 @@ fn fetch_result_window_with_out_of_range_index_errors() {
     assert!(error_message.contains("Result index 5 out of range"));
 }
 
-// ── set_result_view with result_index ────────────────────────────────────────
-
 #[test]
 fn set_result_view_sorts_only_the_targeted_result() {
     let state = test_app_state();
@@ -130,7 +118,6 @@ fn set_result_view_sorts_only_the_targeted_result() {
     );
     assert_eq!(page.first_window.base_indices, vec![1, 0]);
 
-    // Base rows never move, and the first result is untouched.
     let entry = state.result_cache.get("c1", "t1").into_entry().unwrap();
     let result_vec = &entry.value;
     assert_eq!(result_vec[1].rows[0][0], serde_json::json!("Alice"));
@@ -161,8 +148,6 @@ fn set_result_view_with_out_of_range_index_errors() {
     assert!(error_message.contains("Result index 99 out of range"));
 }
 
-// ── update_result_cell with result_index ─────────────────────────────────────
-
 #[test]
 fn update_result_cell_with_result_index_one() {
     let state = test_app_state();
@@ -189,7 +174,6 @@ fn update_result_cell_with_result_index_one() {
     assert_eq!(query_ids(result_vec), vec!["q-first", "q-second"]);
     assert_eq!(result_vec[1].rows[0][0], serde_json::json!("Charlie"));
 
-    // Verify the first result is untouched
     assert_eq!(result_vec[0].rows[0][0], serde_json::json!(10));
 }
 
@@ -213,8 +197,6 @@ fn update_result_cell_with_out_of_range_index_errors() {
     assert!(result.is_err());
     assert!(result.unwrap_err().contains("Result index 10 out of range"));
 }
-
-// ── export with result_index ─────────────────────────────────────────────────
 
 #[test]
 fn export_with_result_index_one_exports_second_result() {
@@ -242,9 +224,8 @@ fn export_with_result_index_one_exports_second_result() {
         },
     )
     .expect("export at index 1 should succeed");
-    assert_eq!(result.rows_exported, 2); // second result has 2 rows
+    assert_eq!(result.rows_exported, 2);
 
-    // Verify the exported content contains the second result's data
     let content = std::fs::read_to_string(&path).expect("read file");
     assert!(content.contains("Alice"));
     assert!(content.contains("Bob"));
@@ -306,12 +287,10 @@ fn export_with_none_defaults_to_first_result() {
         },
     )
     .expect("export with None should default to index 0");
-    assert_eq!(result.rows_exported, 3); // first result has 3 rows
+    assert_eq!(result.rows_exported, 3);
 
     let _ = std::fs::remove_file(&path);
 }
-
-// ── reexecute_single_result_impl ─────────────────────────────────────────────
 
 #[cfg(coverage)]
 mod coverage_reexecute {
@@ -340,7 +319,6 @@ mod coverage_reexecute {
         register_lazy_pool(&state, "conn-re", false);
         insert_multi_results(&state, CacheKey::new("conn-re", "tab-re"), two_results());
 
-        // Verify initial state: two results
         {
             let entry = state
                 .result_cache
@@ -350,7 +328,6 @@ mod coverage_reexecute {
             assert_eq!(query_ids(&entry.value), vec!["q-first", "q-second"]);
         }
 
-        // Re-execute index 1
         let item = reexecute_single_result_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ReexecuteSingleResultRequest {
@@ -369,7 +346,6 @@ mod coverage_reexecute {
         assert_eq!(item.source_sql, "SELECT name FROM users");
         assert!(item.re_executable);
 
-        // Verify only index 1 was replaced; index 0 remains unchanged
         let entry = state
             .result_cache
             .get("conn-re", "tab-re")
@@ -481,8 +457,6 @@ mod coverage_reexecute {
         assert!(error_message.contains("No results found"));
     }
 }
-
-// ── execute_multi_query_impl coverage tests ──────────────────────────────────
 
 #[cfg(coverage)]
 mod coverage_multi_query {
@@ -682,10 +656,9 @@ mod coverage_multi_query {
         let state = test_app_state();
         register_lazy_pool(&state, "mq-limit", false);
 
-        let stmts = vec![
-            "SELECT * FROM t".to_string(),          // needs auto-limit
-            "SELECT * FROM t LIMIT 10".to_string(), // already has limit
-        ];
+        let needs_auto_limit = "SELECT * FROM t".to_string();
+        let already_limited = "SELECT * FROM t LIMIT 10".to_string();
+        let stmts = vec![needs_auto_limit, already_limited];
 
         let result = execute_multi_query_impl(
             &state,
@@ -714,11 +687,6 @@ mod coverage_multi_query {
         );
     }
 
-    /// Exercise `execute_multi_query_impl` with a 3-statement batch including
-    /// a CALL in position 2. The coverage stub produces 1 entry per statement
-    /// (it can't produce multiple result sets from CALL without a live DB),
-    /// but it exercises the classification pipeline and validates source_sql
-    /// and re_executable correctness.
     #[tokio::test]
     async fn multi_query_call_in_batch_exercises_full_pipeline() {
         let state = test_app_state();
@@ -767,8 +735,6 @@ mod coverage_multi_query {
         );
     }
 
-    /// Exercise `execute_multi_query_impl` with a CALL wrapped in an executable comment.
-    /// The coverage stub should still classify it as CALL (re_executable=false).
     #[tokio::test]
     async fn multi_query_call_in_executable_comment() {
         let state = test_app_state();
@@ -796,8 +762,6 @@ mod coverage_multi_query {
         );
     }
 
-    /// Exercise `execute_multi_query_impl` with mixed DML/DDL and CALL statements.
-    /// Verifies source_sql assignment for every entry type.
     #[tokio::test]
     async fn multi_query_mixed_dml_call_source_sql() {
         let state = test_app_state();
@@ -838,8 +802,6 @@ mod coverage_multi_query {
         );
     }
 }
-
-// ── execute_call_query_impl coverage tests ───────────────────────────────────
 
 #[cfg(coverage)]
 mod coverage_call_query {
@@ -936,8 +898,6 @@ mod coverage_call_query {
     }
 }
 
-// ── Serialization parity tests ───────────────────────────────────────────────
-
 mod serialization_parity {
     use mysql_async::Column;
     use mysql_async::consts::{ColumnFlags, ColumnType};
@@ -979,8 +939,6 @@ mod serialization_parity {
         Column::new(column_type).with_decimals(6)
     }
 
-    // ── TINYINT / SMALLINT / INT / BIGINT ────────────────────────────────
-
     #[test]
     fn int_types_serialize_as_numbers() {
         let mysql_value = mysql_async::Value::Int(127);
@@ -1010,7 +968,6 @@ mod serialization_parity {
 
     #[test]
     fn bigint_safe_boundary() {
-        // Exactly at boundary: number
         let mysql_value = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX);
         let result = serialize_mysql_value(
             &mysql_value,
@@ -1020,7 +977,6 @@ mod serialization_parity {
         assert!(result.is_number());
         assert_eq!(result.as_i64().unwrap(), JS_SAFE_INTEGER_MAX);
 
-        // One over: string
         let mysql_value = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX + 1);
         let result = serialize_mysql_value(
             &mysql_value,
@@ -1049,8 +1005,6 @@ mod serialization_parity {
         );
         assert!(result.is_string());
     }
-
-    // ── FLOAT / DOUBLE ───────────────────────────────────────────────────
 
     #[test]
     fn float_double_serialize_as_numbers() {
@@ -1090,8 +1044,6 @@ mod serialization_parity {
         assert_eq!(result, serde_json::Value::Null);
     }
 
-    // ── DECIMAL ──────────────────────────────────────────────────────────
-
     #[test]
     fn decimal_preserves_precision_as_string() {
         let bytes = b"99999999999999999.99";
@@ -1102,8 +1054,6 @@ mod serialization_parity {
         );
         assert_eq!(result, serde_json::json!("99999999999999999.99"));
     }
-
-    // ── DATE / DATETIME / TIMESTAMP ──────────────────────────────────────
 
     #[test]
     fn date_formats() {
@@ -1139,7 +1089,6 @@ mod serialization_parity {
 
     #[test]
     fn time_formats() {
-        // Simple time
         let mysql_value = mysql_async::Value::Time(false, 0, 10, 30, 45, 0);
         let result = serialize_mysql_value(
             &mysql_value,
@@ -1148,7 +1097,6 @@ mod serialization_parity {
         );
         assert_eq!(result, serde_json::json!("10:30:45"));
 
-        // Negative time
         let mysql_value = mysql_async::Value::Time(true, 0, 2, 15, 0, 0);
         let result = serialize_mysql_value(
             &mysql_value,
@@ -1157,16 +1105,14 @@ mod serialization_parity {
         );
         assert_eq!(result, serde_json::json!("-02:15:00"));
 
-        // Time with days (hours exceed 24)
         let mysql_value = mysql_async::Value::Time(false, 3, 5, 0, 0, 0);
         let result = serialize_mysql_value(
             &mysql_value,
             ColumnType::MYSQL_TYPE_TIME,
             ColumnFlags::empty(),
         );
-        assert_eq!(result, serde_json::json!("77:00:00")); // 3*24+5 = 77
+        assert_eq!(result, serde_json::json!("77:00:00"));
 
-        // Time with microseconds
         let mysql_value = mysql_async::Value::Time(false, 0, 1, 2, 3, 456789);
         let result = cell_json(&decode_cell(
             &mysql_value,
@@ -1174,8 +1120,6 @@ mod serialization_parity {
         ));
         assert_eq!(result, serde_json::json!("01:02:03.456789"));
     }
-
-    // ── VARCHAR / TEXT ────────────────────────────────────────────────────
 
     #[test]
     fn varchar_text_serialize_as_strings() {
@@ -1193,8 +1137,6 @@ mod serialization_parity {
         assert_eq!(result, serde_json::json!("text content"));
     }
 
-    // ── BLOB / BINARY ────────────────────────────────────────────────────
-
     #[test]
     fn blob_binary_base64_encoded() {
         use base64::{Engine, engine::general_purpose::STANDARD};
@@ -1211,8 +1153,6 @@ mod serialization_parity {
         assert_eq!(result, serde_json::json!(STANDARD.encode(bytes)));
     }
 
-    // ── BIT ──────────────────────────────────────────────────────────────
-
     #[test]
     fn bit_converts_bytes_to_integer() {
         let bytes = &[0x01u8];
@@ -1223,13 +1163,10 @@ mod serialization_parity {
         let result = serialize_bytes_value(bytes, ColumnType::MYSQL_TYPE_BIT, ColumnFlags::empty());
         assert_eq!(result, serde_json::json!(256));
 
-        // Empty BIT
         let bytes: &[u8] = &[];
         let result = serialize_bytes_value(bytes, ColumnType::MYSQL_TYPE_BIT, ColumnFlags::empty());
         assert_eq!(result, serde_json::json!(0));
     }
-
-    // ── Text-protocol numbers ────────────────────────────────────────────
 
     #[test]
     fn text_protocol_integers_parse_to_json_numbers() {
@@ -1266,8 +1203,6 @@ mod serialization_parity {
         assert_eq!(float(b"nope"), serde_json::json!("nope"));
     }
 
-    // ── NULL ─────────────────────────────────────────────────────────────
-
     #[test]
     fn null_serializes_as_json_null() {
         let mysql_value = mysql_async::Value::NULL;
@@ -1278,8 +1213,6 @@ mod serialization_parity {
         );
         assert_eq!(result, serde_json::Value::Null);
     }
-
-    // ── is_call_statement ────────────────────────────────────────────────
 
     #[test]
     fn is_call_detects_call_statements() {
@@ -1295,17 +1228,11 @@ mod serialization_parity {
 
     #[test]
     fn is_call_detects_call_with_executable_comments() {
-        // MySQL executable comment wrapping a CALL
         assert!(is_call_statement("/*!50001 CALL my_proc() */"));
-        // Mixed: standard comment then CALL
         assert!(is_call_statement("/* standard comment */ CALL my_proc()"));
-        // Hash comment then CALL
         assert!(is_call_statement("# hash comment\nCALL my_proc()"));
-        // Multiple comments then CALL
         assert!(is_call_statement("-- line1\n-- line2\nCALL my_proc()"));
-        // CALL with args
         assert!(is_call_statement("CALL my_proc(1, 'test', @var)"));
-        // CALL with schema prefix
         assert!(is_call_statement("CALL mydb.my_proc()"));
     }
 
@@ -1320,15 +1247,12 @@ mod serialization_parity {
         assert!(!is_call_statement(""));
     }
 
-    // ── Statement classification pipeline tests ──────────────────────────
-
     #[test]
     fn statement_classification_pipeline() {
         use sqllumen_lib::mysql::query_executor::{
             get_first_keyword, is_select_like, strip_non_executable_comments,
         };
 
-        // SELECT
         let sql = "SELECT * FROM users";
         let stripped = strip_non_executable_comments(sql);
         let keyword = get_first_keyword(&stripped);
@@ -1336,7 +1260,6 @@ mod serialization_parity {
         assert!(is_select_like(&keyword));
         assert!(!is_call_statement(sql));
 
-        // CALL
         let sql = "CALL my_proc()";
         let stripped = strip_non_executable_comments(sql);
         let keyword = get_first_keyword(&stripped);
@@ -1344,7 +1267,6 @@ mod serialization_parity {
         assert!(!is_select_like(&keyword));
         assert!(is_call_statement(sql));
 
-        // INSERT (DML)
         let sql = "INSERT INTO t VALUES (1)";
         let stripped = strip_non_executable_comments(sql);
         let keyword = get_first_keyword(&stripped);
@@ -1352,14 +1274,12 @@ mod serialization_parity {
         assert!(!is_select_like(&keyword));
         assert!(!is_call_statement(sql));
 
-        // CALL inside executable comment
         let sql = "/*!50001 CALL my_proc() */";
         let stripped = strip_non_executable_comments(sql);
         let keyword = get_first_keyword(&stripped);
         assert_eq!(keyword, "CALL");
         assert!(is_call_statement(sql));
 
-        // SHOW
         let sql = "SHOW DATABASES";
         let stripped = strip_non_executable_comments(sql);
         let keyword = get_first_keyword(&stripped);
@@ -1367,8 +1287,6 @@ mod serialization_parity {
         assert!(is_select_like(&keyword));
         assert!(!is_call_statement(sql));
     }
-
-    // ── column_type_display_name ─────────────────────────────────────────
 
     #[test]
     fn column_type_names_match_expectations() {
@@ -1397,8 +1315,6 @@ mod serialization_parity {
             "TEXT"
         );
     }
-
-    // ── Extended column_type_display_name coverage ───────────────────────
 
     #[test]
     fn column_type_names_all_int_types() {
@@ -1563,11 +1479,8 @@ mod serialization_parity {
         );
     }
 
-    // ── Extended serialization coverage ──────────────────────────────────
-
     #[test]
     fn int_boundary_safe_integer() {
-        // Exactly at JS_SAFE_INTEGER_MAX — number
         let mysql_value = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX);
         assert!(
             serialize_mysql_value(
@@ -1578,7 +1491,6 @@ mod serialization_parity {
             .is_number()
         );
 
-        // One above — string
         let mysql_value = mysql_async::Value::Int(JS_SAFE_INTEGER_MAX + 1);
         assert!(
             serialize_mysql_value(
@@ -1589,7 +1501,6 @@ mod serialization_parity {
             .is_string()
         );
 
-        // Negative boundary — number
         let mysql_value = mysql_async::Value::Int(-JS_SAFE_INTEGER_MAX);
         assert!(
             serialize_mysql_value(
@@ -1600,7 +1511,6 @@ mod serialization_parity {
             .is_number()
         );
 
-        // One below negative boundary — string
         let mysql_value = mysql_async::Value::Int(-JS_SAFE_INTEGER_MAX - 1);
         assert!(
             serialize_mysql_value(
@@ -1614,7 +1524,6 @@ mod serialization_parity {
 
     #[test]
     fn uint_boundary_safe_integer() {
-        // At boundary — number
         let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX.unsigned_abs());
         assert!(
             serialize_mysql_value(
@@ -1625,7 +1534,6 @@ mod serialization_parity {
             .is_number()
         );
 
-        // Above boundary — string
         let mysql_value = mysql_async::Value::UInt(JS_SAFE_INTEGER_MAX.unsigned_abs() + 1);
         assert!(
             serialize_mysql_value(
@@ -1639,8 +1547,7 @@ mod serialization_parity {
 
     #[test]
     fn bit_large_value_becomes_string() {
-        // BIT value exceeding JS_SAFE_INTEGER_MAX → string
-        let bytes = &[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]; // u64::MAX
+        let bytes = &u64::MAX.to_be_bytes();
         let result = serialize_bytes_value(bytes, ColumnType::MYSQL_TYPE_BIT, ColumnFlags::empty());
         assert!(result.is_string());
     }
@@ -1669,7 +1576,6 @@ mod serialization_parity {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let bytes = &[0x00, 0x01, 0x02];
 
-        // STRING + BINARY → BINARY (base64)
         let result = serialize_bytes_value(
             bytes,
             ColumnType::MYSQL_TYPE_STRING,
@@ -1677,7 +1583,6 @@ mod serialization_parity {
         );
         assert_eq!(result, serde_json::json!(STANDARD.encode(bytes)));
 
-        // TINY_BLOB + BINARY → TINYBLOB (base64)
         let result = serialize_bytes_value(
             bytes,
             ColumnType::MYSQL_TYPE_TINY_BLOB,
@@ -1685,7 +1590,6 @@ mod serialization_parity {
         );
         assert_eq!(result, serde_json::json!(STANDARD.encode(bytes)));
 
-        // MEDIUM_BLOB + BINARY → MEDIUMBLOB (base64)
         let result = serialize_bytes_value(
             bytes,
             ColumnType::MYSQL_TYPE_MEDIUM_BLOB,
@@ -1693,13 +1597,11 @@ mod serialization_parity {
         );
         assert_eq!(result, serde_json::json!(STANDARD.encode(bytes)));
 
-        // LONG_BLOB + !BINARY → LONGTEXT (string)
         let text = b"long text";
         let result =
             serialize_bytes_value(text, ColumnType::MYSQL_TYPE_LONG_BLOB, ColumnFlags::empty());
         assert_eq!(result, serde_json::json!("long text"));
 
-        // LONG_BLOB + BINARY → LONGBLOB (base64)
         let result = serialize_bytes_value(
             bytes,
             ColumnType::MYSQL_TYPE_LONG_BLOB,

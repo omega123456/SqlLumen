@@ -42,12 +42,10 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
       },
     })
 
-    // Mock confirm to reject
     const confirmSpy = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
 
     await useConnectionStore.getState().closeConnection('session-1')
 
-    // Connection should NOT have been closed
     expect(useConnectionStore.getState().activeConnections['session-1']).toBeDefined()
     expect(confirmSpy).toHaveBeenCalledWith(
       expect.stringContaining('unsaved changes in non-active query results')
@@ -78,12 +76,10 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
       },
     })
 
-    // Mock confirm to accept
     const confirmSpy = vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
 
     await useConnectionStore.getState().closeConnection('session-1')
 
-    // Connection should have been closed
     expect(useConnectionStore.getState().activeConnections['session-1']).toBeUndefined()
     expect(confirmSpy).toHaveBeenCalled()
 
@@ -95,8 +91,6 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
 
     const tabId = useWorkspaceStore.getState().openQueryTab('session-1')
 
-    // Set up query store with dirty ACTIVE result with no actual modifications
-    // (empty modifiedColumns means save is a no-op)
     useQueryStore.setState({
       tabs: {
         [tabId]: makeTabState({
@@ -125,14 +119,11 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
       },
     })
 
-    // No confirm needed
     const confirmSpy = vi.spyOn(globalThis, 'confirm')
 
     await useConnectionStore.getState().closeConnection('session-1')
 
-    // Connection should have been closed (save succeeded — no modifications)
     expect(useConnectionStore.getState().activeConnections['session-1']).toBeUndefined()
-    // confirm should NOT have been called
     expect(confirmSpy).not.toHaveBeenCalled()
 
     confirmSpy.mockRestore()
@@ -143,7 +134,6 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
 
     const tabId = useWorkspaceStore.getState().openQueryTab('session-1')
 
-    // Both active (index 0) and non-active (index 1) are dirty
     useQueryStore.setState({
       tabs: {
         [tabId]: makeTabState({
@@ -189,21 +179,16 @@ describe('useConnectionStore — closeConnection guard for dirty non-active quer
       },
     })
 
-    // User confirms losing non-active dirty results
     const confirmSpy = vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
 
-    // Mock saveCurrentRow to succeed (avoids needing full edit metadata)
     const saveCurrentRowSpy = vi
       .spyOn(useQueryStore.getState(), 'saveCurrentRow')
       .mockResolvedValue(true)
 
     await useConnectionStore.getState().closeConnection('session-1')
 
-    // confirm should have been called for the non-active dirty result
     expect(confirmSpy).toHaveBeenCalled()
-    // saveCurrentRow should ALSO have been called for the active dirty result
     expect(saveCurrentRowSpy).toHaveBeenCalledWith(querySurfaceRef(tabId, 0))
-    // Connection should have been closed
     expect(useConnectionStore.getState().activeConnections['session-1']).toBeUndefined()
 
     confirmSpy.mockRestore()

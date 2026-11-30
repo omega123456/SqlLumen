@@ -39,7 +39,6 @@ describe('completionService — column suggestions broad fallback', () => {
     })
     const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
     const labels = colItems.map(getLabel)
-    // Should include columns from all tables
     expect(labels).toContain('id')
     expect(labels).toContain('email')
     expect(labels).toContain('title')
@@ -289,7 +288,6 @@ describe('completionService — function suggestions', () => {
     })
     const fnItems = items.filter((item) => item.kind === languages.CompletionItemKind.Function)
     expect(fnItems.map(getLabel)).toContain('get_user_count')
-    // PROCEDURE should NOT be included in FUNCTION context
     expect(fnItems.map(getLabel)).not.toContain('sp_cleanup')
   })
 

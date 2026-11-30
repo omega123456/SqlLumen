@@ -88,11 +88,6 @@ export const JSON_QUERY_RESULT: PlaywrightQueryResultFixture = {
   autoLimitApplied: false,
 }
 
-/**
- * A query result containing a binary (`LONGBLOB`) column whose bytes are inlined
- * as base64 (the same 1x1 PNG the blob-value fixture serves). Used to exercise
- * the view-only BlobViewerDialog opened from a query-result grid.
- */
 const BLOB_QUERY_BASE64 = SAMPLE_PNG_1X1_BASE64
 
 export const BLOB_QUERY_RESULT: PlaywrightQueryResultFixture = {
@@ -126,14 +121,12 @@ function largeRows(count: number): unknown[][] {
   ])
 }
 
-/** Memoize a fixture factory (large fixtures are only built when a test asks for them). */
-function lazy<T>(factory: () => T): () => T {
+function buildOnFirstUse<T>(factory: () => T): () => T {
   let value: T | undefined
   return () => (value ??= factory())
 }
 
-/** A large, untruncated result (12,340 rows) for windowing: later pages load on scroll. */
-export const createLargeQueryResult = lazy<PlaywrightQueryResultFixture>(() => ({
+export const createLargeQueryResult = buildOnFirstUse<PlaywrightQueryResultFixture>(() => ({
   queryId: 'mock-query-large',
   columns: LARGE_RESULT_COLUMNS,
   executionTimeMs: 35,
@@ -143,8 +136,7 @@ export const createLargeQueryResult = lazy<PlaywrightQueryResultFixture>(() => (
   autoLimitApplied: false,
 }))
 
-/** A truncated, re-runnable SELECT (wireframe 1): the ceiling stopped storing rows. */
-export const createTruncatedQueryResult = lazy<PlaywrightQueryResultFixture>(() => ({
+export const createTruncatedQueryResult = buildOnFirstUse<PlaywrightQueryResultFixture>(() => ({
   queryId: 'mock-query-truncated',
   columns: LARGE_RESULT_COLUMNS,
   executionTimeMs: 42,
@@ -246,17 +238,18 @@ export const DEFAULT_CALL_QUERY_RESULTS: PlaywrightQueryResultFixture[] = [
   },
 ]
 
-/** A CALL whose last result set hit the ceiling (wireframe 1b: no full export). */
-export const createTruncatedCallQueryResults = lazy<PlaywrightQueryResultFixture[]>(() => [
-  {
-    ...createTruncatedQueryResult(),
-    queryId: 'mock-call-truncated',
-    sourceSql: 'CALL sp_truncated_call()',
-    reExecutable: false,
-    error: null,
-    fullExportBlockedReason: 'call',
-  },
-])
+export const createTruncatedCallQueryResults = buildOnFirstUse<PlaywrightQueryResultFixture[]>(
+  () => [
+    {
+      ...createTruncatedQueryResult(),
+      queryId: 'mock-call-truncated',
+      sourceSql: 'CALL sp_truncated_call()',
+      reExecutable: false,
+      error: null,
+      fullExportBlockedReason: 'call',
+    },
+  ]
+)
 
 export function createReexecuteResultFixture(sql: string): PlaywrightQueryResultFixture {
   return {

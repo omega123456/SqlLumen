@@ -1,7 +1,3 @@
-//! Integration tests for query executor helper functions and file I/O.
-//! These tests do not require a real MySQL connection — they test the
-//! SQL parsing, comment stripping, read-only enforcement, and file I/O logic.
-
 use sqllumen_lib::mysql::query_executor::{
     evict_results_impl, find_with_main_keyword, get_first_keyword, has_top_level_limit,
     inject_limit_into_select, is_read_only_allowed, is_select_like, needs_auto_limit,
@@ -13,8 +9,6 @@ use sqllumen_lib::state::AppState;
 use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::editor_session_fixtures::EDITOR_TAB;
 use crate::common::result_cache_expiry::wait_for_ttl_expiry;
-
-// ── Comment stripping ─────────────────────────────────────────────────────────
 
 #[test]
 fn strip_block_comment_replaces_with_space() {
@@ -59,8 +53,6 @@ fn strip_preserves_string_literals() {
     assert!(stripped.contains("'-- not a comment'"));
 }
 
-// ── Keyword extraction ────────────────────────────────────────────────────────
-
 #[test]
 fn first_keyword_select() {
     assert_eq!(get_first_keyword("SELECT * FROM t"), "SELECT");
@@ -76,8 +68,6 @@ fn first_keyword_empty() {
     assert_eq!(get_first_keyword(""), "");
 }
 
-// ── SELECT detection ─────────────────────────────────────────────────────────
-
 #[test]
 fn is_select_like_returns_true_for_select_variants() {
     assert!(is_select_like("SELECT"));
@@ -85,9 +75,7 @@ fn is_select_like_returns_true_for_select_variants() {
     assert!(is_select_like("DESCRIBE"));
     assert!(is_select_like("DESC"));
     assert!(is_select_like("EXPLAIN"));
-    // CALL is no longer in is_select_like — handled via dedicated execute_call_query path
     assert!(!is_select_like("CALL"));
-    // WITH is no longer in is_select_like — handled via find_with_main_keyword
     assert!(!is_select_like("WITH"));
 }
 
@@ -97,8 +85,6 @@ fn is_select_like_returns_false_for_dml() {
     assert!(!is_select_like("UPDATE"));
     assert!(!is_select_like("DELETE"));
 }
-
-// ── Auto-LIMIT detection ──────────────────────────────────────────────────────
 
 #[test]
 fn needs_auto_limit_for_select_without_limit() {
@@ -210,8 +196,7 @@ fn find_with_main_keyword_delete() {
 }
 
 #[test]
-fn find_with_main_keyword_not_with() {
-    // Input that doesn't start with WITH should return empty
+fn find_with_main_keyword_is_empty_without_leading_with() {
     assert_eq!(find_with_main_keyword("SELECT * FROM t"), "");
 }
 
@@ -250,11 +235,8 @@ fn first_keyword_executable_comment() {
 
 #[test]
 fn first_keyword_executable_comment_no_version() {
-    // Executable comment without version number
     assert_eq!(get_first_keyword("/*!SELECT * FROM t */"), "SELECT");
 }
-
-// ── LIMIT injection ───────────────────────────────────────────────────────────
 
 #[test]
 fn inject_limit_appends_at_end() {
@@ -308,8 +290,6 @@ fn inject_limit_skips_into_outfile() {
         "LIMIT should not be injected for INTO OUTFILE"
     );
 }
-
-// ── Read-only enforcement ─────────────────────────────────────────────────────
 
 #[test]
 fn read_only_allows_select() {
@@ -409,7 +389,6 @@ fn read_only_allows_empty_statement() {
 
 #[test]
 fn read_only_allows_bare_set() {
-    // Bare SET with no second word — allowed by default
     assert!(is_read_only_allowed("SET"));
 }
 
@@ -428,23 +407,18 @@ fn read_only_blocks_set_persist_only_scoped() {
 
 #[test]
 fn read_only_executable_comment_select() {
-    // Executable comment containing SELECT should be allowed
     assert!(is_read_only_allowed("/*!50001 SELECT * FROM t */"));
 }
 
 #[test]
 fn read_only_executable_comment_delete_blocked() {
-    // Executable comment containing DELETE should be blocked
     assert!(!is_read_only_allowed("/*!50001 DELETE FROM t */"));
 }
-
-// ── Evict results ─────────────────────────────────────────────────────────────
 
 #[test]
 fn evict_results_removes_stored_result() {
     let state = crate::common::test_app_state();
 
-    // Insert a result manually
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new(DEFAULT_CONNECTION_ID, EDITOR_TAB),
         vec![crate::common::stored_result(
@@ -454,7 +428,6 @@ fn evict_results_removes_stored_result() {
         )],
     );
 
-    // Verify it exists
     assert!(
         state
             .result_cache
@@ -462,7 +435,6 @@ fn evict_results_removes_stored_result() {
             .is_available()
     );
 
-    // Evict
     evict_results_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
@@ -471,7 +443,6 @@ fn evict_results_removes_stored_result() {
         },
     );
 
-    // Verify gone
     assert!(
         !state
             .result_cache
@@ -483,7 +454,6 @@ fn evict_results_removes_stored_result() {
 #[test]
 fn evict_results_no_op_when_not_found() {
     let state = crate::common::test_app_state();
-    // Should not panic
     evict_results_impl(
         &state,
         &sqllumen_lib::commands::requests::ConnectionTabRequest {
@@ -591,8 +561,6 @@ fn touch_results_reports_available_after_spill_rewarm() {
     assert_eq!(status, serde_json::json!({ "status": "available" }));
 }
 
-// ── Fetch result window ───────────────────────────────────────────────────────
-
 #[test]
 fn fetch_result_window_happy_path() {
     let state = crate::common::test_app_state();
@@ -641,7 +609,6 @@ fn fetch_result_window_errors_on_expired() {
         vec![crate::common::stored_result("q1", vec![], vec![])],
     );
 
-    // With zero TTL the entry expires immediately
     let err = fetch_result_window_impl(
         &state,
         &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
@@ -708,8 +675,6 @@ fn fetch_result_window_errors_on_query_id_mismatch() {
     assert!(err.starts_with("Results were refreshed"));
 }
 
-// ── File I/O ──────────────────────────────────────────────────────────────────
-
 #[test]
 fn read_file_errors_for_missing_file() {
     let err =
@@ -758,11 +723,8 @@ fn write_file_creates_parent_directories() {
     write_file_impl(&path_str, "SELECT 1;").expect("write with mkdir should succeed");
     assert!(nested.exists());
 
-    // Cleanup
     let _ = std::fs::remove_dir_all(dir.join(format!("test_nested_{}", std::process::id())));
 }
-
-// ── Coverage-mode tests for execute_query_impl / fetch_schema_metadata_impl ──
 
 #[cfg(coverage)]
 mod coverage_stubs {
@@ -779,8 +741,6 @@ mod coverage_stubs {
             },
         );
     }
-
-    // ── execute_query_impl ────────────────────────────────────────────────
 
     #[tokio::test]
     async fn execute_query_impl_coverage_success() {
@@ -885,11 +845,10 @@ mod coverage_stubs {
     }
 
     #[tokio::test]
-    async fn execute_query_impl_coverage_no_auto_limit() {
+    async fn execute_query_impl_coverage_skips_auto_limit_for_insert() {
         let state = crate::common::test_app_state();
         register_lazy_pool(&state, "conn-cov", false);
 
-        // INSERT doesn't get auto-limit
         let result = execute_query_impl(
             &state,
             &sqllumen_lib::mysql::query_executor::ExecuteQueryRequest {
@@ -923,7 +882,6 @@ mod coverage_stubs {
         .await
         .expect("stub should succeed");
 
-        // Verify result is stored and can be fetched
         let cached = fetch_result_window_impl(
             &state,
             &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
@@ -941,8 +899,6 @@ mod coverage_stubs {
         .expect("window fetch should succeed");
         assert!(cached.rows.is_empty());
     }
-
-    // ── fetch_schema_metadata_impl ────────────────────────────────────────
 
     #[tokio::test]
     async fn fetch_schema_metadata_impl_coverage_success() {

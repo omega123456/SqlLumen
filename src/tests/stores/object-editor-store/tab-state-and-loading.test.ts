@@ -134,13 +134,11 @@ describe('ObjectEditorStore', () => {
     })
 
     it('does nothing for non-existent tab', async () => {
-      await useObjectEditorStore.getState().loadBody('nonexistent')
-      // No error thrown
+      await expect(useObjectEditorStore.getState().loadBody('nonexistent')).resolves.toBeUndefined()
     })
 
     it('handles tab closed during fetch', async () => {
       ipc.override('get_object_body', async () => {
-        // Simulate tab being closed during IPC
         useObjectEditorStore.getState().cleanupTab(TEST_TAB_ID)
         return 'body'
       })
@@ -189,8 +187,7 @@ describe('ObjectEditorStore', () => {
     })
 
     it('does nothing for non-existent tab', () => {
-      useObjectEditorStore.getState().clearPendingAction('nonexistent')
-      // No error thrown
+      expect(() => useObjectEditorStore.getState().clearPendingAction('nonexistent')).not.toThrow()
     })
 
     it('handles tab with no pending action', () => {

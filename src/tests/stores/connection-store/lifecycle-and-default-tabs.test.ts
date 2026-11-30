@@ -88,7 +88,6 @@ describe('useConnectionStore — Process List integration', () => {
 
   it('closeConnection resets processlist store state', async () => {
     setupActiveConnection()
-    // Open processlist tab and set some state
     useWorkspaceStore.getState().openProcessListTab('session-1')
 
     const { useProcessListStore } = await import('../../../stores/processlist-store')
@@ -119,7 +118,6 @@ describe('useConnectionStore — Process List integration', () => {
 
 describe('useConnectionStore — openConnection creates default workspace tabs', () => {
   it('opens History, Process list and one blank, active query tab', async () => {
-    // Set up a saved connection profile
     useConnectionStore.setState({
       savedConnections: [
         {

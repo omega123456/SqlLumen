@@ -153,7 +153,6 @@ describe('HistoryTable', () => {
   it('"Load more results" button calls loadMore when more rows exist in range', async () => {
     const user = userEvent.setup()
     const loadMoreSpy = vi.fn()
-    // Only 1 of 100 in-range rows loaded, so "load more" is offered.
     useHistoryStore.setState({
       totalByConnection: { [TEST_CONNECTION_ID]: 100 },
       loadMore: loadMoreSpy,
@@ -178,7 +177,6 @@ describe('HistoryTable', () => {
   })
 
   it('does not show "Load more results" when all in-range rows are loaded', () => {
-    // entries.length === total → nothing more to load within the time window.
     useHistoryStore.setState({
       totalByConnection: { [TEST_CONNECTION_ID]: 1 },
     })

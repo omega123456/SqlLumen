@@ -1,5 +1,3 @@
-//! Repository + command-layer tests for session snapshots.
-
 use crate::common;
 
 use rusqlite::Connection;
@@ -20,7 +18,7 @@ fn tab_counts(conn: &rusqlite::Connection) -> Vec<i64> {
         .collect()
 }
 
-fn test_conn() -> Connection {
+fn migrated_test_conn() -> Connection {
     let mut conn = Connection::open_in_memory().expect("should open in-memory connection");
     run_migrations(&mut conn).expect("should run migrations");
     conn
@@ -41,7 +39,7 @@ fn sample(trigger: &str, conn_count: i64, tab_count: i64) -> NewSnapshot {
 
 #[test]
 fn test_migration_creates_table_and_index() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
 
     let table_count: i64 = conn
         .query_row(
@@ -64,15 +62,14 @@ fn test_migration_creates_table_and_index() {
 
 #[test]
 fn test_insert_returns_id() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     let id = insert_and_prune(&conn, &sample("manual", 3, 7), 10).expect("insert should succeed");
     assert!(id > 0, "insert should return a positive id");
 }
 
 #[test]
 fn test_list_newest_first_and_omits_state() {
-    let conn = test_conn();
-    // RFC-3339 timestamps generated in order; ties broken by id DESC.
+    let conn = migrated_test_conn();
     let _id1 = insert_and_prune(&conn, &sample("manual", 1, 1), 10).expect("insert 1");
     let _id2 = insert_and_prune(&conn, &sample("daily", 2, 4), 10).expect("insert 2");
     let id3 = insert_and_prune(&conn, &sample("onClose", 3, 9), 10).expect("insert 3");
@@ -86,13 +83,11 @@ fn test_list_newest_first_and_omits_state() {
         vec!["onClose", "daily", "manual"]
     );
 
-    // Newest first: the last inserted has the largest id and >= timestamp.
     assert_eq!(summaries[0].id, id3);
     assert_eq!(summaries[0].trigger_type, "onClose");
     assert_eq!(summaries[0].connection_count, 3);
     assert_eq!(summaries[0].tab_count, 9);
 
-    // The connections summary is parsed from summary_json.
     assert_eq!(
         summaries[0]
             .connections
@@ -102,7 +97,6 @@ fn test_list_newest_first_and_omits_state() {
         vec![("ProdDB", 9)]
     );
 
-    // Confirms ordering across all rows.
     let ids: Vec<i64> = summaries.iter().map(|summary| summary.id).collect();
     let mut sorted = ids.clone();
     sorted.sort_by(|left, right| right.cmp(left));
@@ -111,7 +105,7 @@ fn test_list_newest_first_and_omits_state() {
 
 #[test]
 fn test_get_returns_exact_state_json() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     let snapshot = sample("manual", 2, 5);
     let expected_state = snapshot.state_json.clone();
     let id = insert_and_prune(&conn, &snapshot, 10).expect("insert");
@@ -122,14 +116,14 @@ fn test_get_returns_exact_state_json() {
 
 #[test]
 fn test_get_missing_returns_none() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     let state = get_state_json(&conn, 9999).expect("get should succeed");
     assert_eq!(state, None);
 }
 
 #[test]
 fn test_delete_removes_target_row() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     let id = insert_and_prune(&conn, &sample("manual", 1, 1), 10).expect("insert");
 
     let removed = delete_snapshot(&conn, id).expect("delete should succeed");
@@ -141,14 +135,14 @@ fn test_delete_removes_target_row() {
 
 #[test]
 fn test_delete_missing_returns_false() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     let removed = delete_snapshot(&conn, 1234).expect("delete should succeed");
     assert!(!removed, "deleting a missing row should report false");
 }
 
 #[test]
 fn test_prune_keeps_exactly_keep_newest() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     let keep = 3;
     let mut ids = Vec::new();
     for index in 0..7 {
@@ -166,7 +160,7 @@ fn test_prune_keeps_exactly_keep_newest() {
 
 #[test]
 fn test_prune_keep_larger_than_count_keeps_all() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     for index in 0..4 {
         insert_and_prune(&conn, &sample("manual", index, index), 50).expect("insert");
     }
@@ -175,7 +169,7 @@ fn test_prune_keep_larger_than_count_keeps_all() {
 
 #[test]
 fn test_prune_keep_one_keeps_only_newest() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     let mut last_id = 0;
     for index in 0..5 {
         last_id = insert_and_prune(&conn, &sample("manual", index, index), 1).expect("insert");
@@ -193,15 +187,13 @@ fn test_prune_keep_one_keeps_only_newest() {
 
 #[test]
 fn test_inserting_exactly_at_the_limit_keeps_all() {
-    let conn = test_conn();
+    let conn = migrated_test_conn();
     let keep = 5;
     for index in 0..keep {
         insert_and_prune(&conn, &sample("manual", index, index), keep).expect("insert");
     }
-    // Exactly `keep` inserts at the limit -> none pruned.
     assert_eq!(tab_counts(&conn), vec![4, 3, 2, 1, 0]);
 
-    // One more crosses the limit -> prune back to `keep`.
     insert_and_prune(&conn, &sample("manual", 99, 99), keep).expect("insert");
     assert_eq!(tab_counts(&conn), vec![99, 4, 3, 2, 1]);
 }
@@ -317,11 +309,6 @@ fn test_command_impl_create_prunes_to_keep_limit() {
     );
 }
 
-// ── Error-path coverage: trigger map_err closures ────────────────────────
-
-/// Drop the `session_snapshots` table so subsequent `*_impl` calls hit the
-/// command-layer `map_err(|e| e.to_string())` closures in
-/// `commands/session_snapshots.rs`.
 #[test]
 fn test_create_session_snapshot_impl_error_when_table_missing() {
     let state = common::test_app_state();

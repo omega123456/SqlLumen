@@ -20,7 +20,6 @@ describe('AiSetupRequired', () => {
 
   it('displays the gear icon', () => {
     render(<AiSetupRequired />)
-    // The GearSix icon renders an SVG element inside the icon wrapper
     const container = screen.getByTestId('ai-setup-required')
     expect(container.querySelector('svg')).toBeInTheDocument()
   })

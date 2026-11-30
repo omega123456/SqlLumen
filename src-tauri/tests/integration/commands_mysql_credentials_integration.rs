@@ -817,8 +817,6 @@ async fn test_connection_impl_honours_the_connect_timeout() {
     assert!(error_message.contains("timed out"), "{error_message}");
 }
 
-// Testing a saved connection with an empty form password resolves the stored
-// password from secure storage; a keychain failure is surfaced as the test error.
 #[cfg(not(coverage))]
 #[tokio::test]
 async fn test_connection_impl_surfaces_keychain_errors_for_saved_password() {

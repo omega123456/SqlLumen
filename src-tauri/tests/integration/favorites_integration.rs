@@ -1,5 +1,3 @@
-//! Command-layer favorites `_impl` functions (`commands/favorites.rs`).
-
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
 
@@ -60,12 +58,9 @@ fn test_list_favorites_connection_isolation() {
 #[test]
 fn test_global_favorites_included() {
     let state = common::test_app_state();
-    // Create a global favorite (no connection_id)
     create_favorite_impl(&state, sample_create_input(None, "global_fav")).expect("create global");
-    // Create a connection-specific favorite
     create_favorite_impl(&state, sample_create_input(Some("p1"), "conn_fav")).expect("create conn");
 
-    // Listing for p1 should include both global and connection-specific
     let list = list_favorites_impl(&state, "p1").expect("list p1");
     assert_eq!(sorted_names(&list), vec!["conn_fav", "global_fav"]);
 }
@@ -139,12 +134,13 @@ fn test_delete_nonexistent_favorite() {
     assert!(!deleted);
 }
 
+const GAP_FOR_DISTINCT_TIMESTAMPS: std::time::Duration = std::time::Duration::from_millis(10);
+
 #[test]
 fn test_favorites_ordering_newest_first() {
     let state = common::test_app_state();
     create_favorite_impl(&state, sample_create_input(Some("p1"), "first")).expect("create");
-    // Small delay to ensure different timestamps
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    std::thread::sleep(GAP_FOR_DISTINCT_TIMESTAMPS);
     create_favorite_impl(&state, sample_create_input(Some("p1"), "second")).expect("create");
 
     let list = list_favorites_impl(&state, "p1").expect("list");
@@ -152,15 +148,11 @@ fn test_favorites_ordering_newest_first() {
     assert_eq!(names, vec!["second", "first"]);
 }
 
-// ── session_id resolution fallback ────────────────────────────────────────
-
 #[test]
 fn test_list_favorites_unknown_session_id_falls_back_to_raw_id() {
     let state = common::test_app_state();
-    // Create a favorite keyed by "profile-abc" (simulating a resolved profile_id write)
     create_favorite_impl(&state, sample_create_input(Some("profile-abc"), "fav1")).expect("create");
 
-    // Registry is empty, so list_favorites_impl falls back to the raw id
     let list = list_favorites_impl(&state, "profile-abc").expect("list");
     assert_eq!(sorted_names(&list), vec!["fav1"]);
 }
@@ -168,18 +160,14 @@ fn test_list_favorites_unknown_session_id_falls_back_to_raw_id() {
 #[test]
 fn test_create_favorite_unknown_session_id_falls_back_to_raw_id() {
     let state = common::test_app_state();
-    // Registry is empty, so create_favorite_impl falls back to the raw id "session-123"
     let id = create_favorite_impl(&state, sample_create_input(Some("session-123"), "my_fav"))
         .expect("create");
     assert!(id > 0);
 
-    // The favorite should be stored under the raw id and retrievable
     let list = list_favorites_impl(&state, "session-123").expect("list");
     assert_eq!(sorted_names(&list), vec!["my_fav"]);
     assert_eq!(list[0].connection_id.as_deref(), Some("session-123"));
 }
-
-// ── get_favorite ─────────────────────────────────────────────────────────
 
 #[test]
 fn test_get_favorite_by_id() {
@@ -211,8 +199,6 @@ fn test_get_favorite_nonexistent() {
     assert!(result.is_none());
 }
 
-// ── create with category ─────────────────────────────────────────────────
-
 #[test]
 fn test_create_favorite_with_category() {
     let state = common::test_app_state();
@@ -231,8 +217,6 @@ fn test_create_favorite_with_category() {
     assert_eq!(list[0].id, id);
 }
 
-// ── global favorite without connection_id ────────────────────────────────
-
 #[test]
 fn test_get_global_favorite_by_id() {
     let state = common::test_app_state();
@@ -248,14 +232,9 @@ fn test_get_global_favorite_by_id() {
     assert!(favorite.connection_id.is_none());
 }
 
-// ── Error-path coverage: trigger map_err closures ────────────────────────
-
-/// Drop the `favorites` table so that subsequent `*_impl` calls hit the
-/// `map_err(|e| e.to_string())` closures in `commands/favorites.rs`.
 #[test]
 fn test_create_favorite_impl_error_when_table_missing() {
     let state = common::test_app_state();
-    // Drop the favorites table so the INSERT fails.
     {
         let conn = state.db.lock().expect("db lock");
         conn.execute_batch("DROP TABLE IF EXISTS favorites")
@@ -328,8 +307,6 @@ fn test_delete_favorite_impl_error_when_table_missing() {
         "should error when favorites table is missing"
     );
 }
-
-// ── Serde deserialization coverage ───────────────────────────────────────
 
 #[test]
 fn test_create_favorite_input_deserialize_from_json() {
@@ -412,16 +389,12 @@ fn test_favorite_entry_deserialize_from_json() {
     assert_eq!(entry.updated_at, "2025-01-15T11:00:00Z");
 }
 
-// ── Re-scoping (connection_id change on update) ─────────────────────────
-
 #[test]
 fn test_update_favorite_rescope_to_global() {
     let state = common::test_app_state();
-    // Create a connection-specific favourite
     let id =
         create_favorite_impl(&state, sample_create_input(Some("p1"), "scoped")).expect("create");
 
-    // Re-scope to global
     let updated = update_favorite_impl(
         &state,
         sqllumen_lib::commands::favorites::UpdateFavoriteRequest {
@@ -431,14 +404,13 @@ fn test_update_favorite_rescope_to_global() {
                 sql_text: "SELECT * FROM scoped".to_string(),
                 description: None,
                 category: None,
-                connection_id: None, // None = global
+                connection_id: None,
             },
         },
     )
     .expect("update");
     assert!(updated);
 
-    // Should now appear when listing for any connection (as it's global)
     let list = list_favorites_impl(&state, "p2").expect("list p2");
     assert_eq!(sorted_names(&list), vec!["scoped"]);
     assert!(list[0].connection_id.is_none());
@@ -447,10 +419,8 @@ fn test_update_favorite_rescope_to_global() {
 #[test]
 fn test_update_favorite_rescope_to_connection() {
     let state = common::test_app_state();
-    // Create a global favourite
     let id = create_favorite_impl(&state, sample_create_input(None, "global_q")).expect("create");
 
-    // Re-scope to p1
     let updated = update_favorite_impl(
         &state,
         sqllumen_lib::commands::favorites::UpdateFavoriteRequest {
@@ -467,11 +437,9 @@ fn test_update_favorite_rescope_to_connection() {
     .expect("update");
     assert!(updated);
 
-    // Should no longer appear for p2 (connection-specific to p1 now)
     let list_p2 = list_favorites_impl(&state, "p2").expect("list p2");
     assert!(list_p2.is_empty());
 
-    // Should appear for p1
     let list_p1 = list_favorites_impl(&state, "p1").expect("list p1");
     assert_eq!(sorted_names(&list_p1), vec!["global_q"]);
     assert_eq!(list_p1[0].connection_id.as_deref(), Some("p1"));

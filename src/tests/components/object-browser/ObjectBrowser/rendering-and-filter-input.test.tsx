@@ -40,7 +40,6 @@ describe('ObjectBrowser', () => {
 
   it('shows empty state when no databases loaded', () => {
     setupConnectedState()
-    // Set empty nodes to prevent loadDatabases from overwriting
     useSchemaStore.setState({
       connectionStates: {
         [CONN_ID]: connectionStateWith(),
@@ -108,17 +107,12 @@ describe('ObjectBrowser', () => {
     expect(loadDatabases).toHaveBeenCalledWith(CONN_ID)
   })
 
-  // ---------------------------------------------------------------------------
-  // Bug regression: filter text should clear on scope change
-  // ---------------------------------------------------------------------------
-
   it('clears filter text when clicking a different database node (scope change)', async () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
     const databaseId = makeNodeId('database', ECOMMERCE_DB, ECOMMERCE_DB)
 
-    // Set initial state: ecommerce_db selected with filterText 'users'
     act(() => {
       useSchemaStore.setState({
         connectionStates: {
@@ -136,22 +130,15 @@ describe('ObjectBrowser', () => {
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
     )
 
-    // Verify filter input shows 'users'
     expect(screen.getByTestId('filter-input')).toHaveValue('users')
 
-    // Click analytics_db to change scope
     await user.click(screen.getByText(ANALYTICS_DB))
 
-    // After clicking a different database, the filter should be cleared
     await waitFor(() => {
       expect(useSchemaStore.getState().connectionStates[CONN_ID].filterText).toBe('')
     })
     expect(screen.getByTestId('filter-input')).toHaveValue('')
   })
-
-  // ---------------------------------------------------------------------------
-  // Bug regression: filter input should have a clear (×) button
-  // ---------------------------------------------------------------------------
 
   it('shows a clear button when filter has text, and clears filter on click', async () => {
     const user = userEvent.setup()
@@ -162,20 +149,15 @@ describe('ObjectBrowser', () => {
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
     )
 
-    // No clear button when filter is empty
     expect(screen.queryByTestId('filter-clear-button')).not.toBeInTheDocument()
 
-    // Type into the filter input
     const input = screen.getByTestId('filter-input')
     await user.type(input, 'users')
 
-    // Clear button should now be visible
     expect(screen.getByTestId('filter-clear-button')).toBeInTheDocument()
 
-    // Click the clear button
     await user.click(screen.getByTestId('filter-clear-button'))
 
-    // Filter should be cleared
     expect(screen.getByTestId('filter-input')).toHaveValue('')
     expect(useSchemaStore.getState().connectionStates[CONN_ID].filterText).toBe('')
   })
@@ -195,8 +177,6 @@ describe('ObjectBrowser', () => {
       activeTabId: CONN_A,
     })
 
-    // Connection A: no selection (scope = whole tree), keyword "users".
-    // Connection B: Tables category selected (scope = tablesId), keyword "orders".
     setSchemaState({
       connectionStates: {
         [CONN_A]: connectionStateWith({
@@ -219,7 +199,6 @@ describe('ObjectBrowser', () => {
 
     expect(screen.getByTestId('filter-input')).toHaveValue('users')
 
-    // Switch to connection B (same component instance, new connectionId prop).
     setConnectionState({ activeTabId: CONN_B })
     rerender(
       <ObjectBrowser connectionId={CONN_B} favouritesOpen={false} onToggleFavourites={() => {}} />
@@ -228,10 +207,8 @@ describe('ObjectBrowser', () => {
     await waitFor(() => {
       expect(screen.getByTestId('filter-input')).toHaveValue('orders')
     })
-    // B's keyword must NOT be wiped by the scope-change effect on tab switch.
     expect(useSchemaStore.getState().connectionStates[CONN_B].filterText).toBe('orders')
 
-    // Switch back to connection A; its original keyword must be intact.
     setConnectionState({ activeTabId: CONN_A })
     rerender(
       <ObjectBrowser connectionId={CONN_A} favouritesOpen={false} onToggleFavourites={() => {}} />

@@ -1,5 +1,3 @@
-//! Command-layer settings `_impl` functions (`commands/settings.rs`).
-
 use crate::common;
 
 use sqllumen_lib::commands::settings::{get_all_settings_impl, get_setting_impl, set_setting_impl};

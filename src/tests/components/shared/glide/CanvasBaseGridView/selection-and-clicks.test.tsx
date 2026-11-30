@@ -312,7 +312,6 @@ describe('CanvasBaseGridView', () => {
         selection?: GridSelection
       }>(mockGlideDataGrid)
 
-    // Simulate the user checking both row markers via the grid.
     act(() => {
       captureProps().onSelectionChange({
         columns: CompactSelection.empty(),
@@ -321,8 +320,6 @@ describe('CanvasBaseGridView', () => {
     })
     expect(captureProps().selection?.rows.toArray() ?? []).toEqual(BOTH_CHECKED_ROW_INDICES)
 
-    // Bumping resetSelectionKey (what a caller does after a bulk delete clears
-    // the store's checked set) must clear the grid's visual checkmarks.
     rerender(
       <CanvasBaseGridView
         rows={multiRow}

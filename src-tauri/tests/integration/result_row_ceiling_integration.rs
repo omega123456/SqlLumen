@@ -1,11 +1,3 @@
-//! The hard row ceiling against the in-process mock MySQL server: truncation,
-//! `KILL QUERY` (and the drain fallback), CALL draining, the `SELECT DATABASE()`
-//! re-run context, the late-KILL race, the row-limit clamp, the live setting,
-//! user cancel, and execute / re-execute view specs.
-//!
-//! Omitted from `cargo sqllumen-llvm-cov`, like the other mock-server suites:
-//! instrumented builds replace the database-executing functions with coverage stubs.
-
 #![cfg(not(coverage))]
 
 use std::time::{Duration, Instant};
@@ -28,7 +20,7 @@ use crate::common::editor_session_fixtures::{
 };
 use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{
-    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
+    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep, StreamThrottle,
 };
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
@@ -47,7 +39,7 @@ fn expected_n_rows(count: usize) -> Vec<SharedRow> {
 
 fn killable_stream(query: &'static str, rows: usize) -> MockStreamStep {
     MockStreamStep {
-        throttle: Some((1, Duration::from_millis(5))),
+        throttle: Some(StreamThrottle::after_every_row(Duration::from_millis(5))),
         stops_on_kill: true,
         ..MockStreamStep::new(
             query,
@@ -68,7 +60,6 @@ fn script(steps: Vec<MockQueryStep>, stream_steps: Vec<MockStreamStep>) -> MockS
     }
 }
 
-/// Start the mock, open a connection to it and set the row ceiling.
 async fn open(script: MockScript, ceiling: usize) -> (MockMySqlServer, AppState, String) {
     let server = MockMySqlServer::start_with(script).await;
     let state = common::test_app_state();
@@ -463,7 +454,6 @@ async fn the_setting_is_read_at_startup_and_updated_live() {
     )
     .await;
 
-    // Startup: run() seeds the cache from the stored setting.
     {
         let db = state.db.lock().expect("db");
         sqllumen_lib::db::settings::set_setting(&db, "results.maxRows", "2000").expect("seed");
@@ -481,7 +471,6 @@ async fn the_setting_is_read_at_startup_and_updated_live() {
     assert!(!untruncated.truncated);
     assert_eq!(untruncated.total_rows, 1_500);
 
-    // Live: a saved change applies to the next run.
     set_setting_impl(
         &state,
         &sqllumen_lib::commands::settings::SetSettingRequest {
@@ -602,7 +591,6 @@ async fn locking_and_call_results_carry_blocked_reasons_and_never_probe_the_data
         Some(FullExportBlockedReason::Locking)
     );
 
-    // Auto-LIMIT goes before the locking clause ("… LIMIT 3 FOR SHARE").
     state.result_cache.set_row_ceiling(3);
     let share = execute_query_impl(&state, &editor_query(&conn, "SELECT n FROM big FOR SHARE"))
         .await

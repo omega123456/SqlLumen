@@ -1,18 +1,5 @@
-/**
- * Default IPC response fixtures for Vitest tests.
- *
- * Maps every known Tauri IPC command name to a stable default response.
- * Individual tests can override any command via `ipc.override(cmd, handler)`.
- *
- * This map is derived from the full set of commands wired in lib/*-commands.ts
- * and the plugin commands used by the app.
- */
-
 import { getUnixTime } from 'date-fns'
-import {
-  DEFAULT_IPC_QUERY_FIXTURES,
-  type IpcHandler,
-} from './helpers/default-ipc-query-fixtures'
+import { DEFAULT_IPC_QUERY_FIXTURES, type IpcHandler } from './helpers/default-ipc-query-fixtures'
 import {
   COPY_TO_HOST_START_JOB_ID,
   DEFAULT_APP_INFO,
@@ -25,42 +12,29 @@ const DEFAULT_EXPORTED_LOG_COUNT = 2
 
 export type { IpcHandler }
 
-// ---------------------------------------------------------------------------
-// Default fixture map
-// ---------------------------------------------------------------------------
-
 export const IPC_FIXTURES: Record<string, IpcHandler> = {
-  // --- Tauri event system (shouldMockEvents:true in mockIPC handles listen/unlisten
-  //     at the API level; these entries are included for completeness but the real
-  //     event plumbing is handled by shouldMockEvents) ---
+  // mockIPC's shouldMockEvents handles listen/unlisten itself; these two entries are only fallbacks.
   'plugin:event|listen': (args) => args?.handler ?? null,
   'plugin:event|unlisten': () => null,
 
-  // --- Tauri plugin: updater ---
   'plugin:updater|check': () => null,
   'plugin:updater|download_and_install': () => null,
   'plugin:updater|download': () => MOCK_UPDATER_BYTES_RID,
   'plugin:updater|install': () => null,
 
-  // --- Tauri plugin: os ---
   'plugin:os|platform': () => 'linux',
 
-  // --- Tauri plugin: process ---
   'plugin:process|relaunch': () => null,
   'plugin:process|restart': () => null,
 
-  // --- Tauri plugin: clipboard-manager ---
   'plugin:clipboard-manager|write-text': () => null,
   'plugin:clipboard-manager|read-text': () => '',
 
-  // --- Tauri plugin: dialog ---
   'plugin:dialog|open': () => null,
   'plugin:dialog|save': () => null,
 
-  // --- Tauri plugin: resources ---
   'plugin:resources|close': () => null,
 
-  // --- Logging ---
   log_frontend: () => undefined,
   list_logs: () => ({
     entries: [
@@ -85,20 +59,16 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   }),
   export_logs: () => DEFAULT_EXPORTED_LOG_COUNT,
 
-  // --- Settings ---
   get_setting: () => null,
   set_setting: () => undefined,
   get_all_settings: () => ({}),
 
-  // --- App info ---
   get_app_info: () => ({ ...DEFAULT_APP_INFO }),
 
-  // --- Window chrome ---
   set_window_theme: () => undefined,
   'plugin:webview|set_webview_zoom': () => undefined,
   get_window_backdrop: () => 'solid',
 
-  // --- Connection CRUD ---
   save_connection: () => 'conn-mock-new',
   get_connection: () => ({
     id: 'conn-mock-1',
@@ -126,13 +96,11 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   update_connection: () => undefined,
   delete_connection: () => undefined,
 
-  // --- Connection group CRUD ---
   create_connection_group: () => 'grp-mock-new',
   list_connection_groups: () => [],
   update_connection_group: () => undefined,
   delete_connection_group: () => undefined,
 
-  // --- MySQL connectivity ---
   test_connection: () => ({
     success: true,
     serverVersion: '8.0.33-mock',
@@ -150,11 +118,9 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   get_connection_status: () => 'connected',
   list_open_connection_sessions: () => [],
 
-  // --- Schema cache ---
   load_schema_cache_snapshot: () => null,
   save_schema_cache_snapshot: () => undefined,
 
-  // --- Schema read commands ---
   list_databases: () => [],
   list_schema_objects: () => [],
   list_columns: () => [],
@@ -174,7 +140,6 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   list_collations: () => [],
   get_table_foreign_keys: () => [],
 
-  // --- Schema mutating commands ---
   create_database: () => undefined,
   drop_database: () => undefined,
   alter_database: () => undefined,
@@ -185,7 +150,6 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
 
   ...DEFAULT_IPC_QUERY_FIXTURES,
 
-  // --- Table designer ---
   load_table_for_designer: () => ({
     tableName: '__new_table__',
     columns: [],
@@ -206,7 +170,6 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   }),
   apply_table_ddl: () => undefined,
 
-  // --- Object editor ---
   get_object_body: () => 'CREATE ...',
   save_object: () => ({
     success: true,
@@ -218,7 +181,6 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   get_routine_parameters: () => [],
   get_routine_parameters_with_return_type: () => ({ parameters: [], found: false }),
 
-  // --- SQL Dump / Import ---
   list_exportable_objects: () => [],
   start_sql_dump: () => SQL_DUMP_JOB_ID,
   get_dump_progress: () => ({
@@ -245,7 +207,6 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   }),
   cancel_import: () => undefined,
 
-  // --- Copy to host ---
   list_copyable_objects: () => ({
     tables: [
       { name: 'users', estimatedRows: 100 },
@@ -271,28 +232,23 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   }),
   cancel_copy: () => null,
 
-  // --- Process list ---
   get_processlist: () => [],
   kill_queries: () => [],
 
-  // --- Query history ---
   list_history: () => ({ entries: [], total: 0, page: 1, pageSize: 50 }),
   delete_history_entry: () => true,
   clear_history: () => 0,
 
-  // --- Favorites ---
   create_favorite: () => 1,
   list_favorites: () => [],
   update_favorite: () => true,
   delete_favorite: () => true,
 
-  // --- AI commands ---
   ai_chat: () => null,
   ai_cancel: () => null,
   list_ai_models: () => ({ models: [] }),
   ai_query_expand: () => ({ text: '' }),
 
-  // --- Schema index commands ---
   build_schema_index: () => null,
   force_rebuild_schema_index: () => null,
   semantic_search: () => [],
@@ -300,7 +256,6 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   invalidate_schema_index: () => null,
   list_indexed_tables: () => [],
 
-  // --- AI memory commands ---
   save_memory: () => ({
     id: 1,
     scope: 'connection',
@@ -326,7 +281,6 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   search_memories: () => [],
   reembed_all_memories: () => null,
 
-  // --- Session snapshots ---
   create_session_snapshot: () => 1,
   list_session_snapshots: () => [
     {

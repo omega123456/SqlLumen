@@ -1,5 +1,3 @@
-//! AI chat requests shared by the AI client and AI command suites.
-
 use sqllumen_lib::ai::types::{AiChatRequest, IpcMessage};
 
 pub const TEST_MODEL: &str = "test-model";

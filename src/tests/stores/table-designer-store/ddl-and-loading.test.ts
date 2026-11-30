@@ -3,6 +3,7 @@ import { ipc } from '../../ipc-mock'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { createDeferred } from '../../helpers/assertion-utils'
 import {
   DDL_DEBOUNCE_MS,
   DEFAULT_TABLE_PROPERTIES,
@@ -16,7 +17,6 @@ import {
 import {
   clone,
   getGenerateDdlCalls,
-  deferred,
   initCreateTab,
   initAlterTab,
   seedAlterTab,
@@ -199,8 +199,8 @@ describe('useTableDesignerStore — regenerateDdl', () => {
     initCreateTab()
     useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'users')
 
-    const first = deferred<{ ddl: string; warnings: string[] }>()
-    const second = deferred<{ ddl: string; warnings: string[] }>()
+    const first = createDeferred<{ ddl: string; warnings: string[] }>()
+    const second = createDeferred<{ ddl: string; warnings: string[] }>()
 
     let callIndex = 0
     designerIpcFakes.generateTableDdl = () => {
@@ -225,7 +225,7 @@ describe('useTableDesignerStore — regenerateDdl', () => {
     initCreateTab()
     useTableDesignerStore.getState().updateTableName(TEST_TAB_ID, 'users')
 
-    const first = deferred<{ ddl: string; warnings: string[] }>()
+    const first = createDeferred<{ ddl: string; warnings: string[] }>()
     designerIpcFakes.generateTableDdl = () => first.promise
 
     const firstRun = useTableDesignerStore.getState().regenerateDdl(TEST_TAB_ID)

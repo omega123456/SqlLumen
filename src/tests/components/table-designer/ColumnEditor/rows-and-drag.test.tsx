@@ -93,13 +93,11 @@ describe('ColumnEditor', () => {
       expect(row0.style.transform).toBe('translateY(16px)')
       await waitFor(() => expect(row1.style.transform).toBe('translateY(-30px)'))
 
-      // Past the last row clamps to the last slot
       pointer('pointerMove', row0, PAST_LAST_ROW_Y)
       pointer('pointerUp', row0, PAST_LAST_ROW_Y)
 
       await waitFor(() => expect(columnNames(getTab)).toEqual(['email', 'id']))
       expect(screen.getByTestId('column-row-0').style.transform).toBe('')
-      // The click that ends the drag must not select a row
       fireEvent.click(screen.getByTestId('column-row-1'))
       expect(screen.getByTestId('column-row-1')).not.toHaveAttribute('data-selected')
     })

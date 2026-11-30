@@ -20,8 +20,7 @@ async function denyLoginsWithoutPassword(page: Page) {
   await overrideStaticFixture(page, 'savedConnections', withoutPassword)
 }
 
-/** The mock list is static, so list the profile that save_connection is about to create. */
-async function listNextSavedProfile(page: Page, name: string) {
+async function appendNextSavedProfileToStaticMockList(page: Page, name: string) {
   const saved = await getStaticFixture<Array<Record<string, unknown>>>(page, 'savedConnections')
   const newId = await getStaticFixture(page, 'newConnectionId')
   await overrideStaticFixture(page, 'savedConnections', [
@@ -64,7 +63,7 @@ test.describe('Connections page', () => {
     await expect(review.getByText('shop-db.acme.io')).toBeVisible()
     await expect(review.getByText('s3cret')).toHaveCount(0)
 
-    await listNextSavedProfile(page, 'shop-db.acme.io')
+    await appendNextSavedProfileToStaticMockList(page, 'shop-db.acme.io')
     await review.getByRole('button', { name: 'Save and connect' }).click()
     await expect(page.getByTestId('connections-page')).toBeHidden({ timeout: APP_READY_MS })
   })

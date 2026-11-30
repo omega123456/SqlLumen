@@ -5,6 +5,10 @@ use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType};
 
 use crate::common::{DEFAULT_CONNECTION_ID, DEFAULT_DATABASE};
 
+const RRF_K: f64 = 60.0;
+pub const SOLE_HIT_RRF_SCORE: f64 = 1.0 / (RRF_K + 1.0);
+pub const RRF_SCORE_TOLERANCE: f64 = 0.01;
+
 pub struct TestTableChunk<'a> {
     pub connection_id: &'a str,
     pub db_name: &'a str,
@@ -42,7 +46,7 @@ const TEST_EMBEDDING_STEP: f32 = 0.1;
 
 pub fn setup_vec_db_for(connection_id: &str, dimension: usize) -> Connection {
     init_sqlite_vec();
-    let conn = crate::common::test_db();
+    let conn = crate::common::migrated_test_db_without_foreign_keys();
     storage::create_vec_table(&conn, connection_id, dimension).expect("create vec table");
     conn
 }

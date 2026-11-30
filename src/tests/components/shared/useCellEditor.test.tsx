@@ -25,15 +25,13 @@ function makeMockParams(overrides: Partial<CellEditorParams> = {}): CellEditorPa
   })
 }
 
-/** Helper to get the effective editor value from the test wrapper DOM. */
 function getEditorValue(): string | null {
   const isNull = screen.getByTestId('is-null').textContent === 'true'
   if (isNull) return null
   return screen.getByTestId('value').textContent
 }
 
-/** Test wrapper component that exposes hook state via the DOM. */
-function TestEditor(props: { params: CellEditorParams }) {
+function CellEditorStateProbe(props: { params: CellEditorParams }) {
   const { inputRef, isNull, value, handleChange, handleToggleNull, restoreOriginalValue } =
     useCellEditor(props.params, TEST_EDITOR_CALLBACKS)
   return (
@@ -70,10 +68,6 @@ const TEST_EDITOR_CALLBACKS: EditorCallbacksContextType = {
   syncCellValue: ignoreCellSync,
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
@@ -88,7 +82,7 @@ afterEach(() => {
 describe('useCellEditor', () => {
   it('initializes with the provided value', () => {
     const params = makeMockParams()
-    render(<TestEditor params={params} />)
+    render(<CellEditorStateProbe params={params} />)
 
     expect(getEditorValue()).toBe('2023-11-24')
     expect(screen.getByTestId('is-null')).toHaveTextContent('false')
@@ -96,19 +90,19 @@ describe('useCellEditor', () => {
 
   it('initializes as null when row value is null', () => {
     const params = makeMockParams({ row: { id: 1, created_at: null } })
-    render(<TestEditor params={params} />)
+    render(<CellEditorStateProbe params={params} />)
 
     expect(getEditorValue()).toBeNull()
     expect(screen.getByTestId('is-null')).toHaveTextContent('true')
   })
 
   it('auto-focuses input on mount', () => {
-    render(<TestEditor params={makeMockParams()} />)
+    render(<CellEditorStateProbe params={makeMockParams()} />)
     expect(screen.getByTestId('test-input')).toHaveFocus()
   })
 
   it('handleChange updates value and syncs to store', () => {
-    render(<TestEditor params={makeMockParams()} />)
+    render(<CellEditorStateProbe params={makeMockParams()} />)
 
     const input = screen.getByTestId('test-input')
     fireEvent.change(input, { target: { value: '2024-01-01 12:00:00' } })
@@ -120,7 +114,7 @@ describe('useCellEditor', () => {
 
   it('handleChange calls onRowChange to preview value in grid', () => {
     const params = makeMockParams()
-    render(<TestEditor params={params} />)
+    render(<CellEditorStateProbe params={params} />)
 
     const input = screen.getByTestId('test-input')
     fireEvent.change(input, { target: { value: '2024-01-01 12:00:00' } })
@@ -130,7 +124,7 @@ describe('useCellEditor', () => {
 
   it('handleChange clears null state when typing', () => {
     const params = makeMockParams({ row: { id: 1, created_at: null } })
-    render(<TestEditor params={params} />)
+    render(<CellEditorStateProbe params={params} />)
 
     expect(getEditorValue()).toBeNull()
 
@@ -142,7 +136,7 @@ describe('useCellEditor', () => {
   })
 
   it('handleToggleNull: toggle on sets value to null', () => {
-    render(<TestEditor params={makeMockParams()} />)
+    render(<CellEditorStateProbe params={makeMockParams()} />)
 
     fireEvent.click(screen.getByTestId('toggle-null'))
 
@@ -152,9 +146,8 @@ describe('useCellEditor', () => {
 
   it('handleToggleNull: toggle off prefills temporal with today', () => {
     const params = makeMockParams({ row: { id: 1, created_at: null } })
-    render(<TestEditor params={params} />)
+    render(<CellEditorStateProbe params={params} />)
 
-    // Start as null, toggle off
     fireEvent.click(screen.getByTestId('toggle-null'))
 
     expect(getEditorValue()).toBe('2025-06-15 11:00:00')
@@ -166,7 +159,7 @@ describe('useCellEditor', () => {
       column: { key: 'name' },
       columnMeta: makeColumnMeta('name', 'VARCHAR', { isNullable: true }),
     })
-    render(<TestEditor params={params} />)
+    render(<CellEditorStateProbe params={params} />)
 
     fireEvent.click(screen.getByTestId('toggle-null'))
 
@@ -174,14 +167,12 @@ describe('useCellEditor', () => {
   })
 
   it('restoreOriginalValue restores to initial state', () => {
-    render(<TestEditor params={makeMockParams()} />)
+    render(<CellEditorStateProbe params={makeMockParams()} />)
 
-    // Change value
     const input = screen.getByTestId('test-input')
     fireEvent.change(input, { target: { value: '2099-12-31' } })
     expect(getEditorValue()).toBe('2099-12-31')
 
-    // Restore
     fireEvent.click(screen.getByTestId('restore'))
 
     expect(getEditorValue()).toBe('2023-11-24')
@@ -189,13 +180,11 @@ describe('useCellEditor', () => {
 
   it('restoreOriginalValue restores null state when initially null', () => {
     const params = makeMockParams({ row: { id: 1, created_at: null } })
-    render(<TestEditor params={params} />)
+    render(<CellEditorStateProbe params={params} />)
 
-    // Toggle null off (sets a value)
     fireEvent.click(screen.getByTestId('toggle-null'))
     expect(getEditorValue()).toBe('2025-06-15 11:00:00')
 
-    // Restore
     fireEvent.click(screen.getByTestId('restore'))
 
     expect(getEditorValue()).toBeNull()

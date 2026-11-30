@@ -1,5 +1,3 @@
-//! Delivers the client's first MySQL packet to the fake server in a read of its own.
-
 use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};

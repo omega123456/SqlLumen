@@ -186,11 +186,9 @@ describe('ExportDialog', () => {
     const user = userEvent.setup()
     render(<ExportDialog {...defaultProps} />)
 
-    // Default is CSV — the destination prefix shows .csv
     const dialog = screen.getByTestId('export-dialog')
     expect(dialog.textContent).toContain('.csv')
 
-    // Switch to JSON
     await pickExportFormat(user, 'json')
     expect(dialog.textContent).toContain('.json')
   })
@@ -208,14 +206,12 @@ describe('ExportDialog', () => {
 
   it('resets format to csv if isView=true and format was sql-insert', async () => {
     const user = userEvent.setup()
-    // First render without isView — select SQL INSERT
     const { rerender } = render(<ExportDialog {...defaultProps} />)
 
     await pickExportFormat(user, 'sql-insert')
     const combo = screen.getByTestId('export-format-select')
     expect(combo).toHaveTextContent('SQL INSERT')
 
-    // Re-render with isView=true — format should reset to CSV
     rerender(<ExportDialog {...defaultProps} isView={true} />)
 
     await waitFor(() => {

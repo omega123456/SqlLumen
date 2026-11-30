@@ -1,7 +1,3 @@
-/**
- * Tests for col_N key protocol utilities used by query-result wrappers.
- */
-
 import { describe, it, expect } from 'vitest'
 import { columnKey, columnIndexFromKey, buildTableColumnLookup } from '../../lib/col-key-utils'
 

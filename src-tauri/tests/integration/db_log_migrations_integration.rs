@@ -1,11 +1,7 @@
-//! Logs-database migration runner (`db/migrations.rs::run_log_migrations`) —
-//! refinery-backed logs DB path with one-time cutover from the legacy
-//! `_migrations` tracking table.
-
 use rusqlite::Connection;
 use sqllumen_lib::db::migrations::run_log_migrations;
 
-use crate::common::{history_count, seed_legacy_migrations, table_exists, test_conn};
+use crate::common::{history_count, seed_legacy_migrations, table_exists, unmigrated_test_conn};
 
 fn index_exists(conn: &Connection, name: &str) -> bool {
     let count: i64 = conn
@@ -20,7 +16,7 @@ fn index_exists(conn: &Connection, name: &str) -> bool {
 
 #[test]
 fn test_run_log_migrations_applies_both_migrations() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     let applied = run_log_migrations(&mut conn).expect("should run log migrations");
 
     assert_eq!(applied, vec![1, 2]);
@@ -77,7 +73,7 @@ fn test_run_log_migrations_applies_both_migrations() {
 
 #[test]
 fn test_run_log_migrations_is_idempotent() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     let first = run_log_migrations(&mut conn).expect("first run should succeed");
     assert!(!first.is_empty(), "first run should apply migrations");
 
@@ -92,11 +88,8 @@ fn test_run_log_migrations_is_idempotent() {
 
 #[test]
 fn test_run_log_migrations_non_destructive_on_pre_existing_log_entries() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
 
-    // Simulate a pre-existing logs database whose schema was created by the old
-    // ad-hoc init path, holding data, with no tracking table yet. V1's
-    // `CREATE TABLE IF NOT EXISTS` makes a real run safe over existing tables.
     conn.execute_batch(
         "CREATE TABLE log_entries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -119,7 +112,6 @@ fn test_run_log_migrations_non_destructive_on_pre_existing_log_entries() {
         run_log_migrations(&mut conn).expect("should run log migrations on existing schema");
     assert_eq!(applied, vec![1, 2]);
 
-    // Pre-existing data must survive.
     let row_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM log_entries", [], |row| row.get(0))
         .expect("should count log_entries rows");
@@ -128,15 +120,9 @@ fn test_run_log_migrations_non_destructive_on_pre_existing_log_entries() {
     assert!(table_exists(&conn, "_vacuum_state"));
 }
 
-// ---------------------------------------------------------------------------
-// Cutover state machine
-// ---------------------------------------------------------------------------
-
-/// (a) Fresh install: refinery applies both migrations, history fully populated,
-/// no legacy table remains.
 #[test]
 fn test_cutover_fresh_install_applies_both() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     let applied = run_log_migrations(&mut conn).expect("fresh install should run all migrations");
 
     assert_eq!(applied, vec![1, 2]);
@@ -146,15 +132,10 @@ fn test_cutover_fresh_install_applies_both() {
     assert!(table_exists(&conn, "_vacuum_state"));
 }
 
-/// (b) Partial legacy upgrade: a real schema built up to V1 plus a legacy
-/// `_migrations` listing only `001_initial_schema`. `run_log_migrations` fakes
-/// version 1 (its SQL is NOT re-executed) and really applies version 2, drops
-/// `_migrations`, and returns exactly `[2]`.
 #[test]
-fn test_cutover_partial_legacy_upgrade() {
-    let mut conn = test_conn();
+fn test_cutover_partial_legacy_upgrade_fakes_v1_and_applies_v2() {
+    let mut conn = unmigrated_test_conn();
 
-    // Build a genuine logs schema as if only the first legacy migration ran.
     conn.execute_batch(
         "CREATE TABLE log_entries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -170,8 +151,6 @@ fn test_cutover_partial_legacy_upgrade() {
     )
     .expect("pre-create v1 schema");
 
-    // Sentinel row — if migration V1 were re-executed it would not drop rows, but
-    // the fake path guarantees no SQL runs at all, so the row must survive.
     conn.execute(
         "INSERT INTO log_entries (timestamp, level, level_num, target, message)
          VALUES ('2026-06-07T00:00:00Z', 'INFO', 30, 'sentinel', 'survivor')",
@@ -198,14 +177,10 @@ fn test_cutover_partial_legacy_upgrade() {
     assert_eq!(survivors, 1);
 }
 
-/// (c) Fully-current legacy upgrade: legacy `_migrations` lists both migrations.
-/// Fake both, apply none, return empty, drop `_migrations`.
 #[test]
-fn test_cutover_fully_current_legacy() {
-    let mut conn = test_conn();
+fn test_cutover_fully_current_legacy_fakes_both_and_applies_none() {
+    let mut conn = unmigrated_test_conn();
 
-    // Build a complete real schema, then strip refinery history and present a
-    // full legacy `_migrations` table.
     run_log_migrations(&mut conn).expect("initial run");
     conn.execute_batch("DROP TABLE refinery_schema_history;")
         .expect("drop refinery history");
@@ -218,11 +193,9 @@ fn test_cutover_fully_current_legacy() {
     assert!(!table_exists(&conn, "_migrations"));
 }
 
-/// (d) Empty / garbage legacy table: no parseable watermark, so the fake step is
-/// skipped and refinery real-runs everything; the legacy table is dropped.
 #[test]
 fn test_cutover_empty_legacy_runs_all() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
 
     conn.execute_batch(
         "CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);",

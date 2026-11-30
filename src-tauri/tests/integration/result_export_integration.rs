@@ -1,13 +1,3 @@
-//! Streaming full export against the in-process mock MySQL server: the job
-//! lifecycle, rows beyond the ceiling, no injected LIMIT, the `USE` of the
-//! original database and its restore (including the NULL cases), cancel via
-//! the mock's kill hook, a mid-stream failure, refusal for CALL and locking
-//! results, and `close_connection` cancelling a running export.
-//!
-//! Omitted from `cargo sqllumen-llvm-cov`, like the other mock-server suites:
-//! instrumented builds replace the database-executing functions with coverage stubs. The
-//! job bookkeeping is covered by `result_export_job_integration.rs`.
-
 #![cfg(not(coverage))]
 
 use std::path::{Path, PathBuf};
@@ -35,7 +25,7 @@ use crate::common::editor_session_fixtures::{
 };
 use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{
-    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
+    MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep, StreamThrottle,
 };
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
@@ -43,10 +33,9 @@ const QID: &str = "stored-query";
 const SMALL_CEILING: usize = 5;
 const STREAMED_ROW_COUNT: usize = 40;
 
-/// A kill-aware stream paused `pause` after every row.
 fn killable_stream(query: &'static str, rows: usize, pause: Duration) -> MockStreamStep {
     MockStreamStep {
-        throttle: Some((1, pause)),
+        throttle: Some(StreamThrottle::after_every_row(pause)),
         stops_on_kill: true,
         ..MockStreamStep::new(
             query,
@@ -67,7 +56,6 @@ fn script(steps: Vec<MockQueryStep>, stream_steps: Vec<MockStreamStep>) -> MockS
     }
 }
 
-/// Start the mock, open a connection to it and set the row ceiling.
 async fn open(script: MockScript, ceiling: usize) -> (MockMySqlServer, Arc<AppState>, String) {
     let server = MockMySqlServer::start_with(script).await;
     let state = common::test_app_state();
@@ -76,7 +64,6 @@ async fn open(script: MockScript, ceiling: usize) -> (MockMySqlServer, Arc<AppSt
     (server, Arc::new(state), session_id)
 }
 
-/// Cache a truncated, re-runnable result (as a ceiling-truncated run leaves it).
 struct TruncatedRun<'a> {
     sql: &'a str,
     database: RunDatabase,
@@ -114,7 +101,6 @@ fn input(conn: &str, query_id: &str, target: &Path) -> StartResultExportInput {
     }
 }
 
-/// Start the job in the background; returns its id and task.
 fn spawn_export(
     state: &Arc<AppState>,
     export: StartResultExportInput,
@@ -130,7 +116,6 @@ fn progress(state: &AppState, job_id: &str) -> ResultExportJobProgress {
     get_result_export_progress_impl(state, job_id).expect("progress")
 }
 
-/// Poll until `done` holds, returning every progress snapshot seen.
 async fn poll_until(
     state: &AppState,
     job_id: &str,
@@ -436,7 +421,6 @@ async fn cancel_kills_the_rerun_deletes_the_temp_file_and_restores_the_database(
     );
     assert_eq!(texts(&server).last().map(String::as_str), Some("USE crm"));
 
-    // Cancelling a finished job is a no-op.
     cancel_result_export_impl(&state, &job_id)
         .await
         .expect("noop");
@@ -445,16 +429,14 @@ async fn cancel_kills_the_rerun_deletes_the_temp_file_and_restores_the_database(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_late_cancel_kill_is_absorbed_before_the_session_is_released() {
-    // The stream ignores the KILL (it stays pending on the session), and the
-    // query already runs in its stored database, so no restore `USE` follows
-    // that could absorb it.
+    // A KILL QUERY that arrives after the statement finished stays pending on the MySQL session.
     let mut late_kill = script(
         vec![
             database_step(Some(b"shop")),
             single_row_step("SELECT 1 AS ok LIMIT 1"),
         ],
         vec![MockStreamStep {
-            throttle: Some((1, Duration::from_millis(2))),
+            throttle: Some(StreamThrottle::after_every_row(Duration::from_millis(2))),
             ..n_stream("SELECT n FROM big", 200)
         }],
     );
@@ -495,7 +477,6 @@ async fn a_late_cancel_kill_is_absorbed_before_the_session_is_released() {
         "the pending KILL is absorbed before the session is released"
     );
 
-    // The next query on the shared session is not interrupted.
     let next = execute_query_impl(&state, &editor_query(&conn, "SELECT 1 AS ok LIMIT 1"))
         .await
         .expect("the next query runs");

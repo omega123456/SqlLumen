@@ -17,10 +17,6 @@ beforeEach(() => {
   setUpSqlDumpDialogTest()
 })
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('SqlDumpDialog', () => {
   it('export button calls start_sql_dump IPC with selected-object entries including types', async () => {
     const user = userEvent.setup()
@@ -28,13 +24,10 @@ describe('SqlDumpDialog', () => {
     render(<SqlDumpDialog {...defaultProps} onClose={onClose} />)
     await waitForDumpDialogLoaded()
 
-    // Select test_db (has tables + a view)
     await user.click(screen.getByTestId('dump-db-test_db'))
 
-    // Set file path
     setFilePath('/tmp/dump.sql')
 
-    // Click Export
     await user.click(screen.getByTestId('dump-submit-button'))
 
     await waitFor(() => {
@@ -71,8 +64,7 @@ describe('SqlDumpDialog', () => {
   it('blocks export when selected metadata is missing and does not call start_sql_dump', async () => {
     const user = userEvent.setup()
 
-    // Use a mutable metadata array so we can remove a table after loading
-    const mutableDatabases: ExportableDatabase[] = [
+    const databasesSharedWithDialogState: ExportableDatabase[] = [
       {
         name: 'test_db',
         tables: [
@@ -81,23 +73,20 @@ describe('SqlDumpDialog', () => {
         ],
       },
     ]
-    ipc.override('list_exportable_objects', () => mutableDatabases)
+    ipc.override('list_exportable_objects', () => databasesSharedWithDialogState)
 
     render(<SqlDumpDialog {...defaultProps} initialDatabase="test_db" />)
     await waitForDumpDialogLoaded()
 
-    // All tables are pre-selected via initialDatabase
     expect(screen.getByTestId('dump-table-test_db-users')).toBeChecked()
     expect(screen.getByTestId('dump-table-test_db-orders')).toBeChecked()
 
     setFilePath('/tmp/dump.sql')
 
-    // Now mutate the metadata array in-place to remove 'users' from the tables.
-    // The component's `databases` state holds this same array reference, so
-    // when handleExport iterates it at export time, the table will be missing.
-    mutableDatabases[0].tables = [{ name: 'orders', objectType: 'table', estimatedRows: 5000 }]
+    databasesSharedWithDialogState[0].tables = [
+      { name: 'orders', objectType: 'table', estimatedRows: 5000 },
+    ]
 
-    // Click Export — should detect missing metadata for 'users'
     await user.click(screen.getByTestId('dump-submit-button'))
 
     await waitFor(() => {
@@ -166,7 +155,6 @@ describe('SqlDumpDialog', () => {
 
   it('shows cancel export button while export is in progress', async () => {
     const user = userEvent.setup()
-    // Make get_dump_progress return running status
     ipc.override('get_dump_progress', () => ({
       jobId: 'mock-dump-job-1',
       status: 'running',

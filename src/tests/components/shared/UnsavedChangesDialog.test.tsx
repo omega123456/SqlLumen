@@ -100,7 +100,6 @@ describe('UnsavedChangesDialog', () => {
     expect(screen.getByTestId('btn-save-changes')).toBeInTheDocument()
     expect(screen.getByTestId('btn-discard-changes')).toBeInTheDocument()
     expect(screen.getByTestId('btn-cancel-changes')).toBeInTheDocument()
-    // The dialog-panel testid is set by DialogShell as `${testId}-panel`
     expect(screen.getByTestId('unsaved-changes-dialog-panel')).toBeInTheDocument()
   })
 

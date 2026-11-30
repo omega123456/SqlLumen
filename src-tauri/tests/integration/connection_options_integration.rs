@@ -1,6 +1,3 @@
-//! The shared mysql_async connection-options builder: TLS policy, client identity, socket
-//! preference, default database and the connect-timeout wrapper.
-
 use std::path::PathBuf;
 use std::time::Duration;
 

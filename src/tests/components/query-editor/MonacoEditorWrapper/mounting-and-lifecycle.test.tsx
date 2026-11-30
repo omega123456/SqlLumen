@@ -51,14 +51,12 @@ describe('MonacoEditorWrapper', () => {
 
   it('registers Monaco themes when monaco is available', () => {
     render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    // registerMonacoThemes should have been called via the effect
     expect(mockDefineTheme).toHaveBeenCalledWith('precision-studio-dark', expect.any(Object))
     expect(mockDefineTheme).toHaveBeenCalledWith('precision-studio-light', expect.any(Object))
   })
 
   it('sets Monaco theme based on current app theme', () => {
     render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    // Should have called setTheme at least once via the effect
     expect(mockSetTheme).toHaveBeenCalled()
   })
 
@@ -205,7 +203,6 @@ describe('MonacoEditorWrapper', () => {
   it('unregisters model-connection using captured URI even when getModel returns null on dispose', () => {
     render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-    // Verify initial registration used the correct URI
     expect(mockRegisterModelConnection()).toHaveBeenCalledWith({
       uri: 'inmemory://model/1',
       connectionId: TEST_CONNECTION_ID,
@@ -213,15 +210,11 @@ describe('MonacoEditorWrapper', () => {
       tabType: 'query-editor',
     })
 
-    // Simulate the model being disposed before our handler runs
-    // (getModel returns null when Monaco has already cleaned up)
     mockEditorInstance.getModel.mockReturnValue(null)
 
-    // Trigger the dispose handler
     const handleDispose = registeredDisposeHandlers[0]
     handleDispose()
 
-    // Should still unregister using the captured URI from mount time
     expect(mockUnregisterModelConnection()).toHaveBeenCalledWith('inmemory://model/1')
   })
 

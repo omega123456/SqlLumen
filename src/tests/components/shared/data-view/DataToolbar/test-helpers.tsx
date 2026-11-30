@@ -18,7 +18,6 @@ import {
 import { TEST_CONNECTION_ID } from '../../../../helpers/test-constants'
 import { TOOLBAR_TAB_ID, CLOSED_FILTER } from './test-constants'
 
-/** Helper to set up store state for a tab. */
 export function setupTabState(tabId: string, overrides: MakeTabStateOverrides = {}) {
   useQueryStore.setState({
     tabs: {
@@ -27,7 +26,6 @@ export function setupTabState(tabId: string, overrides: MakeTabStateOverrides = 
   })
 }
 
-/** Renders the query route's toolbar with the readiness the result panel derives. */
 export function renderToolbar() {
   const ref = querySurfaceRef(TOOLBAR_TAB_ID, 0)
   const result = getActiveResult(useQueryStore.getState().tabs[TOOLBAR_TAB_ID])

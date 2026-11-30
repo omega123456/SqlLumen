@@ -86,7 +86,6 @@ describe('BaseFormView — read-only vs edit mode', () => {
 
   it('non-editable fields show as read-only divs when no editCapability', () => {
     renderForm({ onSave: undefined })
-    // id has editable: false, name has editable: true but no onSave → all become read-only
     const idInput = screen.getByTestId('form-input-id')
     expect(idInput.tagName).toBe('DIV')
     const nameInput = screen.getByTestId('form-input-name')

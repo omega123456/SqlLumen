@@ -1,5 +1,3 @@
-//! Integration tests for the SQL import engine (statement parsing).
-
 use sqllumen_lib::export::sql_import::parse_sql_statements;
 use sqllumen_lib::state::{ImportError, ImportJobProgress, ImportJobStatus};
 

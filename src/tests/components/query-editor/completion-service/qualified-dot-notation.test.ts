@@ -26,10 +26,6 @@ afterEach(() => {
   resetModelConnections()
 })
 
-// ---------------------------------------------------------------------------
-// Issue 3: db.table. dot notation (qualified database prefix)
-// ---------------------------------------------------------------------------
-
 describe('completionService — dot notation (db.table.)', () => {
   it('returns columns for db.table. syntax using exact database lookup', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
@@ -46,10 +42,8 @@ describe('completionService — dot notation (db.table.)', () => {
       triggerChar: '.',
     })
     const labels = items.map(getLabel)
-    // Should include columns from analytics_db.events (exact lookup)
     expect(labels).toContain('event_id')
     expect(labels).toContain('event_type')
-    // Should NOT include columns from other tables
     expect(labels).not.toContain('id')
     expect(labels).not.toContain('email')
     expect(labels).not.toContain('title')
@@ -68,8 +62,6 @@ describe('completionService — dot notation (db.table.)', () => {
       entities: null,
       triggerChar: '.',
     })
-    // Dot notation returns empty (no match), so normal column flow takes over.
-    // With no scoped tables (entities is null), broad fallback returns all columns.
     const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
     expect(colItems.map(getLabel)).toEqual(ALL_CACHED_COLUMN_LABELS)
   })

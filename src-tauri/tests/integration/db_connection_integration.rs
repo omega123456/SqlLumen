@@ -1,5 +1,3 @@
-//! On-disk `open_database` and basic SQLite connectivity (`db/connection.rs`).
-
 use rusqlite::Connection;
 use sqllumen_lib::db::connection::open_database;
 

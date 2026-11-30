@@ -1,5 +1,3 @@
-//! Integration tests for the schema_index embeddings HTTP client.
-
 use crate::common::mock_http::{
     API_BASE_PATH, CHAT_COMPLETIONS_PATH, EMBEDDINGS_PATH, json_response, mount_json, post_route,
     server_endpoint,
@@ -14,8 +12,6 @@ use wiremock::{MockServer, ResponseTemplate};
 fn test_client() -> reqwest::Client {
     sqllumen_lib::http_client()
 }
-
-// ── embed_texts — happy path ──────────────────────────────────────────────
 
 #[tokio::test]
 async fn embed_texts_returns_vectors() {
@@ -74,8 +70,6 @@ async fn embed_texts_empty_input_returns_empty() {
     );
 }
 
-// ── embed_texts — URL normalisation ───────────────────────────────────────
-
 #[tokio::test]
 async fn embed_texts_normalises_chat_completions_url() {
     let server = MockServer::start().await;
@@ -90,7 +84,6 @@ async fn embed_texts_normalises_chat_completions_url() {
     .await;
 
     let client = test_client();
-    // Pass a /v1/chat/completions URL — should be normalised to /v1/embeddings
     let base_url = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
 
     let result = embed_texts_with_timeout(
@@ -144,13 +137,10 @@ async fn embed_texts_normalises_bare_v1_url() {
     assert_eq!(result.unwrap()[0], vec![2.0]);
 }
 
-// ── embed_texts — HTTP 400 triggers batch halving ─────────────────────────
-
 #[tokio::test]
 async fn embed_texts_retries_on_http_400() {
     let server = MockServer::start().await;
 
-    // First call returns 400, subsequent calls succeed
     post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(400).set_body_string("Payload too large"))
         .up_to_n_times(1)
@@ -194,13 +184,10 @@ async fn embed_texts_retries_on_http_400() {
     assert!(result.is_ok(), "should retry after 400: {:?}", result);
 }
 
-// ── embed_texts — HTTP 413 triggers batch halving ─────────────────────────
-
 #[tokio::test]
 async fn embed_texts_retries_on_http_413() {
     let server = MockServer::start().await;
 
-    // First call returns 413, subsequent calls succeed
     post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(413).set_body_string("Request Entity Too Large"))
         .up_to_n_times(1)
@@ -238,8 +225,6 @@ async fn embed_texts_retries_on_http_413() {
     assert!(result.is_ok(), "should retry after 413: {:?}", result);
 }
 
-// ── embed_texts — malformed JSON ──────────────────────────────────────────
-
 #[tokio::test]
 async fn embed_texts_returns_error_on_malformed_json() {
     let server = MockServer::start().await;
@@ -273,13 +258,10 @@ async fn embed_texts_returns_error_on_malformed_json() {
     );
 }
 
-// ── embed_texts — timeout ─────────────────────────────────────────────────
-
 #[tokio::test]
 async fn embed_texts_returns_error_on_timeout() {
     let server = MockServer::start().await;
 
-    // Respond with a delay that exceeds the short test-only timeout.
     post_route(EMBEDDINGS_PATH)
         .respond_with(
             ResponseTemplate::new(200)
@@ -318,8 +300,6 @@ async fn embed_texts_returns_error_on_timeout() {
     );
 }
 
-// ── embed_texts — non-retryable HTTP error ────────────────────────────────
-
 #[tokio::test]
 async fn embed_texts_returns_error_on_http_500() {
     let server = MockServer::start().await;
@@ -353,8 +333,6 @@ async fn embed_texts_returns_error_on_http_500() {
     );
 }
 
-// ── embed_texts — connection refused ──────────────────────────────────────
-
 #[tokio::test]
 async fn embed_texts_returns_error_on_connection_refused() {
     let client = test_client();
@@ -379,8 +357,6 @@ async fn embed_texts_returns_error_on_connection_refused() {
         "error should describe connection failure: {err}"
     );
 }
-
-// ── embed_texts — empty base_url ──────────────────────────────────────────
 
 #[tokio::test]
 async fn embed_texts_empty_base_url_returns_clear_error() {
@@ -408,8 +384,6 @@ async fn embed_texts_empty_base_url_returns_clear_error() {
     );
 }
 
-// ── detect_embedding_dimension ────────────────────────────────────────────
-
 #[tokio::test]
 async fn detect_dimension_returns_correct_length() {
     let server = MockServer::start().await;
@@ -435,8 +409,10 @@ async fn detect_dimension_returns_correct_length() {
 async fn detect_dimension_1536() {
     let server = MockServer::start().await;
 
-    // Simulate a 1536-dimension model
-    let embedding: Vec<f32> = (0u16..1536).map(|index| f32::from(index) * 0.001).collect();
+    let model_dimension: u16 = 1536;
+    let embedding: Vec<f32> = (0..model_dimension)
+        .map(|index| f32::from(index) * 0.001)
+        .collect();
 
     mount_json(
         &server,
@@ -481,13 +457,10 @@ async fn detect_dimension_returns_error_on_empty_response() {
     );
 }
 
-// ── embed_texts — retries exhausted ───────────────────────────────────────
-
 #[tokio::test]
 async fn embed_texts_returns_error_when_retries_exhausted() {
     let server = MockServer::start().await;
 
-    // Always return 400 — retries will be exhausted
     post_route(EMBEDDINGS_PATH)
         .respond_with(ResponseTemplate::new(400).set_body_string("Always fails"))
         .mount(&server)
@@ -516,8 +489,6 @@ async fn embed_texts_returns_error_when_retries_exhausted() {
         "error should mention retries exhausted: {err}"
     );
 }
-
-// ── truncate field ────────────────────────────────────────────────────────
 
 #[test]
 fn embedding_request_serializes_truncate_true() {
@@ -564,12 +535,8 @@ async fn embed_texts_sends_truncate_true_in_request_body() {
     assert_eq!(result.unwrap()[0], vec![0.1, 0.2]);
 }
 
-// ── encoding_format field ────────────────────────────────────────────────
-
 #[test]
 fn test_embedding_api_request_lacks_encoding_format() {
-    // Verify that EmbeddingApiRequest serializes with both 'truncate' and
-    // 'encoding_format' fields.
     let req = EmbeddingApiRequest {
         model: "bge-m3".to_string(),
         input: vec!["hello".to_string()],

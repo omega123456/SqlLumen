@@ -1,14 +1,9 @@
-//! Integration tests for `schema_index::builder` — DDL compaction, FK parsing,
-//! hash computation, chunk key generation, and diff logic.
-
 use sqllumen_lib::schema_index::builder;
 use sqllumen_lib::schema_index::builder::SignatureDecision;
 use sqllumen_lib::schema_index::types::{FkInput, TableDdlInput};
 
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
-
-// ── compact_ddl ──────────────────────────────────────────────────────────
 
 #[test]
 fn test_compact_ddl_strips_auto_increment() {
@@ -82,18 +77,12 @@ fn test_compact_ddl_trims_result() {
 
 #[test]
 fn test_compact_ddl_keeps_column_auto_increment() {
-    // Column-level AUTO_INCREMENT keyword (not the table option AUTO_INCREMENT=N)
     let ddl = "CREATE TABLE `t` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4";
-    let result = builder::compact_ddl(ddl);
-    // The column-level "AUTO_INCREMENT" keyword (without =N) should be preserved
-    // while the table-level "AUTO_INCREMENT=5" should be stripped
-    assert!(
-        !result.contains("AUTO_INCREMENT=5"),
-        "Table-level AUTO_INCREMENT=N should be stripped, got: {result}"
+    assert_eq!(
+        builder::compact_ddl(ddl),
+        "CREATE TABLE `t` ( `id` int NOT NULL AUTO_INCREMENT, PRIMARY KEY (`id`) )"
     );
 }
-
-// ── generate_fk_chunk_text ───────────────────────────────────────────────
 
 #[test]
 fn test_generate_fk_chunk_text_single_column() {
@@ -141,8 +130,6 @@ fn test_generate_fk_chunk_text_multi_column() {
     );
 }
 
-// ── compute_hash ─────────────────────────────────────────────────────────
-
 #[test]
 fn test_compute_hash_consistent() {
     let hash1 = builder::compute_hash("CREATE TABLE t (id int)");
@@ -168,8 +155,6 @@ fn test_compute_hash_is_sha256_hex() {
         "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
     );
 }
-
-// ── chunk key generation ─────────────────────────────────────────────────
 
 #[test]
 fn test_table_chunk_key() {
@@ -197,7 +182,6 @@ fn test_split_identifier_segments() {
         builder::split_identifier_segments("userOrderItems"),
         vec!["user", "order", "items"]
     );
-    // Mixed snake + camel, leading/double underscores skipped, lowercased.
     assert_eq!(
         builder::split_identifier_segments("__Mixed_caseValue"),
         vec!["mixed", "case", "value"]
@@ -205,8 +189,6 @@ fn test_split_identifier_segments() {
     assert!(builder::split_identifier_segments("").is_empty());
     assert!(builder::split_identifier_segments("___").is_empty());
 }
-
-// ── parse_fks_from_ddl ───────────────────────────────────────────────────
 
 #[test]
 fn test_parse_fks_from_ddl_single_fk() {
@@ -499,12 +481,10 @@ fn test_generate_all_chunks_table_only() {
     );
     assert!(!table_chunk.ddl_text.contains("ENGINE=InnoDB"));
     assert!(!table_chunk.ddl_text.contains("AUTO_INCREMENT=10"));
-    // Verify hash is of the compacted text
     assert_eq!(
         table_chunk.ddl_hash,
         builder::compute_hash(&table_chunk.ddl_text)
     );
-    // Verify text_for_embedding is populated
     assert!(
         table_chunk.text_for_embedding.is_some(),
         "text_for_embedding should be set"
@@ -595,8 +575,6 @@ fn test_generate_all_chunks_with_fks() {
     );
 }
 
-// ── Incremental build simulation (chunk generation + hash diffing) ───────
-
 fn db_table_input(table_name: &str, create_table_sql: &str) -> TableDdlInput {
     TableDdlInput {
         db_name: "db".to_string(),
@@ -607,7 +585,6 @@ fn db_table_input(table_name: &str, create_table_sql: &str) -> TableDdlInput {
 
 #[test]
 fn test_incremental_build_simulation() {
-    // Simulate first build: two tables
     let inputs_v1 = vec![
         db_table_input("users", "CREATE TABLE `users` (`id` int) ENGINE=InnoDB"),
         db_table_input(
@@ -620,13 +597,11 @@ fn test_incremental_build_simulation() {
         table_chunks: chunks_v1,
         ..
     } = builder::generate_all_chunks(&inputs_v1);
-    // Store as "existing"
     let stored_v1: Vec<(String, String)> = chunks_v1
         .iter()
         .map(|tc| (tc.chunk_key.clone(), tc.ddl_hash.clone()))
         .collect();
 
-    // Simulate second build: users unchanged, orders modified, new table products
     let inputs_v2 = vec![
         db_table_input("users", "CREATE TABLE `users` (`id` int) ENGINE=InnoDB"),
         db_table_input(
@@ -659,28 +634,23 @@ fn test_incremental_build_simulation() {
         to_delete,
     } = builder::diff_chunks(&stored_v1, &new_for_diff);
 
-    // users is unchanged → not in needs_embed
     assert!(
         !needs_embed.contains(&"table:db.users".to_string()),
         "Unchanged table should not need re-embedding"
     );
-    // orders changed → in needs_embed
     assert!(
         needs_embed.contains(&"table:db.orders".to_string()),
         "Changed table should need re-embedding"
     );
-    // products is new → in needs_embed
     assert!(
         needs_embed.contains(&"table:db.products".to_string()),
         "New table should need embedding"
     );
-    // nothing deleted
     assert!(to_delete.is_empty(), "No tables were removed");
 }
 
 #[test]
 fn test_incremental_build_with_table_removal() {
-    // Build v1: three tables
     let inputs_v1 = vec![
         TableDdlInput {
             db_name: "db".to_string(),
@@ -708,7 +678,6 @@ fn test_incremental_build_with_table_removal() {
         .map(|tc| (tc.chunk_key.clone(), tc.ddl_hash.clone()))
         .collect();
 
-    // Build v2: table 'b' dropped
     let inputs_v2 = vec![
         TableDdlInput {
             db_name: "db".to_string(),
@@ -745,8 +714,6 @@ fn test_incremental_build_with_table_removal() {
     assert!(needs_embed.is_empty(), "No changes to existing tables");
     assert_eq!(to_delete, vec!["table:db.b"]);
 }
-
-// ── BuildProgress / BuildResult serde coverage ───────────────────────────
 
 #[test]
 fn test_build_progress_serde() {
@@ -816,8 +783,6 @@ fn test_build_result_serde() {
     assert_eq!(json["durationMs"], 1234);
 }
 
-// ── Edge cases ───────────────────────────────────────────────────────────
-
 #[test]
 fn test_compact_ddl_handles_empty_string() {
     let result = builder::compact_ddl("");
@@ -886,48 +851,35 @@ fn test_compact_ddl_with_comment_clause() {
     );
 }
 
-// ── decide_signature_action (signature short-circuit) ───────────────────
-
 #[test]
 fn test_decide_signature_action_reuse_when_matching_and_chunk_present() {
-    // Signature hasn't changed AND a chunk already exists → short-circuit.
     let decision = builder::decide_signature_action(Some("sig-v1"), Some("sig-v1"), true);
     assert_eq!(decision, SignatureDecision::Reuse);
 }
 
 #[test]
 fn test_decide_signature_action_refetch_when_signature_differs() {
-    // A column-type change would produce a different bulk signature, forcing
-    // a fresh SHOW CREATE TABLE + diff even though a chunk is still present.
     let decision = builder::decide_signature_action(Some("sig-v2"), Some("sig-v1"), true);
     assert_eq!(decision, SignatureDecision::Refetch);
 }
 
 #[test]
 fn test_decide_signature_action_refetch_when_no_stored_signature() {
-    // First-ever build for this table, or `delete_all_chunks` just wiped the
-    // signature store — no stored row at all.
     let decision = builder::decide_signature_action(Some("sig-v1"), None, false);
     assert_eq!(decision, SignatureDecision::Refetch);
 }
 
 #[test]
 fn test_decide_signature_action_refetch_when_chunk_missing_despite_match() {
-    // Signature row survived (e.g. model change cleared chunks but not
-    // signatures in some historic state) — still must re-fetch DDL.
     let decision = builder::decide_signature_action(Some("sig-v1"), Some("sig-v1"), false);
     assert_eq!(decision, SignatureDecision::Refetch);
 }
 
 #[test]
 fn test_decide_signature_action_refetch_when_current_signature_absent() {
-    // Shouldn't happen in practice (bulk query covers every enumerated
-    // table), but guard the degenerate case.
     let decision = builder::decide_signature_action(None, Some("sig-v1"), true);
     assert_eq!(decision, SignatureDecision::Refetch);
 }
-
-// ── Signature short-circuit end-to-end against a SQLite store ───────────
 
 #[test]
 fn test_signature_short_circuit_reuses_stored_ddl_without_refetch() {
@@ -936,10 +888,9 @@ fn test_signature_short_circuit_reuses_stored_ddl_without_refetch() {
     use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType};
 
     init_sqlite_vec();
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     storage::create_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).expect("vec table");
 
-    // Pre-seed a chunk and a matching signature for one table.
     let chunk = ChunkInsert {
         connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: builder::table_chunk_key("db", "users"),
@@ -963,8 +914,6 @@ fn test_signature_short_circuit_reuses_stored_ddl_without_refetch() {
     )
     .expect("upsert sig");
 
-    // Simulate the builder's decision path for this table on the next run:
-    // current signature == stored signature AND the chunk exists.
     let stored_sigs =
         storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read sigs");
     let stored = stored_sigs
@@ -993,10 +942,9 @@ fn test_signature_change_forces_refetch_after_column_mutation() {
     use sqllumen_lib::schema_index::storage;
 
     init_sqlite_vec();
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     storage::create_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).expect("vec table");
 
-    // Stored signature represents yesterday's schema.
     storage::upsert_signatures(
         &conn,
         DEFAULT_CONNECTION_ID,
@@ -1004,8 +952,6 @@ fn test_signature_change_forces_refetch_after_column_mutation() {
     )
     .expect("upsert");
 
-    // Today's bulk query returns a different signature (e.g. because the
-    // `email` column's COLUMN_TYPE changed from varchar(255) to varchar(512)).
     let stored_sigs =
         storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read sigs");
     let stored = stored_sigs
@@ -1026,10 +972,9 @@ fn test_new_table_without_prior_signature_is_refetched() {
     use sqllumen_lib::schema_index::storage;
 
     init_sqlite_vec();
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     storage::create_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).expect("vec table");
 
-    // No signature ever stored for this table (first time we see it).
     let stored_sigs =
         storage::get_signatures_for_connection(&conn, DEFAULT_CONNECTION_ID).expect("read sigs");
     let stored = stored_sigs
@@ -1058,16 +1003,8 @@ fn test_compact_ddl_with_semicolon() {
     );
 }
 
-// ── Row count fluctuation should NOT invalidate ddl_hash ─────────────────
-
 #[test]
 fn test_ddl_hash_stable_when_row_count_fluctuates() {
-    // Hypothesis: ddl_hash includes the approximate row count annotation,
-    // so two builds with different TABLE_ROWS but identical DDL produce
-    // different hashes, causing unnecessary re-embedding.
-    //
-    // If the code is correct, the hash should be the same regardless of
-    // row count fluctuation (row count is display-only metadata, not schema).
     use std::collections::HashMap;
 
     let ddl = "CREATE TABLE `mydb`.`users` (\n  `id` int NOT NULL,\n  `name` varchar(255)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
@@ -1105,9 +1042,6 @@ fn test_ddl_hash_stable_when_row_count_fluctuates() {
 
 #[test]
 fn test_diff_chunks_skips_reembedding_when_only_row_count_fluctuates() {
-    // Simulate two consecutive builds where the DDL is identical but
-    // InnoDB's TABLE_ROWS estimate fluctuated between queries.
-    // diff_chunks should report zero chunks needing re-embedding.
     use std::collections::HashMap;
 
     let ddl = "CREATE TABLE `shop`.`orders` (\n  `id` int NOT NULL,\n  `total` decimal(10,2)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
@@ -1117,25 +1051,29 @@ fn test_diff_chunks_skips_reembedding_when_only_row_count_fluctuates() {
         create_table_sql: ddl.to_string(),
     };
 
-    // First build: TABLE_ROWS = 5000
-    let mut rc1: HashMap<(String, String), i64> = HashMap::new();
-    rc1.insert(("shop".to_string(), "orders".to_string()), 5000);
+    let mut first_build_row_counts: HashMap<(String, String), i64> = HashMap::new();
+    first_build_row_counts.insert(("shop".to_string(), "orders".to_string()), 5000);
     let builder::GeneratedChunks {
         table_chunks: chunks1,
         ..
-    } = builder::generate_all_chunks_with_row_counts(std::slice::from_ref(&input), &rc1);
+    } = builder::generate_all_chunks_with_row_counts(
+        std::slice::from_ref(&input),
+        &first_build_row_counts,
+    );
     let stored_hashes: Vec<(String, String)> = chunks1
         .iter()
         .map(|chunk| (chunk.chunk_key.clone(), chunk.ddl_hash.clone()))
         .collect();
 
-    // Second build: TABLE_ROWS = 5123 (InnoDB estimate fluctuation)
-    let mut rc2: HashMap<(String, String), i64> = HashMap::new();
-    rc2.insert(("shop".to_string(), "orders".to_string()), 5123);
+    let mut second_build_row_counts: HashMap<(String, String), i64> = HashMap::new();
+    second_build_row_counts.insert(("shop".to_string(), "orders".to_string()), 5123);
     let builder::GeneratedChunks {
         table_chunks: chunks2,
         ..
-    } = builder::generate_all_chunks_with_row_counts(std::slice::from_ref(&input), &rc2);
+    } = builder::generate_all_chunks_with_row_counts(
+        std::slice::from_ref(&input),
+        &second_build_row_counts,
+    );
     let new_chunks: Vec<(String, String, String)> = chunks2
         .iter()
         .map(|chunk| {
@@ -1163,14 +1101,8 @@ fn test_diff_chunks_skips_reembedding_when_only_row_count_fluctuates() {
     );
 }
 
-// ── Round-trip hash stability (reuse path) ──────────────────────────────
-
 #[test]
-fn test_reuse_roundtrip_hash_stability() {
-    // Simulates the reuse path: the stored ddl_text (which contains
-    // "-- approximate rows: N") is fed back as create_table_sql into
-    // generate_all_chunks_with_row_counts. The resulting ddl_hash must
-    // match the originally stored ddl_hash.
+fn test_reuse_path_feeding_stored_ddl_back_keeps_ddl_hash() {
     use std::collections::HashMap;
 
     let original_ddl = "CREATE TABLE `mydb`.`users` (\n  `id` int NOT NULL,\n  `name` varchar(255)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
@@ -1183,7 +1115,6 @@ fn test_reuse_roundtrip_hash_stability() {
     let mut row_counts: HashMap<(String, String), i64> = HashMap::new();
     row_counts.insert(("mydb".to_string(), "users".to_string()), 500);
 
-    // First pass: generate chunk from raw DDL
     let builder::GeneratedChunks {
         table_chunks: chunks_v1,
         ..
@@ -1191,13 +1122,11 @@ fn test_reuse_roundtrip_hash_stability() {
     let original_hash = &chunks_v1[0].ddl_hash;
     let stored_ddl_text = &chunks_v1[0].ddl_text;
 
-    // Verify the stored ddl_text contains the row-count annotation
     assert!(
         stored_ddl_text.contains("-- approximate rows: 500"),
         "ddl_text should contain row-count annotation, got: {stored_ddl_text}"
     );
 
-    // Second pass: simulate reuse — feed stored ddl_text back as input DDL
     let reused_input = TableDdlInput {
         db_name: "mydb".to_string(),
         table_name: "users".to_string(),

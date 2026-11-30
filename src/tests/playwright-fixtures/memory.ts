@@ -1,14 +1,6 @@
 import type { AiMemory, MoveMemoryRequest, SaveMemoryRequest } from '../../lib/ai-memory-commands'
 import { PLAYWRIGHT_MOCK_CONNECTION_ID } from './connections'
 
-/**
- * Deterministic AI-memory fixtures for Playwright / VITE_PLAYWRIGHT runs.
- *
- * All fixture data lives here (not inline in the playwright IPC mock switch).
- * Screenshots/E2E can override the per-scope sets via the window registry
- * helpers below.
- */
-
 const FIXTURE_TS = Math.floor(new Date('2025-01-01T00:00:00.000Z').getTime() / 1000)
 
 export const DEFAULT_GLOBAL_MEMORIES: AiMemory[] = [
@@ -53,7 +45,6 @@ export function getConnectionMemoriesFixture(connectionId: string | null | undef
   return getOverrideStore()?.connection?.[key] ?? DEFAULT_CONNECTION_MEMORIES
 }
 
-/** Build a saved-memory response for `save_memory` from request args. */
 export function getSavedMemoryFixture(args: Partial<SaveMemoryRequest> | undefined): AiMemory {
   const scope = args?.scope ?? 'connection'
   return {
@@ -71,7 +62,6 @@ function nonEmptyIdOrNull(id: unknown): string | null {
   return String(id ?? '') || null
 }
 
-/** Build a moved-memory response for `move_memory` from request args. */
 export function getMovedMemoryFixture(args: Partial<MoveMemoryRequest> | undefined): AiMemory {
   const scope = args?.toScope ?? 'connection'
   return {

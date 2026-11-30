@@ -106,7 +106,6 @@ describe('CanvasBaseGridView', () => {
     const preventDefault = vi.fn()
     const cancel = vi.fn()
 
-    // ArrowRight from column 1 should move to column 2
     act(() =>
       props.onKeyDown({ key: 'ArrowRight', preventDefault: preventDefault, cancel: cancel })
     )
@@ -118,7 +117,6 @@ describe('CanvasBaseGridView', () => {
     preventDefault.mockClear()
     cancel.mockClear()
 
-    // ArrowLeft from column 1 should move to column 0
     act(() => props.onKeyDown({ key: 'ArrowLeft', preventDefault: preventDefault, cancel: cancel }))
     expect(onSelectedCellChange).toHaveBeenCalledWith({ rowIdx: 0, idx: 0 })
     expect(preventDefault).toHaveBeenCalled()
@@ -159,7 +157,6 @@ describe('CanvasBaseGridView', () => {
   it('ArrowLeft at first column and ArrowRight at last column clamp to boundaries', () => {
     const onSelectedCellChange = vi.fn()
 
-    // Start at column 0, pressing ArrowLeft should stay at column 0
     render(
       <CanvasBaseGridView
         rows={rows}
@@ -176,7 +173,6 @@ describe('CanvasBaseGridView', () => {
     const preventDefault = vi.fn()
     const cancel = vi.fn()
 
-    // With only one column, ArrowRight at column 0 should clamp to column 0
     act(() =>
       props.onKeyDown({ key: 'ArrowRight', preventDefault: preventDefault, cancel: cancel })
     )
@@ -187,7 +183,6 @@ describe('CanvasBaseGridView', () => {
 
     mockSelectCell.mockClear()
 
-    // ArrowLeft at column 0 should clamp to column 0
     act(() => props.onKeyDown({ key: 'ArrowLeft', preventDefault: preventDefault, cancel: cancel }))
     expect(mockSelectCell).toHaveBeenCalledWith(
       { rowIdx: 0, idx: 0 },

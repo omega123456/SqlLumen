@@ -70,7 +70,6 @@ describe('FavoriteDialog', () => {
   it('save button is disabled when name is empty', () => {
     render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
-    // Both name and SQL are empty — button should be disabled
     expect(screen.getByTestId('favorite-dialog-save')).toBeDisabled()
   })
 
@@ -81,7 +80,6 @@ describe('FavoriteDialog', () => {
       target: { value: 'Test' },
     })
 
-    // SQL is still empty
     expect(screen.getByTestId('favorite-dialog-save')).toBeDisabled()
   })
 
@@ -139,7 +137,6 @@ describe('FavoriteDialog', () => {
 
     render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
-    // Change the name
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
       target: { value: 'Updated Name' },
     })
@@ -191,9 +188,7 @@ describe('FavoriteDialog', () => {
     })
   })
 
-  it('pre-populates SQL from history entry (save-as-favorite flow)', () => {
-    // This simulates clicking "Save as favorite" from a history row —
-    // editingFavorite has id=0 but has sqlText populated
+  it('opens a history entry saved as favorite (id 0) in New mode with its SQL pre-populated', () => {
     useFavoritesStore.setState({
       editingFavorite: {
         id: 0,
@@ -209,9 +204,7 @@ describe('FavoriteDialog', () => {
 
     render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
-    // Should be in "New" mode (not "Edit") because id is 0 (falsy)
     expect(screen.getByText('New favorite')).toBeInTheDocument()
-    // But SQL should be pre-populated
     expect(screen.getByTestId('favorite-sql-input')).toHaveValue('SELECT * FROM history_query')
   })
 
@@ -227,7 +220,6 @@ describe('FavoriteDialog', () => {
     fireEvent.change(screen.getByTestId('favorite-sql-input'), {
       target: { value: 'SELECT 1' },
     })
-    // Leave category and description empty
 
     fireEvent.click(screen.getByTestId('favorite-dialog-save'))
 
@@ -246,7 +238,6 @@ describe('FavoriteDialog', () => {
     render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('favorite-scope-dropdown')).toBeInTheDocument()
-    // Default scope is "This connection only"
     expect(screen.getByTestId('favorite-scope-dropdown')).toHaveTextContent('This connection only')
   })
 
@@ -255,7 +246,6 @@ describe('FavoriteDialog', () => {
     render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
     expect(screen.getByTestId('favorite-scope-dropdown')).toBeInTheDocument()
-    // Should show "This connection only" since the favorite has a connectionId
     expect(screen.getByTestId('favorite-scope-dropdown')).toHaveTextContent('This connection only')
   })
 
@@ -268,7 +258,6 @@ describe('FavoriteDialog', () => {
 
     render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
-    // Change scope to global
     fireEvent.click(screen.getByTestId('favorite-scope-dropdown'))
     fireEvent.click(screen.getByTestId('favorite-scope-dropdown-option-global'))
 
@@ -302,7 +291,6 @@ describe('FavoriteDialog', () => {
 
     render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
-    // Fill required fields
     fireEvent.change(screen.getByTestId('favorite-name-input'), {
       target: { value: 'Global Fav' },
     })
@@ -310,7 +298,6 @@ describe('FavoriteDialog', () => {
       target: { value: 'SELECT 1' },
     })
 
-    // Open scope dropdown and select "Global (all connections)"
     fireEvent.click(screen.getByTestId('favorite-scope-dropdown'))
     fireEvent.click(screen.getByTestId('favorite-scope-dropdown-option-global'))
 
@@ -369,9 +356,7 @@ describe('FavoriteDialog', () => {
 
     render(<FavoriteDialog connectionId={TEST_CONNECTION_ID} />)
 
-    // Scope dropdown should be visible (new mode since id=0)
     expect(screen.getByTestId('favorite-scope-dropdown')).toBeInTheDocument()
-    // And should show "Global" because connectionId is null
     expect(screen.getByTestId('favorite-scope-dropdown')).toHaveTextContent(
       'Global (all connections)'
     )

@@ -12,10 +12,6 @@ import { EntityContextType } from 'dt-sql-parser'
 import type { CompletionService, ICompletionItem } from 'monaco-sql-languages'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
-// ---------------------------------------------------------------------------
-// Helpers for working with completion items
-// ---------------------------------------------------------------------------
-
 export type CompletionServiceArguments = Parameters<CompletionService>
 
 export type CompletionResult = Awaited<ReturnType<CompletionService>>
@@ -28,10 +24,6 @@ export function getLabel(item: ICompletionItem): string {
 export function unwrapResult(result: CompletionResult): ICompletionItem[] {
   return Array.isArray(result) ? result : result.suggestions
 }
-
-// ---------------------------------------------------------------------------
-// Mock model / position / context builders
-// ---------------------------------------------------------------------------
 
 export function createMockModel(text: string, uri = 'inmemory://model/1') {
   return makeFakeMonacoModel(text, { uri: uri })
@@ -102,10 +94,6 @@ export async function callService(options: CallServiceOptions): Promise<IComplet
   )
   return unwrapResult(result)
 }
-
-// ---------------------------------------------------------------------------
-// Cache fixtures
-// ---------------------------------------------------------------------------
 
 export const READY_CACHE = {
   status: 'ready' as const,
@@ -241,10 +229,6 @@ export const EMPTY_CACHE = {
   foreignKeys: {},
   indexes: {},
 }
-
-// ---------------------------------------------------------------------------
-// Accessor helpers for spied functions
-// ---------------------------------------------------------------------------
 
 export function mockGetCache() {
   return spiedFn(SchemaMetadataCacheModule, 'getCache')

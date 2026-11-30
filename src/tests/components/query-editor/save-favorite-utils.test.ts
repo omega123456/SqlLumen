@@ -15,7 +15,6 @@ describe('resolveFavoriteSql', () => {
 
   it('falls back to the statement under the cursor when nothing is selected', () => {
     const full = 'SELECT 1;\nSELECT 2;'
-    // Cursor on the second line → second statement (splitter drops the trailing ;).
     expect(resolveFavoriteSql(full, '', { lineNumber: 2, column: 3 })).toBe('SELECT 2')
   })
 

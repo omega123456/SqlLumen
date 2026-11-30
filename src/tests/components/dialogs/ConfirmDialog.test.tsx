@@ -23,7 +23,6 @@ describe('ConfirmDialog', () => {
 
   it('renders title and message', () => {
     render(<ConfirmDialog {...defaultProps} />)
-    // Title appears in the h2 heading
     expect(screen.getByRole('heading', { name: /Drop table/ })).toBeInTheDocument()
     expect(screen.getByText(/Are you sure you want to drop table/)).toBeInTheDocument()
     expect(screen.getByText('users')).toBeInTheDocument()

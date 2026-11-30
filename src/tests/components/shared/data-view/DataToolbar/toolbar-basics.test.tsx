@@ -124,8 +124,6 @@ describe('DataToolbar', () => {
     writeText.mockRestore()
   })
 
-  // --- View mode toggle tests ---
-
   it('renders view mode toggle buttons', () => {
     setupTabState(tabId, {
       status: 'success',
@@ -156,8 +154,6 @@ describe('DataToolbar', () => {
     fireEvent.click(screen.getByTestId('view-mode-text'))
     expect(flat(tabId).view.mode).toBe('text')
   })
-
-  // --- Export button tests ---
 
   it('renders export button', () => {
     setupTabState(tabId, {
@@ -193,8 +189,6 @@ describe('DataToolbar', () => {
     fireEvent.click(screen.getByTestId('export-button'))
     expect(flat(tabId).view.prompts.isExportOpen).toBe(true)
   })
-
-  // --- Data testid verification ---
 
   it('has correct data-testid attributes', () => {
     setupTabState(tabId, {

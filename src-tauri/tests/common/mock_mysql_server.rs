@@ -1,5 +1,3 @@
-//! Minimal in-process MySQL protocol mock (opensrv) shared by integration tests.
-
 use async_trait::async_trait;
 use jiff::SignedDuration;
 use jiff::civil;
@@ -275,9 +273,6 @@ pub struct MockQueryStep {
     pub columns: Vec<MockColumnDef>,
     pub rows: Vec<Vec<MockCell>>,
     pub error: Option<(ErrorKind, &'static [u8])>,
-    /// When `Some(n)`, this step completes with an OK packet reporting `n`
-    /// affected rows instead of emitting a result set. Used to drive write
-    /// impls (UPDATE/DELETE) that require `rows_affected() == 1`.
     pub affected_rows: Option<u64>,
 }
 
@@ -312,9 +307,6 @@ impl MockQueryStep {
         }
     }
 
-    /// Build a step that completes with an OK packet reporting `affected_rows`.
-    /// Reached by both `on_query` and the prepared-statement `on_execute` path
-    /// via the shared `write_step`.
     pub fn ok_affected(query: &'static str, affected_rows: u64) -> Self {
         Self {
             query,
@@ -326,43 +318,39 @@ impl MockQueryStep {
     }
 }
 
-/// A text-protocol query answered like a stored procedure `CALL`: column-less
-/// OK packets flagged "more results exist", then one row-bearing result set.
-///
-/// opensrv 0.7 always negotiates `CLIENT_DEPRECATE_EOF` and never sets
-/// `SERVER_MORE_RESULTS_EXISTS` on a row set's terminating OK packet, so a row
-/// set can only be the last one in a reply.
+/// opensrv 0.7 never flags more results after a row set, so the row set must come last in a reply.
 #[derive(Debug, Clone)]
 pub struct MockMultiResultStep {
     pub query: &'static str,
-    /// Affected-row counts of the OK packets sent before the result set.
     pub leading_ok_affected: Vec<u64>,
     pub columns: Vec<MockColumnDef>,
     pub rows: Vec<Vec<MockCell>>,
 }
 
-/// A text-protocol query answered with a generated row stream. Covers the
-/// step kinds the result-ceiling and export tests need:
-/// - **rows then an error** (`end_error`): ERR is sent in place of EOF;
-/// - **throttled rows** (`throttle`): the server pauses between ticks, and
-///   because the accepted socket is unbuffered the client sees a real partial
-///   stream;
-/// - **kill-aware streams** (`stops_on_kill`): a `KILL QUERY` received on any
-///   connection ends the stream with error 1317.
-///
-/// Optional leading OK packets give it the shape of a `CALL` whose **last**
-/// result set is the stream (opensrv can't flag more results after a row set).
 #[derive(Debug, Clone)]
 pub struct MockStreamStep {
     pub query: &'static str,
     pub leading_ok_affected: Vec<u64>,
     pub columns: Vec<MockColumnDef>,
     pub rows: MockStreamRows,
-    /// `(rows per tick, pause)`; `None` streams without pauses.
-    pub throttle: Option<(usize, Duration)>,
-    /// Error sent instead of the end-of-rows packet after every row was written.
+    pub throttle: Option<StreamThrottle>,
     pub end_error: Option<(ErrorKind, &'static [u8])>,
     pub stops_on_kill: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StreamThrottle {
+    pub rows_per_tick: usize,
+    pub pause: Duration,
+}
+
+impl StreamThrottle {
+    pub fn after_every_row(pause: Duration) -> Self {
+        Self {
+            rows_per_tick: 1,
+            pause,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -372,7 +360,6 @@ pub struct MockStreamRows {
 }
 
 impl MockStreamStep {
-    /// A plain stream of `rows.count` rows with no pauses, error or kill hook.
     pub fn new(query: &'static str, columns: Vec<MockColumnDef>, rows: MockStreamRows) -> Self {
         Self {
             query,
@@ -386,22 +373,17 @@ impl MockStreamStep {
     }
 }
 
-/// Everything a scripted mock server answers.
 #[derive(Debug, Clone, Default)]
 pub struct MockScript {
     pub steps: Vec<MockQueryStep>,
     pub multi_result_steps: Vec<MockMultiResultStep>,
     pub stream_steps: Vec<MockStreamStep>,
-    /// When true, a `KILL QUERY` that arrives after a stream finished stays
-    /// pending and makes the **next** text query on any connection fail with
-    /// 1317 (reproduces a late ceiling KILL landing on the next statement).
+    /// MySQL applies a `KILL QUERY` that arrives between statements to the next statement.
     pub kill_hits_next_statement: bool,
-    /// Login name the server refuses during authentication (wrong-credentials tests).
     pub rejected_username: Option<&'static str>,
     pub column_overrides: HashMap<&'static str, MockColumnOverride>,
 }
 
-/// How a recorded statement reached the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MockQueryKind {
     Text,
@@ -409,7 +391,6 @@ pub enum MockQueryKind {
     InitDb,
 }
 
-/// One statement received by the server, tagged with the connection that sent it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedQuery {
     pub connection_id: u32,
@@ -417,9 +398,7 @@ pub struct RecordedQuery {
     pub sql: String,
 }
 
-/// Kill-hook state shared by every connection of one mock server. Every mock
-/// connection reports the same `CONNECTION_ID()`, so the hook does not match
-/// on thread id.
+/// Every mock connection reports the same `CONNECTION_ID()`, so kills cannot be matched by thread id.
 #[derive(Debug, Default)]
 struct MockKillState {
     pending: AtomicBool,
@@ -432,6 +411,10 @@ impl MockKillState {
     fn take_pending_kill_hit(&self) -> bool {
         self.hits_next_statement.load(Ordering::SeqCst)
             && self.pending.swap(false, Ordering::SeqCst)
+    }
+
+    fn forget_kill_from_earlier_statement(&self) {
+        self.pending.store(false, Ordering::SeqCst);
     }
 
     fn record_kill(&self, kill_sql: &str) {
@@ -464,22 +447,16 @@ const QUERY_INTERRUPTED_MESSAGE: &[u8] = b"Query execution was interrupted";
 #[derive(Clone)]
 struct MockMySqlBackend {
     steps: Arc<Vec<MockQueryStep>>,
-    /// Multi-result steps paired with their opensrv column definitions, built
-    /// up front because the result writer borrows columns for the whole reply.
+    /// Built up front because opensrv's result writer borrows the columns for the whole reply.
     multi_result_steps: Arc<Vec<(MockMultiResultStep, Vec<Column>)>>,
     unsupported_prepared_prefixes: Arc<Vec<String>>,
     prepared_steps: HashMap<u32, MockQueryStep>,
     next_statement_id: u32,
-    /// Text-protocol (COM_QUERY) statements received across all connections.
     text_queries: Arc<Mutex<Vec<String>>>,
-    /// Generated row streams paired with their opensrv column definitions.
     stream_steps: Arc<Vec<(MockStreamStep, Vec<Column>)>>,
     kill: Arc<MockKillState>,
-    /// Prepared statement ids (this connection) that are `KILL QUERY`s.
     kill_statement_ids: HashSet<u32>,
-    /// Every statement received across all connections, tagged by connection.
     recorded_queries: Arc<Mutex<Vec<RecordedQuery>>>,
-    /// Id of the connection this backend clone serves (assigned on accept).
     connection_id: u32,
     rejected_username: Option<&'static str>,
     column_overrides: ColumnOverrides,
@@ -549,8 +526,7 @@ impl MockMySqlBackend {
         let (step, columns) = prepared;
         results = write_leading_ok_packets(results, &step.leading_ok_affected).await?;
         if step.stops_on_kill {
-            // A KILL left over from an earlier statement must not end this one.
-            kill.pending.store(false, Ordering::SeqCst);
+            kill.forget_kill_from_earlier_statement();
         }
         let mut writer = results.start(columns).await?;
         let rows_end = write_stream_rows(&mut writer, step, kill).await?;
@@ -565,13 +541,13 @@ impl MockMySqlBackend {
         writer.finish().await
     }
 
-    async fn pause_after_throttled_row(throttle: Option<(usize, Duration)>, index: usize) {
-        let Some((rows_per_tick, pause)) = throttle else {
+    async fn pause_after_throttled_row(throttle: Option<StreamThrottle>, index: usize) {
+        let Some(throttle) = throttle else {
             return;
         };
-        let completes_tick = (index + 1).is_multiple_of(rows_per_tick.max(1));
+        let completes_tick = (index + 1).is_multiple_of(throttle.rows_per_tick.max(1));
         if completes_tick {
-            tokio::time::sleep(pause).await;
+            tokio::time::sleep(throttle.pause).await;
         }
     }
 
@@ -584,8 +560,7 @@ impl MockMySqlBackend {
             .join(" ")
     }
 
-    /// mysql_async rejects prepare replies whose parameter count differs from the bound values,
-    /// so declare one parameter per `?` placeholder outside quoted strings and identifiers.
+    /// mysql_async rejects prepare replies whose parameter count differs from the bound values.
     fn placeholder_params(query: &str) -> Vec<Column> {
         let mut quote: Option<char> = None;
         let mut count = 0;
@@ -822,8 +797,7 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
                 .await;
         }
 
-        // Every statement gets its own id: mysql_async caches prepared statements per connection,
-        // and opensrv parses each execute using the parameter count declared for that id.
+        // mysql_async caches statements per connection; opensrv parses each execute by its id's params.
         let statement_id = self.next_statement_id;
         self.next_statement_id += 1;
         let params = Self::placeholder_params(query);
@@ -834,9 +808,7 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
             return info.reply(statement_id, &params, &columns).await;
         }
 
-        // A prepared KILL is only recognised on execute, which sees just the statement
-        // id, so remember which ids are KILLs. A scripted step for the KILL (e.g. an
-        // error) takes precedence above.
+        // A prepared execute carries only the statement id, so KILLs are recognised here.
         if is_kill_query(&normalized) {
             self.kill_statement_ids.insert(statement_id);
         }
@@ -945,8 +917,6 @@ impl MockMySqlServer {
         Self::start_script_with_unsupported_prepared_prefixes(steps, vec![]).await
     }
 
-    /// Like [`Self::start_script`], plus text queries answered with several
-    /// result sets (see [`MockMultiResultStep`]).
     pub async fn start_script_with_multi_results(
         steps: Vec<MockQueryStep>,
         multi_result_steps: Vec<MockMultiResultStep>,
@@ -959,12 +929,10 @@ impl MockMySqlServer {
         .await
     }
 
-    /// Start a server from a full [`MockScript`] (row streams, kill hook, …).
     pub async fn start_with(script: MockScript) -> Self {
         Self::start_backend(Self::script_backend(script)).await
     }
 
-    /// Like [`Self::start_with`], with TLS offered to clients using `tls_config`.
     pub async fn start_with_tls(script: MockScript, tls_config: Arc<ServerConfig>) -> Self {
         Self::start_serving(Self::script_backend(script), Some(tls_config)).await
     }
@@ -1040,12 +1008,10 @@ impl MockMySqlServer {
         }
     }
 
-    /// Number of `KILL QUERY` statements executed against this server.
     pub fn kill_count(&self) -> usize {
         self.kill.received.load(Ordering::SeqCst)
     }
 
-    /// Thread ids named by the `KILL QUERY <id>` text statements received so far.
     pub fn killed_thread_ids(&self) -> Vec<u64> {
         self.kill
             .killed_thread_ids
@@ -1054,17 +1020,14 @@ impl MockMySqlServer {
             .clone()
     }
 
-    /// Number of client connections accepted so far.
     pub fn connection_count(&self) -> usize {
         self.connections.load(Ordering::SeqCst)
     }
 
-    /// Number of client connections currently open.
     pub fn live_connection_count(&self) -> usize {
         self.live_connections.load(Ordering::SeqCst)
     }
 
-    /// Every statement received so far, tagged with the connection that sent it.
     pub fn recorded_queries(&self) -> Vec<RecordedQuery> {
         self.recorded_queries
             .lock()
@@ -1072,7 +1035,6 @@ impl MockMySqlServer {
             .clone()
     }
 
-    /// Statements received on one connection, in arrival order.
     pub fn queries_on_connection(&self, connection_id: u32) -> Vec<RecordedQuery> {
         self.recorded_queries()
             .into_iter()
@@ -1080,7 +1042,6 @@ impl MockMySqlServer {
             .collect()
     }
 
-    /// Id of the first connection that received `sql` (whitespace-normalized match).
     pub fn connection_that_sent(&self, sql: &str) -> Option<u32> {
         let normalized = MockMySqlBackend::normalize_query(sql);
         self.recorded_queries()
@@ -1089,18 +1050,15 @@ impl MockMySqlServer {
             .map(|query| query.connection_id)
     }
 
-    /// Close the `index`-th accepted connection (0-based, in accept order) from
-    /// the server side, as if the server had killed an idle session.
-    pub fn drop_connection(&self, index: usize) {
+    pub fn drop_connection(&self, accept_order_index: usize) {
         self.connection_tasks
             .lock()
             .expect("connection tasks lock poisoned")
-            .get(index)
+            .get(accept_order_index)
             .expect("connection index should exist")
             .abort();
     }
 
-    /// Text-protocol statements received so far (whitespace-normalized).
     pub fn text_queries(&self) -> Vec<String> {
         self.text_queries
             .lock()

@@ -1,6 +1,4 @@
-//! `BackgroundPool` and the pooled `logged_query` helpers against a server nobody listens on:
-//! every checkout, KILL, transfer checkout and import job reports the failure. These run in
-//! instrumented builds too, where the checkout is a coverage stub that always fails.
+//! Runs in coverage builds too, where the pool checkout is a stub that always fails.
 
 use std::time::Duration;
 

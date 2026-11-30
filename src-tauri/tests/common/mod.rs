@@ -1,4 +1,3 @@
-//! Shared helpers for integration tests under `tests/`.
 // Coverage builds skip the mock-server suites, so the helpers only they use are unused there.
 #![cfg_attr(coverage, allow(dead_code))]
 
@@ -46,7 +45,6 @@ pub const DEFAULT_DATABASE: &str = "testdb";
 pub const RESULT_CACHE_TTL_SECS: u64 = 1800;
 const STORED_RESULT_ELAPSED_MS: u64 = 1;
 
-/// Builds a cached `SharedRows` value from plain row vectors.
 pub fn shared_rows(rows: Vec<Vec<serde_json::Value>>) -> SharedRows {
     Arc::new(rows.into_iter().map(SharedRow::from).collect())
 }
@@ -59,28 +57,15 @@ pub fn expected_n_csv(row_count: usize) -> String {
     csv
 }
 
-/// Creates a fresh in-memory SQLite database with all migrations applied.
-pub fn test_db() -> Connection {
+pub fn migrated_test_db_without_foreign_keys() -> Connection {
     let mut conn = Connection::open_in_memory().expect("should open in-memory database");
     migrations::run_migrations(&mut conn).expect("should run migrations");
-    // Non-cascade test helpers keep foreign keys OFF so existing tests can insert
-    // child rows (chunks, history, favorites, schema-cache snapshots) without a
-    // parent `connections` row. Migration 013 added ON DELETE CASCADE FKs; this
-    // build enforces them, so disable enforcement explicitly here.
+    // The bundled SQLite enforces foreign keys by default; non-cascade suites insert orphan child rows.
     conn.execute_batch("PRAGMA foreign_keys = OFF;")
         .expect("should disable foreign keys for non-cascade test db");
     conn
 }
 
-/// Creates a fresh in-memory SQLite database with all migrations applied and
-/// foreign-key enforcement turned ON.
-///
-/// Cascade tests (migration 013 `ON DELETE CASCADE`) require enforcement so that
-/// deleting a `connections` row removes its child rows. The default [`test_db`]
-/// helper intentionally keeps foreign keys OFF; this helper mirrors the
-/// production `initialize_database` behavior by enabling them explicitly after
-/// migrations. Do not rely on a default — this build's bundled SQLite enforces
-/// foreign keys by default, but the setting is made explicit here regardless.
 pub fn test_db_fk_enabled() -> Connection {
     let mut conn = Connection::open_in_memory().expect("should open in-memory database");
     migrations::run_migrations(&mut conn).expect("should run migrations");
@@ -94,14 +79,10 @@ pub fn test_db_with_vec() -> Connection {
     test_db_fk_enabled()
 }
 
-/// Raw in-memory SQLite connection WITHOUT running migrations. Used by the
-/// migration-runner integration suites that exercise `run_migrations` /
-/// `run_log_migrations` directly (and the legacy-cutover path) on a blank DB.
-pub fn test_conn() -> Connection {
+pub fn unmigrated_test_conn() -> Connection {
     Connection::open_in_memory().expect("should open in-memory connection")
 }
 
-/// Number of rows in `refinery_schema_history` (migration-runner test helper).
 pub fn history_count(conn: &Connection) -> i64 {
     conn.query_row("SELECT COUNT(*) FROM refinery_schema_history", [], |row| {
         row.get(0)
@@ -109,9 +90,6 @@ pub fn history_count(conn: &Connection) -> i64 {
     .expect("should count refinery_schema_history rows")
 }
 
-/// Whether a table with the given name exists (migration-runner test helper).
-/// Distinct from the production `migrations::table_exists` which returns a
-/// `Result<bool>`.
 pub fn table_exists(conn: &Connection, name: &str) -> bool {
     let count: i64 = conn
         .query_row(
@@ -123,8 +101,6 @@ pub fn table_exists(conn: &Connection, name: &str) -> bool {
     count == 1
 }
 
-/// Build a legacy `_migrations` table seeded with the given `NNN_name` rows,
-/// simulating an install last touched by the old custom runner.
 pub fn seed_legacy_migrations(conn: &Connection, names: &[&str]) {
     conn.execute_batch(
         "CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);",
@@ -139,14 +115,12 @@ pub fn seed_legacy_migrations(conn: &Connection, names: &[&str]) {
     }
 }
 
-/// Install the in-memory credential backend (idempotent). Use from suites that do not call [`test_app_state`].
 pub fn ensure_fake_backend_once() {
     fake_credentials::ensure_fake_backend_once();
 }
 
-/// `AppState` backed by an in-memory migrated DB (for command `_impl` tests).
 pub fn test_app_state() -> AppState {
-    app_state_with_db(test_db())
+    app_state_with_db(migrated_test_db_without_foreign_keys())
 }
 
 pub fn test_app_state_with_result_ttl(ttl_seconds: u64) -> AppState {
@@ -169,7 +143,7 @@ pub fn poison_mutex<T>(mutex: &Mutex<T>) {
 }
 
 pub fn poisoned_db() -> Arc<Mutex<Connection>> {
-    let db = Arc::new(Mutex::new(test_conn()));
+    let db = Arc::new(Mutex::new(unmigrated_test_conn()));
     poison_mutex(&db);
     db
 }
@@ -223,9 +197,6 @@ pub fn stored_result(
     StoredResult::new(stored_result_parts(query_id, columns, rows))
 }
 
-/// `AppState` backed by an in-memory migrated DB with foreign-key enforcement
-/// ON (for cascade-deletion `_impl` tests). Leaves the default FK-off helpers
-/// unchanged.
 pub fn test_app_state_fk_enabled() -> AppState {
     app_state_with_db(test_db_fk_enabled())
 }
@@ -237,8 +208,6 @@ pub fn test_app_state_with_db(db: Arc<Mutex<Connection>>) -> AppState {
     }
 }
 
-/// Build an [`AppState`] around the provided in-memory connection. Shared by the
-/// FK-off and FK-enabled state builders so the two only differ in their DB.
 fn app_state_with_db(conn: Connection) -> AppState {
     ensure_fake_backend_once();
     AppState {
@@ -266,7 +235,6 @@ fn app_state_with_db(conn: Connection) -> AppState {
     }
 }
 
-/// Unique directory under the system temp dir (for filesystem-backed DB tests).
 pub fn unique_temp_dir(prefix: &str) -> PathBuf {
     static NEXT_DIRECTORY_NUMBER: AtomicUsize = AtomicUsize::new(0);
     let unique = format!(
@@ -282,7 +250,6 @@ pub fn unique_temp_dir(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(unique)
 }
 
-/// Sample `SaveConnectionInput` without a password (no keychain required).
 pub fn sample_save_input() -> SaveConnectionInput {
     SaveConnectionInput {
         name: "Test DB".to_string(),
@@ -336,7 +303,6 @@ pub fn new_connection_data(
     }
 }
 
-/// Payload that opens a saved profile with its stored password.
 pub fn open_payload(profile_id: &str) -> OpenConnectionPayload {
     OpenConnectionPayload {
         profile_id: profile_id.to_string(),
@@ -344,7 +310,6 @@ pub fn open_payload(profile_id: &str) -> OpenConnectionPayload {
     }
 }
 
-/// TLS settings for `mode`, trusting the named CA fixture when one is given.
 pub fn ssl_settings(
     mode: sqllumen_lib::db::ssl_mode::SslMode,
     ca_file: Option<&str>,

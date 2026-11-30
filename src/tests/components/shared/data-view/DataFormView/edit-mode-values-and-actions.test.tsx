@@ -55,7 +55,6 @@ describe('DataFormView — Edit Mode', () => {
     }
     renderForm(<ResultFormView {...defaultProps} {...buildEditProps({ editState })} />)
     fireEvent.click(screen.getByTestId('btn-null-name'))
-    // Toggling NULL off should set to empty string
     expect(editedCell(1)).toEqual('')
   })
 
@@ -69,7 +68,6 @@ describe('DataFormView — Edit Mode', () => {
     expect(screen.getByTestId('modified-dot-name')).toBeInTheDocument()
     expect(screen.getByTestId('modified-note-name')).toBeInTheDocument()
     expect(screen.getByTestId('modified-note-name')).toHaveTextContent('Unsaved change detected')
-    // Unmodified column should not have indicator
     expect(screen.queryByTestId('modified-dot-email')).not.toBeInTheDocument()
   })
 
@@ -99,7 +97,6 @@ describe('DataFormView — Edit Mode', () => {
   })
 
   it('discards the row when Discard button is clicked', () => {
-    // Need modifications so Discard button is enabled
     const editState: RowEditState = {
       ...baseEditState,
       currentValues: { name: 'Modified', email: 'alice@example.com' },
@@ -161,7 +158,6 @@ describe('DataFormView — Edit Mode', () => {
         enumValues: ['alice@example.com', 'bob@example.com'],
       }),
     ]
-    // editState with email = null
     const editState: RowEditState = {
       ...baseEditState,
       currentValues: { name: 'Alice', email: null },
@@ -175,14 +171,11 @@ describe('DataFormView — Edit Mode', () => {
         })}
       />
     )
-    // Toggle NULL off for email
     fireEvent.click(screen.getByTestId('btn-null-email'))
-    // Should restore with first enum value
     expect(editedCell(EMAIL_COLUMN_INDEX)).toEqual('alice@example.com')
   })
 
   it('handles object values in editable input', () => {
-    // Row has object value in name column
     const objRows: unknown[][] = [[1, { foo: 'bar' }, 'alice@example.com']]
     renderForm(
       <ResultFormView
@@ -203,7 +196,6 @@ describe('DataFormView — Edit Mode', () => {
   })
 
   it('handles numeric values in editable input', () => {
-    // Row has number value in name column
     const numRows = NUMERIC_NAME_ROWS
     renderForm(
       <ResultFormView

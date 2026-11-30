@@ -25,7 +25,6 @@ afterEach(() => {
 describe('useAiStore', () => {
   describe('expansion cache', () => {
     it('cache hit skips the IPC call on second identical message with same context', async () => {
-      // First call — should invoke aiQueryExpand
       useAiStore.getState().sendMessage('tab-cache', {
         connectionId: TEST_CONNECTION_ID,
         message: 'cache test',
@@ -33,24 +32,19 @@ describe('useAiStore', () => {
       })
       await waitForQueryExpandMessages(['cache test'])
 
-      // Wait for stream setup
       await waitForChatPrompts(['cache test'])
 
-      // Simulate stream done
       const streamId = requireActiveStreamId('tab-cache')
       useAiStore.getState().onStreamDone('tab-cache', streamId, {
         transport: 'chat_completions',
       })
 
-      // Clear conversation so context is the same on second call
       useAiStore.getState().clearConversation('tab-cache')
 
-      // Reset mocks
       mockAiQueryExpand.mockClear()
       mockSemanticSearch.mockClear()
       mockSendAiChat.mockClear()
 
-      // Second call with same message and same (empty) context — should skip aiQueryExpand (cache hit)
       useAiStore.getState().sendMessage('tab-cache', {
         connectionId: TEST_CONNECTION_ID,
         message: 'cache test',
@@ -59,7 +53,6 @@ describe('useAiStore', () => {
 
       await waitForSemanticSearchPrompts(['cache test'])
 
-      // aiQueryExpand should NOT have been called (cache hit)
       expect(mockAiQueryExpand).not.toHaveBeenCalled()
     })
 
@@ -73,7 +66,6 @@ describe('useAiStore', () => {
 
       useAiStore.getState().cleanupTab('tab-cleanup-cache')
 
-      // Re-create the tab and send same message — should call aiQueryExpand again
       mockAiQueryExpand.mockClear()
       useAiStore.getState().sendMessage('tab-cleanup-cache', {
         connectionId: TEST_CONNECTION_ID,

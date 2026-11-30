@@ -6,10 +6,6 @@ import type { BaseFormViewProps } from '../../../../types/shared-data-view'
 import { stubClipboard } from '../../../helpers/dom-test-utils'
 import { TEST_DATABASE } from '../../../helpers/test-constants'
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 export const mockColumns: GridColumnDescriptor[] = [
   {
     key: 'id',
@@ -63,7 +59,6 @@ export function renderForm(overrides: Partial<BaseFormViewProps> = {}) {
   return render(<BaseFormView {...defaultProps(overrides)} />)
 }
 
-// Temporal + enum columns for specialised tests
 export const temporalColumns: GridColumnDescriptor[] = [
   {
     key: 'id',

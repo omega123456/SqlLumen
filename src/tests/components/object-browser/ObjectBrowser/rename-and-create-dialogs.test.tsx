@@ -10,7 +10,7 @@ import {
   setupConnectedState,
   setSchemaState,
   setupDatabaseNodes,
-  expandToTable,
+  expandToUsersTable,
   openContextMenu,
   setUpObjectBrowserTest,
 } from './test-helpers'
@@ -25,7 +25,7 @@ describe('ObjectBrowser', () => {
       const user = userEvent.setup()
       setupConnectedState()
       setupDatabaseNodes()
-      expandToTable()
+      expandToUsersTable()
       const refreshCategory = vi.fn().mockResolvedValue(undefined)
       setSchemaState({ refreshCategory })
 
@@ -66,7 +66,7 @@ describe('ObjectBrowser', () => {
       const user = userEvent.setup()
       setupConnectedState()
       setupDatabaseNodes()
-      expandToTable()
+      expandToUsersTable()
 
       render(
         <ObjectBrowser

@@ -26,10 +26,6 @@ describe('multi-result actions', () => {
     setUpMultiResultTest()
   })
 
-  // ---------------------------------------------------------------------------
-  // Stale re-execution discard: sortResults (sort-clear) on multi-result tabs
-  // ---------------------------------------------------------------------------
-
   describe('useQueryStore — sortResults on a later result of a multi-result tab', () => {
     it('targets the active result index and leaves the other results untouched', async () => {
       useQueryStore.setState({
@@ -82,10 +78,6 @@ describe('multi-result actions', () => {
     })
   })
 
-  // ---------------------------------------------------------------------------
-  // Stale re-execution discard: changeRowLimit on multi-result tabs
-  // ---------------------------------------------------------------------------
-
   describe('useQueryStore — changeRowLimit stale re-execution discard', () => {
     function setupMultiResultForPageSize() {
       useQueryStore.setState({
@@ -127,27 +119,29 @@ describe('multi-result actions', () => {
       setupMultiResultForPageSize()
       const warnSpy = silenceConsole('warn')
 
+      const replaceResultsWithNewerQuery = () =>
+        useQueryStore.setState((prev) => {
+          const tab = prev.tabs[TEST_TAB_ID]
+          if (!tab) return prev
+          const newResults = [...tab.results]
+          newResults[0] = resultWith(
+            {
+              ...withRows(NEWER_REPLACEMENT_ROWS),
+              view: { slot: { queryId: 'q1-replaced-newer' } },
+            },
+            newResults[0]
+          )
+          return {
+            tabs: {
+              ...prev.tabs,
+              [TEST_TAB_ID]: { ...tab, results: newResults },
+            },
+          }
+        })
+
       overrideCommandsWithNullDefaults(QUERY_STORE_MULTI_COMMANDS, {
         reexecute_single_result: () => {
-          // Simulate a newer query replacing the results while re-exec is in flight
-          useQueryStore.setState((prev) => {
-            const tab = prev.tabs[TEST_TAB_ID]
-            if (!tab) return prev
-            const newResults = [...tab.results]
-            newResults[0] = resultWith(
-              {
-                ...withRows(NEWER_REPLACEMENT_ROWS),
-                view: { slot: { queryId: 'q1-replaced-newer' } },
-              },
-              newResults[0]
-            )
-            return {
-              tabs: {
-                ...prev.tabs,
-                [TEST_TAB_ID]: { ...tab, results: newResults },
-              },
-            }
-          })
+          replaceResultsWithNewerQuery()
           return {
             queryId: 'reexec-page-result',
             sourceSql: 'SELECT 1',
@@ -168,7 +162,6 @@ describe('multi-result actions', () => {
         .getState()
         .changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, LOWERED_ROW_LIMIT)
 
-      // The stale result should have been discarded
       const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(rowsOf(TEST_TAB_ID, 0)).toEqual(NEWER_REPLACEMENT_ROWS)
       expect(tab.results[0].view.slot.queryId).toBe('q1-replaced-newer')
@@ -201,7 +194,6 @@ describe('multi-result actions', () => {
         .getState()
         .changeRowLimit(TEST_CONNECTION_ID, TEST_TAB_ID, LOWERED_ROW_LIMIT)
 
-      // The result should have been applied normally
       const tab = useQueryStore.getState().tabs[TEST_TAB_ID]
       expect(rowsOf(TEST_TAB_ID, 0)).toEqual(REEXECUTED_PAGE_ROWS)
       expect(tab.results[0].view.slot.queryId).toBe('new-q1')

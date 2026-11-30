@@ -189,7 +189,6 @@ describe('expired results', () => {
     it('successful executeQuery sets isExpired to false', async () => {
       setupTabWithResult()
 
-      // Mark as expired first
       act(() => {
         useQueryStore.setState((state) => {
           const tab = state.tabs[TAB_ID]
@@ -216,7 +215,6 @@ describe('expired results', () => {
       })
 
       const tab = useQueryStore.getState().tabs[TAB_ID]
-      // executeQuery creates a new result with DEFAULT_RESULT_STATE which has isExpired: false
       expect(tab?.results[0]?.view.residency.isExpired).toBe(false)
     })
   })

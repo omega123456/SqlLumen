@@ -27,10 +27,6 @@ afterEach(() => {
 })
 
 describe('useAiStore', () => {
-  // -------------------------------------------------------------------------
-  // Editor lock — AI status management
-  // -------------------------------------------------------------------------
-
   describe('editor lock — AI status management', () => {
     function ensureQueryTab(tabId: string, initialTabStatus: TabStatus = 'idle') {
       useQueryStore.getState().setContent(tabId, 'SELECT 1')
@@ -143,7 +139,6 @@ describe('useAiStore', () => {
         requireTab('tab-hdr').messages.find((message) => message.kind === 'schema-context'),
         'schemaMsg'
       )
-      // Raw DDL only — no headers, no scores, no "Database schema:" wrapper
       expect(schemaMsg.content).not.toContain('## Table')
       expect(schemaMsg.content).not.toContain('## View')
       expect(schemaMsg.content).not.toContain('score:')

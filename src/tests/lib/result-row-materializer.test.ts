@@ -48,7 +48,6 @@ describe('createWindowRowMaterializer', () => {
     for (let index = 1; index <= MATERIALIZER_MAX_ENTRIES; index++) {
       materializer.get(index, index, row)
     }
-    // The map was reset when the cap was reached, so the first object is gone.
     expect(materializer.get(0, 0, row)).not.toBe(first)
   })
 })

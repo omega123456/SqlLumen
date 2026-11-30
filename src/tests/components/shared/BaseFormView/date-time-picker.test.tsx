@@ -135,12 +135,9 @@ describe('BaseFormView — DateTimePicker integration', () => {
       onSave: vi.fn(),
       onUpdateCell: onUpdateCell,
     })
-    // Open picker
     fireEvent.click(screen.getByTestId('calendar-btn-created_at'))
     expect(screen.getByTestId('date-time-picker-popup')).toBeInTheDocument()
-    // Click NULL toggle
     fireEvent.click(screen.getByTestId('btn-null-created_at'))
-    // Picker should be closed
     expect(screen.queryByTestId('date-time-picker-popup')).not.toBeInTheDocument()
   })
 

@@ -1,10 +1,3 @@
-//! Unit tests for blob-envelope decoding used by the table-data value binder.
-//!
-//! Binding JSON values to a prepared statement needs a MySQL server, so the
-//! envelope-binding decision cannot be exercised through in-memory SQLite. The
-//! envelope detection/decode logic is factored into the pure, DB-free helpers
-//! `decode_blob_envelope` and `validate_blob_envelopes`, which are tested here.
-
 mod blob_envelope_decoding {
     use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
     use serde_json::json;
@@ -42,13 +35,10 @@ mod blob_envelope_decoding {
         assert_eq!(decode_blob_envelope(&json!("hello")), None);
         assert_eq!(decode_blob_envelope(&json!(42)), None);
         assert_eq!(decode_blob_envelope(&serde_json::Value::Null), None);
-        // A plain object without the marker is not an envelope.
-        assert_eq!(decode_blob_envelope(&json!({ "kind": "bytes" })), None);
-        // Marker present but not `true`.
-        assert_eq!(
-            decode_blob_envelope(&json!({ "__sqllumen_blob__": false, "kind": "null" })),
-            None
-        );
+        let object_without_marker = json!({ "kind": "bytes" });
+        assert_eq!(decode_blob_envelope(&object_without_marker), None);
+        let marker_set_to_false = json!({ "__sqllumen_blob__": false, "kind": "null" });
+        assert_eq!(decode_blob_envelope(&marker_set_to_false), None);
     }
 
     #[test]

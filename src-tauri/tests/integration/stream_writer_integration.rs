@@ -1,8 +1,3 @@
-//! Streaming row sinks (`export::stream_writer`): CSV, JSON and SQL output is
-//! byte-identical to the slice writers; XLSX (constant-memory) is read back
-//! from the archive and compared cell by cell, with the bold header, freeze
-//! pane, first-1,000-row column widths and the sheet-limit stop.
-
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -350,8 +345,6 @@ fn creating_a_sink_in_a_missing_directory_fails() {
     assert!(error.starts_with("Failed to write XLSX:"), "{error}");
 }
 
-// ── XLSX read-back ────────────────────────────────────────────────────────────
-
 fn zip_entry(path: &Path, name: &str) -> Option<String> {
     let file = std::fs::File::open(path).expect("open xlsx");
     let mut archive = zip::ZipArchive::new(file).expect("xlsx is a zip archive");
@@ -365,8 +358,34 @@ fn sheet_xml(path: &Path) -> String {
     zip_entry(path, "xl/worksheets/sheet1.xml").expect("sheet1.xml")
 }
 
-/// Cells as `ref -> (type, value, style)`, with shared and inline strings resolved.
-fn sheet_cells(path: &Path) -> BTreeMap<String, (String, String, String)> {
+#[derive(Debug, PartialEq)]
+struct XlsxCell {
+    kind: String,
+    value: String,
+    style: String,
+}
+
+fn unstyled_cell(kind: &str, value: &str) -> XlsxCell {
+    XlsxCell {
+        kind: kind.to_string(),
+        value: value.to_string(),
+        style: String::new(),
+    }
+}
+
+fn cells_without_style(cells: &BTreeMap<String, XlsxCell>) -> BTreeMap<String, XlsxCell> {
+    cells
+        .iter()
+        .map(|(cell_reference, cell)| {
+            (
+                cell_reference.clone(),
+                unstyled_cell(&cell.kind, &cell.value),
+            )
+        })
+        .collect()
+}
+
+fn sheet_cells(path: &Path) -> BTreeMap<String, XlsxCell> {
     let shared: Vec<String> = zip_entry(path, "xl/sharedStrings.xml")
         .map(|xml| {
             regex::Regex::new(r"(?s)<si><t[^>]*>(.*?)</t></si>")
@@ -409,7 +428,7 @@ fn sheet_cells(path: &Path) -> BTreeMap<String, (String, String, String)> {
                     value_re.captures(body).expect("v")[1].to_string(),
                 ),
             };
-            (captures[1].to_string(), (kind, value, style))
+            (captures[1].to_string(), XlsxCell { kind, value, style })
         })
         .collect()
 }
@@ -472,33 +491,25 @@ fn xlsx_stream_has_the_slice_writers_cells_bold_header_and_freeze_pane() {
     assert_eq!(summary.rows_written, 4);
     let stream_cells = sheet_cells(&stream_path);
     let slice_cells = sheet_cells(&slice_path);
-    let strip_style = |cells: &BTreeMap<String, (String, String, String)>| {
-        cells
-            .iter()
-            .map(|(cell_reference, (key, value, _))| {
-                (cell_reference.clone(), (key.clone(), value.clone()))
-            })
-            .collect::<BTreeMap<_, _>>()
-    };
-    assert_eq!(strip_style(&stream_cells), strip_style(&slice_cells));
+    assert_eq!(
+        cells_without_style(&stream_cells),
+        cells_without_style(&slice_cells)
+    );
 
-    // Spot-check types: number, string, boolean, NULL left empty.
-    assert_eq!(stream_cells["A2"], ("n".into(), "1".into(), String::new()));
-    assert_eq!(stream_cells["C2"].0, "b");
-    assert_eq!(stream_cells["C2"].1, "1");
-    assert_eq!(stream_cells["B2"].0, "str");
+    assert_eq!(stream_cells["A2"], unstyled_cell("n", "1"));
+    assert_eq!(stream_cells["C2"].kind, "b");
+    assert_eq!(stream_cells["C2"].value, "1");
+    assert_eq!(stream_cells["B2"].kind, "str");
     assert!(!stream_cells.contains_key("B4"), "NULL is an empty cell");
 
-    // Bold header row: header cells share a style whose font is bold.
-    let header_style = &stream_cells["A1"].2;
+    let header_style = &stream_cells["A1"].style;
     assert!(!header_style.is_empty(), "header cells are styled");
     for col in ["B1", "C1", "D1", "E1"] {
-        assert_eq!(&stream_cells[col].2, header_style);
+        assert_eq!(&stream_cells[col].style, header_style);
     }
     let styles = zip_entry(&stream_path, "xl/styles.xml").expect("styles.xml");
     assert!(styles.contains("<b/>"), "a bold font is defined");
 
-    // Freeze pane below the header, as the slice writer.
     let xml = sheet_xml(&stream_path);
     assert!(
         xml.contains(
@@ -530,14 +541,13 @@ fn xlsx_stream_without_headers_starts_at_a1_without_a_freeze_pane() {
         &rows(),
     );
     let cells = sheet_cells(&path);
-    assert_eq!(cells["A1"], ("n".into(), "1".into(), String::new()));
+    assert_eq!(cells["A1"], unstyled_cell("n", "1"));
     assert!(!sheet_xml(&path).contains("<pane"));
 }
 
 #[test]
 fn xlsx_stream_sizes_columns_from_the_first_1000_rows_only() {
     let mut all = flat_rows(XLSX_WIDTH_SAMPLE_ROWS + 500);
-    // A long value after the sample must not widen its column.
     all[XLSX_WIDTH_SAMPLE_ROWS + 10][1] = json!("x".repeat(45));
     let (_dir, stream_path) = temp("wide.xlsx");
     let summary = stream(
@@ -555,7 +565,6 @@ fn xlsx_stream_sizes_columns_from_the_first_1000_rows_only() {
         u64::try_from(all.len()).expect("row count fits u64")
     );
 
-    // The slice writer over just the sample yields the expected widths.
     let (_dir2, sample_path) = temp("sample.xlsx");
     xlsx_writer::write_xlsx(
         sample_path.to_str().expect("path"),
@@ -583,12 +592,14 @@ fn xlsx_stream_sizes_columns_from_the_first_1000_rows_only() {
         "scanning every row would have widened the name column"
     );
 
-    // Rows past the sample are streamed in order.
     let cells = sheet_cells(&stream_path);
     let last = all.len() + 1;
-    assert_eq!(cells[&format!("A{last}")].1, (all.len() - 1).to_string());
     assert_eq!(
-        cells[&format!("B{}", XLSX_WIDTH_SAMPLE_ROWS + 12)].1,
+        cells[&format!("A{last}")].value,
+        (all.len() - 1).to_string()
+    );
+    assert_eq!(
+        cells[&format!("B{}", XLSX_WIDTH_SAMPLE_ROWS + 12)].value,
         "x".repeat(45)
     );
 }

@@ -1,5 +1,3 @@
-//! Integration tests for AI types serialization/deserialization and SSE line parsing.
-
 use sqllumen_lib::ai::client::{
     append_no_think_directive, apply_reasoning_off_compatibility, extract_reasoning_text_from_item,
     extract_reasoning_text_from_parts, extract_responses_content_text_for_event,
@@ -17,8 +15,6 @@ use sqllumen_lib::ai::types::{
 
 const OLLAMA_CHAT_ENDPOINT: &str = "http://localhost:11434/v1/chat/completions";
 const LOCALHOST_ENDPOINT: &str = "http://localhost";
-
-// ── IPC type serialization (camelCase) ────────────────────────────────────
 
 #[test]
 fn ipc_message_serializes_to_camel_case() {
@@ -69,7 +65,6 @@ fn ai_chat_request_serializes_to_camel_case() {
     assert_eq!(json["previousResponseId"], "resp_prev");
     assert_eq!(json["preferResponsesApi"], true);
     assert_eq!(json["enableReasoning"], true);
-    // snake_case keys should NOT exist
     assert!(json.get("max_tokens").is_none());
     assert!(json.get("stream_id").is_none());
 }
@@ -115,8 +110,6 @@ fn ai_chat_request_defaults_prefer_responses_api_to_false() {
     assert!(!req.prefer_responses_api);
 }
 
-// ── API type serialization (snake_case) ───────────────────────────────────
-
 #[test]
 fn api_message_serializes_to_snake_case() {
     let msg = ApiMessage {
@@ -150,7 +143,6 @@ fn api_chat_request_serializes_to_snake_case() {
     );
     assert_eq!(json["max_tokens"], 512);
     assert_eq!(json["stream"], true);
-    // camelCase keys should NOT exist
     assert!(json.get("maxTokens").is_none());
 }
 
@@ -205,8 +197,6 @@ fn api_stream_chunk_with_multiple_choices() {
     assert_eq!(contents, vec![Some("A"), Some("B")]);
 }
 
-// ── Event payload serialization ───────────────────────────────────────────
-
 #[test]
 fn stream_chunk_event_serializes_to_camel_case() {
     let evt = StreamChunkEvent {
@@ -243,8 +233,6 @@ fn stream_error_event_serializes_to_camel_case() {
     assert_eq!(json["streamId"], "s3");
     assert_eq!(json["error"], "connection refused");
 }
-
-// ── SSE line parsing ──────────────────────────────────────────────────────
 
 #[test]
 fn parse_sse_line_empty() {
@@ -312,8 +300,6 @@ fn parse_sse_line_unknown_line() {
     assert_eq!(parse_sse_line("retry: 5000"), Ok(SseParsed::Skip));
 }
 
-// ── IPC ↔ API message conversion ─────────────────────────────────────────
-
 #[test]
 fn ipc_message_converts_to_api_message() {
     let ipc = IpcMessage {
@@ -325,8 +311,6 @@ fn ipc_message_converts_to_api_message() {
     assert_eq!(api.content, "question");
 }
 
-// ── Wiremock streaming test ───────────────────────────────────────────────
-
 #[cfg(test)]
 mod wiremock_tests {
     use crate::common::mock_http::{CHAT_COMPLETIONS_PATH, mount_sse, post_route, server_endpoint};
@@ -336,8 +320,6 @@ mod wiremock_tests {
         server_endpoint(server, CHAT_COMPLETIONS_PATH)
     }
 
-    /// Verify that reqwest can correctly POST an API request to a mock server
-    /// and read back a streaming SSE response.
     #[tokio::test]
     async fn mock_server_returns_sse_stream() {
         let server = MockServer::start().await;
@@ -389,7 +371,6 @@ mod wiremock_tests {
             .collect()
     }
 
-    /// Verify that a non-200 response is detectable.
     #[tokio::test]
     async fn mock_server_returns_error() {
         let server = MockServer::start().await;
@@ -416,8 +397,6 @@ mod wiremock_tests {
         assert_eq!(resp.status(), 500);
     }
 }
-
-// ── stream_chat_completion integration tests (wiremock + Tauri mock) ─────
 
 #[cfg(test)]
 mod stream_integration {
@@ -478,7 +457,6 @@ mod stream_integration {
         run_stream(sample_request(stream_id, &chat_endpoint(server))).await
     }
 
-    /// Full happy-path: server sends SSE chunks with [DONE] and trailing newlines.
     #[tokio::test]
     async fn stream_completes_with_done_sentinel() {
         let server = MockServer::start().await;
@@ -497,7 +475,6 @@ mod stream_integration {
         assert!(result.is_ok(), "stream should complete successfully");
     }
 
-    /// Stream ends without [DONE] (EOF) — should still return Ok.
     #[tokio::test]
     async fn stream_completes_on_eof_without_done() {
         let server = MockServer::start().await;
@@ -506,7 +483,6 @@ mod stream_integration {
             "\n",
             "data: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}\n",
             "\n",
-            // No [DONE] — stream just ends
         ]
         .join("");
 
@@ -516,11 +492,9 @@ mod stream_integration {
         assert!(result.is_ok(), "stream should complete on EOF");
     }
 
-    /// Last data line has no trailing newline — residual buffer should be parsed.
     #[tokio::test]
     async fn stream_parses_last_line_without_trailing_newline() {
         let server = MockServer::start().await;
-        // The last data line has no \n — exercises the residual buffer parsing
         let sse_body = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}";
 
         mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
@@ -529,11 +503,9 @@ mod stream_integration {
         assert!(result.is_ok(), "should parse residual buffer on EOF");
     }
 
-    /// [DONE] sentinel at EOF without trailing newline.
     #[tokio::test]
     async fn stream_parses_done_in_residual_buffer() {
         let server = MockServer::start().await;
-        // [DONE] without trailing newline
         let sse_body = "data: {\"choices\":[{\"delta\":{\"content\":\"token\"}}]}\n\ndata: [DONE]";
 
         mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
@@ -542,7 +514,6 @@ mod stream_integration {
         assert!(result.is_ok(), "should handle [DONE] in residual buffer");
     }
 
-    /// HTTP 500 — should return an error with status code info.
     #[tokio::test]
     async fn stream_returns_error_on_http_500() {
         let server = MockServer::start().await;
@@ -565,7 +536,6 @@ mod stream_integration {
         );
     }
 
-    /// HTTP 401 — should return an error with status code and response body.
     #[tokio::test]
     async fn stream_returns_error_on_http_401() {
         let server = MockServer::start().await;
@@ -584,10 +554,8 @@ mod stream_integration {
         );
     }
 
-    /// Connection refused — should return an HTTP request error.
     #[tokio::test]
     async fn stream_returns_error_on_connection_refused() {
-        // Use a port that is guaranteed unreachable
         let request = sample_request(
             "stream-refused",
             &unreachable_endpoint(CHAT_COMPLETIONS_PATH),
@@ -602,7 +570,6 @@ mod stream_integration {
         );
     }
 
-    /// Cancellation before the HTTP request completes.
     #[tokio::test]
     async fn stream_cancellation_before_response() {
         let app = mock_app();
@@ -612,7 +579,6 @@ mod stream_integration {
         );
         let token = CancellationToken::new();
 
-        // Cancel immediately — should beat any connection attempt
         token.cancel();
 
         let result = stream_chat_completion(app.handle(), request, token).await;
@@ -620,9 +586,8 @@ mod stream_integration {
         assert!(result.unwrap_err().contains("cancelled"));
     }
 
-    /// Cancellation during the streaming loop (after receiving some data).
     #[tokio::test]
-    async fn stream_cancellation_during_streaming() {
+    async fn stream_with_single_fully_delivered_chunk_completes_at_eof() {
         let server = MockServer::start().await;
 
         mount_sse(
@@ -635,18 +600,13 @@ mod stream_integration {
         let endpoint = chat_endpoint(&server);
         let request = sample_request("stream-cancel-during", &endpoint);
 
-        // The mock response body is small and will be fully delivered,
-        // so the stream will reach EOF before we could cancel.
-        // This exercises the streaming loop and EOF path.
         let result = run_stream(request).await;
-        // Should complete with Ok (EOF reached)
         assert!(
             result.is_ok(),
             "should complete when response is fully delivered"
         );
     }
 
-    /// Empty response body — stream ends immediately at EOF.
     #[tokio::test]
     async fn stream_handles_empty_response_body() {
         let server = MockServer::start().await;
@@ -657,7 +617,6 @@ mod stream_integration {
         assert!(result.is_ok(), "empty body should complete successfully");
     }
 
-    /// Response with only SSE comments and empty lines — no actual data.
     #[tokio::test]
     async fn stream_handles_comments_only() {
         let server = MockServer::start().await;
@@ -669,7 +628,6 @@ mod stream_integration {
         assert!(result.is_ok());
     }
 
-    /// Multiple chunks with empty deltas (no content field).
     #[tokio::test]
     async fn stream_handles_empty_deltas() {
         let server = MockServer::start().await;
@@ -691,7 +649,6 @@ mod stream_integration {
         assert!(result.is_ok());
     }
 
-    /// SSE response with multiple choices per chunk.
     #[tokio::test]
     async fn stream_handles_multiple_choices() {
         let server = MockServer::start().await;
@@ -709,7 +666,6 @@ mod stream_integration {
         assert!(result.is_ok());
     }
 
-    /// SSE response with event: lines mixed in (should be skipped).
     #[tokio::test]
     async fn stream_skips_event_lines() {
         let server = MockServer::start().await;
@@ -729,11 +685,8 @@ mod stream_integration {
         assert!(result.is_ok());
     }
 
-    /// Stream where the error event is emitted by the outer function
-    /// (not cancelled, so error event should be emitted).
     #[tokio::test]
-    async fn stream_error_emits_error_event() {
-        // Use unreachable endpoint
+    async fn uncancelled_stream_failure_returns_error_without_panicking() {
         let request = sample_request(
             "stream-error-evt",
             &unreachable_endpoint(CHAT_COMPLETIONS_PATH),
@@ -741,11 +694,8 @@ mod stream_integration {
 
         let result = run_stream(request).await;
         assert!(result.is_err());
-        // The error event should have been emitted (we can't capture it in mock,
-        // but at least the function doesn't panic).
     }
 
-    /// Cancelled stream should NOT emit an error event (the outer function checks).
     #[tokio::test]
     async fn cancelled_stream_does_not_emit_error_event() {
         let app = mock_app();
@@ -761,7 +711,6 @@ mod stream_integration {
         assert!(result.unwrap_err().contains("cancelled"));
     }
 
-    /// SSE with invalid JSON on a data: line — should return an error.
     #[tokio::test]
     async fn stream_returns_error_on_invalid_sse_json() {
         let server = MockServer::start().await;
@@ -778,12 +727,10 @@ mod stream_integration {
         );
     }
 
-    /// SSE with invalid JSON in residual buffer (no trailing newline) — should return error.
     #[tokio::test]
     async fn stream_returns_error_on_invalid_residual_json() {
         let server = MockServer::start().await;
 
-        // First chunk is valid, residual has bad JSON without trailing newline
         let sse_body = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {bad json}";
 
         mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
@@ -796,12 +743,10 @@ mod stream_integration {
         );
     }
 
-    /// Residual buffer with only a comment or empty content — should complete OK.
     #[tokio::test]
     async fn stream_handles_skip_in_residual_buffer() {
         let server = MockServer::start().await;
 
-        // Residual buffer is a comment line without trailing newline
         let sse_body = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n: keepalive";
 
         mount_sse(&server, CHAT_COMPLETIONS_PATH, sse_body).await;
@@ -810,17 +755,17 @@ mod stream_integration {
         assert!(result.is_ok(), "comment in residual should be skipped");
     }
 
+    const MANY_TOKEN_CHUNKS: usize = 20;
+
     fn numbered_token_chunk(index: usize) -> String {
         format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"tok{index}\"}}}}]}}\n\n")
     }
 
-    /// Large number of chunks to exercise the flush interval path.
     #[tokio::test]
     async fn stream_flushes_buffer_on_interval() {
         let server = MockServer::start().await;
 
-        // Build a body with many small chunks — the flush logic triggers on elapsed time
-        let mut body: String = (0..20).map(numbered_token_chunk).collect();
+        let mut body: String = (0..MANY_TOKEN_CHUNKS).map(numbered_token_chunk).collect();
         body.push_str("data: [DONE]\n");
 
         mount_sse(&server, CHAT_COMPLETIONS_PATH, &body).await;
@@ -829,12 +774,10 @@ mod stream_integration {
         assert!(result.is_ok());
     }
 
-    /// Stream with buffered content that gets flushed before an error line.
     #[tokio::test]
     async fn stream_flushes_buffer_before_error() {
         let server = MockServer::start().await;
 
-        // Valid chunk followed by invalid JSON — buffer should be flushed before error
         let sse_body = [
             "data: {\"choices\":[{\"delta\":{\"content\":\"valid\"}}]}\n",
             "\n",
@@ -849,7 +792,6 @@ mod stream_integration {
         assert!(result.unwrap_err().contains("Failed to parse SSE JSON"));
     }
 
-    /// Stream with buffered content that gets flushed before [DONE].
     #[tokio::test]
     async fn stream_flushes_buffer_before_done() {
         let server = MockServer::start().await;
@@ -867,13 +809,10 @@ mod stream_integration {
         assert!(result.is_ok());
     }
 
-    /// Residual buffer with invalid JSON and existing buffered content
-    /// should flush the buffer content before returning error.
     #[tokio::test]
     async fn stream_flushes_before_residual_error() {
         let server = MockServer::start().await;
 
-        // valid content, then invalid JSON without trailing newline
         let sse_body =
             "data: {\"choices\":[{\"delta\":{\"content\":\"pre-error\"}}]}\n\ndata: {bad}";
 
@@ -883,12 +822,10 @@ mod stream_integration {
         assert!(result.is_err());
     }
 
-    /// [DONE] in residual with accumulated buffer — flush before done.
     #[tokio::test]
     async fn stream_flushes_buffer_before_residual_done() {
         let server = MockServer::start().await;
 
-        // Content chunk + [DONE] without trailing newline
         let sse_body =
             "data: {\"choices\":[{\"delta\":{\"content\":\"flushed\"}}]}\n\ndata: [DONE]";
 
@@ -901,7 +838,6 @@ mod stream_integration {
         );
     }
 
-    /// Responses API streams should complete successfully and capture response ids.
     #[tokio::test]
     async fn responses_api_stream_completes_for_openai_compatible_endpoint() {
         let server = MockServer::start().await;
@@ -2079,8 +2015,6 @@ mod stream_integration {
     }
 }
 
-// ── ChunkKind / reasoning field tests ─────────────────────────────────────
-
 #[test]
 fn stream_chunk_event_thinking_kind_serializes_correctly() {
     use sqllumen_lib::ai::types::{ChunkKind, StreamChunkEvent};
@@ -2238,10 +2172,6 @@ fn api_responses_request_has_reasoning_field_when_enabled() {
 
 #[test]
 fn api_responses_request_serializes_reasoning_as_nested_object() {
-    // The OpenAI Responses API expects reasoning config as:
-    //   { "reasoning": { "effort": "medium" } }
-    // NOT as a flat top-level field:
-    //   { "reasoning_effort": "medium" }
     let req = ApiResponsesRequest {
         model: "test".to_string(),
         input: vec![],
@@ -2257,7 +2187,6 @@ fn api_responses_request_serializes_reasoning_as_nested_object() {
     };
     let json = serde_json::to_value(&req).unwrap();
 
-    // Must have nested reasoning object
     let reasoning = json
         .get("reasoning")
         .expect("expected 'reasoning' key in serialized ApiResponsesRequest");
@@ -2267,7 +2196,6 @@ fn api_responses_request_serializes_reasoning_as_nested_object() {
         "expected reasoning.effort = 'medium'"
     );
 
-    // Must NOT have flat reasoning_effort
     assert!(
         json.get("reasoning_effort").is_none(),
         "flat 'reasoning_effort' field should not exist; Responses API needs nested 'reasoning' object"
@@ -2639,8 +2567,6 @@ fn responses_input_items_use_incremental_history_for_follow_ups() {
     assert_eq!(actual_items, vec![("user", "follow up")]);
 }
 
-// ── /no_think directive helpers ───────────────────────────────────────────
-
 #[test]
 fn append_no_think_directive_appends_to_plain_prompt() {
     let result = append_no_think_directive("Tell me about cats");
@@ -2653,10 +2579,9 @@ fn append_no_think_directive_does_not_duplicate_existing_directive() {
     let result = append_no_think_directive(content);
     assert_eq!(result, content);
 
-    // Also works when /no_think is embedded mid-text
-    let mid = "Please /no_think respond";
-    let result2 = append_no_think_directive(mid);
-    assert_eq!(result2, mid);
+    let prompt_with_inline_directive = "Please /no_think respond";
+    let inline_result = append_no_think_directive(prompt_with_inline_directive);
+    assert_eq!(inline_result, prompt_with_inline_directive);
 }
 
 #[test]
@@ -2674,11 +2599,9 @@ fn apply_reasoning_off_compatibility_appends_no_think_to_last_user_message() {
 
     apply_reasoning_off_compatibility(&mut body);
 
-    // Standard fields still present
     assert_eq!(body["reasoning_effort"], "none");
     assert_eq!(body["enable_thinking"], false);
 
-    // Only the last user message should have /no_think
     let messages = body["messages"].as_array().unwrap();
     assert_eq!(messages[1]["content"], "first question");
     assert_eq!(messages[3]["content"], "second question\n\n/no_think");
@@ -2686,26 +2609,27 @@ fn apply_reasoning_off_compatibility_appends_no_think_to_last_user_message() {
 
 #[test]
 fn apply_reasoning_off_compatibility_ignores_missing_or_non_string_messages() {
-    // No messages key at all — should not panic
-    let mut body = serde_json::Map::new();
-    apply_reasoning_off_compatibility(&mut body);
-    assert_eq!(body["reasoning_effort"], "none");
+    let mut body_without_messages = serde_json::Map::new();
+    apply_reasoning_off_compatibility(&mut body_without_messages);
+    assert_eq!(body_without_messages["reasoning_effort"], "none");
 
-    // Messages with non-string content — should not panic
-    let mut body2 = serde_json::Map::new();
-    body2.insert(
+    let mut body_with_numeric_content = serde_json::Map::new();
+    body_with_numeric_content.insert(
         "messages".to_string(),
         serde_json::json!([
             { "role": "user", "content": 42 }
         ]),
     );
-    apply_reasoning_off_compatibility(&mut body2);
-    // content stays unchanged (non-string)
-    assert_eq!(body2["messages"][0]["content"], 42);
+    apply_reasoning_off_compatibility(&mut body_with_numeric_content);
+    assert_eq!(body_with_numeric_content["messages"][0]["content"], 42);
 
-    // Empty messages array — should not panic
-    let mut body3 = serde_json::Map::new();
-    body3.insert("messages".to_string(), serde_json::json!([]));
-    apply_reasoning_off_compatibility(&mut body3);
-    assert!(body3["messages"].as_array().unwrap().is_empty());
+    let mut body_with_empty_messages = serde_json::Map::new();
+    body_with_empty_messages.insert("messages".to_string(), serde_json::json!([]));
+    apply_reasoning_off_compatibility(&mut body_with_empty_messages);
+    assert!(
+        body_with_empty_messages["messages"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }

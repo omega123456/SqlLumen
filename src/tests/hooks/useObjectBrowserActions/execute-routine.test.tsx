@@ -92,14 +92,12 @@ describe('useObjectBrowserActions — object editor actions', () => {
       const tabs = state.tabsByConnection[CONN_ID]
       expect(tabs).toEqual([expect.objectContaining({ label: 'Execute: broken_proc' })])
 
-      // Should use fallback template
       const tabId = tabs[0].id
       const queryState = useQueryStore.getState().tabs[tabId]
       expect(queryState.content).toContain(
         'CALL `testdb`.`broken_proc`( /* Add parameters here */ );'
       )
 
-      // Should show warning toast
       await expectToast('warning', 'Could not load parameters')
     })
 

@@ -53,8 +53,6 @@ describe('MetadataCard', () => {
   it('shows created date', () => {
     render(<MetadataCard metadata={makeMetadata({ createTime: '2023-01-15T00:00:00' })} />)
 
-    // The date should be formatted by toLocaleDateString
-    // In test env it may vary, but the element should exist
     const card = screen.getByTestId('metadata-card')
     expect(card.textContent).toContain('2023')
   })

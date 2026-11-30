@@ -94,7 +94,6 @@ describe('ResultsSettings', () => {
       'aria-describedby',
       'settings-max-rows-help settings-max-rows-error'
     )
-    // Never silently clamped.
     expect(useSettingsStore.getState().pendingChanges['results.maxRows']).toBe('500')
 
     await user.clear(maxRows)

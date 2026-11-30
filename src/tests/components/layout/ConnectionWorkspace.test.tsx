@@ -55,7 +55,6 @@ describe('ConnectionWorkspace', () => {
     render(<ConnectionWorkspace sessionId="session-a" isActive={false} />)
 
     const root = screen.getByTestId('inactive-connection-workspace')
-    // Mounted: descendant tab rail still rendered.
     expect(within(root).getByTestId('workspace-tabs')).toBeInTheDocument()
     expect(root).toHaveAttribute('aria-hidden', 'true')
     expect(root).toHaveAttribute('inert')
@@ -115,8 +114,6 @@ describe('ConnectionWorkspace', () => {
 
     render(<ConnectionWorkspace sessionId="session-a" isActive={false} />)
 
-    // The inactive tab rail must not perform the visible-only scroll-into-view
-    // lookup for its active tab.
     const lookedUpActiveTab = querySpy.mock.calls.some(
       ([selector]) => selector === `[data-testid="workspace-tab-${tableTabId}"]`
     )

@@ -1,15 +1,3 @@
-/**
- * Shared query-store test utilities.
- *
- * Exports `flat`, `makeTabState`, `getTestActiveResult`, `seedResultRows` and
- * the windowed-response builders `windowedResponse` / `windowedItem`.
- *
- * Results are windowed: rows live in the (real) page cache
- * (`src/lib/result-window-cache.ts`), not in the store. `makeTabState({ rows })`
- * remembers the rows and seeds the page cache as soon as the result is put in
- * the store (through a store subscription), so component tests can keep
- * describing results by their rows.
- */
 import { beforeEach } from 'vitest'
 import type { TabQueryState, SingleResultState, ResultPatch } from '../../stores/query-store'
 import { useQueryStore, getFlatTabState, DEFAULT_RESULT_STATE } from '../../stores/query-store'
@@ -29,36 +17,24 @@ import { TEST_CONNECTION_ID } from './test-constants'
 
 export const ID_INT_COLUMNS: ColumnMeta[] = [{ name: 'id', dataType: 'INT' }]
 
-/**
- * Shorthand: get a flat (tab + active result) view for the given tab ID.
- * Use this instead of defining a local `flat` function in each query-store test.
- */
 export function flat(tabId: string) {
   const tab = useQueryStore.getState().getTabState(tabId)
   const resultIndex = Math.max(0, Math.min(tab.activeResultIndex, tab.results.length - 1))
   return { ...getFlatTabState(tab), rows: rowsOf(tabId, resultIndex) }
 }
 
-/**
- * The rows of a result currently loaded in the (real) page cache, in view
- * order. Results are windowed, so this is what the grid can show without a
- * fetch — for small test results, the whole view.
- */
 export function rowsOf(tabId: string, resultIndex = 0): unknown[][] {
   return loadedRowsOf(tabId, resultIndex).map((cached) => cached.row)
 }
 
-/** Base indices of the loaded rows of a result, in view order. */
 export function baseIndicesOf(tabId: string, resultIndex = 0): number[] {
   return loadedRowsOf(tabId, resultIndex).map((cached) => cached.baseIndex)
 }
 
-/** True when the page cache holds no rows for a result (e.g. after eviction). */
 export function hasNoLoadedRows(tabId: string, resultIndex = 0): boolean {
   return loadedRowsOf(tabId, resultIndex).length === 0
 }
 
-/** Every loaded row of a result surface, in view order. */
 function loadedRowsOf(tabId: string, resultIndex: number): CachedRow[] {
   const viewRowCount = getResultSurface(tabId, resultIndex)?.viewRowCount ?? 0
   const rows: CachedRow[] = []
@@ -69,7 +45,6 @@ function loadedRowsOf(tabId: string, resultIndex: number): CachedRow[] {
   return rows
 }
 
-/** Rows a test result shows; seeded into the page cache once the result reaches the store. */
 export const PENDING_ROWS = Symbol('pendingRows')
 
 export interface PendingRows {
@@ -88,19 +63,12 @@ export function withPendingRows<Target extends object>(
   return target
 }
 
-/**
- * Result-patch marker for a result that shows `rows` (identity view). The rows
- * are seeded into the real page cache when the result reaches the store; the
- * store itself never holds rows.
- */
 export function withRows(rows: unknown[][]): PendingRows {
   return { [PENDING_ROWS]: rows }
 }
 
 interface ResultOverrides extends ResultPatch, PendingRows {
-  /** Rows of the result (seeded into the page cache, not stored in the store). */
   rows?: unknown[][]
-  /** Checked row positions, converted to single-row view ranges. */
   checkedRowIndices?: number[]
 }
 
@@ -111,7 +79,6 @@ type TabStatusValue = TabQueryState['tabStatus'] & SingleResultState['resultStat
 export type MakeTabStateOverrides = ResultOverrides &
   TabOverrides & {
     tabStatus?: TabQueryState['tabStatus']
-    /** Shorthand: sets both tabStatus and resultStatus. */
     status?: TabStatusValue
   }
 
@@ -216,7 +183,6 @@ function makeTestResult(overrides: MakeTabStateOverrides): SingleResultState {
   return withPendingRows(result, overrides.rows ?? pendingRowsOf(overrides))
 }
 
-/** `override` on top of `base`, merging their `view` patches group by group. */
 export function mergedTabStateOverrides(
   base: MakeTabStateOverrides,
   override: MakeTabStateOverrides
@@ -224,10 +190,6 @@ export function mergedTabStateOverrides(
   return { ...base, ...override, view: mergeViewPatches(base.view ?? {}, override.view ?? {}) }
 }
 
-/**
- * Build a TabQueryState holding one result. Result fields (and the nested
- * `view` patch) go to the result; everything else goes to the tab.
- */
 export function makeTabState(overrides: MakeTabStateOverrides = {}): TabQueryState {
   const split = splitOverrides(overrides)
   const status = statusPatchOf(overrides)
@@ -251,9 +213,6 @@ export function makeTabState(overrides: MakeTabStateOverrides = {}): TabQuerySta
   }
 }
 
-/**
- * Get the active result from a tab state (for assertions in tests).
- */
 export function getTestActiveResult(tab: TabQueryState): SingleResultState {
   const hasNoResults = tab.results.length === 0
   if (hasNoResults) return { ...DEFAULT_RESULT_STATE }
@@ -261,13 +220,7 @@ export function getTestActiveResult(tab: TabQueryState): SingleResultState {
   return tab.results[activeIndex] ?? { ...DEFAULT_RESULT_STATE }
 }
 
-// ---------------------------------------------------------------------------
-// Page-cache seeding for results built by makeTabState({ rows })
-// ---------------------------------------------------------------------------
-
-/** Row arrays already seeded (a spread result keeps its marker but must not reseed). */
 let seededRowArrays = new WeakSet<unknown[][]>()
-// The page cache is cleared after every test (setup.ts), so seeding starts over too.
 beforeEach(() => {
   seededRowArrays = new WeakSet()
 })
@@ -345,7 +298,6 @@ export function windowedResponse(
   }
 }
 
-/** A `MultiQueryResultItem` for `rows`. */
 export function windowedItem(
   overrides: Partial<MultiQueryResultItem> & { rows?: unknown[][] } = {}
 ): MultiQueryResultItem {
@@ -359,7 +311,6 @@ export function windowedItem(
   }
 }
 
-/** A view spec helper. */
 export function viewSpec(
   sort: ResultViewSpec['sort'] = null,
   filters: ResultViewSpec['filters'] = []

@@ -1,5 +1,3 @@
-//! Waits for the fire-and-forget query history writes the command bridges spawn.
-
 use rusqlite::Connection;
 use std::sync::Mutex;
 

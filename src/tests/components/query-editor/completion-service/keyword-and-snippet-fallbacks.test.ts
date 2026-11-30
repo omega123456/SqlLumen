@@ -108,10 +108,6 @@ describe('completionService — snippet handling', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Issue 1: Parse-failure fallback does not block on cache loading
-// ---------------------------------------------------------------------------
-
 describe('completionService — parse-failure fallback while cache is unavailable', () => {
   it('returns fallback keywords immediately when cache is empty', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
@@ -149,10 +145,6 @@ describe('completionService — parse-failure fallback while cache is unavailabl
     expect(labels).not.toContain('Loading schema...')
   })
 })
-
-// ---------------------------------------------------------------------------
-// Issue 2: Empty suggestions.keywords fallback to SQL_KEYWORDS
-// ---------------------------------------------------------------------------
 
 describe('completionService — empty keywords fallback', () => {
   it('falls back to SQL_KEYWORDS + SQL_BUILTIN_FUNCTIONS when suggestions.keywords is empty and no connectionId', async () => {
@@ -198,7 +190,6 @@ describe('completionService — empty keywords fallback', () => {
 
     expect(new Set(labels).size).toBe(labels.length)
 
-    // All should be keyword or function items
     expect(
       items.every(
         (item) =>

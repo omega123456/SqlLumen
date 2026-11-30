@@ -36,7 +36,6 @@ test.describe('Process List tab', () => {
     await processListTab.click()
     await expect(processListTab).toHaveAttribute('aria-selected', 'true')
 
-    // The rail's marker moves beside the selected button
     const marker = activeConnectionWorkspace(page).getByTestId('workspace-group-rail-marker')
     await expect(marker).toBeVisible()
     await expect
@@ -47,7 +46,6 @@ test.describe('Process List tab', () => {
       })
       .toBe(0)
     await expect(activePinnedTab(page, 'history')).toHaveAttribute('aria-selected', 'false')
-    // Process list has no document tabs, so the strip hides
     await expect(activeWorkspaceTabs(page)).toBeHidden()
   })
 
@@ -72,7 +70,6 @@ test.describe('Process List tab', () => {
     const refreshBtn = activePanel(page).getByTestId('processlist-refresh-button')
     await expect(refreshBtn).toBeVisible()
     await refreshBtn.click()
-    // After clicking refresh, grid should still be visible with data
     await waitForGlideGrid(page, 'processlist-grid')
   })
 
@@ -89,9 +86,11 @@ test.describe('Process List tab', () => {
     await waitForGlideGrid(page, 'processlist-grid')
 
     await expect(filterDropdown).toHaveText('Exclude idle')
-    // The label must fit its trigger, not ellipsize
     const label = filterDropdown.locator('span')
-    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const labelFitsTrigger = await label.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth
+    )
+    expect(labelFitsTrigger).toBe(true)
 
     await filterDropdown.click()
     await page.getByTestId('processlist-filter-dropdown-option-show-all').click()

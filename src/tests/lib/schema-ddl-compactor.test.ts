@@ -26,7 +26,6 @@ describe('compactSchemaDdl', () => {
     const tables: Record<string, TableInfo[]> = {
       testdb: [{ name: 'missing', engine: 'InnoDB', charset: 'utf8mb4', rowCount: 0, dataSize: 0 }],
     }
-    // No column entry for testdb.missing
     const columns: Record<string, ColumnMeta[]> = {}
 
     const result = compactSchemaDdl({
@@ -55,10 +54,6 @@ describe('compactSchemaDdl', () => {
     expect(result.ddl).toBe('CREATE TABLE `db`.`test` (`id` INT);')
     expect(result.estimatedTokens).toBe(Math.ceil(result.ddl.length / CHARS_PER_TOKEN_ESTIMATE))
   })
-
-  // --- New tests for quoting & escaping ---
-
-  // --- Index tests ---
 
   it('includes a UNIQUE INDEX in the DDL output', () => {
     const tables: Record<string, TableInfo[]> = {
@@ -93,8 +88,6 @@ describe('compactSchemaDdl', () => {
     })
     expect(result.ddl).toContain('UNIQUE INDEX `uk_email` (`email`)')
   })
-
-  // --- Foreign key tests ---
 
   it('places indexes after columns and FKs after indexes', () => {
     const tables: Record<string, TableInfo[]> = {

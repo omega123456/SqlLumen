@@ -1,8 +1,3 @@
-//! `start_sql_import_impl`, `run_sql_import_job` and `execute_sql_import` against the
-//! in-process mock MySQL server: success, errors with and without stop-on-error, a missing
-//! file and cancellation. Imports on a held connection, a missing file and a checkout
-//! timeout also run in coverage builds, where every statement fails with the coverage stub.
-
 use std::time::{Duration, Instant};
 
 use opensrv_mysql::ErrorKind;

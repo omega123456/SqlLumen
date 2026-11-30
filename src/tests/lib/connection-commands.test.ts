@@ -41,8 +41,6 @@ const sampleFormData: ConnectionFormData = {
   keepaliveIntervalSecs: 60,
 }
 
-// --- Connection CRUD ---
-
 describe('connection profile commands', () => {
   it('saves and updates a profile with an empty password sent as null and an optional clearPassword', async () => {
     ipc.override('save_connection', () => 'new-uuid-123')

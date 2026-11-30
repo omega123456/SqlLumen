@@ -63,7 +63,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
       c: `c${index}`,
     })
 
-    /** A windowed three-column source where only `loaded` positions are in memory. */
     function blockSource(
       loaded: Set<number>,
       read: (range: RowRange) => Promise<Row[]> = async ([start, end]) =>
@@ -123,7 +122,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
         handled = gridProps().onPaste(UNLOADED_PASTE_TARGET, clipboard)
       })
       expect(handled).toBe(false)
-      // Only the target row is fetched: the other lines are never pasted.
       expect(source.readRange).toHaveBeenCalledExactlyOnceWith(
         UNLOADED_PASTE_FETCH_RANGE,
         expect.anything()
@@ -136,7 +134,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
         action: 'paste',
         text: 'p1',
       })
-      // The rest of line 1 goes to the same row once it is being edited.
       expect(onCellValueChange.mock.calls).toEqual(UNLOADED_PASTE_REST_OF_LINE)
       await expectToast('success', '1 row updated.')
       await expectToast('warning', 'Pasted one row')
@@ -157,7 +154,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
       expect(onCellClipboardEdit).toHaveBeenCalledWith(
         expect.objectContaining({ rowIdx: 0, columnKey: 'a', text: 'p1' })
       )
-      // Nothing from line 2 reaches the row being edited.
       expect(onCellValueChange.mock.calls).toEqual([
         [0, 'b', 'q1'],
         [0, 'c', 'r1'],
@@ -173,7 +169,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
         onCellClipboardEdit: vi.fn(async () => true),
       })
       await act(async () => {
-        // Starts at column B: the third clipboard column falls off the grid.
         gridProps().onPaste(LAST_ROW_SECOND_COLUMN_TARGET, [clipboard[0]])
       })
       expect(source.readRange).not.toHaveBeenCalled()

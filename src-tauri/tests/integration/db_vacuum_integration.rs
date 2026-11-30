@@ -1,9 +1,7 @@
-//! Vacuum core (`db/vacuum.rs`).
-
 use rusqlite::Connection;
 use sqllumen_lib::db::vacuum::{VACUUM_STALENESS_SECS, vacuum_if_stale};
+use std::time::Duration;
 
-/// Open an in-memory connection with a seeded `_vacuum_state` table.
 fn conn_with_vacuum_state(last_vacuum_at: &str) -> Connection {
     let conn = Connection::open_in_memory().expect("should open in-memory connection");
     conn.execute_batch(
@@ -42,23 +40,20 @@ fn test_never_vacuumed_triggers_vacuum_and_updates_timestamp() {
 #[test]
 fn test_fresh_timestamp_skips_vacuum() {
     let now = 2_000_000u64;
-    // Within the staleness window (1 hour ago).
-    let last = now - 3_600;
-    let conn = conn_with_vacuum_state(&last.to_string());
+    let one_hour_ago = now - Duration::from_hours(1).as_secs();
+    let conn = conn_with_vacuum_state(&one_hour_ago.to_string());
 
     let performed = vacuum_if_stale(&conn, now).expect("should run without error");
 
     assert!(!performed, "fresh DB should not be vacuumed");
-    // Timestamp unchanged.
-    assert_eq!(read_last_vacuum_at(&conn), last.to_string());
+    assert_eq!(read_last_vacuum_at(&conn), one_hour_ago.to_string());
 }
 
 #[test]
 fn test_stale_timestamp_triggers_vacuum_and_updates_timestamp() {
     let now = 3_000_000u64;
-    // Exactly at the staleness threshold (6h ago).
-    let last = now - VACUUM_STALENESS_SECS;
-    let conn = conn_with_vacuum_state(&last.to_string());
+    let exactly_at_staleness_threshold = now - VACUUM_STALENESS_SECS;
+    let conn = conn_with_vacuum_state(&exactly_at_staleness_threshold.to_string());
 
     let performed = vacuum_if_stale(&conn, now).expect("should run without error");
 
@@ -70,7 +65,7 @@ fn test_stale_timestamp_triggers_vacuum_and_updates_timestamp() {
 fn test_vacuum_drains_freelist_in_incremental_mode() {
     let conn = Connection::open_in_memory().expect("should open in-memory connection");
 
-    // Convert to incremental auto-vacuum mode (requires a VACUUM to take effect).
+    // SQLite applies an auto_vacuum mode change only after a VACUUM.
     conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")
         .expect("should enable incremental auto-vacuum");
 
@@ -79,7 +74,6 @@ fn test_vacuum_drains_freelist_in_incremental_mode() {
         .expect("should read auto_vacuum");
     assert_eq!(mode, 2, "DB should be in incremental auto-vacuum mode");
 
-    // Vacuum-state table and a data table to churn.
     conn.execute_batch(
         "CREATE TABLE _vacuum_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
          INSERT INTO _vacuum_state (key, value) VALUES ('last_vacuum_at', '0');
@@ -87,7 +81,6 @@ fn test_vacuum_drains_freelist_in_incremental_mode() {
     )
     .expect("should create tables");
 
-    // Insert many rows to grow the file.
     {
         let tx = conn
             .unchecked_transaction()
@@ -103,7 +96,6 @@ fn test_vacuum_drains_freelist_in_incremental_mode() {
         tx.commit().expect("should commit inserts");
     }
 
-    // Delete all rows, freeing pages onto the free list.
     conn.execute_batch("DELETE FROM churn;")
         .expect("should delete rows");
 

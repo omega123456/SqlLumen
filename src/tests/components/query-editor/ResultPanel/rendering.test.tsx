@@ -3,11 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ResultPanel } from '../../../../components/query-editor/ResultPanel'
 import { useQueryStore } from '../../../../stores/query-store'
 import { resultWith } from '../../../helpers/query-store-fixtures'
-import {
-  SAMPLE_RESULT,
-  seedDefaultResultPanelTab,
-  spyOnResultPanelViews,
-} from './test-helpers'
+import { SAMPLE_RESULT, seedDefaultResultPanelTab, spyOnResultPanelViews } from './test-helpers'
 
 describe('ResultPanel — rendering', () => {
   afterEach(() => {

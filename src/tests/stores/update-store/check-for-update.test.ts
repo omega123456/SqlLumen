@@ -83,8 +83,7 @@ describe('useUpdateStore checkForUpdate', () => {
 
   it('ignores overlapping checks while already checking', async () => {
     let resolveCheck:
-      | ((value: ReturnType<typeof makeAvailableUpdateMetadata> | null) => void)
-      | undefined
+      ((value: ReturnType<typeof makeAvailableUpdateMetadata> | null) => void) | undefined
     ipc.override(
       UPDATER_CHECK_COMMAND,
       () =>

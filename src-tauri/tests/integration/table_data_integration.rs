@@ -1,5 +1,3 @@
-//! Integration tests for table data operations — filter translation and coverage stubs.
-
 #[cfg(not(coverage))]
 use crate::common::DEFAULT_CONNECTION_ID;
 #[cfg(not(coverage))]
@@ -19,11 +17,9 @@ use sqllumen_lib::mysql::metadata_cache::MetadataCache;
 
 #[test]
 fn format_bytes_matches_frontend_units() {
-    // Sub-kilobyte values stay exact.
     assert_eq!(format_bytes(0), "0 B");
     assert_eq!(format_bytes(1), "1 B");
     assert_eq!(format_bytes(1023), "1023 B");
-    // Scale into KB / MB / GB / TB, trimming a trailing `.0`.
     assert_eq!(format_bytes(1024), "1 KB");
     assert_eq!(format_bytes(1536), "1.5 KB");
     assert_eq!(format_bytes(4096), "4 KB");
@@ -443,8 +439,6 @@ mod type_aware_filter_integration {
     }
 }
 
-// ── Cancellation wiring: fetch registers + cleans up the running query ──────────
-
 #[cfg(not(coverage))]
 mod fetch_cancellation_integration {
     use super::*;
@@ -527,9 +521,6 @@ mod fetch_cancellation_integration {
             shared_row_list(vec![vec![serde_json::json!(1), serde_json::json!("alice")]])
         );
 
-        // The running-query entry registered during the data query must be
-        // removed once the fetch completes (no leak that would shadow a later
-        // cancel target for this tab).
         assert!(
             running_queries.read().await.is_empty(),
             "running_queries must be cleaned up after a successful fetch"
@@ -1158,7 +1149,6 @@ mod command_wrapper_coverage {
 
         assert!(wait_for_logged_history(&db).await, "history entry logged");
 
-        // Verify history was logged
         let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
             &app_database,
@@ -1232,12 +1222,10 @@ mod command_wrapper_coverage {
         assert_eq!(page.total, 1);
         let entry = &page.entries[0];
         assert!(entry.success);
-        // Verify SQL contains sort, filter, and pagination
         assert!(entry.sql_text.contains("ORDER BY"));
         assert!(entry.sql_text.contains("DESC"));
         assert!(entry.sql_text.contains("LIMIT 25 OFFSET 25"));
         assert!(entry.sql_text.contains("WHERE"));
-        // Verify filter value is interpolated (not raw ?)
         assert!(
             !entry.sql_text.contains(" ? "),
             "History SQL should not contain raw ? placeholders, got: {}",
@@ -1309,10 +1297,9 @@ mod command_wrapper_coverage {
     }
 
     #[tokio::test]
-    async fn fetch_table_data_logs_history_on_missing_connection() {
+    async fn fetch_table_data_skips_history_on_missing_connection() {
         let state = common::test_app_state();
         let db = std::sync::Arc::clone(&state.db);
-        // Don't register any connection
         let TestApp { app: _app, webview } = build_app(state);
 
         let _err = invoke_tauri_command::<sqllumen_lib::mysql::table_data::TableDataResponse>(
@@ -1334,9 +1321,6 @@ mod command_wrapper_coverage {
         )
         .expect_err("should fail for missing connection");
 
-        // fetch_table_data returns early before logging when connection is not found
-        // (the pool lookup fails before the impl call), so we expect NO history entry
-        // since the error path logs with the session_id fallback
         let app_database = db.lock().expect("db lock");
         let page = sqllumen_lib::db::history::list_history(
             &app_database,
@@ -1349,8 +1333,6 @@ mod command_wrapper_coverage {
             },
         )
         .expect("list history");
-        // No history logged because the error happens before the impl call
-        // and the wrapper returns Err before reaching the history logging code
         assert_eq!(
             page.total, 0,
             "no history entry when connection not found (early return)"
@@ -1406,7 +1388,6 @@ mod command_wrapper_coverage {
         assert!(entry.success);
         assert!(entry.sql_text.contains("SELECT * FROM"));
         assert!(entry.sql_text.contains("orders"));
-        // Export has no LIMIT
         assert!(!entry.sql_text.contains("LIMIT"));
         assert_eq!(entry.database_name.as_deref(), Some("test_db"));
     }
@@ -1464,7 +1445,6 @@ mod command_wrapper_coverage {
         assert!(entry.sql_text.contains("WHERE"));
         assert!(entry.sql_text.contains("ORDER BY"));
         assert!(entry.sql_text.contains("ASC"));
-        // Verify filter value is interpolated
         assert!(
             entry.sql_text.contains("'100'"),
             "Export history SQL should contain interpolated filter value, got: {}",
@@ -1741,8 +1721,6 @@ mod command_wrapper_coverage {
     }
 }
 
-// ── build_select_sql tests (coverage mode only — pub(crate) visibility) ───────
-
 #[cfg(coverage)]
 mod build_select_sql_tests {
     use sqllumen_lib::commands::table_data::build_select_sql;
@@ -1926,10 +1904,6 @@ mod build_select_sql_tests {
     }
 }
 
-// ── translate_filter_model (pure function) ────────────────────────────────────
-
-// ── interpolate_sql_params (pure function) ────────────────────────────────────
-
 #[test]
 fn interpolate_sql_params_no_placeholders() {
     let sql = "SELECT * FROM `db`.`tbl` LIMIT 10";
@@ -2023,8 +1997,6 @@ fn interpolate_sql_params_object_value_formatted() {
     assert!(result.starts_with("SELECT '"));
     assert!(result.contains("key"));
 }
-
-// ── translate_filter_model (pure function) ────────────────────────────────────
 
 #[test]
 fn translate_filter_model_empty() {
@@ -2191,7 +2163,6 @@ fn translate_filter_model_greater_than_or_equal() {
 
 #[test]
 fn translate_filter_model_in_range_two_conditions() {
-    // In the new model, an "in range" filter is expressed as two separate conditions
     let conditions = vec![
         FilterCondition {
             column: "price".to_string(),
@@ -2230,7 +2201,6 @@ fn translate_filter_model_multiple_columns() {
     ];
 
     let clause = translate_filter_model(&conditions);
-    // Both conditions should be present, joined by AND
     assert!(clause.sql.contains(" AND "));
     assert!(clause.sql.contains("`name` LIKE ?"));
     assert!(clause.sql.contains("`age` > ?"));
@@ -2249,7 +2219,6 @@ fn translate_filter_model_unknown_operator_skipped() {
     }];
 
     let clause = translate_filter_model(&conditions);
-    // Unknown operator is skipped — empty result
     assert!(clause.sql.is_empty());
     assert!(clause.params.is_empty());
 }
@@ -2426,8 +2395,6 @@ fn generated_column_extra_matches_mysql_and_mariadb_generated_columns_only() {
     assert!(!is_generated_column_extra("auto_increment"));
 }
 
-// ── Data structure serialization tests ────────────────────────────────────────
-
 #[test]
 fn primary_key_info_serializes() {
     let pk = PrimaryKeyInfo {
@@ -2486,8 +2453,6 @@ fn export_table_options_serializes() {
     assert!(json.contains("database"));
     assert!(json.contains("includeHeaders"));
 }
-
-// ── Coverage-mode tests for *_impl stubs ──────────────────────────────────────
 
 #[cfg(coverage)]
 mod coverage_stubs {

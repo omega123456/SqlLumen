@@ -1,5 +1,3 @@
-//! Mock query steps for the table-metadata reads behind table-data page fetches.
-
 #![cfg(not(coverage))]
 
 use crate::common::mock_mysql_server::{MockCell, MockColumnDef, MockQueryStep};

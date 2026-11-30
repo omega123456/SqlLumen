@@ -102,7 +102,6 @@ describe('ObjectEditorTab', () => {
     })
 
     render(<ObjectEditorTab tab={makeTab()} />)
-    // Editor should remain visible — no full-screen error
     expect(screen.queryByTestId('object-editor-error')).not.toBeInTheDocument()
     expect(screen.getByTestId('object-editor-toolbar')).toBeInTheDocument()
     expect(screen.getByTestId('monaco-editor-wrapper')).toBeInTheDocument()
@@ -176,9 +175,6 @@ describe('ObjectEditorTab', () => {
   })
 
   it('Ctrl+S keyboard shortcut is handled by the global shortcut system (not local handler)', async () => {
-    // The Ctrl+S handler was removed from ObjectEditorTab — save is now wired
-    // via AppLayout's registerAction('save-file'). Dispatching Ctrl+S on the
-    // window should NOT trigger saveBody directly from ObjectEditorTab.
     useObjectEditorStore.setState({
       tabs: {
         [TEST_TAB_ID]: {
@@ -241,7 +237,6 @@ describe('ObjectEditorTab', () => {
       savedObjectName: 'my_new_proc',
     }))
 
-    // Set up workspace store with the tab
     useWorkspaceStore.getState().openTab(
       objectEditorTabInput({
         label: 'New Stored Procedure',
@@ -258,7 +253,6 @@ describe('ObjectEditorTab', () => {
     )
     const tabId = workspaceTab.id
 
-    // Set up object editor store with dirty content in create mode
     useObjectEditorStore.setState({
       tabs: {
         [tabId]: {
@@ -294,7 +288,6 @@ describe('ObjectEditorTab', () => {
   })
 
   it('loading state shows loading indicator with data-testid', async () => {
-    // Let getObjectBody never resolve to keep loading
     ipc.override('get_object_body', () => new Promise(() => {}))
 
     render(<ObjectEditorTab tab={makeTab()} />)

@@ -19,10 +19,6 @@ beforeEach(() => {
 })
 
 describe('ObjectBrowser', () => {
-  // ---------------------------------------------------------------------------
-  // Bug: F5 should refresh the selected/active database
-  // ---------------------------------------------------------------------------
-
   it('pressing F5 on the tree calls refreshDatabase for the selected database', async () => {
     const user = userEvent.setup()
     setupConnectedState()
@@ -44,7 +40,6 @@ describe('ObjectBrowser', () => {
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
     )
 
-    // Focus a tree item and press F5
     const dbNode = requireDefined(
       screen.getByText(ECOMMERCE_DB).closest('[role="treeitem"]'),
       'database treeitem'
@@ -63,9 +58,8 @@ describe('ObjectBrowser', () => {
 
     const databaseId = makeNodeId('database', ECOMMERCE_DB, ECOMMERCE_DB)
 
-    // Select a database node and set up mock before render
     const refreshMock = vi.fn().mockResolvedValue(undefined)
-    const origRefresh = useSchemaStore.getState().refreshDatabase
+    const originalRefreshDatabase = useSchemaStore.getState().refreshDatabase
 
     act(() => {
       const state = useSchemaStore.getState()
@@ -85,12 +79,11 @@ describe('ObjectBrowser', () => {
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={vi.fn()} />
     )
 
-    // Fire F5 keydown on the tree container
     const treeContainer = screen.getByTestId('object-browser-scroll')
     fireEvent.keyDown(treeContainer, { key: 'F5' })
 
     expect(refreshMock).toHaveBeenCalledWith(CONN_ID, ECOMMERCE_DB)
-    setSchemaState({ refreshDatabase: origRefresh })
+    setSchemaState({ refreshDatabase: originalRefreshDatabase })
   })
 })
 
@@ -245,7 +238,6 @@ describe('ObjectBrowser pinned database row and reveal requests', () => {
     await user.click(screen.getByTestId(`tree-node-${databaseId}`))
 
     expect(scrollTo).toHaveBeenCalledWith({ top: 140, behavior: 'smooth' })
-    // Clicking the pinned row must not collapse the database
     expect(useSchemaStore.getState().connectionStates[CONN_ID].expandedNodes.has(databaseId)).toBe(
       true
     )

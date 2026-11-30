@@ -36,11 +36,9 @@ describe('DiffOverlay', () => {
 
   it('calls onMount to set up manual models', async () => {
     const { unmount } = render(<DiffOverlay {...DEFAULT_PROPS} />)
-    // Wait for the mock onMount to fire (setTimeout(0) in mock)
     await waitFor(() => {
       expect(screen.getByTestId('mock-diff-editor')).toBeInTheDocument()
     })
-    // Unmount should not throw — models are cleaned up safely
     unmount()
   })
 
@@ -92,11 +90,9 @@ describe('DiffOverlay', () => {
 
   it('unmounts cleanly without TextModel disposal crash', async () => {
     const { unmount } = render(<DiffOverlay {...DEFAULT_PROPS} />)
-    // Allow onMount to fire
     await waitFor(() => {
       expect(screen.getByTestId('mock-diff-editor')).toBeInTheDocument()
     })
-    // Should not throw "TextModel got disposed before DiffEditorWidget model got reset"
     expect(() => unmount()).not.toThrow()
   })
 
@@ -104,11 +100,6 @@ describe('DiffOverlay', () => {
     const monacoMod = await import('monaco-editor')
     const createModelMock = vi.mocked(monacoMod.editor.createModel)
 
-    // Track setValue calls on every model created via createModel.
-    // The mock DiffEditor re-fires onMount on each render, so handleMount
-    // may be called more than once, each time creating a fresh pair of
-    // models.  We track the *latest* pair so we can assert the useEffect
-    // called setValue on the models that are current at rerender time.
     const originalSetValue = vi.fn()
     const modifiedSetValue = vi.fn()
     let callIndex = 0
@@ -133,22 +124,16 @@ describe('DiffOverlay', () => {
       expect(createModelMock).toHaveBeenCalledWith('SELECT 2', 'sql')
     })
 
-    // Clear any setValue calls from mount-time effects
     originalSetValue.mockClear()
     modifiedSetValue.mockClear()
 
-    // Rerender with new proposedSql
     rerender(<DiffOverlay {...DEFAULT_PROPS} originalSql="SELECT 1" proposedSql="SELECT 3" />)
 
-    // The useEffect should call setValue on both models after the rerender.
-    // The mock DiffEditor also re-fires onMount (setTimeout(0)), so we
-    // need to wait for all async effects to settle.
     await waitFor(() => {
       expect(modifiedSetValue).toHaveBeenCalledWith('SELECT 3')
       expect(originalSetValue).toHaveBeenCalledWith('SELECT 1')
     })
 
-    // Restore the default createModel mock for other tests
     createModelMock.mockRestore()
   })
 

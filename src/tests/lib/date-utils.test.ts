@@ -11,10 +11,6 @@ import {
   TEMPORAL_CONFIGS,
 } from '../../lib/date-utils'
 
-// ---------------------------------------------------------------------------
-// getTemporalColumnType
-// ---------------------------------------------------------------------------
-
 describe('getTemporalColumnType', () => {
   it('returns DATE for "DATE"', () => {
     expect(getTemporalColumnType('DATE')).toBe('DATE')
@@ -24,10 +20,6 @@ describe('getTemporalColumnType', () => {
     expect(getTemporalColumnType('DATETIME')).toBe('DATETIME')
   })
 })
-
-// ---------------------------------------------------------------------------
-// isTemporalColumn
-// ---------------------------------------------------------------------------
 
 describe('isTemporalColumn', () => {
   it('returns true for DATE', () => {
@@ -39,10 +31,6 @@ describe('isTemporalColumn', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// isZeroDate
-// ---------------------------------------------------------------------------
-
 describe('isZeroDate', () => {
   it('returns true for "0000-00-00"', () => {
     expect(isZeroDate('0000-00-00')).toBe(true)
@@ -52,10 +40,6 @@ describe('isZeroDate', () => {
     expect(isZeroDate('')).toBe(false)
   })
 })
-
-// ---------------------------------------------------------------------------
-// parseMysqlDate
-// ---------------------------------------------------------------------------
 
 const EXPECTED_PARSED_YEAR = 2023
 const NOVEMBER_MONTH_INDEX = 10
@@ -75,10 +59,6 @@ describe('parseMysqlDate', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// formatMysqlDate
-// ---------------------------------------------------------------------------
-
 describe('formatMysqlDate', () => {
   it('returns null for null input', () => {
     expect(formatMysqlDate(null, 'DATE')).toBeNull()
@@ -88,10 +68,6 @@ describe('formatMysqlDate', () => {
     expect(formatMysqlDate(new Date('invalid'), 'DATE')).toBeNull()
   })
 })
-
-// ---------------------------------------------------------------------------
-// getTodayMysqlString
-// ---------------------------------------------------------------------------
 
 describe('getTodayMysqlString', () => {
   it('returns YYYY-MM-DD format for DATE type', () => {
@@ -105,10 +81,6 @@ describe('getTodayMysqlString', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// getMysqlFormatString
-// ---------------------------------------------------------------------------
-
 describe('getMysqlFormatString', () => {
   it('returns "yyyy-MM-dd" for DATE', () => {
     expect(getMysqlFormatString('DATE')).toBe('yyyy-MM-dd')
@@ -118,10 +90,6 @@ describe('getMysqlFormatString', () => {
     expect(getMysqlFormatString(null)).toBe('yyyy-MM-dd HH:mm:ss')
   })
 })
-
-// ---------------------------------------------------------------------------
-// TEMPORAL_CONFIGS
-// ---------------------------------------------------------------------------
 
 describe('TEMPORAL_CONFIGS', () => {
   it('contains entries for all four temporal types', () => {
@@ -135,10 +103,6 @@ describe('TEMPORAL_CONFIGS', () => {
     expect(TEMPORAL_CONFIGS.DATETIME).toBe(TEMPORAL_CONFIGS.TIMESTAMP)
   })
 })
-
-// ---------------------------------------------------------------------------
-// validateTemporalValue
-// ---------------------------------------------------------------------------
 
 describe('validateTemporalValue', () => {
   it('returns null for empty string', () => {

@@ -1,5 +1,3 @@
-//! `list_exportable_objects_impl` against the in-process mock MySQL server.
-
 use opensrv_mysql::ErrorKind;
 #[cfg(not(coverage))]
 use sqllumen_lib::commands::sql_dump::DumpObjectType;

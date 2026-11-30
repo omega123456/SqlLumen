@@ -35,7 +35,6 @@ describe('BaseFormView — copy button', () => {
     renderForm()
     fireEvent.click(screen.getByTestId('btn-copy-name'))
 
-    // Wait for the async clipboard call to reject
     await vi.waitFor(() => {
       expect(consoleError).not.toHaveBeenCalled()
     })

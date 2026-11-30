@@ -17,10 +17,6 @@ beforeEach(() => {
   setUpCopyToHostDialogTest()
 })
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('CopyToHostDialog', () => {
   it('disables Copy until a target DB is set and at least one object is selected', async () => {
     const user = userEvent.setup()
@@ -30,12 +26,9 @@ describe('CopyToHostDialog', () => {
     const copyBtn = screen.getByTestId('copy-submit-button')
     expect(copyBtn).toBeDisabled()
 
-    // Pick target connection + database
     await chooseTarget(user, 'target-profile', 'target_existing')
-    // Still disabled — no object selected
     expect(copyBtn).toBeDisabled()
 
-    // Select an object
     await user.click(screen.getByTestId('copy-object-tables-users'))
     expect(copyBtn).toBeEnabled()
   })
@@ -51,15 +44,12 @@ describe('CopyToHostDialog', () => {
     await user.click(screen.getByTestId('copy-object-tables-users'))
     await user.click(screen.getByTestId('copy-submit-button'))
 
-    // Dual progress renders: macro objects count + micro row count
     const progress = await screen.findByTestId('copy-progress')
     await waitFor(() => expect(within(progress).getByText('1 / 3')).toBeInTheDocument())
     expect(screen.getByTestId('copy-row-count')).toBeInTheDocument()
 
-    // The single action button is Cancel while running
     expect(screen.getByTestId('copy-progress-action')).toHaveTextContent('Cancel')
 
-    // Flip to completed -> terminal state with success status + Close relabel
     ipc.override('get_copy_progress', () => MOCK_PROGRESS_COMPLETED)
     await waitFor(() => expect(screen.getByTestId('copy-status-success')).toBeInTheDocument())
     expect(screen.getByTestId('copy-progress-action')).toHaveTextContent('Close')
@@ -97,7 +87,6 @@ describe('CopyToHostDialog', () => {
     await screen.findByTestId('copy-progress')
     expect(screen.getByTestId('copy-progress-action')).toHaveTextContent('Cancel')
 
-    // Cancel -> backend reports cancelled
     ipc.override('get_copy_progress', () => ({
       ...MOCK_PROGRESS_RUNNING,
       status: 'cancelled' as const,
@@ -123,7 +112,6 @@ describe('CopyToHostDialog', () => {
     await chooseTarget(user, 'target-profile', 'target_existing')
     await user.click(screen.getByTestId('copy-object-tables-users'))
 
-    // Flip every option away from its default.
     await user.click(screen.getByTestId('copy-drop-if-exists'))
     await user.click(screen.getByTestId('copy-create-if-not-exists'))
     await selectFromDropdown(user, 'copy-insert-mode', 'insertIgnore')
@@ -183,7 +171,6 @@ describe('CopyToHostDialog', () => {
     await user.click(screen.getByTestId('copy-submit-button'))
 
     await expectToast('error', 'Copy failed')
-    // The submit controls return (no progress action) so the user can retry.
     expect(screen.getByTestId('copy-submit-button')).toBeInTheDocument()
   })
 

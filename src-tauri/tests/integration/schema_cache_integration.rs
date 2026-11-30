@@ -1,5 +1,3 @@
-//! Schema metadata cache snapshot persistence helpers.
-
 use crate::common;
 
 use sqllumen_lib::commands::schema_cache::{
@@ -14,7 +12,7 @@ fn test_app_state() -> AppState {
 
 #[test]
 fn load_schema_cache_snapshot_returns_none_when_missing() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     let snapshot = schema_cache::load_schema_cache_snapshot(&conn, "missing-profile")
         .expect("load should succeed");
@@ -24,7 +22,7 @@ fn load_schema_cache_snapshot_returns_none_when_missing() {
 
 #[test]
 fn save_and_load_schema_cache_snapshot_round_trips_json() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let json = r#"{"databases":["app"],"tables":{"app":[{"name":"users"}]},"columns":{},"routines":{},"foreignKeys":{},"indexes":{}}"#;
 
     schema_cache::save_schema_cache_snapshot(&conn, "profile-1", json).expect("save should work");
@@ -36,7 +34,7 @@ fn save_and_load_schema_cache_snapshot_round_trips_json() {
 
 #[test]
 fn save_schema_cache_snapshot_upserts_existing_profile() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
 
     schema_cache::save_schema_cache_snapshot(&conn, "profile-1", r#"{"databases":["old"]}"#)
         .expect("initial save should work");

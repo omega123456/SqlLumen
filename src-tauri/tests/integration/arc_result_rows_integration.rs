@@ -1,16 +1,9 @@
-//! Phase 1 (HP-1) de-risk tests: prove that enabling serde's `rc` feature makes
-//! `Arc<Vec<Vec<serde_json::Value>>>` (de)serialize transparently to the plain
-//! `Vec<Vec<serde_json::Value>>` for both JSON (IPC shape) and MessagePack (disk spill).
-//!
-//! These tests lock down the single external-behavior assumption the whole
-//! Arc-shared-rows migration depends on, before any result type is changed.
+//! serde's `rc` feature must serialize `Arc` rows exactly like plain `Vec` rows, in JSON and MessagePack.
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-/// A representative rows buffer mixing every value kind the cache/spill path
-/// must round-trip: integers, floats, strings, nulls, and booleans.
 fn sample_rows() -> Vec<Vec<Value>> {
     vec![
         vec![
@@ -39,8 +32,6 @@ fn sample_rows() -> Vec<Vec<Value>> {
 
 #[test]
 fn arc_json_serialization_matches_plain_vec() {
-    // IPC-shape parity: serializing an Arc-wrapped rows buffer must produce the
-    // exact same JSON Value as serializing the plain Vec.
     let rows = sample_rows();
     let arc_rows = Arc::new(rows.clone());
 
@@ -52,7 +43,6 @@ fn arc_json_serialization_matches_plain_vec() {
         "Arc<rows> JSON must be identical to plain Vec JSON"
     );
 
-    // And the JSON must be the expected array-of-arrays shape.
     let expected_json = Value::Array(rows.into_iter().map(Value::Array).collect());
     assert_eq!(
         plain_value, expected_json,
@@ -62,9 +52,6 @@ fn arc_json_serialization_matches_plain_vec() {
 
 #[test]
 fn arc_msgpack_roundtrip_reproduces_rows_exactly() {
-    // Spill parity: rmp_serde::to_vec_named on an Arc-wrapped value then
-    // from_slice back into Arc<...> must reproduce the rows exactly, including
-    // integer/float/string/null/bool fidelity.
     let rows = sample_rows();
     let arc_rows = Arc::new(rows.clone());
 
@@ -80,8 +67,6 @@ fn arc_msgpack_roundtrip_reproduces_rows_exactly() {
 
 #[test]
 fn arc_and_plain_vec_msgpack_bytes_are_identical() {
-    // The on-disk MessagePack bytes for the Arc-wrapped value must be byte-for-byte
-    // identical to those for the plain Vec, confirming the spill format is unchanged.
     let rows = sample_rows();
     let arc_rows = Arc::new(rows.clone());
 
@@ -96,25 +81,19 @@ fn arc_and_plain_vec_msgpack_bytes_are_identical() {
 
 #[test]
 fn wire_cross_compatibility_both_directions() {
-    // Cross-compatibility of the wire shape:
-    //   plain Vec -> bytes -> Arc<...>   (re-warm of pre-existing spill)
-    //   Arc<...>  -> bytes -> plain Vec  (forward compatibility)
     let rows = sample_rows();
 
-    // JSON: plain -> Arc
     let plain_json = serde_json::to_vec(&rows).expect("json serialize plain Vec");
     let arc_from_plain: Arc<Vec<Vec<Value>>> =
         serde_json::from_slice(&plain_json).expect("json deserialize plain into Arc");
     assert_eq!(*arc_from_plain, rows, "JSON plain -> Arc must match");
 
-    // JSON: Arc -> plain
     let arc_rows = Arc::new(rows.clone());
     let arc_json = serde_json::to_vec(&arc_rows).expect("json serialize Arc");
     let plain_from_arc: Vec<Vec<Value>> =
         serde_json::from_slice(&arc_json).expect("json deserialize Arc into plain");
     assert_eq!(plain_from_arc, rows, "JSON Arc -> plain must match");
 
-    // MessagePack: plain -> Arc
     let plain_mp = rmp_serde::to_vec_named(&rows).expect("msgpack serialize plain Vec");
     let arc_from_plain_mp: Arc<Vec<Vec<Value>>> =
         rmp_serde::from_slice(&plain_mp).expect("msgpack deserialize plain into Arc");
@@ -123,7 +102,6 @@ fn wire_cross_compatibility_both_directions() {
         "MessagePack plain -> Arc must match"
     );
 
-    // MessagePack: Arc -> plain
     let arc_mp = rmp_serde::to_vec_named(&arc_rows).expect("msgpack serialize Arc");
     let plain_from_arc_mp: Vec<Vec<Value>> =
         rmp_serde::from_slice(&arc_mp).expect("msgpack deserialize Arc into plain");
@@ -133,14 +111,12 @@ fn wire_cross_compatibility_both_directions() {
     );
 }
 
-/// The cached row representation: one shared allocation per row.
 fn sample_shared_rows() -> sqllumen_lib::mysql::query_executor::SharedRows {
     crate::common::shared_rows(sample_rows())
 }
 
 #[test]
 fn shared_row_json_and_msgpack_bytes_match_plain_vec() {
-    // Per-row sharing must not change the IPC (JSON) or spill (MessagePack) bytes.
     let rows = sample_rows();
     let shared = sample_shared_rows();
 

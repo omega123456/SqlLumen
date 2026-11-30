@@ -170,7 +170,6 @@ describe('FavouritesSnippetCard', () => {
       />
     )
 
-    // The exact format depends on locale, but should contain Jun/June and 2025
     expect(screen.getByText(/2025/)).toBeInTheDocument()
   })
 

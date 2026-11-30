@@ -97,7 +97,6 @@ describe('CanvasBaseGridView', () => {
         ]
       )
     })
-    // Glide's own block paste is never used.
     expect(accepted).toBe(false)
     expect(onCellClipboardEdit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ rowIdx: 0, columnKey: 'name', text: 'n1' })

@@ -70,7 +70,6 @@ describe('useObjectBrowserActions — object editor actions', () => {
         result.onRenameDatabase(OLD_DB_NAME)
       })
 
-      // Type a new name in the rename input
       const input = screen.getByTestId('rename-name-input')
       await user.clear(input)
       await user.type(input, 'new_db')

@@ -161,7 +161,6 @@ describe('connection store sessions', () => {
         status: 'disconnected',
       })
 
-      // sess-1 should be unchanged
       expect(useConnectionStore.getState().activeConnections['sess-1'].status).toBe('connected')
     })
   })
@@ -188,7 +187,6 @@ describe('connection store sessions', () => {
     })
 
     it('event handler calls updateConnectionStatus with event payload', async () => {
-      // Set up an active connection so updateConnectionStatus has something to update
       useConnectionStore.setState({
         activeConnections: {
           'sess-1': {

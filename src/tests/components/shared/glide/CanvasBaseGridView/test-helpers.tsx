@@ -78,13 +78,6 @@ export function mockCanvasContext(): CanvasRenderingContext2D {
   return createMockCanvasContext()
 }
 
-/**
- * CanvasBaseGridView in windowed mode (a row source backed by a page cache):
- * loading cells and the skeleton draw, visible-range reporting and repaint,
- * Glide's copy keybinding off, a never-fetching getCellsForSelection, and the
- * fetch-first Copy / Cut / Clear / Paste paths (D21, wireframe 8).
- */
-
 export type Row = Record<string, unknown>
 
 export const mockWindowedGlideDataGrid = vi.fn()
@@ -111,7 +104,6 @@ export interface FakeSource extends GridRowSource<Row> {
   emit: (range: RowRange, info?: { reseeded: boolean }) => void
 }
 
-/** A windowed source of `rowCount` rows where only `loaded` positions are in memory. */
 export function fakeSource(
   rowCount: number,
   loaded: Set<number>,

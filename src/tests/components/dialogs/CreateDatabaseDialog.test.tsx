@@ -28,7 +28,6 @@ const MOCK_COLLATIONS = [
   { name: 'latin1_bin', charset: 'latin1', isDefault: false },
 ]
 
-/** Waits until charset/collation fetch finished (avoids act() warnings from async setState). */
 async function waitForCreateDatabaseEncodingIdle() {
   await waitFor(() => {
     expect(screen.getByTestId('create-db-form')).not.toHaveAttribute('aria-busy')
@@ -149,7 +148,6 @@ describe('CreateDatabaseDialog', () => {
   })
 
   it('shows loading state during submission', async () => {
-    // Make create_database hang (never resolve)
     ipc.override('create_database', () => new Promise(() => {}))
     const user = userEvent.setup()
     render(<CreateDatabaseDialog {...defaultProps} />)
@@ -220,10 +218,8 @@ describe('CreateDatabaseDialog', () => {
     })
     await waitForCreateDatabaseEncodingIdle()
 
-    // Type then clear to trigger validation
     await user.type(screen.getByTestId('create-db-name-input'), 'a')
     await user.clear(screen.getByTestId('create-db-name-input'))
-    // Even though submit is disabled, confirm button is disabled already
     expect(screen.getByTestId('create-db-submit-button')).toBeDisabled()
   })
 
@@ -287,14 +283,9 @@ describe('CreateDatabaseDialog', () => {
     await waitForCreateDatabaseEncodingIdle()
 
     const charsetCombobox = screen.getByRole('combobox', { name: 'Character set' })
-    // Use fireEvent.click to open the dropdown: avoids userEvent's full pointer simulation
-    // which can trigger the focus-trap's requestAnimationFrame focus restoration causing
-    // the dropdown to close before the portal commits the <ul> to the DOM.
+    // userEvent's pointer simulation lets the focus trap's rAF refocus close the dropdown early
     fireEvent.click(charsetCombobox)
-    // Flush pending React state updates (setOpen(true)) and layout effects so the portal
-    // <ul> is committed to document.body before we access it.
     await act(async () => {})
-    // Retrieve the listbox via aria-controls (synchronous, no polling required after act)
     const charsetListboxId = requireDefined(
       charsetCombobox.getAttribute('aria-controls'),
       'charset aria-controls'
@@ -303,10 +294,7 @@ describe('CreateDatabaseDialog', () => {
       document.getElementById(charsetListboxId),
       'charset listbox'
     )
-    // Use fireEvent.click on the option (not user.click) to avoid blur-before-click
-    // closing the Dropdown via its onBlur handler.
     fireEvent.click(within(charsetListbox).getByRole('option', { name: 'latin1' }))
-    // Flush state updates from selectIndex (setCharsetState + setCollation)
     await act(async () => {})
 
     expect(screen.getByRole('combobox', { name: 'Character set' })).toHaveTextContent('latin1')

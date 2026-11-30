@@ -54,7 +54,7 @@ fn log_entry(
     }
 }
 
-fn test_conn() -> Connection {
+fn migrated_log_test_conn() -> Connection {
     let mut conn = Connection::open_in_memory().expect("open in-memory log db");
     run_log_migrations(&mut conn).expect("run log migrations");
     conn
@@ -101,7 +101,7 @@ fn levels_and_messages(entries: &[LogEntry]) -> Vec<(&str, String)> {
 
 #[test]
 fn list_logs_pages_newest_first_with_threshold_and_universe_cap() {
-    let mut conn = test_conn();
+    let mut conn = migrated_log_test_conn();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
     let rows = paged_log_rows(now);
 
@@ -161,7 +161,7 @@ fn list_logs_pages_newest_first_with_threshold_and_universe_cap() {
 
 #[test]
 fn export_logs_returns_oldest_first_in_requested_range() {
-    let mut conn = test_conn();
+    let mut conn = migrated_log_test_conn();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
     let rows = vec![
         log_entry(days_before(now, 2), INFO_LEVEL, "older"),
@@ -186,7 +186,7 @@ fn export_logs_returns_oldest_first_in_requested_range() {
 
 #[test]
 fn prune_logs_removes_rows_older_than_seven_days() {
-    let mut conn = test_conn();
+    let mut conn = migrated_log_test_conn();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
     let rows = vec![
         log_entry(days_before(now, 8), INFO_LEVEL, "stale"),
@@ -214,12 +214,10 @@ fn prune_logs_removes_rows_older_than_seven_days() {
 #[test]
 fn open_log_database_errors_when_parent_directory_cannot_be_created() {
     let dir = tempdir().expect("create tempdir");
-    // A regular file stands in for what would need to be a directory, so
-    // create_dir_all fails when resolving the database path's parent.
-    let blocking_file = dir.path().join("not-a-directory");
-    std::fs::write(&blocking_file, b"x").expect("write blocking file");
+    let file_in_place_of_directory = dir.path().join("not-a-directory");
+    std::fs::write(&file_in_place_of_directory, b"x").expect("write blocking file");
 
-    let db_path = blocking_file.join("nested").join("logs.db");
+    let db_path = file_in_place_of_directory.join("nested").join("logs.db");
     let result = open_log_database(&db_path);
 
     assert!(
@@ -265,12 +263,10 @@ fn initialize_log_database_yields_incremental_mode_with_schema() {
 }
 
 #[test]
-fn initialize_log_database_preserves_pre_existing_rows() {
+fn initialize_log_database_preserves_rows_of_a_pre_migration_logs_database() {
     let dir = tempdir().expect("create tempdir");
     let db_path = dir.path().join("sqllumen-logs.db");
 
-    // Simulate a pre-upgrade logs database: only the log_entries table and a row,
-    // with no migration system in place.
     {
         let mut conn = Connection::open(&db_path).expect("open pre-existing log db");
         conn.execute_batch(
@@ -315,7 +311,7 @@ fn initialize_log_database_preserves_pre_existing_rows() {
 
 #[test]
 fn prune_logs_compares_existing_millisecond_rows_with_the_new_cutoff() {
-    let mut conn = test_conn();
+    let mut conn = migrated_log_test_conn();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));
     let legacy_row =
         |timestamp: &str, message: &str| sqllumen_lib::logging::log_store::NewLogEntry {

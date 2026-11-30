@@ -10,10 +10,6 @@ import type {
   PlaywrightViewSpec,
 } from './types'
 
-// ---------------------------------------------------------------------------
-// View model (mirrors src-tauri/src/mysql/result_view.rs closely enough for E2E)
-// ---------------------------------------------------------------------------
-
 function isNullValue(value: unknown): value is null | undefined {
   return value === null || value === undefined
 }
@@ -26,7 +22,7 @@ function compareAsText(left: unknown, right: unknown): number {
   return 0
 }
 
-/** `compare_json_values`: NULLs last (ascending), numbers numeric, strings by code unit. */
+// Must match compare_json_values in src-tauri/src/mysql/result_view.rs, which the real backend sorts with.
 export function compareResultValues(left: unknown, right: unknown): number {
   const isLeftNull = isNullValue(left)
   const isRightNull = isNullValue(right)
@@ -115,11 +111,6 @@ function matchesCondition(value: unknown, operator: string, conditionValue: stri
   return comparator(conditionOperands(value, conditionValue))
 }
 
-/**
- * The view of a result: base indices in view order. Tombstoned rows are
- * excluded, conditions on unknown columns are dropped, and the sort is stable
- * over base order (each sort starts from base order).
- */
 export function buildResultView(
   fixture: Pick<PlaywrightQueryResultFixture, 'rows' | 'columns'>,
   spec: PlaywrightViewSpec | null,

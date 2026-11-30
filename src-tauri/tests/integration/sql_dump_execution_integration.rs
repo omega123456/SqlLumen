@@ -1,8 +1,3 @@
-//! `finish_dump_file` on its own, then `start_sql_dump_impl` end to end against the
-//! in-process mock MySQL server: structure, typed row values, views, empty tables and
-//! failures. Only the file-finishing tests run in coverage builds, where the dump job's
-//! checkout is a stub that fails.
-
 use std::io::Write;
 
 use sqllumen_lib::commands::sql_dump::{DumpLoopOutcome, DumpStop, finish_dump_file};

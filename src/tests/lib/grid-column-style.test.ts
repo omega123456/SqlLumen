@@ -1,7 +1,3 @@
-/**
- * Tests for the grid column type helpers and auto-sizing.
- */
-
 import { describe, it, expect } from 'vitest'
 import {
   getAutoSizedColumnWidth,
@@ -10,10 +6,6 @@ import {
   isWrappableTextSqlType,
 } from '../../lib/grid-column-style'
 import type { TableDataColumnMeta } from '../../types/schema'
-
-// ---------------------------------------------------------------------------
-// Helper exports
-// ---------------------------------------------------------------------------
 
 describe('isNumericSqlType', () => {
   it('returns true for integer types', () => {
@@ -40,10 +32,6 @@ describe('isJsonSqlType', () => {
     expect(isJsonSqlType('VARCHAR(255)')).toBe(false)
   })
 })
-
-// ---------------------------------------------------------------------------
-// getAutoSizedColumnWidth — FK icon offset (headerIconWidthPx)
-// ---------------------------------------------------------------------------
 
 const SAMPLE_USER_ID = 42
 const FK_HEADER_ICON_WIDTH_PX = 14

@@ -35,16 +35,12 @@ describe('ColumnEditor', () => {
   it('default value dropdown updates to NULL and custom value', async () => {
     const { user, getTab } = renderEditor()
 
-    // Select NULL from the default value dropdown. Use findByRole (async) to
-    // wait for the Dropdown portal to commit its option buttons to the DOM —
-    // synchronous getByRole can race the portal render under full-suite load.
     await user.click(screen.getByTestId('column-default-0'))
     await user.click(await screen.findByRole('option', { name: 'NULL' }))
     expect(getTab()?.currentSchema.columns[0]?.defaultValue).toEqual({
       tag: 'NULL_DEFAULT',
     })
 
-    // Select Custom from the default value dropdown
     await user.click(screen.getByTestId('column-default-0'))
     await user.click(await screen.findByRole('option', { name: 'Custom' }))
     const customInput = screen.getByTestId('column-default-input-0')
@@ -61,15 +57,12 @@ describe('ColumnEditor', () => {
   it('custom default mode still allows switching back to No Default', async () => {
     const { user, getTab } = renderEditor()
 
-    // Select Custom from dropdown
     await user.click(screen.getByTestId('column-default-0'))
     await user.click(screen.getByRole('option', { name: 'Custom' }))
     expect(screen.getByTestId('column-default-input-0')).toBeInTheDocument()
 
-    // Type into the custom input
     await user.type(screen.getByTestId('column-default-input-0'), 'some_val')
 
-    // Use mode override dropdown to switch back to No default
     await selectDefaultMode(user, 0, 'No default')
 
     expect(getTab()?.currentSchema.columns[0]?.defaultValue).toEqual({ tag: 'NO_DEFAULT' })
@@ -80,7 +73,6 @@ describe('ColumnEditor', () => {
   it('selecting Expression from the Dropdown transitions to input mode', async () => {
     const { user, getTab } = renderEditor()
 
-    // Column 0 starts as NO_DEFAULT – select Expression
     await user.click(screen.getByTestId('column-default-0'))
     await user.click(screen.getByRole('option', { name: 'Expression' }))
 
@@ -105,7 +97,6 @@ describe('ColumnEditor', () => {
       },
     })
 
-    // Use mode override dropdown to switch to Custom
     await selectDefaultMode(user, 0, 'Custom')
 
     expect(getTab()?.currentSchema.columns[0]?.defaultValue).toEqual({
@@ -128,7 +119,6 @@ describe('ColumnEditor', () => {
       },
     })
 
-    // Use mode override dropdown to switch to No default
     await selectDefaultMode(user, 0, 'No default')
 
     expect(getTab()?.currentSchema.columns[0]?.defaultValue).toEqual({ tag: 'NO_DEFAULT' })
@@ -138,7 +128,6 @@ describe('ColumnEditor', () => {
   it('Escape in Custom input mode reverts to the DefaultValueModel captured at focus time', async () => {
     const { user, getTab } = renderEditor()
 
-    // Column 0 starts as NO_DEFAULT – switch to Custom and type
     await user.click(screen.getByTestId('column-default-0'))
     await user.click(screen.getByRole('option', { name: 'Custom' }))
 
@@ -152,7 +141,6 @@ describe('ColumnEditor', () => {
       })
     })
 
-    // Press Escape to revert
     await user.keyboard('{Escape}')
 
     await waitFor(() => {
@@ -174,7 +162,6 @@ describe('ColumnEditor', () => {
       },
     })
 
-    // Focus the text input and press Alt+ArrowDown
     await user.click(screen.getByTestId('column-default-input-0'))
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
 
@@ -197,17 +184,14 @@ describe('ColumnEditor', () => {
       },
     })
 
-    // Open mode override dropdown
     await openDefaultModePicker(user, 0)
 
-    // Click away to dismiss without selecting
     await user.click(document.body)
 
     await waitFor(() => {
       expect(screen.queryByRole('option', { name: 'No default' })).not.toBeInTheDocument()
     })
 
-    // Store should be unchanged
     expect(getTab()?.currentSchema.columns[0]?.defaultValue).toEqual({
       tag: 'LITERAL',
       value: 'test',

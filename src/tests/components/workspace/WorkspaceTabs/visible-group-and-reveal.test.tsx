@@ -27,7 +27,6 @@ describe('WorkspaceTabRail — filtered visible group rendering', () => {
     useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
     openTableDataTab({ label: 'users', databaseName: 'mydb', objectName: 'users' })
     const allTabs = useWorkspaceStore.getState().tabsByConnection[TEST_CONNECTION_ID]
-    // Only pass the first tab (Q1) as the visible group
     const visibleGroup = allTabs.filter((tab) => tab.id === firstQueryTabId)
     const allMovableTabIds = allTabs.map((tab) => tab.id)
 
@@ -151,7 +150,6 @@ describe('WorkspaceTabRail — safe subset reorder', () => {
       expect(item).toBeEnabled()
       expect(item).toHaveTextContent('Reveal in object browser')
       expect(item).toHaveTextContent('Shift F1')
-      // The reveal item is first and followed by a separator
       const menu = screen.getByTestId('tab-context-menu')
       expect(menu.firstElementChild).toBe(item)
       expect(item.nextElementSibling?.tagName).toBe('HR')

@@ -1,11 +1,3 @@
-//! Result views over the cached query-editor result (`mysql::result_view`):
-//! sort, filter (JS parity), tombstones, windows, compare-and-swap view writes,
-//! the locking-clause detector, the `results.maxRows` startup helper, spill
-//! round-trips and the first-window payload size.
-//!
-//! Everything here is pure cache logic, so it runs (and counts) in coverage
-//! builds. The live-MySQL ceiling cases live in `result_row_ceiling_integration`.
-
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -55,7 +47,6 @@ fn insert(state: &AppState, columns: Vec<ColumnMeta>, rows: Vec<Vec<Value>>) {
     insert_slot(state, stored(columns, rows));
 }
 
-/// id / name / score rows used by most view tests.
 fn default_slot_key() -> sqllumen_lib::mysql::result_view::ResultSlotKey {
     sqllumen_lib::mysql::result_view::ResultSlotKey {
         connection_id: CONN.to_string(),
@@ -159,8 +150,6 @@ fn filter_ids(column: &str, operator: &str, value: &str) -> Vec<u32> {
     .expect("filter applies")
 }
 
-// ── compare_json_values (moved from the retired sort suite) ───────────────────
-
 #[test]
 fn compare_json_values_orders_nulls_numbers_strings_and_mixed_types() {
     use std::cmp::Ordering;
@@ -192,8 +181,6 @@ fn compare_json_values_orders_nulls_numbers_strings_and_mixed_types() {
     );
 }
 
-// ── Sort ─────────────────────────────────────────────────────────────────────
-
 #[test]
 fn sort_string_column_asc_and_desc() {
     let state = people_state();
@@ -203,7 +190,6 @@ fn sort_string_column_asc_and_desc() {
         json!({ "sort": { "column": "name", "direction": "asc" } }),
     )
     .expect("asc");
-    // Byte order: uppercase before lowercase, exactly as compare_json_values.
     assert_eq!(asc, vec![2, 0, 1, 3]);
     let desc = set_view(
         &state,
@@ -366,15 +352,13 @@ fn sort_and_filter_combine_in_one_view() {
     assert_eq!(order, vec![3, 0, 2]);
 }
 
-// ── Filters (JS parity) ─────────────────────────────────────────────────────
-
 #[test]
 fn filter_operators_null_and_equality() {
     assert_eq!(filter_ids("score", "IS NULL", ""), vec![1]);
     assert_eq!(filter_ids("score", "IS NOT NULL", ""), vec![0, 2, 3]);
     assert_eq!(filter_ids("name", "==", "Bob"), vec![2]);
     assert_eq!(filter_ids("name", "!=", "Bob"), vec![0, 1, 3]);
-    // String(null) === "null", exactly as the JS engine compared.
+    // String(null) === "null" in JavaScript.
     assert_eq!(filter_ids("score", "==", "null"), vec![1]);
 }
 
@@ -384,10 +368,8 @@ fn filter_comparisons_are_numeric_when_both_sides_parse_and_skip_nulls() {
     assert_eq!(filter_ids("score", ">=", "30"), vec![0, 3]);
     assert_eq!(filter_ids("score", "<", "30"), vec![2]);
     assert_eq!(filter_ids("score", "<=", "30"), vec![0, 2]);
-    // Non-numeric condition: falls back to string comparison (NULL never matches).
     assert_eq!(filter_ids("name", ">", "C"), vec![0, 1, 3]);
     assert_eq!(filter_ids("name", "<=", "Bob"), vec![2]);
-    // Empty condition is not numeric, so "30" > "" as strings.
     assert_eq!(filter_ids("score", ">", ""), vec![0, 2, 3]);
 }
 
@@ -580,11 +562,8 @@ fn comparison_filters_follow_js_coercion_for_cells_and_conditions() {
         .first_window
         .base_indices
     };
-    // "0x10" → 16, [5] → 5, true → 1; the object and "Infinity" aren't finite
-    // and compare as strings: "[object Object]" > "4", "Infinity" > "4".
+    // JS coerces "0x10" to 16, [5] to 5, true to 1; objects and "Infinity" compare as strings.
     assert_eq!(ids(">", "4", 1), vec![0, 1, 3, 4]);
-    // An "Infinity" condition is not finite either: plain UTF-16 string
-    // comparison ("[" and "t" sort after "I").
     assert_eq!(ids("<", "Infinity", 2), vec![0, 1]);
 }
 
@@ -596,8 +575,7 @@ fn string_comparisons_use_utf16_code_unit_order_like_javascript() {
         vec![column_meta("s", "VARCHAR")],
         vec![vec![json!("\u{FF61}")], vec![json!("\u{1F600}")]],
     );
-    // In UTF-16, U+FF61 (0xFF61) sorts after the surrogate pair (0xD83D …),
-    // even though its code point is smaller.
+    // UTF-16 code units sort U+FF61 after a surrogate pair although its code point is smaller.
     let ids = set_view(
         &state,
         1,
@@ -606,8 +584,6 @@ fn string_comparisons_use_utf16_code_unit_order_like_javascript() {
     .expect("utf16 filter");
     assert_eq!(ids, vec![0]);
 }
-
-// ── Windows ──────────────────────────────────────────────────────────────────
 
 fn numbered(count: usize) -> AppState {
     let state = common::test_app_state();
@@ -755,8 +731,6 @@ fn requests_for_a_replaced_or_expired_result_are_refused() {
     assert!(err.starts_with("results_expired:"), "{err}");
 }
 
-// ── Tombstones ───────────────────────────────────────────────────────────────
-
 #[test]
 fn tombstones_remove_rows_from_counts_windows_and_later_views() {
     let state = people_state();
@@ -785,7 +759,6 @@ fn tombstones_remove_rows_from_counts_windows_and_later_views() {
     .expect("window");
     assert_eq!(window.base_indices, vec![0, 2]);
 
-    // Removing again is idempotent; a later view still excludes them.
     remove_result_rows_impl(
         &state,
         &sqllumen_lib::mysql::result_view::RemoveResultRowsRequest {
@@ -934,11 +907,12 @@ fn update_result_cell_targets_base_indices_under_a_view_and_refuses_tombstones()
         }),
     )
     .expect("view");
-    // View is [3, 2, 1]: edit base row 2 ("Bob"), which sits at view position 1.
-    update_name_cell(&state, 2, "Bobby").expect("edit base row 2");
+    let bob_base_index = 2;
+    let bob_view_position = 1;
+    update_name_cell(&state, bob_base_index, "Bobby").expect("edit base row 2");
 
     let current = slot(&state);
-    assert_eq!(current.rows[2][1], json!("Bobby"));
+    assert_eq!(current.rows[bob_base_index][1], json!("Bobby"));
     assert_eq!(current.rows[1][1], json!("alice"), "other rows untouched");
     assert_eq!(
         current.view_version, 2,
@@ -949,7 +923,7 @@ fn update_result_cell_targets_base_indices_under_a_view_and_refuses_tombstones()
         &sqllumen_lib::mysql::result_view::FetchResultWindowRequest {
             slot: default_slot_key(),
             view_version: 2,
-            offset: 1,
+            offset: bob_view_position,
             limit: 1,
         },
     )
@@ -973,8 +947,6 @@ fn update_result_cell_targets_base_indices_under_a_view_and_refuses_tombstones()
         "refused edit writes nothing"
     );
 }
-
-// ── Compare-and-swap ─────────────────────────────────────────────────────────
 
 #[test]
 fn view_write_against_an_old_base_version_is_superseded() {
@@ -1034,7 +1006,6 @@ fn a_delete_landing_during_a_view_build_wins_and_its_tombstones_survive() {
     assert!(current.tombstones.contains(&0), "tombstones stay applied");
     assert_eq!(view_len(&current), 3);
 
-    // Re-issuing against the reported version succeeds and excludes the row.
     let order = set_view(
         &state,
         2,
@@ -1056,7 +1027,6 @@ fn a_view_write_after_a_rerun_or_invalidation_is_refused() {
         },
     )
     .expect("prepare");
-    // A re-run replaces the slot with a new query id.
     state.result_cache.insert(
         sqllumen_lib::mysql::result_cache::CacheKey::new(CONN, TAB),
         vec![StoredResult::empty("q2".to_string())],
@@ -1074,7 +1044,6 @@ fn a_view_write_after_a_rerun_or_invalidation_is_refused() {
         },
     )
     .expect("prepare");
-    // Tab close bumps the invalidation version.
     state.result_cache.remove_with_spill_cleanup(CONN, TAB);
     let err = commit_result_view(&state, prepared).expect_err("invalidated");
     assert_eq!(err, STALE_QUERY_MESSAGE);
@@ -1142,8 +1111,6 @@ fn slot_modifier_reports_every_refusal_and_leaves_the_cache_unchanged_on_error()
         "failed closure writes nothing"
     );
 }
-
-// ── Initial (execute / re-execute) view specs ───────────────────────────────
 
 #[tokio::test]
 async fn initial_view_spec_presorts_prefilters_and_drops_unknown_columns() {
@@ -1215,8 +1182,6 @@ fn strict_spec_resolution_reports_unknown_operators() {
     assert!(lenient.effective.filters.is_empty());
 }
 
-// ── Response shapes and payload size ────────────────────────────────────────
-
 #[test]
 fn result_items_carry_window_metadata_and_never_the_full_result() {
     let mut result = stored(
@@ -1266,7 +1231,6 @@ fn result_items_carry_window_metadata_and_never_the_full_result() {
 
 #[test]
 fn first_window_payload_for_100k_by_10_is_under_200_kb() {
-    // Small shared values keep the build cheap even in instrumented builds.
     let row: SharedRow = SharedRow::from(vec![
         json!(100_001),
         json!("Customer 100001"),
@@ -1317,8 +1281,6 @@ fn first_window_payload_for_100k_by_10_is_under_200_kb() {
     );
 }
 
-// ── Spill round-trip ────────────────────────────────────────────────────────
-
 #[test]
 fn spill_serialization_round_trips_the_view_and_rerun_context() {
     let mut result = stored(
@@ -1341,7 +1303,6 @@ fn spill_serialization_round_trips_the_view_and_rerun_context() {
     no_db.run_database = RunDatabase::NoDatabase;
     no_db.full_export_blocked_reason = Some(FullExportBlockedReason::UnknownDatabase);
 
-    // The cache's spill worker uses exactly this encoding.
     let bytes = rmp_serde::to_vec_named(&vec![result.clone(), no_db]).expect("spill encode");
     let restored: Vec<StoredResult> = rmp_serde::from_slice(&bytes).expect("spill decode");
 
@@ -1367,8 +1328,6 @@ fn spill_serialization_round_trips_the_view_and_rerun_context() {
         RunDatabase::NotCaptured
     );
 }
-
-// ── Locking detector, row limit clamp, blocked reasons ─────────────────────
 
 #[test]
 fn locking_clause_detector_is_conservative() {
@@ -1432,11 +1391,9 @@ fn row_limit_clamp_and_statement_blocked_reasons() {
     assert_eq!(statement_blocked_reason("SELECT 1", false), None);
 }
 
-// ── results.maxRows startup helper ──────────────────────────────────────────
-
 #[test]
 fn startup_helper_reads_clamps_and_defaults_results_max_rows() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     assert_eq!(load_results_max_rows(&conn), RESULTS_MAX_ROWS_DEFAULT);
 
     let set = |value: &str| {
@@ -1451,12 +1408,9 @@ fn startup_helper_reads_clamps_and_defaults_results_max_rows() {
     assert_eq!(set("-5"), RESULTS_MAX_ROWS_DEFAULT);
     assert_eq!(parse_results_max_rows("1.5"), None);
 
-    // An unreadable settings table falls back to the default.
-    let broken = common::test_conn();
+    let broken = common::unmigrated_test_conn();
     assert_eq!(load_results_max_rows(&broken), RESULTS_MAX_ROWS_DEFAULT);
 }
-
-// ── Coverage-build execute stubs with view specs ────────────────────────────
 
 #[cfg(coverage)]
 mod coverage_stubs {

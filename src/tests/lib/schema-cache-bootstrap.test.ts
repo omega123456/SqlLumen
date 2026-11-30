@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { waitFor } from '@testing-library/react'
 
 import { ipc } from '../ipc-mock'
+import { createDeferred } from '../helpers/assertion-utils'
 import { _clearAllCaches, getCache } from '../../components/query-editor/schema-metadata-cache'
 
 const EMPTY_SCHEMA_OBJECTS = {
@@ -13,6 +14,8 @@ const EMPTY_SCHEMA_OBJECTS = {
   foreignKeys: {},
   indexes: {},
 }
+
+type SchemaMetadata = ReturnType<typeof buildSchemaMetadata>
 
 function buildSchemaMetadata(databases: string[]) {
   return {
@@ -40,19 +43,13 @@ describe('bootstrapSchemaCache', () => {
 
     expect(getPendingBootstrap('session-1')).toBeNull()
 
-    let resolveLoad!: () => void
-    ipc.override(
-      'load_schema_cache_snapshot',
-      () =>
-        new Promise<string | null>((resolve) => {
-          resolveLoad = () => resolve(null)
-        })
-    )
+    const pendingSnapshotLoad = createDeferred<string | null>()
+    ipc.override('load_schema_cache_snapshot', () => pendingSnapshotLoad.promise)
 
     const bootstrapPromise = bootstrapSchemaCache('session-1', 'saved-1')
     expect(getPendingBootstrap('session-1')).not.toBeNull()
 
-    resolveLoad()
+    pendingSnapshotLoad.resolve(null)
     await bootstrapPromise
 
     expect(getPendingBootstrap('session-1')).toBeNull()
@@ -62,14 +59,8 @@ describe('bootstrapSchemaCache', () => {
     const { bootstrapSchemaCache, getPendingBootstrap } =
       await import('../../lib/schema-cache-bootstrap')
     ipc.override('load_schema_cache_snapshot', () => buildSnapshotJson(['cached']))
-    let resolveRefresh!: () => void
-    ipc.override(
-      'fetch_schema_metadata_full',
-      () =>
-        new Promise((resolve) => {
-          resolveRefresh = () => resolve(buildSchemaMetadata(['fresh']))
-        })
-    )
+    const pendingRefresh = createDeferred<SchemaMetadata>()
+    ipc.override('fetch_schema_metadata_full', () => pendingRefresh.promise)
 
     const bootstrapPromise = bootstrapSchemaCache('session-1', 'saved-1')
 
@@ -80,7 +71,7 @@ describe('bootstrapSchemaCache', () => {
 
     expect(ipc.payloads('save_schema_cache_snapshot')).toEqual([])
 
-    resolveRefresh()
+    pendingRefresh.resolve(buildSchemaMetadata(['fresh']))
     await bootstrapPromise
 
     expect(ipc.calls('load_schema_cache_snapshot')).toContainEqual({ connectionId: 'saved-1' })
@@ -95,14 +86,8 @@ describe('bootstrapSchemaCache', () => {
   it('uses full rebuild when no persisted snapshot exists', async () => {
     const { bootstrapSchemaCache, getPendingBootstrap } =
       await import('../../lib/schema-cache-bootstrap')
-    let resolveRebuild!: () => void
-    ipc.override(
-      'fetch_schema_metadata_full',
-      () =>
-        new Promise((resolve) => {
-          resolveRebuild = () => resolve(buildSchemaMetadata(['fresh']))
-        })
-    )
+    const pendingRebuild = createDeferred<SchemaMetadata>()
+    ipc.override('fetch_schema_metadata_full', () => pendingRebuild.promise)
 
     const bootstrapPromise = bootstrapSchemaCache('session-1', 'saved-1')
 
@@ -113,7 +98,7 @@ describe('bootstrapSchemaCache', () => {
 
     expect(ipc.payloads('save_schema_cache_snapshot')).toEqual([])
 
-    resolveRebuild()
+    pendingRebuild.resolve(buildSchemaMetadata(['fresh']))
     await bootstrapPromise
 
     expect(ipc.calls('load_schema_cache_snapshot')).toContainEqual({ connectionId: 'saved-1' })

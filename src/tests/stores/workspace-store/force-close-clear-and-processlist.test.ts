@@ -138,7 +138,6 @@ describe('process list tabs', () => {
     })
 
     it('inserts at position 0 when no history tab', () => {
-      // Add a query tab first
       useWorkspaceStore.getState().openQueryTab(CONN)
       useWorkspaceStore.getState().openProcessListTab(CONN)
       const tabs = useWorkspaceStore.getState().tabsByConnection[CONN]

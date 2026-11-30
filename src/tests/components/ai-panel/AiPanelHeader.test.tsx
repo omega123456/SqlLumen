@@ -7,7 +7,6 @@ import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { TEST_TAB_ID } from '../../helpers/test-constants'
 
-/** Convenience: panel-open tab state for AiPanelHeader tests. */
 function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
   return makeAiTabState({ isPanelOpen: true, ...overrides })
 }

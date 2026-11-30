@@ -60,7 +60,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
       expect(source.readRange).toHaveBeenCalledWith(FIRST_THREE_ROWS_RANGE, expect.anything())
       expect(actions.begin).toHaveBeenCalledWith('Copying', THREE_ROW_HEIGHT, undefined)
       expect(writeText).toHaveBeenCalledWith('row 0\nrow 1\nrow 2')
-      // Under 1 s: no success toast.
       expect(useToastStore.getState().toasts).toEqual([])
     })
 
@@ -119,7 +118,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
       act(() => {
         gridProps().onKeyDown(keyEvent('c', { metaKey: true }))
       })
-      // A second action while one is pending is ignored.
       act(() => {
         gridProps().onKeyDown(keyEvent('x', { metaKey: true }))
       })
@@ -263,7 +261,6 @@ describe('windowed rendering and actions over unloaded rows', () => {
         text: 'pasted',
       })
 
-      // A loaded target is pasted without a fetch, and never by Glide itself.
       onCellClipboardEdit.mockClear()
       await act(async () => {
         handled = gridProps().onPaste([0, 0], [['here']])

@@ -39,7 +39,6 @@ describe('IndexesPanel', () => {
 
     render(<IndexesPanel indexes={indexes} />)
 
-    // The checkmark badge for PRIMARY
     const badge = screen.getByLabelText('Primary key')
     expect(badge).toBeInTheDocument()
     expect(screen.getByText('PRIMARY')).toBeInTheDocument()

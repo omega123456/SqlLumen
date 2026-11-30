@@ -1,9 +1,3 @@
-//! Integration tests for IDF-aware segment matching in schema index search.
-//!
-//! Validates that:
-//! - Segment DF table is populated and queryable
-//! - Lexical segment score reflects IDF (common segments score lower)
-
 use sqllumen_lib::schema_index::search::{SearchConfig, multi_query_search_configured};
 use sqllumen_lib::schema_index::storage;
 
@@ -12,11 +6,12 @@ use crate::common::schema_index_chunks::{
     TEST_VECTOR_DIMENSION, insert_default_table_chunk, setup_vec_db, unit_vec,
 };
 
+const DECISIVE_LEXICAL_WEIGHT: f64 = 1.0;
+
 #[test]
 fn test_segment_df_table_populated_and_queryable() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
-    // Populate segment DF
     let entries = vec![
         ("id".to_string(), 50usize),
         ("user".to_string(), 3),
@@ -26,7 +21,6 @@ fn test_segment_df_table_populated_and_queryable() {
     storage::replace_segment_df_for_connection(&conn, DEFAULT_CONNECTION_ID, &entries)
         .expect("replace segment df");
 
-    // Read back
     let df = storage::get_segment_df_for_connection(&conn, DEFAULT_CONNECTION_ID)
         .expect("get segment df");
     assert_eq!(df.get("id"), Some(&50));
@@ -38,17 +32,12 @@ fn test_segment_df_table_populated_and_queryable() {
 fn test_idf_downweights_universal_segments() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
-    // Many tables with "date" segment, few with "itinerary" segment
-    // order_date, created_date, update_date — "date" appears in 3 tables
     insert_default_table_chunk(&conn, "order_date", unit_vec(2));
     insert_default_table_chunk(&conn, "created_date", unit_vec(2));
     insert_default_table_chunk(&conn, "update_date", unit_vec(2));
-    // itinerary_schedule — "itinerary" appears in 1 table
     insert_default_table_chunk(&conn, "itinerary_schedule", unit_vec(2));
-    // target table near query
     insert_default_table_chunk(&conn, "products", unit_vec(0));
 
-    // Populate segment DF: "date" is common (df=3), "itinerary" is rare (df=1)
     let entries = vec![
         ("date".to_string(), 3usize),
         ("itinerary".to_string(), 1),
@@ -61,15 +50,15 @@ fn test_idf_downweights_universal_segments() {
     storage::replace_segment_df_for_connection(&conn, DEFAULT_CONNECTION_ID, &entries)
         .expect("replace segment df");
 
-    // Query that mentions "itinerary" and "date" as identifier tokens
-    let query_vectors = vec![unit_vec(0)]; // points at products
+    let points_at_products = unit_vec(0);
+    let query_vectors = vec![points_at_products];
     let query_texts = vec!["find itinerary date information".to_string()];
 
     let config = SearchConfig {
         top_k_per_query: 10,
         top_n_results: 10,
         max_fk_chunks: 0,
-        lexical_weight: 1.0, // high weight to see lexical differences
+        lexical_weight: DECISIVE_LEXICAL_WEIGHT,
     };
 
     let results = multi_query_search_configured(
@@ -83,7 +72,6 @@ fn test_idf_downweights_universal_segments() {
     )
     .expect("search");
 
-    // Find itinerary_schedule and order_date in results
     let itinerary_result = results
         .iter()
         .find(|result| result.table_name == "itinerary_schedule");
@@ -91,14 +79,12 @@ fn test_idf_downweights_universal_segments() {
         .iter()
         .find(|result| result.table_name == "order_date");
 
-    // itinerary_schedule should have a higher score than order_date
-    // because "itinerary" has lower DF (more specific) than "date"
-    if let (Some(itin), Some(od)) = (itinerary_result, order_date_result) {
+    if let (Some(itinerary), Some(order_date)) = (itinerary_result, order_date_result) {
         assert!(
-            itin.score >= od.score,
+            itinerary.score >= order_date.score,
             "rare segment 'itinerary' (score={}) should score >= common segment 'date' (score={})",
-            itin.score,
-            od.score
+            itinerary.score,
+            order_date.score
         );
     }
 }
@@ -111,7 +97,6 @@ fn test_delete_all_chunks_also_clears_segment_df() {
     storage::replace_segment_df_for_connection(&conn, DEFAULT_CONNECTION_ID, &entries)
         .expect("replace segment df");
 
-    // Wipe everything
     storage::delete_all_chunks(&conn, DEFAULT_CONNECTION_ID).expect("delete all chunks");
 
     let df = storage::get_segment_df_for_connection(&conn, DEFAULT_CONNECTION_ID)

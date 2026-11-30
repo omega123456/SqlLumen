@@ -166,7 +166,6 @@ describe('ProcessListTab', () => {
     try {
       useProcessListStore.setState({
         refreshIntervalMsByConnection: { [TEST_CONNECTION_ID]: 2000 },
-        // Pre-populate rows so we don't depend on async fetch
         rowsByConnection: { [TEST_CONNECTION_ID]: MOCK_ROWS },
         lastRefreshedAtByConnection: { [TEST_CONNECTION_ID]: Date.now() },
         hasFetchedByConnection: { [TEST_CONNECTION_ID]: false },
@@ -183,11 +182,9 @@ describe('ProcessListTab', () => {
         />
       )
 
-      // Initial auto-initiated fetch
       expect(fetchSpy).toHaveBeenCalledWith(TEST_CONNECTION_ID, TEST_CONNECTION_ID, false)
       fetchSpy.mockClear()
 
-      // Advance past interval
       act(() => {
         vi.advanceTimersByTime(PAST_DEFAULT_REFRESH_INTERVAL_MS)
       })

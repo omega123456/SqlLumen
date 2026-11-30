@@ -1,6 +1,3 @@
-/**
- * Tests for session-restore-commands IPC wrappers.
- */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ipc } from '../ipc-mock'
 import { silenceConsole } from '../helpers/console-test-utils'

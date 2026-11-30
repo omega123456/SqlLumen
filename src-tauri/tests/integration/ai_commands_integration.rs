@@ -1,5 +1,3 @@
-//! Integration tests for AI command `_impl` functions.
-
 use crate::common;
 
 use crate::common::ai_fixtures::sample_request;
@@ -17,15 +15,12 @@ use tokio_util::sync::CancellationToken;
 use wiremock::matchers::body_partial_json;
 use wiremock::{MockServer, ResponseTemplate};
 
-// ── ai_cancel_impl ────────────────────────────────────────────────────────
-
 #[test]
 fn cancel_impl_removes_token_and_cancels() {
     let state = common::test_app_state();
     let token = CancellationToken::new();
     let stream_id = "stream-cancel-1".to_string();
 
-    // Insert a token manually
     {
         let mut map = state.ai_requests.lock().unwrap();
         map.insert(stream_id.clone(), token.clone());
@@ -33,14 +28,11 @@ fn cancel_impl_removes_token_and_cancels() {
 
     assert!(!token.is_cancelled());
 
-    // Cancel it
     let result = ai_cancel_impl(&state, stream_id.clone());
     assert!(result.is_ok());
 
-    // Token should be cancelled
     assert!(token.is_cancelled());
 
-    // Token should be removed from state
     let map = state.ai_requests.lock().unwrap();
     assert!(!map.contains_key(&stream_id));
 }
@@ -78,25 +70,19 @@ fn cancel_impl_only_cancels_target_stream() {
         map.insert("stream-b".to_string(), token_b.clone());
     }
 
-    // Cancel only stream-a
     let result = ai_cancel_impl(&state, "stream-a".to_string());
     assert!(result.is_ok());
 
     assert!(token_a.is_cancelled());
     assert!(!token_b.is_cancelled());
 
-    // stream-a removed, stream-b still there
     let map = state.ai_requests.lock().unwrap();
     assert!(!map.contains_key("stream-a"));
     assert!(map.contains_key("stream-b"));
 }
 
-// ── ai_chat_impl — token storage ──────────────────────────────────────────
-
-/// `ai_chat_impl` needs an AppHandle which is only available inside a running
-/// Tauri app. We use the mock Tauri builder for this.
 #[tokio::test]
-async fn chat_impl_stores_cancellation_token() {
+async fn chat_impl_returns_ok_before_the_spawned_stream_fails() {
     use tauri::test::{mock_builder, mock_context, noop_assets};
 
     let app = mock_builder()
@@ -106,18 +92,12 @@ async fn chat_impl_stores_cancellation_token() {
     let state = common::test_app_state();
     let stream_id = "stream-chat-1";
 
-    // Use a port that is guaranteed unreachable so the task fails quickly.
     let request = sample_request(stream_id, &unreachable_endpoint(API_BASE_PATH));
 
     let result = ai_chat_impl(&state, app.handle().clone(), request).await;
     assert!(result.is_ok(), "ai_chat_impl should return Ok immediately");
 
-    // Give the spawned task a moment to start
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-
-    // The token should have been inserted (it may have been removed if the task
-    // already failed, but that's OK — the important thing is the impl doesn't panic).
-    // We check the flow by cancelling a separate request.
 }
 
 #[tokio::test]
@@ -149,18 +129,14 @@ async fn chat_impl_cancel_stops_stream() {
     let state = common::test_app_state();
     let stream_id = "stream-cancel-flow";
 
-    // Use wiremock to set up a server that takes a long time
-
     let server = MockServer::start().await;
 
-    // Respond with a delayed SSE stream (the delay ensures our cancel can fire first)
     post_route(CHAT_COMPLETIONS_PATH)
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_string("data: {\"choices\":[{\"delta\":{\"content\":\"tok\"}}]}\n\n")
                 .append_header("content-type", "text/event-stream")
                 .set_body_string(
-                    // This body will be sent, but we cancel before reading all of it
                     [
                         "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n",
                         "\n",
@@ -177,14 +153,11 @@ async fn chat_impl_cancel_stops_stream() {
     let result = ai_chat_impl(&state, app.handle().clone(), request).await;
     assert!(result.is_ok());
 
-    // Cancel the stream
     let cancel_result = ai_cancel_impl(&state, stream_id.to_string());
     assert!(cancel_result.is_ok());
 
-    // Allow the spawned task to observe cancellation and clean up
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
-    // After cleanup, the token should be removed from state
     let map = state.ai_requests.lock().unwrap();
     assert!(
         !map.contains_key(stream_id),
@@ -253,8 +226,6 @@ fn find_active_users_request(endpoint: String) -> AiQueryExpandRequest {
     }
 }
 
-// ── Multiple concurrent streams ───────────────────────────────────────────
-
 #[test]
 fn multiple_tokens_can_coexist() {
     let state = common::test_app_state();
@@ -269,12 +240,12 @@ fn multiple_tokens_can_coexist() {
         }
     }
 
-    // Cancel the middle one
-    ai_cancel_impl(&state, ids[2].clone()).unwrap();
+    let middle_stream_index = 2;
+    ai_cancel_impl(&state, ids[middle_stream_index].clone()).unwrap();
 
-    assert!(tokens[2].is_cancelled());
+    assert!(tokens[middle_stream_index].is_cancelled());
     for (index, token) in tokens.iter().enumerate() {
-        if index != 2 {
+        if index != middle_stream_index {
             assert!(
                 !token.is_cancelled(),
                 "token {} should not be cancelled",
@@ -291,8 +262,6 @@ fn multiple_tokens_can_coexist() {
         vec!["stream-0", "stream-1", "stream-3", "stream-4"]
     );
 }
-
-// ── list_ai_models_impl ───────────────────────────────────────────────────
 
 #[tokio::test]
 async fn list_models_returns_models_from_openai_format() {
@@ -335,7 +304,6 @@ async fn list_models_strips_chat_completions_suffix() {
         .mount(&server)
         .await;
 
-    // Pass endpoint with /chat/completions suffix
     let endpoint = server_endpoint(&server, CHAT_COMPLETIONS_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
@@ -362,7 +330,6 @@ async fn list_models_handles_bare_v1_endpoint() {
         .mount(&server)
         .await;
 
-    // Pass just /v1 without /chat/completions
     let endpoint = server_endpoint(&server, API_BASE_PATH);
     let result = list_ai_models_impl(endpoint).await;
 
@@ -388,7 +355,6 @@ async fn list_models_returns_error_on_non_200() {
 
 #[tokio::test]
 async fn list_models_returns_error_on_connection_refused() {
-    // Use an unreachable port
     let result = list_ai_models_impl(unreachable_endpoint(API_BASE_PATH)).await;
     assert!(result.is_err());
     assert!(result.unwrap_err().contains("Failed to connect"));
@@ -425,8 +391,6 @@ async fn list_models_empty_data_returns_empty_models() {
     assert!(result.is_ok());
     assert!(result.unwrap().models.is_empty());
 }
-
-// ── Model categorisation ──────────────────────────────────────────────────
 
 #[test]
 fn categorise_chat_model_by_default() {
@@ -591,8 +555,7 @@ fn categorise_embedding_model_by_capabilities_type_field() {
 }
 
 #[test]
-fn categorise_type_field_takes_precedence_over_heuristic() {
-    // Model name looks like a chat model but server says it's embedding
+fn categorise_type_field_takes_precedence_over_chat_like_model_name() {
     let entry = sqllumen_lib::ai::types::OpenAiModelEntry {
         id: "llama3-custom".to_string(),
         object: "model".to_string(),
@@ -639,8 +602,6 @@ async fn list_models_populates_category_from_heuristic() {
         ]
     );
 }
-
-// ── ai_query_expand_impl ──────────────────────────────────────────────────
 
 #[tokio::test]
 async fn query_expand_returns_text() {
@@ -708,8 +669,6 @@ async fn query_expand_disables_reasoning_on_request() {
     );
     assert_eq!(result.unwrap().text, "ok");
 
-    // Verify the actual request body contained /no_think in the last user message
-    // but NOT in the system prompt. We replay via a second request to a capturing mock.
     let captured_server = MockServer::start().await;
 
     mount_json(
@@ -727,7 +686,6 @@ async fn query_expand_disables_reasoning_on_request() {
 
     let _ = ai_query_expand_impl(&captured_state, captured_request).await;
 
-    // Check captured requests
     let requests = captured_server.received_requests().await.unwrap();
     assert!(
         !requests.is_empty(),
@@ -736,14 +694,12 @@ async fn query_expand_disables_reasoning_on_request() {
     let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
     let messages = body["messages"].as_array().unwrap();
 
-    // System prompt (messages[0]) should NOT contain /no_think
     let system_content = messages[0]["content"].as_str().unwrap();
     assert!(
         !system_content.contains("/no_think"),
         "system prompt should not contain /no_think, got: {system_content}"
     );
 
-    // Last user message should contain /no_think
     let user_content = messages[1]["content"].as_str().unwrap();
     assert!(
         user_content.ends_with("/no_think"),
@@ -915,7 +871,6 @@ async fn query_expand_handles_empty_choices() {
 
     let result = ai_query_expand_impl(&state, req).await;
     assert!(result.is_ok());
-    // Empty choices → empty text
     assert_eq!(result.unwrap().text, "");
 }
 

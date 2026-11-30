@@ -12,12 +12,10 @@ const MID_SECTION_SCROLL_ROWS = 5
 
 interface SectionSpec {
   id: string
-  /** Number of child rows; 0 renders a collapsed database (no group). */
-  children: number
+  childRowCount: number
 }
 
-/** Build a scroll container with sections and give them layout via stubbed rects. */
-function buildContainer(sections: SectionSpec[]): HTMLDivElement {
+function buildContainerWithStubbedLayout(sections: SectionSpec[]): HTMLDivElement {
   const container = document.createElement('div')
   const tree = document.createElement('div')
   tree.setAttribute('role', 'tree')
@@ -27,8 +25,8 @@ function buildContainer(sections: SectionSpec[]): HTMLDivElement {
   for (const spec of sections) {
     const section = document.createElement('div')
     section.dataset.databaseSection = spec.id
-    const height = ROW_HEIGHT_PX * (spec.children + 1)
-    if (spec.children > 0) {
+    const height = ROW_HEIGHT_PX * (spec.childRowCount + 1)
+    if (spec.childRowCount > 0) {
       const group = document.createElement('div')
       group.setAttribute('role', 'group')
       section.appendChild(group)
@@ -54,32 +52,32 @@ function Probe({ container }: { container: HTMLElement | null }) {
 
 describe('findPinnedDatabaseSection', () => {
   it('returns null when nothing has scrolled', () => {
-    const container = buildContainer([{ id: 'db-a', children: 20 }])
+    const container = buildContainerWithStubbedLayout([{ id: 'db-a', childRowCount: 20 }])
     expect(findPinnedDatabaseSection(container)).toBeNull()
   })
 
   it('returns the expanded section crossing the top edge', () => {
-    const container = buildContainer([
-      { id: 'db-a', children: 3 },
-      { id: 'db-b', children: 30 },
+    const container = buildContainerWithStubbedLayout([
+      { id: 'db-a', childRowCount: 3 },
+      { id: 'db-b', childRowCount: 30 },
     ])
     container.scrollTop = ROW_HEIGHT_PX * SCROLL_INTO_SECOND_SECTION_ROWS
     expect(findPinnedDatabaseSection(container)).toBe('db-b')
   })
 
   it('releases at the end of the section', () => {
-    const container = buildContainer([
-      { id: 'db-a', children: 3 },
-      { id: 'db-b', children: 0 },
+    const container = buildContainerWithStubbedLayout([
+      { id: 'db-a', childRowCount: 3 },
+      { id: 'db-b', childRowCount: 0 },
     ])
     container.scrollTop = ROW_HEIGHT_PX * FIRST_SECTION_TOTAL_ROWS
     expect(findPinnedDatabaseSection(container)).toBeNull()
   })
 
   it('never pins a collapsed database', () => {
-    const container = buildContainer([
-      { id: 'db-a', children: 0 },
-      { id: 'db-b', children: 0 },
+    const container = buildContainerWithStubbedLayout([
+      { id: 'db-a', childRowCount: 0 },
+      { id: 'db-b', childRowCount: 0 },
     ])
     container.scrollTop = COLLAPSED_SCROLL_OFFSET_PX
     expect(findPinnedDatabaseSection(container)).toBeNull()
@@ -97,7 +95,7 @@ describe('usePinnedDatabase', () => {
   })
 
   it('updates on scroll', async () => {
-    const container = buildContainer([{ id: 'db-a', children: 40 }])
+    const container = buildContainerWithStubbedLayout([{ id: 'db-a', childRowCount: 40 }])
     document.body.appendChild(container)
 
     render(<Probe container={container} />)
@@ -113,24 +111,22 @@ describe('usePinnedDatabase', () => {
   })
 
   it('updates when the rows change without scrolling', async () => {
-    const container = buildContainer([{ id: 'db-a', children: 40 }])
+    const container = buildContainerWithStubbedLayout([{ id: 'db-a', childRowCount: 40 }])
     container.scrollTop = ROW_HEIGHT_PX * MID_SECTION_SCROLL_ROWS
     document.body.appendChild(container)
 
     render(<Probe container={container} />)
     await waitFor(() => expect(screen.getByTestId('pinned')).toHaveTextContent('db-a'))
 
-    // Collapsing removes the group
-    act(() => {
-      container.querySelector('[role="group"]')?.remove()
-    })
+    const collapseDatabase = () => container.querySelector('[role="group"]')?.remove()
+    act(collapseDatabase)
     await waitFor(() => expect(screen.getByTestId('pinned')).toHaveTextContent('none'))
 
     container.remove()
   })
 
   it('stops listening after unmount', async () => {
-    const container = buildContainer([{ id: 'db-a', children: 40 }])
+    const container = buildContainerWithStubbedLayout([{ id: 'db-a', childRowCount: 40 }])
     document.body.appendChild(container)
     const removeSpy = vi.spyOn(container, 'removeEventListener')
 

@@ -149,10 +149,6 @@ describe('completionService — parse fallback statement-aware routine filtering
   })
 })
 
-// ---------------------------------------------------------------------------
-// Context-aware ranking tests
-// ---------------------------------------------------------------------------
-
 describe('completionService — context-aware ranking', () => {
   it('column context → columns get sortText "0_" prefix, keywords get "2_" prefix', async () => {
     registerModelConnection({ uri: 'inmemory://model/1', connectionId: TEST_CONNECTION_ID })
@@ -167,14 +163,12 @@ describe('completionService — context-aware ranking', () => {
       entities: [buildEntity(EntityContextType.TABLE, 'users', true)],
     })
 
-    // Column items should have '0_' prefix
     const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
     expect(colItems.map(getLabel)).toEqual(USERS_COLUMN_LABELS)
     for (const col of colItems) {
       expect(col.sortText).toMatch(/^0_/)
     }
 
-    // Keyword items should have '2_' prefix
     const kwItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
     expect(kwItems.map(getLabel)).toEqual(WHERE_KEYWORD_LABELS)
     for (const kw of kwItems) {
@@ -201,14 +195,12 @@ describe('completionService — context-aware ranking', () => {
       }),
     })
 
-    // Table items should have '0_' prefix in table-reference context
     const tableItems = items.filter((item) => item.kind === languages.CompletionItemKind.Class)
     expect(tableItems.map(getLabel)).toEqual(APP_DB_TABLE_LABELS)
     for (const table of tableItems) {
       expect(table.sortText).toMatch(/^0_/)
     }
 
-    // Keyword items should rank below schema in table-reference context
     const kwItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
     expect(kwItems.map(getLabel)).toEqual(TABLE_REFERENCE_KEYWORD_LABELS)
     for (const kw of kwItems) {
@@ -260,14 +252,12 @@ describe('completionService — context-aware ranking', () => {
     })
 
     const labels = items.map(getLabel)
-    // Keywords should be present (not hidden)
     expect(labels).toContain('AND')
     expect(labels).toContain('OR')
     expect(labels).toContain('NOT')
     expect(labels).toContain('BETWEEN')
     expect(labels).toContain('LIKE')
 
-    // Columns should also be present
     expect(labels).toContain('id')
     expect(labels).toContain('email')
     expect(labels).toContain('name')
@@ -290,19 +280,16 @@ describe('completionService — context-aware ranking', () => {
       entities: [buildEntity(EntityContextType.TABLE, 'users', true)],
     })
 
-    // Column items → '0_'
     const colItems = items.filter((item) => item.kind === languages.CompletionItemKind.Field)
     for (const col of colItems) {
       expect(col.sortText).toMatch(/^0_/)
     }
 
-    // Function items → '1_' (neutral schema)
     const fnItems = items.filter((item) => item.kind === languages.CompletionItemKind.Function)
     for (const fn of fnItems) {
       expect(fn.sortText).toMatch(/^1_/)
     }
 
-    // Keyword items → '2_'
     const kwItems = items.filter((item) => item.kind === languages.CompletionItemKind.Keyword)
     for (const kw of kwItems) {
       expect(kw.sortText).toMatch(/^2_/)
@@ -318,7 +305,6 @@ describe('completionService — context-aware ranking', () => {
       suggestions: null,
     })
 
-    // All items should have neutral '1_' prefix
     for (const item of items) {
       expect(item.sortText).toMatch(/^1_/)
     }

@@ -58,7 +58,6 @@ describe('useAiStore', () => {
 
       await waitForQueryExpandMessages(['Show users'])
 
-      // Memory should be called before expansion
       const memoryCallOrder = mockSearchMemories.mock.invocationCallOrder[0]
       const expandCallOrder = mockAiQueryExpand.mock.invocationCallOrder[0]
       expect(memoryCallOrder).toBeLessThan(expandCallOrder)
@@ -99,7 +98,6 @@ describe('useAiStore', () => {
       expect(memMsg.content).toContain('## User Notes (from memory)')
       expect(memMsg.content).toContain('- The users table stores customer data')
       expect(memMsg.content).toContain('- Orders use soft deletes')
-      // Base system prompt should NOT contain memory
       const baseSystem = requireDefined(
         tab.messages.find((message) => message.role === 'system' && !message.kind),
         'baseSystem'
@@ -151,7 +149,6 @@ describe('useAiStore', () => {
 
       await waitForChatPrompts(['Show users'])
 
-      // Should still work, just without memory-context
       const tab = requireTab('tab-mem-fail')
       const memMsg = tab.messages.find((message) => message.kind === 'memory-context')
       expect(memMsg).toBeUndefined()
@@ -255,7 +252,6 @@ describe('useAiStore', () => {
       )
       expect(mc1).toEqual([expect.objectContaining({ memoryIds: DEDUP_MEMORY_IDS })])
 
-      // Turn 2: same IDs — no new memory-context
       mockSearchMemories.mockResolvedValueOnce(memories)
       useAiStore.getState().sendMessage('tab-md', {
         connectionId: TEST_CONNECTION_ID,
@@ -276,7 +272,6 @@ describe('useAiStore', () => {
         transport: 'chat_completions',
       })
 
-      // Turn 3: novel ID 4
       mockSearchMemories.mockResolvedValueOnce([...memories, NOVEL_DEDUP_MEMORY])
       useAiStore.getState().sendMessage('tab-md', {
         connectionId: TEST_CONNECTION_ID,
@@ -296,8 +291,7 @@ describe('useAiStore', () => {
   })
 
   describe('multi-level memory scope ordering and dedup', () => {
-    it('orders injected memories Global → Group → Connection', async () => {
-      // Backend returns in distance order (connection first) — store must reorder.
+    it('orders injected memories Global → Group → Connection when search returns them connection first', async () => {
       mockSearchMemories.mockResolvedValueOnce(MULTI_SCOPE_MEMORIES)
 
       useAiStore.getState().sendMessage('tab-order', {

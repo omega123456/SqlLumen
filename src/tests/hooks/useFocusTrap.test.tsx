@@ -3,7 +3,6 @@ import { render, act } from '@testing-library/react'
 import { useRef } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 
-/** Test component that uses useFocusTrap */
 function TestDialog({ isOpen }: { isOpen: boolean }) {
   const dialogRef = useRef<HTMLDivElement>(null)
   useFocusTrap(dialogRef, isOpen)
@@ -52,13 +51,10 @@ describe('useFocusTrap', () => {
       await new Promise((resolve) => requestAnimationFrame(resolve))
     })
 
-    // Focus should have moved to the dialog's first focusable element
     expect(document.activeElement).not.toBe(externalButton)
 
-    // Close the dialog
     rerender(<TestDialog isOpen={false} />)
 
-    // Focus should be restored to the external button
     expect(document.activeElement).toBe(externalButton)
 
     document.body.removeChild(externalButton)

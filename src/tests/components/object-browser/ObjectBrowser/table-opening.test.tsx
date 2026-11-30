@@ -14,7 +14,7 @@ import {
   setBottomPanelSetting,
   setupDatabaseNodes,
   setupFilteredTableNodes,
-  expandToTable,
+  expandToUsersTable,
   setUpObjectBrowserTest,
 } from './test-helpers'
 
@@ -92,7 +92,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
 
     render(
       <ObjectBrowser connectionId={CONN_ID} favouritesOpen={false} onToggleFavourites={() => {}} />
@@ -115,7 +115,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
     setBottomPanelSetting(true)
 
     act(() => {
@@ -149,7 +149,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
     setBottomPanelSetting(true)
 
     render(
@@ -177,7 +177,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
     setBottomPanelSetting(false)
 
     render(
@@ -202,7 +202,7 @@ describe('ObjectBrowser', () => {
     const user = userEvent.setup()
     setupConnectedState()
     setupDatabaseNodes()
-    expandToTable()
+    expandToUsersTable()
     setBottomPanelSetting(true)
 
     act(() => {

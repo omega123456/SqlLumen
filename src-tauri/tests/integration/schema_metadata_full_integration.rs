@@ -1,6 +1,3 @@
-//! Integration tests for `fetch_schema_metadata_full_impl` and the bulk
-//! foreign-key / index query coverage stubs.
-
 #[cfg(coverage)]
 use sqllumen_lib::mysql::query_executor::fetch_schema_metadata_full_impl;
 #[cfg(coverage)]
@@ -15,8 +12,6 @@ use crate::common::mock_session::{MockSession, register_unreachable_session};
 fn register_lazy_pool(state: &AppState, connection_id: &str) {
     register_unreachable_session(state, MockSession::new(connection_id));
 }
-
-// ── Coverage-mode tests for fetch_schema_metadata_full_impl ──────────────────
 
 #[cfg(coverage)]
 mod coverage_stubs {
@@ -35,15 +30,15 @@ mod coverage_stubs {
             .await
             .expect("coverage stub should succeed");
 
-        // Base metadata is populated by fetch_schema_metadata_impl's coverage stub
-        assert!(!metadata.databases.is_empty());
+        assert_eq!(metadata.databases, vec!["stub_db".to_string()]);
         assert!(metadata.tables.contains_key("stub_db"));
         assert!(metadata.columns.contains_key("stub_db.stub_table"));
         assert!(metadata.routines.contains_key("stub_db"));
 
-        // FK and index maps exist (empty from coverage stubs)
-        assert!(metadata.foreign_keys.is_empty() || !metadata.foreign_keys.is_empty());
-        assert!(metadata.indexes.is_empty() || !metadata.indexes.is_empty());
+        assert!(metadata.foreign_keys.is_empty());
+        assert!(metadata.indexes.is_empty());
+        assert!(metadata.views.is_empty());
+        assert!(metadata.triggers.is_empty());
     }
 
     #[tokio::test]
@@ -116,7 +111,6 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn query_all_foreign_keys_coverage_stub() {
-        // Exercise the coverage stub directly
         let result = query_all_foreign_keys(&(), "any_db")
             .await
             .expect("coverage stub should succeed");
@@ -125,7 +119,6 @@ mod coverage_stubs {
 
     #[tokio::test]
     async fn query_all_indexes_coverage_stub() {
-        // Exercise the coverage stub directly
         let result = query_all_indexes(&(), "any_db")
             .await
             .expect("coverage stub should succeed");

@@ -1,10 +1,3 @@
-//! Integration tests for the query history bridge (`commands/query_history_bridge.rs`).
-//!
-//! The bridge is now backend-only — there is no IPC `log_query_history` command.
-//! These tests verify that the resolve_connection_context helper works correctly
-//! by testing via the lower-level history DB functions directly, since the bridge
-//! functions require async MySQL execution which is not available in unit tests.
-
 use crate::common;
 use crate::common::DEFAULT_CONNECTION_ID;
 use crate::common::DEFAULT_DATABASE;
@@ -15,9 +8,6 @@ use sqllumen_lib::commands::query_history_bridge::invalidate_metadata_cache_for_
 use sqllumen_lib::db::history::{self, NewHistoryEntry};
 use sqllumen_lib::state::AppState;
 
-/// Insert a parent `connections` row so history entries referencing `connection_id`
-/// satisfy the `query_history -> connections` foreign key (enforced by the bundled
-/// SQLite after migration 013). Idempotent for a given id.
 fn seed_connection(state: &AppState, connection_id: &str) {
     let conn = state.db.lock().expect("db lock");
     conn.execute(
@@ -39,7 +29,6 @@ fn register_lazy_pool(state: &AppState, session_id: &str, profile_id: &str) {
     );
 }
 
-/// Verify that history entries with the new schema fields can be inserted and listed.
 #[test]
 fn test_history_new_schema_fields() {
     let state = common::test_app_state();
@@ -79,7 +68,6 @@ fn test_history_new_schema_fields() {
     assert_eq!(page.entries[0].affected_rows, Some(0));
 }
 
-/// Verify that error entries are stored correctly.
 #[test]
 fn test_history_error_entry() {
     let state = common::test_app_state();
@@ -119,7 +107,6 @@ fn test_history_error_entry() {
     );
 }
 
-/// Verify that batch insert works correctly.
 #[test]
 fn test_history_batch_insert() {
     let state = common::test_app_state();
@@ -157,14 +144,12 @@ fn test_history_batch_insert() {
     assert_eq!(page.total, 5);
 }
 
-/// Verify that pruning works correctly.
 #[test]
-fn test_history_pruning() {
+fn test_history_pruning_keeps_recent_entries() {
     let state = common::test_app_state();
     seed_connection(&state, "conn-prune");
     let conn = state.db.lock().expect("db lock");
 
-    // Insert a few entries
     for index in 0..3 {
         let entry = NewHistoryEntry {
             connection_id: "conn-prune".to_string(),
@@ -179,11 +164,9 @@ fn test_history_pruning() {
         history::insert_history(&conn, &entry).expect("insert");
     }
 
-    // Prune — none should be deleted since they're recent
     let pruned = history::prune_history_for_connection(&conn, "conn-prune").expect("prune");
     assert_eq!(pruned, 0);
 
-    // Verify all still present
     drop(conn);
     let page = list_history_impl(
         &state,
@@ -297,15 +280,6 @@ async fn invalidate_metadata_cache_for_executed_sql_evicts_all_rename_targets() 
     );
 }
 
-// ── Coverage-mode tests for bridge functions ─────────────────────────────
-//
-// Under `cfg(coverage)`, `execute_query_impl`, `execute_multi_query_impl`,
-// and `execute_call_query_impl` return stub results without needing a live
-// MySQL connection. This lets us test the full bridge logic:
-// 1. Query execution (stubbed)
-// 2. resolve_connection_context
-// 3. History logging via fire-and-forget tauri::async_runtime::spawn
-
 #[cfg(coverage)]
 mod coverage_bridge_tests {
     use super::{common, register_lazy_pool};
@@ -315,8 +289,6 @@ mod coverage_bridge_tests {
     use sqllumen_lib::commands::query_history_bridge::{
         execute_call_query_bridge, execute_multi_query_bridge, execute_query_bridge,
     };
-
-    // ── execute_query_bridge: success path ────────────────────────────────
 
     #[tokio::test]
     async fn test_execute_query_bridge_success_logs_history() {
@@ -343,7 +315,6 @@ mod coverage_bridge_tests {
             "history entry logged"
         );
 
-        // Verify history entry was logged
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -361,12 +332,9 @@ mod coverage_bridge_tests {
         assert_eq!(page.entries[0].database_name.as_deref(), Some("test_db"));
     }
 
-    // ── execute_query_bridge: error path (missing connection) ─────────────
-
     #[tokio::test]
-    async fn test_execute_query_bridge_error_logs_failure() {
+    async fn test_execute_query_bridge_error_without_saved_connection_skips_history() {
         let state = common::test_app_state();
-        // Don't register any connection — this will cause an error
 
         let err = execute_query_bridge(
             &state,
@@ -383,9 +351,6 @@ mod coverage_bridge_tests {
 
         assert!(err.contains("not found"));
 
-        // The registry does not resolve a saved connection id for "missing-sess", so the
-        // bridge skips history logging entirely (with a warning) rather than writing the
-        // ephemeral session id as the connection id.
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -399,8 +364,6 @@ mod coverage_bridge_tests {
         .expect("list");
         assert_eq!(page.total, 0);
     }
-
-    // ── execute_multi_query_bridge: success path ──────────────────────────
 
     #[tokio::test]
     async fn test_execute_multi_query_bridge_success_logs_batch() {
@@ -433,7 +396,6 @@ mod coverage_bridge_tests {
             "history entry logged"
         );
 
-        // Verify batch history entries were logged
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -571,12 +533,9 @@ mod coverage_bridge_tests {
         );
     }
 
-    // ── execute_multi_query_bridge: error path ────────────────────────────
-
     #[tokio::test]
-    async fn test_execute_multi_query_bridge_error_logs_failure() {
+    async fn test_execute_multi_query_bridge_error_without_saved_connection_skips_history() {
         let state = common::test_app_state();
-        // Don't register connection
 
         let statements = vec!["SELECT 1".to_string()];
 
@@ -595,7 +554,6 @@ mod coverage_bridge_tests {
 
         assert!(err.contains("not found"));
 
-        // No saved connection id resolves for "missing", so history logging is skipped.
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -609,8 +567,6 @@ mod coverage_bridge_tests {
         .expect("list");
         assert_eq!(page.total, 0);
     }
-
-    // ── execute_call_query_bridge: success path ───────────────────────────
 
     #[tokio::test]
     async fn test_execute_call_query_bridge_success_logs_history() {
@@ -636,7 +592,6 @@ mod coverage_bridge_tests {
             "history entry logged"
         );
 
-        // Verify history entry was logged
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -653,12 +608,9 @@ mod coverage_bridge_tests {
         assert_eq!(page.entries[0].sql_text, "CALL my_proc()");
     }
 
-    // ── execute_call_query_bridge: error path ─────────────────────────────
-
     #[tokio::test]
-    async fn test_execute_call_query_bridge_error_logs_failure() {
+    async fn test_execute_call_query_bridge_error_without_saved_connection_skips_history() {
         let state = common::test_app_state();
-        // Don't register connection
 
         let err = execute_call_query_bridge(
             &state,
@@ -674,7 +626,6 @@ mod coverage_bridge_tests {
 
         assert!(err.contains("not found"));
 
-        // No saved connection id resolves for "missing", so history logging is skipped.
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -689,15 +640,9 @@ mod coverage_bridge_tests {
         assert_eq!(page.total, 0);
     }
 
-    // ── execute_query_bridge: connection-id resolution behavior ────────────
-
-    /// When the registry resolves a saved profile id for the session, history is
-    /// logged under that profile id (and is queryable by both profile id and session id,
-    /// since `list_history_impl` resolves the session id to the profile id).
     #[tokio::test]
     async fn test_bridge_logs_under_resolved_profile_id() {
         let state = common::test_app_state();
-        // Register with a different profile_id than session_id
         register_lazy_pool(&state, "session-abc", "profile-xyz");
 
         let _result = execute_query_bridge(
@@ -718,7 +663,6 @@ mod coverage_bridge_tests {
             "history entry logged"
         );
 
-        // History is logged under profile_id "profile-xyz" (bridge resolves session→profile)
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -732,8 +676,6 @@ mod coverage_bridge_tests {
         .expect("list");
         assert_eq!(page.total, 1);
 
-        // Querying by session_id also resolves to profile_id and returns the same results —
-        // list_history_impl resolves session_id→profile_id via the registry before querying.
         let page_sess = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {
@@ -749,13 +691,9 @@ mod coverage_bridge_tests {
         assert_eq!(page_sess.entries[0].sql_text, "SELECT 42");
     }
 
-    /// When the registry does NOT resolve a saved profile id for the session, the bridge
-    /// skips history logging entirely (emitting a warning) rather than writing the
-    /// ephemeral session id as a non-existent connection id.
     #[tokio::test]
     async fn test_bridge_skips_history_when_no_profile_resolves() {
         let state = common::test_app_state();
-        // No registration — get_profile_id returns None for this session.
 
         let _err = execute_query_bridge(
             &state,
@@ -770,7 +708,6 @@ mod coverage_bridge_tests {
         .await
         .expect_err("should fail for missing connection");
 
-        // No history row written under the session id (or anything else).
         let page = list_history_impl(
             &state,
             &sqllumen_lib::commands::history::ListHistoryRequest {

@@ -5,14 +5,13 @@ import { openQueryEditorTab, setActiveQueryContent } from './query-editor-helper
 const SHORT_MOCK_QUERY_DELAY_MS = 100
 const LONG_MOCK_QUERY_DELAY_MS = 10_000
 
-/** Clear the mock query delay. */
 async function clearMockQueryDelay(page: Page) {
   if (page.isClosed()) return
   try {
     await deleteWindowGlobal(page, '__mockQueryDelay__')
     await deleteWindowGlobal(page, '__pendingQueryReject__')
   } catch {
-    // Context may have been destroyed — non-fatal cleanup.
+    // Playwright may have torn down the page context already, so cleanup is best-effort.
   }
 }
 
@@ -87,7 +86,6 @@ test.describe('Query running indicator', () => {
         timeout: APP_READY_MS,
       })
 
-      // Overlay should be gone
       await expect(page.getByTestId('query-execution-overlay')).not.toBeAttached()
     } finally {
       await clearMockQueryDelay(page)

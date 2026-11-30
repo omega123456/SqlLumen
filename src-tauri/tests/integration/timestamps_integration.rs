@@ -1,5 +1,3 @@
-//! Stored and logged timestamp text (`timestamps.rs`).
-
 use crate::common::utc_timestamps::utc_timestamp;
 use jiff::{Timestamp, civil};
 use sqllumen_lib::timestamps::{

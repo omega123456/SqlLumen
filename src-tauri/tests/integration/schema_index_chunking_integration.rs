@@ -1,6 +1,3 @@
-//! Integration tests for chunk type variants and new ChunkInsert fields
-//! (text_for_embedding, row_count_approx) and the FkEdge CRUD.
-
 use sqllumen_lib::schema_index::storage;
 use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType, FkEdge};
 
@@ -10,8 +7,6 @@ use crate::common::schema_index_chunks::{TEST_VECTOR_DIMENSION, setup_vec_db};
 fn test_embedding() -> Vec<f32> {
     vec![0.1, 0.2, 0.3, 0.4]
 }
-
-// ── ChunkType variants ──────────────────────────────────────────────────
 
 #[test]
 fn chunk_type_view_roundtrip() {
@@ -36,8 +31,6 @@ fn chunk_type_function_roundtrip() {
         Some(ChunkType::Function)
     );
 }
-
-// ── text_for_embedding / row_count_approx ───────────────────────────────
 
 #[test]
 fn chunk_insert_with_text_for_embedding_and_row_count() {
@@ -99,8 +92,6 @@ fn chunk_insert_without_text_for_embedding() {
     assert!(meta.text_for_embedding.is_none());
     assert!(meta.row_count_approx.is_none());
 }
-
-// ── View/Procedure/Function chunks ──────────────────────────────────────
 
 #[test]
 fn insert_view_chunk() {
@@ -183,8 +174,6 @@ fn insert_function_chunk() {
         .expect("should exist");
     assert_eq!(meta.chunk_type, ChunkType::Function);
 }
-
-// ── FK edge CRUD ────────────────────────────────────────────────────────
 
 #[test]
 fn fk_edges_replace_and_get() {
@@ -334,7 +323,6 @@ fn delete_fk_edges_for_connection() {
 fn delete_all_chunks_also_wipes_fk_edges() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
-    // Insert a chunk and FK edges
     let chunk = ChunkInsert {
         connection_id: DEFAULT_CONNECTION_ID.to_string(),
         chunk_key: "table:db.t".to_string(),
@@ -384,14 +372,10 @@ fn delete_all_chunks_also_wipes_fk_edges() {
     assert!(remaining_edges.is_empty(), "FK edges should also be wiped");
 }
 
-// ── vec_schema_version bump ─────────────────────────────────────────────
-
 #[test]
 fn vec_schema_version_is_2() {
     assert_eq!(storage::VEC_SCHEMA_VERSION, 2);
 }
-
-// ── compact_ddl_for_llm ─────────────────────────────────────────────────
 
 use sqllumen_lib::schema_index::builder::{
     TableEmbeddingDescription, compact_ddl_for_llm, extract_column_comments, extract_table_comment,
@@ -425,8 +409,6 @@ fn compact_ddl_for_llm_strips_row_format() {
     assert!(!result.contains("ROW_FORMAT"));
 }
 
-// ── extract_table_comment ───────────────────────────────────────────────
-
 #[test]
 fn extract_table_comment_finds_comment() {
     let ddl = "CREATE TABLE `users` (`id` INT) ENGINE=InnoDB COMMENT='Stores registered users';";
@@ -447,8 +429,6 @@ fn extract_table_comment_handles_escaped_quotes() {
     assert_eq!(comment.as_deref(), Some(r"It\'s a table"));
 }
 
-// ── extract_column_comments ─────────────────────────────────────────────
-
 #[test]
 fn extract_column_comments_finds_all() {
     let ddl = "CREATE TABLE `t` (\n  `id` INT COMMENT 'primary key',\n  `name` VARCHAR(100) NOT NULL COMMENT 'user name',\n  `age` INT\n);";
@@ -468,8 +448,6 @@ fn extract_column_comments_returns_empty_without_comments() {
     let cols = extract_column_comments(ddl);
     assert!(cols.is_empty());
 }
-
-// ── generate_text_for_embedding ─────────────────────────────────────────
 
 #[test]
 fn generate_text_for_embedding_with_comment_and_fks() {
@@ -528,8 +506,6 @@ fn generate_text_for_embedding_without_comment_uses_default() {
     assert!(!text.contains("Approximate rows"));
 }
 
-// ── replace_fk_edges_for_connection ─────────────────────────────────────
-
 fn conn1_db_edge(source_column: &str, target_column: &str, constraint_name: &str) -> FkEdge {
     let (src_tbl, src_col) = source_column
         .split_once('.')
@@ -555,7 +531,6 @@ fn conn1_db_edge(source_column: &str, target_column: &str, constraint_name: &str
 fn replace_fk_edges_for_connection_replaces_all() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
-    // Insert edges for two different tables
     let edges1 = vec![conn1_db_edge("a.x", "b.id", "fk1")];
     storage::replace_fk_edges_for_table(
         &conn,
@@ -580,7 +555,6 @@ fn replace_fk_edges_for_connection_replaces_all() {
     )
     .expect("insert 2");
 
-    // Now replace all edges for the connection at once
     let new_edges = vec![conn1_db_edge("e.z", "f.id", "fk3")];
     storage::replace_fk_edges_for_connection(&conn, DEFAULT_CONNECTION_ID, &new_edges)
         .expect("replace all");

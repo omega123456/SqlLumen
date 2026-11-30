@@ -91,7 +91,6 @@ describe('EditorToolbar', () => {
     expect(screen.getByTestId('toolbar-format')).toBeInTheDocument()
     expect(screen.getByTestId('toolbar-import-sql')).toBeInTheDocument()
     expect(screen.getByTestId('toolbar-execute-all')).toBeInTheDocument()
-    // Execute Query button was removed — execution is via CodeLens
     expect(screen.queryByTestId('toolbar-execute')).not.toBeInTheDocument()
   })
 
@@ -118,7 +117,7 @@ describe('EditorToolbar', () => {
   })
 
   it('execute-all button is disabled when no content', () => {
-    renderToolbar('') // empty content
+    renderToolbar('')
     expect(screen.getByTestId('toolbar-execute-all')).toBeDisabled()
   })
 
@@ -131,14 +130,12 @@ describe('EditorToolbar', () => {
     renderToolbar('select id,name from users where id=1')
     fireEvent.click(screen.getByTestId('toolbar-format'))
     const content = useQueryStore.getState().tabs[TEST_TAB_ID]?.content ?? ''
-    // sql-formatter should capitalize keywords
     expect(content.toLowerCase()).toContain('select')
   })
 
   it('format button does nothing on empty content', () => {
     renderToolbar('')
     fireEvent.click(screen.getByTestId('toolbar-format'))
-    // Should not throw, content stays empty
     const content = useQueryStore.getState().tabs[TEST_TAB_ID]?.content ?? ''
     expect(content).toBe('')
   })
@@ -148,7 +145,6 @@ describe('EditorToolbar', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-execute-all'))
     })
-    // After execution, query store should have result status
     const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tabState?.tabStatus).toBe('success')
   })
@@ -193,11 +189,9 @@ describe('EditorToolbar', () => {
 
   it('execute does nothing when content is empty', async () => {
     renderToolbar('')
-    // Execute All is disabled when content is empty, so clicking it does nothing
     await act(async () => {
       fireEvent.click(screen.getByTestId('toolbar-execute-all'))
     })
-    // Tab state should not have been created (no execute happened)
     const tabState = useQueryStore.getState().tabs[TEST_TAB_ID]
     expect(tabState).toBeUndefined()
   })

@@ -45,7 +45,6 @@ describe('StatusBar', () => {
 
       expect(screen.getByTestId('indexing-indicator')).toBeInTheDocument()
 
-      // Transition to ready
       act(() => {
         useSchemaIndexStore.setState({
           connections: {
@@ -86,7 +85,6 @@ describe('StatusBar', () => {
 
       render(<StatusBar />)
 
-      // Transition to ready
       act(() => {
         useSchemaIndexStore.setState({
           connections: {
@@ -107,7 +105,6 @@ describe('StatusBar', () => {
 
       expect(screen.getByTestId('indexing-ready')).toBeInTheDocument()
 
-      // Advance past the 2s flash duration + 500ms fade
       act(() => {
         vi.advanceTimersByTime(READY_FLASH_EXPIRE_MS)
       })
@@ -132,7 +129,6 @@ describe('StatusBar', () => {
 
       const { rerender } = render(<StatusBar />)
 
-      // Transition to error
       act(() => {
         useSchemaIndexStore.setState({
           connections: {
@@ -174,7 +170,6 @@ describe('StatusBar', () => {
 
       render(<StatusBar />)
 
-      // Transition to error
       act(() => {
         useSchemaIndexStore.setState({
           connections: {
@@ -196,7 +191,6 @@ describe('StatusBar', () => {
 
       expect(screen.getByTestId('indexing-error')).toBeInTheDocument()
 
-      // Advance past the 3s flash duration + 500ms fade
       act(() => {
         vi.advanceTimersByTime(ERROR_FLASH_EXPIRE_MS)
       })

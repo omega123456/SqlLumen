@@ -1,5 +1,3 @@
-//! `initialize_database` and app bootstrap against a real temp directory + on-disk SQLite.
-
 use crate::common;
 
 use rusqlite::Connection;
@@ -141,14 +139,11 @@ fn test_initialize_database_surfaces_open_database_errors() {
 }
 
 #[test]
-fn test_initialize_database_surfaces_migration_errors() {
+fn test_initialize_database_surfaces_legacy_migrations_table_without_name_column() {
     let app_data_dir = common::unique_temp_dir("test_init_migration_err");
     std::fs::create_dir_all(&app_data_dir).expect("should create app data dir");
     let db_path = app_data_dir.join("sqllumen.db");
     let conn = Connection::open(&db_path).expect("should create database file");
-    // A corrupt legacy `_migrations` table missing the `name` column. The new
-    // refinery cutover reads the legacy watermark via `SELECT name FROM
-    // _migrations`, which fails here, and the error propagates with context.
     conn.execute("CREATE TABLE _migrations (bad INTEGER)", [])
         .expect("should create incompatible migrations table");
     drop(conn);

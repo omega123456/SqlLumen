@@ -12,7 +12,7 @@ import {
   setSchemaState,
   setWorkspaceState,
   setupDatabaseNodes,
-  expandToTable,
+  expandToUsersTable,
   openContextMenu,
   setUpObjectBrowserTest,
 } from './test-helpers'
@@ -22,10 +22,6 @@ beforeEach(() => {
 })
 
 describe('ObjectBrowser', () => {
-  // ---------------------------------------------------------------------------
-  // Dialog integration tests
-  // ---------------------------------------------------------------------------
-
   describe('dialog: Drop Database', () => {
     it('drops database, closes tabs, and refreshes tree on confirm', async () => {
       const user = userEvent.setup()
@@ -80,7 +76,6 @@ describe('ObjectBrowser', () => {
       await waitFor(() => {
         expect(screen.getByTestId('confirm-dialog-error')).toHaveTextContent('Access denied')
       })
-      // Dialog should still be open
       expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
     })
   })
@@ -90,7 +85,7 @@ describe('ObjectBrowser', () => {
       const user = userEvent.setup()
       setupConnectedState()
       setupDatabaseNodes()
-      expandToTable()
+      expandToUsersTable()
       const refreshCategory = vi.fn().mockResolvedValue(undefined)
       setSchemaState({ refreshCategory })
 
@@ -125,7 +120,7 @@ describe('ObjectBrowser', () => {
       const user = userEvent.setup()
       setupConnectedState()
       setupDatabaseNodes()
-      expandToTable()
+      expandToUsersTable()
 
       render(
         <ObjectBrowser
@@ -154,7 +149,6 @@ describe('ObjectBrowser', () => {
     it('closes view table-data tab when dropping a view via closeTabsByObject', () => {
       setupConnectedState()
 
-      // Simulate an open view table-data tab
       setWorkspaceState({
         tabsByConnection: {
           [CONN_ID]: [
@@ -171,7 +165,6 @@ describe('ObjectBrowser', () => {
         },
       })
 
-      // Call closeTabsByObject with objectType 'view' — as handleDropObjectConfirm does
       useWorkspaceStore.getState().closeTabsByObject(CONN_ID, {
         databaseName: ECOMMERCE_DB,
         objectName: 'user_stats',
@@ -185,7 +178,6 @@ describe('ObjectBrowser', () => {
     it('does not close a table table-data tab when dropping a view with the same name', () => {
       setupConnectedState()
 
-      // Simulate an open TABLE tab with the same name as the view being dropped
       setWorkspaceState({
         tabsByConnection: {
           [CONN_ID]: [
@@ -202,7 +194,6 @@ describe('ObjectBrowser', () => {
         },
       })
 
-      // Dropping a VIEW named 'shared_name' should NOT close the table's tab
       useWorkspaceStore.getState().closeTabsByObject(CONN_ID, {
         databaseName: ECOMMERCE_DB,
         objectName: 'shared_name',

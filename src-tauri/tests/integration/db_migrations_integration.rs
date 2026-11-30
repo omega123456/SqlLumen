@@ -1,10 +1,7 @@
-//! Migration runner (`db/migrations.rs`) — refinery-backed main DB path with
-//! one-time cutover from the legacy `_migrations` tracking table.
-
 use refinery::Target;
 use sqllumen_lib::db::migrations::run_migrations;
 
-use crate::common::{history_count, seed_legacy_migrations, table_exists, test_conn};
+use crate::common::{history_count, seed_legacy_migrations, table_exists, unmigrated_test_conn};
 
 mod embedded_main {
     use refinery::embed_migrations;
@@ -13,7 +10,7 @@ mod embedded_main {
 
 #[test]
 fn test_run_migrations_creates_refinery_history_table() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("should run migrations without error");
 
     let count: i64 = conn
@@ -33,7 +30,7 @@ fn test_run_migrations_creates_refinery_history_table() {
 
 #[test]
 fn test_run_migrations_records_initial_migration() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("should run migrations");
 
     let name: String = conn
@@ -50,7 +47,7 @@ fn test_run_migrations_records_initial_migration() {
 
 #[test]
 fn test_run_migrations_creates_settings_table() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("should run migrations");
 
     assert!(table_exists(&conn, "settings"));
@@ -58,7 +55,7 @@ fn test_run_migrations_creates_settings_table() {
 
 #[test]
 fn test_run_migrations_creates_connections_table() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("should run migrations");
 
     assert!(table_exists(&conn, "connections"));
@@ -66,7 +63,7 @@ fn test_run_migrations_creates_connections_table() {
 
 #[test]
 fn test_run_migrations_creates_connection_groups_table() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("should run migrations");
 
     assert!(table_exists(&conn, "connection_groups"));
@@ -74,7 +71,7 @@ fn test_run_migrations_creates_connection_groups_table() {
 
 #[test]
 fn test_run_migrations_applies_v14_vacuum_state() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("should run migrations");
 
     let name: String = conn
@@ -112,7 +109,7 @@ fn ssl_mode_of(conn: &rusqlite::Connection, id: &str) -> String {
 
 #[test]
 fn test_v15_maps_ssl_enabled_to_ssl_mode() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     embedded_main::migrations::runner()
         .set_target(Target::Version(14))
         .run(&mut conn)
@@ -152,7 +149,7 @@ fn test_v15_maps_ssl_enabled_to_ssl_mode() {
 
 #[test]
 fn test_run_migrations_is_idempotent() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("first run should succeed");
     let second = run_migrations(&mut conn).expect("second run should also succeed (idempotent)");
 
@@ -163,15 +160,9 @@ fn test_run_migrations_is_idempotent() {
     assert_eq!(history_count(&conn), 16);
 }
 
-// ---------------------------------------------------------------------------
-// Cutover state machine
-// ---------------------------------------------------------------------------
-
-/// (a) Fresh install: refinery applies everything, history is fully populated,
-/// no legacy table remains.
 #[test]
 fn test_cutover_fresh_install_applies_all_16() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     let applied = run_migrations(&mut conn).expect("fresh install should run all migrations");
 
     assert_eq!(applied, (1..=16).collect::<Vec<i32>>());
@@ -179,23 +170,16 @@ fn test_cutover_fresh_install_applies_all_16() {
     assert!(!table_exists(&conn, "_migrations"));
 }
 
-/// (b) Partial legacy upgrade: a real schema built up to V12 plus a legacy
-/// `_migrations` listing versions 1..12. `run_migrations` fakes 1..12 (their
-/// SQL is NOT re-executed) and really applies 13 to 16, drops `_migrations`, and
-/// returns exactly `[13, 14, 15, 16]`.
 #[test]
-fn test_cutover_partial_legacy_upgrade() {
-    let mut conn = test_conn();
+fn test_cutover_partial_legacy_upgrade_fakes_1_to_12_and_applies_13_to_16() {
+    let mut conn = unmigrated_test_conn();
 
-    // Build a genuine schema through V12 with refinery's history populated.
     embedded_main::migrations::runner()
         .set_target(Target::Version(12))
         .run(&mut conn)
         .expect("run to V12");
     assert_eq!(history_count(&conn), 12);
 
-    // Drop refinery history so this looks like a legacy-only install, and write
-    // a legacy `_migrations` table reflecting versions 1..12 as applied.
     conn.execute_batch("DROP TABLE refinery_schema_history;")
         .expect("drop refinery history");
     seed_legacy_migrations(
@@ -216,9 +200,6 @@ fn test_cutover_partial_legacy_upgrade() {
         ],
     );
 
-    // Sentinel in a table created by migration V1 — if migration 1 were
-    // re-executed its `CREATE TABLE` would not drop existing rows, but the fake
-    // path guarantees no SQL runs at all, so the row must survive untouched.
     conn.execute(
         "INSERT INTO connection_groups (id, name, created_at) VALUES (?1, ?2, '0')",
         rusqlite::params!["sentinel-id", "sentinel-group"],
@@ -245,14 +226,10 @@ fn test_cutover_partial_legacy_upgrade() {
     assert_eq!(sentinel, "sentinel-group");
 }
 
-/// (c) Latest legacy upgrade: legacy `_migrations` lists all 14 legacy versions.
-/// Fake them, apply only the post-legacy 15, drop `_migrations`.
 #[test]
-fn test_cutover_fully_current_legacy() {
-    let mut conn = test_conn();
+fn test_cutover_fully_current_legacy_fakes_all_and_applies_only_post_legacy() {
+    let mut conn = unmigrated_test_conn();
 
-    // Build the real schema every legacy version created, then strip refinery
-    // history and present a full legacy `_migrations` table.
     embedded_main::migrations::runner()
         .set_target(Target::Version(14))
         .run(&mut conn)
@@ -290,15 +267,11 @@ fn test_cutover_fully_current_legacy() {
     assert!(!table_exists(&conn, "_migrations"));
 }
 
-/// (d) Already on refinery with a stray `_migrations` present: the stray is
-/// dropped, no fake seed occurs (history already populated), nothing new is
-/// applied.
 #[test]
 fn test_cutover_already_on_refinery_drops_stray_legacy() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("initial run");
 
-    // A stray legacy table somehow present alongside a populated history.
     seed_legacy_migrations(&conn, &["001_initial"]);
 
     let applied = run_migrations(&mut conn).expect("should succeed and drop the stray");
@@ -308,13 +281,10 @@ fn test_cutover_already_on_refinery_drops_stray_legacy() {
     assert!(!table_exists(&conn, "_migrations"), "stray dropped");
 }
 
-/// (e) Empty / garbage legacy table: no parseable watermark, so the fake step is
-/// skipped and refinery real-runs everything.
 #[test]
 fn test_cutover_empty_legacy_runs_all() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
 
-    // Legacy table exists but only holds an unparseable name — no watermark.
     conn.execute_batch(
         "CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);",
     )
@@ -332,14 +302,10 @@ fn test_cutover_empty_legacy_runs_all() {
     assert!(!table_exists(&conn, "_migrations"));
 }
 
-/// (f) Error path: a corrupt legacy `_migrations` table missing the `name`
-/// column makes the watermark read fail; the error is mapped to a `String` with
-/// context rather than silently swallowed.
 #[test]
 fn test_cutover_corrupt_legacy_returns_error() {
-    let mut conn = test_conn();
+    let mut conn = unmigrated_test_conn();
 
-    // `_migrations` exists but lacks the `name` column the watermark read needs.
     conn.execute_batch("CREATE TABLE _migrations (bad INTEGER);")
         .expect("create corrupt legacy table");
 

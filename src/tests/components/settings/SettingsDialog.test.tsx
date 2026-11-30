@@ -10,7 +10,6 @@ import { useUpdateStore } from '../../../stores/update-store'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
 import { checkboxIn } from '../../helpers/dom-test-utils'
 
-/** `settings-general` mounts before `loadSettings()` finishes; wait for IPC-backed store hydration. */
 async function waitForSettingsHydrated() {
   await waitFor(() => {
     const state = useSettingsStore.getState()
@@ -65,26 +64,21 @@ describe('SettingsDialog', () => {
     render(<SettingsDialog isOpen={true} onClose={vi.fn()} />)
     await waitForSettingsHydrated()
 
-    // Switch to Editor
     await user.click(screen.getByTestId('settings-nav-editor'))
     expect(screen.getByTestId('settings-editor')).toBeInTheDocument()
     expect(screen.queryByTestId('settings-general')).not.toBeInTheDocument()
 
-    // Switch to Results
     await user.click(screen.getByTestId('settings-nav-results'))
     expect(screen.getByTestId('settings-results')).toBeInTheDocument()
 
-    // Switch to Logging
     await user.click(screen.getByTestId('settings-nav-logging'))
     await waitFor(() => {
       expect(screen.getByTestId('settings-logging')).toBeInTheDocument()
     })
 
-    // Switch to Shortcuts
     await user.click(screen.getByTestId('settings-nav-shortcuts'))
     expect(screen.getByTestId('settings-shortcuts')).toBeInTheDocument()
 
-    // Switch to Updates
     await user.click(screen.getByTestId('settings-nav-updates'))
     expect(screen.getByTestId('settings-updates')).toBeInTheDocument()
   })
@@ -112,7 +106,6 @@ describe('SettingsDialog', () => {
     })
     expect(screen.getByTestId('settings-save')).toBeDisabled()
 
-    // Saving validates first: an invalid value blocks the save (and the close).
     act(() => {
       useSettingsStore.setState({ validationErrors: {} })
     })
@@ -146,13 +139,11 @@ describe('SettingsDialog', () => {
     render(<SettingsDialog isOpen={true} onClose={onClose} />)
     await waitForSettingsHydrated()
 
-    // Make dirty by changing a setting
     act(() => {
       useSettingsStore.setState({ isDirty: true, pendingChanges: { theme: 'dark' } })
     })
 
     await user.click(screen.getByTestId('settings-cancel'))
-    // Should show confirm dialog instead of closing
     expect(onClose).not.toHaveBeenCalled()
     await waitFor(() => {
       expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
@@ -167,7 +158,6 @@ describe('SettingsDialog', () => {
     render(<SettingsDialog isOpen={true} onClose={onClose} />)
     await waitForSettingsHydrated()
 
-    // Make dirty
     act(() => {
       useSettingsStore.setState({ isDirty: true, pendingChanges: { theme: 'dark' } })
     })
@@ -177,7 +167,6 @@ describe('SettingsDialog', () => {
       expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
     })
 
-    // Confirm discard
     await user.click(screen.getByTestId('confirm-confirm-button'))
     expect(onClose).toHaveBeenCalledExactlyOnceWith()
     expect(useSettingsStore.getState().isDirty).toBe(false)
@@ -189,7 +178,6 @@ describe('SettingsDialog', () => {
     await waitForSettingsHydrated()
 
     await user.click(screen.getByTestId('settings-reset-section'))
-    // After reset, pending changes should have default values for general keys
     const state = useSettingsStore.getState()
     expect(state.pendingChanges['theme']).toBe('system')
     expect(state.pendingChanges['session.restore']).toBe('true')
@@ -200,34 +188,26 @@ describe('SettingsDialog', () => {
     await waitForSettingsHydrated()
   })
 
-  it('checkbox can be toggled on then off without losing reactivity', async () => {
-    // Regression test for: toggling a checkbox ON works, but toggling it OFF
-    // left the checkbox stuck because the Zustand selector returned a stable
-    // function reference (s.getSetting) instead of the computed value.
+  it('checkbox toggled on can be toggled off again (regression: stuck after toggling on)', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog isOpen={true} onClose={vi.fn()} />)
     await waitForSettingsHydrated()
 
-    // Navigate to Editor section which has boolean toggles defaulting to false
     await user.click(screen.getByTestId('settings-nav-editor'))
     await waitFor(() => {
       expect(screen.getByTestId('settings-editor')).toBeInTheDocument()
     })
 
-    // Find the "Word wrap" checkbox (defaults to false/unchecked)
     const checkbox = checkboxIn('settings-word-wrap')
     expect(checkbox).not.toBeNull()
     expect(checkbox.checked).toBe(false)
 
-    // Toggle ON
     await user.click(checkbox)
     expect(checkbox.checked).toBe(true)
 
-    // Toggle OFF — this was the broken path
     await user.click(checkbox)
     expect(checkbox.checked).toBe(false)
 
-    // Verify store state matches
     expect(useSettingsStore.getState().pendingChanges['editor.wordWrap']).toBe('false')
   })
 

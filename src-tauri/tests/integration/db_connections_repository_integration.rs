@@ -1,5 +1,3 @@
-//! Connection rows (`db/connections.rs`).
-
 use crate::common;
 use sqllumen_lib::db::ssl_mode::SslMode;
 
@@ -30,7 +28,7 @@ fn sample_new_connection() -> NewConnectionData {
 
 #[test]
 fn test_insert_connection_returns_uuid() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let data = sample_new_connection();
     let id = insert_connection(&conn, &data).expect("should insert");
     assert!(!id.is_empty());
@@ -39,7 +37,7 @@ fn test_insert_connection_returns_uuid() {
 
 #[test]
 fn test_insert_sets_password_marker_to_connection_id() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let data = sample_new_connection();
     let id = insert_connection(&conn, &data).expect("should insert");
 
@@ -55,7 +53,7 @@ fn test_insert_sets_password_marker_to_connection_id() {
 
 #[test]
 fn test_get_connection_returns_record() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let data = sample_new_connection();
     let id = insert_connection(&conn, &data).expect("should insert");
 
@@ -83,21 +81,21 @@ fn test_get_connection_returns_record() {
 
 #[test]
 fn test_get_connection_returns_none_for_missing() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let result = get_connection(&conn, "nonexistent-id").expect("should not error");
     assert!(result.is_none());
 }
 
 #[test]
 fn test_list_connections_empty() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let list = list_connections(&conn).expect("should list");
     assert!(list.is_empty());
 }
 
 #[test]
 fn test_list_connections_returns_all() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let data1 = NewConnectionData {
         name: "Alpha".to_string(),
         ..sample_new_connection()
@@ -117,7 +115,7 @@ fn test_list_connections_returns_all() {
 
 #[test]
 fn test_update_connection_modifies_fields_and_keeps_last_connected() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let data = sample_new_connection();
     let id = insert_connection(&conn, &data).expect("should insert");
     let connected_at = "2026-11-18T09:30:00.000000+00:00";
@@ -162,7 +160,7 @@ fn test_update_connection_modifies_fields_and_keeps_last_connected() {
 
 #[test]
 fn test_update_connection_errors_for_missing() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let update = UpdateConnectionData {
         name: "Nope".to_string(),
         host: "localhost".to_string(),
@@ -189,7 +187,7 @@ fn test_update_connection_errors_for_missing() {
 
 #[test]
 fn test_delete_connection_removes_record() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let data = sample_new_connection();
     let id = insert_connection(&conn, &data).expect("should insert");
 
@@ -201,14 +199,14 @@ fn test_delete_connection_removes_record() {
 
 #[test]
 fn test_delete_connection_errors_for_missing() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let result = delete_connection(&conn, "nonexistent");
     assert!(result.is_err());
 }
 
 #[test]
 fn test_insert_connection_timestamps_are_iso8601() {
-    let conn = common::test_db();
+    let conn = common::migrated_test_db_without_foreign_keys();
     let data = sample_new_connection();
     let id = insert_connection(&conn, &data).expect("should insert");
 

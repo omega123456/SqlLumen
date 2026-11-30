@@ -7,21 +7,18 @@ export const DEFAULT_BLOB_VALUE: BlobValueResponse = {
   tooLarge: false,
 }
 
-/** A NULL binary cell. */
 export const NULL_BLOB_VALUE: BlobValueResponse = {
   base64: null,
   byteLength: 0,
   tooLarge: false,
 }
 
-/** A zero-byte (empty) binary cell — present but holds no bytes. */
 export const EMPTY_BLOB_VALUE: BlobValueResponse = {
   base64: '',
   byteLength: 0,
   tooLarge: false,
 }
 
-/** A blob that exceeds the 10 MB preview cap (bytes withheld). */
 export const TOO_LARGE_BLOB_VALUE: BlobValueResponse = {
   base64: null,
   byteLength: 12 * 1024 * 1024,
