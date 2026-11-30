@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ExportDialog from '../../../../components/dialogs/ExportDialog'
 import { ipc } from '../../../ipc-mock'
@@ -12,7 +12,7 @@ import {
   EXPORT_FORMAT_LABELS,
   EXPORT_FORMAT_DESCRIPTIONS,
   pickExportFormat,
-  openExportFormatListbox,
+  withExportFormatListbox,
   setExportDestinationPath,
   defaultProps,
 } from './test-helpers'
@@ -164,22 +164,22 @@ describe('ExportDialog', () => {
   )
 
   it('shows format description for each format option', async () => {
-    const user = userEvent.setup()
     render(<ExportDialog {...defaultProps} />)
 
-    const listbox = await openExportFormatListbox(user)
-    expect(listbox).toHaveTextContent('Comma Separated Values')
-    expect(listbox).toHaveTextContent('JSON array of objects')
-    expect(listbox).toHaveTextContent('Excel Spreadsheet (.xlsx)')
-    expect(listbox).toHaveTextContent('SQL INSERT statements')
+    await withExportFormatListbox((listbox) => {
+      expect(listbox).toHaveTextContent('Comma Separated Values')
+      expect(listbox).toHaveTextContent('JSON array of objects')
+      expect(listbox).toHaveTextContent('Excel Spreadsheet (.xlsx)')
+      expect(listbox).toHaveTextContent('SQL INSERT statements')
 
-    for (const description of EXPORT_FORMAT_DESCRIPTIONS) {
-      expect(listbox).toHaveTextContent(description)
-    }
+      for (const description of EXPORT_FORMAT_DESCRIPTIONS) {
+        expect(listbox).toHaveTextContent(description)
+      }
 
-    for (const label of Object.values(EXPORT_FORMAT_LABELS)) {
-      expect(screen.getByRole('option', { name: label })).toBeVisible()
-    }
+      for (const label of Object.values(EXPORT_FORMAT_LABELS)) {
+        expect(within(listbox).getByRole('option', { name: label })).toBeVisible()
+      }
+    })
   })
 
   it('destination prefix changes based on selected format', async () => {
@@ -194,14 +194,14 @@ describe('ExportDialog', () => {
   })
 
   it('hides SQL INSERT format option when isView=true', async () => {
-    const user = userEvent.setup()
     render(<ExportDialog {...defaultProps} isView={true} />)
 
-    const listbox = await openExportFormatListbox(user)
-    expect(listbox).toHaveTextContent('Comma Separated Values')
-    expect(listbox).toHaveTextContent('JSON array of objects')
-    expect(listbox).toHaveTextContent('Excel Spreadsheet (.xlsx)')
-    expect(listbox).not.toHaveTextContent('SQL INSERT statements')
+    await withExportFormatListbox((listbox) => {
+      expect(listbox).toHaveTextContent('Comma Separated Values')
+      expect(listbox).toHaveTextContent('JSON array of objects')
+      expect(listbox).toHaveTextContent('Excel Spreadsheet (.xlsx)')
+      expect(listbox).not.toHaveTextContent('SQL INSERT statements')
+    })
   })
 
   it('resets format to csv if isView=true and format was sql-insert', async () => {

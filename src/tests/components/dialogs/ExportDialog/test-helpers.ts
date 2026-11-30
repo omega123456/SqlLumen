@@ -1,12 +1,10 @@
 import { vi } from 'vitest'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryStore } from '../../../../stores/query-store'
 import { ipc } from '../../../ipc-mock'
 import { setInputValue } from '../../../helpers/dom-test-utils'
-import {
-  openListbox as openDropdownListbox,
-  pickDropdownOptionByName,
-} from '../../../helpers/dropdown-test-utils'
+import { pickDropdownOptionByName, withOpenDropdown } from '../../../helpers/dropdown-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
 import { DEFAULT_EXPORT_RESULTS_RESPONSE } from './ExportDialog.fixtures'
 
@@ -60,8 +58,8 @@ export async function pickExportFormat(
   await pickDropdownOptionByName('export-format-select', EXPORT_FORMAT_REGEX[formatKey])
 }
 
-export async function openExportFormatListbox(_user: ReturnType<typeof userEvent.setup>) {
-  return await openDropdownListbox('export-format-select')
+export async function withExportFormatListbox(run: (listbox: HTMLElement) => void): Promise<void> {
+  await withOpenDropdown('export-format-select', () => run(screen.getByRole('listbox')))
 }
 
 export function setExportDestinationPath(path: string) {
