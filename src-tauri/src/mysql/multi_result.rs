@@ -22,6 +22,8 @@ pub(crate) use row_stream::*;
 #[cfg(not(coverage))]
 use statements::*;
 
+pub const QUERY_CANCELLED_MESSAGE: &str = "Query cancelled";
+
 pub fn is_call_statement(sql: &str) -> bool {
     let stripped = crate::mysql::query_executor::strip_non_executable_comments(sql);
     let keyword = crate::mysql::query_executor::get_first_keyword(&stripped);
@@ -34,8 +36,7 @@ pub struct StatementOutcome {
 }
 
 impl StatementOutcome {
-    #[cfg(not(coverage))]
-    fn in_statement(mut self, statement_index: usize) -> Self {
+    pub(crate) fn in_statement(mut self, statement_index: usize) -> Self {
         self.stored.statement_index = statement_index;
         self
     }
@@ -59,22 +60,19 @@ pub struct BatchResults {
     pub result_items: Vec<crate::mysql::query_executor::MultiQueryResultItem>,
 }
 
-#[cfg(not(coverage))]
-struct StatementFailure<'a> {
+pub(crate) struct StatementFailure<'a> {
     sql: &'a str,
     statement_index: usize,
     error_message: String,
 }
 
 impl BatchResults {
-    #[cfg(not(coverage))]
-    fn push(&mut self, outcome: StatementOutcome) {
+    pub(crate) fn push(&mut self, outcome: StatementOutcome) {
         self.stored_results.push(outcome.stored);
         self.result_items.push(outcome.item);
     }
 
-    #[cfg(not(coverage))]
-    fn push_error(&mut self, failure: StatementFailure<'_>) {
+    pub(crate) fn push_error(&mut self, failure: StatementFailure<'_>) {
         let StatementFailure {
             sql,
             statement_index,
@@ -110,13 +108,38 @@ pub struct StatementBatch<'a> {
 }
 
 impl StatementBatch<'_> {
-    #[cfg(not(coverage))]
+    pub(crate) fn refuse_statement<'sql>(
+        &self,
+        sql: &'sql str,
+        statement_index: usize,
+    ) -> Option<StatementFailure<'sql>> {
+        use crate::mysql::query_executor::{READ_ONLY_VIOLATION_MESSAGE, is_read_only_allowed};
+
+        if self.is_run_cancelled() {
+            return Some(StatementFailure {
+                sql,
+                statement_index,
+                error_message: QUERY_CANCELLED_MESSAGE.to_string(),
+            });
+        }
+        self.begin_statement(statement_index);
+
+        let is_statement_blocked = self.is_read_only && !is_read_only_allowed(sql);
+        if !is_statement_blocked {
+            return None;
+        }
+        Some(StatementFailure {
+            sql,
+            statement_index,
+            error_message: READ_ONLY_VIOLATION_MESSAGE.to_string(),
+        })
+    }
+
     fn is_run_cancelled(&self) -> bool {
         self.run
             .is_some_and(crate::export::run_export::RunSession::is_cancel_requested)
     }
 
-    #[cfg(not(coverage))]
     fn begin_statement(&self, statement_index: usize) {
         if let Some(session) = self.run {
             session.begin_statement(statement_index);

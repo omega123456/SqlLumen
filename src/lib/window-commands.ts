@@ -31,9 +31,7 @@ export async function syncNativeTheme(preference: WindowThemePreference): Promis
 }
 
 export function markWindowBackdrop(backdrop: WindowBackdrop): void {
-  const root = document.documentElement
-  root.classList.toggle('mica', backdrop === 'mica')
-  root.dataset.backdrop = backdrop
+  document.documentElement.dataset.backdrop = backdrop
 }
 
 export async function applyWindowBackdrop(): Promise<void> {

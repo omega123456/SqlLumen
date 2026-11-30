@@ -5,7 +5,7 @@
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
-@custom-variant mica (&:where(.mica, .mica *));
+@custom-variant mica (&:where([data-backdrop='mica'], [data-backdrop='mica'] *));
 @custom-variant hover (&:hover);
 @custom-variant window-blurred (&:where([data-window-focused='false'] *, [data-animation-paused], [data-animation-paused] *));
 @custom-variant slider-thumb (&::-webkit-slider-thumb);

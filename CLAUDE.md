@@ -37,10 +37,10 @@ cargo nextest run --manifest-path src-tauri/Cargo.toml --features test-utils --t
 pnpm test:e2e -- --update-snapshots
 
 # Code quality
-pnpm lint               # ESLint on src/ + Rust else check (scripts/check-rust-else.mjs)
+pnpm lint               # ESLint on src/ and e2e/ + Rust else check (scripts/check-rust-else.mjs)
 pnpm lint:fix           # ESLint auto-fix + Rust else check
 pnpm format             # Prettier on src/
-pnpm typecheck          # tsc --noEmit + cargo check
+pnpm typecheck          # tsc --noEmit (src and e2e/tsconfig.json) + cargo check
 pnpm clippy             # Clippy on all Rust targets and features, -D warnings
 ```
 
@@ -61,7 +61,7 @@ pnpm clippy             # Clippy on all Rust targets and features, -D warnings
 - **Package manager: `pnpm` only.** Do not use npm or yarn.
 - **Lint must be genuinely clean.** See the **Lint rule** above — zero warnings/errors repo-wide, no suppressions, including for pre-existing issues encountered during the session.
 - **Functions take at most 3 parameters.** Enforced by ESLint (`max-params: 3`) and Clippy (`too-many-arguments-threshold` in `src-tauri/clippy.toml`, run with `-D warnings`) within the lint scopes described below. In Rust, `&self` counts toward the limit. When a function needs more, group the values that travel together into a parameter struct/object, or move the method onto a type that already holds some of them, rather than adding an allow.
-- **Coding-rule lints are switched on area by area and only ever widen.** ESLint rules take effect for the globs in their `files` list in `CONFORMANCE_RULE_SCOPES` (`eslint.config.js`; production `src/` only, never `src/tests/`). The Rust else check covers the paths in `RUST_PATHS_CHECKED_FOR_ELSE` (`scripts/check-rust-else.mjs`). Clippy restriction lints are enabled crate-wide in `[lints.clippy]` (`src-tauri/Cargo.toml`) or per module with `#![warn(clippy::…)]`. Code inside a scope must stay clean; never remove a path from a scope to make lint pass.
+- **Coding-rule lints are switched on area by area and only ever widen.** In `eslint.config.js`, production rules take effect for the globs in their `files` list in `CONFORMANCE_RULE_SCOPES` (production `src/`, never `src/tests/`), and test-code rules for the globs in `TEST_CONFORMANCE_RULE_SCOPES` (`TEST_CODE_FILES`: `src/tests/` and `e2e/`). Test code is not exempt from the coding rules. The Rust else check covers `RUST_PATHS_CHECKED_FOR_ELSE` (`src-tauri/src`) and `RUST_TEST_PATHS_CHECKED_FOR_ELSE` (`src-tauri/tests`) in `scripts/check-rust-else.mjs`. Clippy restriction lints are enabled crate-wide in `[lints.clippy]` (`src-tauri/Cargo.toml`) or per module with `#![warn(clippy::…)]`. Code inside a scope must stay clean; never remove a path from a scope to make lint pass.
 - **Every MySQL statement goes through the `logged_query` helpers.** Execute SQL only through `src-tauri/src/mysql/logged_query.rs` (`fetch_all` / `fetch_first` / `execute` / `stream` on a held connection, the `*_pooled` variants on a `BackgroundPool`), with `LoggedStatement::text` when no values are bound and a bound statement otherwise. The helpers log the SQL, binds, rows or results and errors through `query_log`; never call the mysql_async query methods directly.
 - **Vitest IPC mocking is mandatory and centralized.** All Vitest tests that touch Tauri IPC must use the shared harness in `src/tests/ipc-mock.ts` plus `ipc.override(...)` / `ipc.emit(...)`. Do not create ad hoc IPC mocks, per-test `mockIPC(...)` calls, direct `vi.mock()` stubs for `@tauri-apps/api/*` IPC modules, or direct mocks of `src/lib/*-commands.ts` command wrappers. If a command is missing from the default fixtures, add it to `src/tests/fixtures.ts` or override it in the test. The intentional missing-mock failure is part of the contract and must not be bypassed.
 

@@ -5,8 +5,6 @@ pub async fn execute_multi_query_internal(
     run: &crate::mysql::session::TabRun,
     batch: StatementBatch<'_>,
 ) -> Result<BatchResults, String> {
-    use crate::mysql::query_executor::{READ_ONLY_VIOLATION_MESSAGE, is_read_only_allowed};
-
     let connection_id = run.connection_id.as_str();
     let mut guard = crate::mysql::session::acquire_for_run(state, run).await?;
     let session = guard.as_mut().expect("acquire always yields a session");
@@ -28,23 +26,8 @@ pub async fn execute_multi_query_internal(
             continue;
         }
 
-        if batch.is_run_cancelled() {
-            results.push_error(StatementFailure {
-                sql,
-                statement_index,
-                error_message: QUERY_CANCELLED_MESSAGE.to_string(),
-            });
-            break;
-        }
-        batch.begin_statement(statement_index);
-
-        let is_statement_blocked = batch.is_read_only && !is_read_only_allowed(sql);
-        if is_statement_blocked {
-            results.push_error(StatementFailure {
-                sql,
-                statement_index,
-                error_message: READ_ONLY_VIOLATION_MESSAGE.to_string(),
-            });
+        if let Some(refusal) = batch.refuse_statement(sql, statement_index) {
+            results.push_error(refusal);
             break;
         }
 

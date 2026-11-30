@@ -23,6 +23,10 @@ afterEach(() => {
   cleanUpGlideDataGridTest()
 })
 
+function waitForAnimationFrame(): Promise<number> {
+  return new Promise((resolve) => requestAnimationFrame(resolve))
+}
+
 describe('GlideDataGrid', () => {
   it('accepts provideEditor and customRenderers props without errors', () => {
     const provideEditor = vi.fn()
@@ -58,6 +62,23 @@ describe('GlideDataGrid', () => {
     expect(overlay.style.maxWidth).toBe(`${NARROW_EDITOR_WIDTH}px`)
     expect(overlay.style.getPropertyValue('--d19meir1-2')).toBe(`${NARROW_EDITOR_WIDTH}px`)
     expect(overlay.style.overflow).toBe('hidden')
+  })
+
+  it('stops rewriting the editor overlay class once the overlay is marked', async () => {
+    const overlay = await openOverlayRequestingWidth(NARROW_EDITOR_WIDTH)
+    await waitFor(() => {
+      expect(overlay.style.width).toBe(`${NARROW_EDITOR_WIDTH}px`)
+    })
+    const classWrites: MutationRecord[] = []
+    const classObserver = new MutationObserver((records) => classWrites.push(...records))
+    classObserver.observe(overlay, { attributes: true, attributeFilter: ['class'] })
+
+    await waitForAnimationFrame()
+    await waitForAnimationFrame()
+    classWrites.push(...classObserver.takeRecords())
+    classObserver.disconnect()
+
+    expect(classWrites).toEqual([])
   })
 
   it('accepts onCellActivated and onCellDoubleClicked props without errors', () => {

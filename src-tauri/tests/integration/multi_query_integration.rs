@@ -459,7 +459,11 @@ mod coverage_multi_query {
     use crate::common::editor_session_fixtures::EDITOR_TAB;
     use crate::common::mock_session::{MockSession, register_unreachable_session};
     use crate::common::multi_result_fixtures::{sorted, sorted_distinct};
-    use sqllumen_lib::mysql::query_executor::{MultiQueryResultItem, execute_multi_query_impl};
+    use sqllumen_lib::mysql::query_executor::{
+        MultiQueryResultItem, READ_ONLY_VIOLATION_MESSAGE, execute_multi_query_impl,
+    };
+
+    const BLOCKED_STATEMENT_INDEX: usize = 1;
 
     fn sql_and_re_executable(results: &[MultiQueryResultItem]) -> Vec<(&str, bool)> {
         results
@@ -603,12 +607,21 @@ mod coverage_multi_query {
             .map(|item| (item.source_sql.as_str(), item.error.is_some()))
             .collect();
         assert_eq!(failed, vec![("SELECT 1", false), ("DELETE FROM t", true)]);
-        assert!(
-            result.results[1]
-                .error
-                .as_ref()
-                .unwrap()
-                .contains("read-only")
+        assert_eq!(
+            result.results[1].error.as_deref(),
+            Some(READ_ONLY_VIOLATION_MESSAGE)
+        );
+
+        let entry = state
+            .result_cache
+            .get("ro-mq", EDITOR_TAB)
+            .into_entry()
+            .unwrap();
+        let blocked = &entry.value[1];
+        assert_eq!(blocked.statement_index, BLOCKED_STATEMENT_INDEX);
+        assert_eq!(
+            blocked.error_message.as_deref(),
+            Some(READ_ONLY_VIOLATION_MESSAGE)
         );
     }
 

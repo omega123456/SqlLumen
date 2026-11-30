@@ -45,7 +45,7 @@ describe('observeThemeChange', () => {
     const onChange = vi.fn()
     const stopObserving = observeThemeChange(onChange)
 
-    await act(async () => rootElement.classList.add('mica'))
+    await act(async () => rootElement.classList.add('not-a-theme-class'))
 
     expect(onChange).not.toHaveBeenCalled()
     stopObserving()

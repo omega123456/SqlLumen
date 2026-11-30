@@ -33,12 +33,17 @@ function applyOverlayWidth(overlayStyle: CSSStyleDeclaration, constrainedWidth: 
   if (overlayStyle.overflow !== 'hidden') overlayStyle.overflow = 'hidden'
 }
 
+function markEditorOverlay(element: HTMLElement): void {
+  if (element.classList.contains(EDITOR_OVERLAY_CLASS)) return
+  element.classList.add(EDITOR_OVERLAY_CLASS)
+  element.dataset.sqllumenEditorOverlay = 'true'
+}
+
 function constrainGlideEditorOverlay(element: HTMLElement): void {
   const editorRoot = element.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR)
   if (!editorRoot) return
 
-  element.classList.add(EDITOR_OVERLAY_CLASS)
-  element.dataset.sqllumenEditorOverlay = 'true'
+  markEditorOverlay(element)
 
   const targetWidth = getTargetEditorWidth(editorRoot)
 
