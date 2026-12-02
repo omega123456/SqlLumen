@@ -17,6 +17,15 @@ describe('buildAliasMap', () => {
     const map = buildAliasMap(entities, 'ecommerce_db')
     expect(map.size).toBe(0)
   })
+
+  it('ignores aliases of other statements when the caret statement declares none', () => {
+    const entities = [
+      makeParsedEntity({ text: 'shop.property', aliasText: 'p', isContainCaret: false }),
+      makeParsedEntity({ text: 'shop.orders', aliasText: null, isContainCaret: true }),
+    ]
+    const map = buildAliasMap(entities, 'ecommerce_db')
+    expect(map.size).toBe(0)
+  })
 })
 
 describe('buildAliasMapFromText', () => {

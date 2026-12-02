@@ -31,6 +31,18 @@ describe('EditorMySQLParser', () => {
     expect(tokenTypeOf(parser, 'SELECT smp. active FROM t AS smp', 'active')).toBe(MySqlLexer.ID)
   })
 
+  it('keeps the next clause keyword after a dangling dot so the statement keeps its tables', () => {
+    const parser = new EditorMySQLParser()
+    const sql = 'SELECT p.\nFROM toms.properties AS p'
+    const columnAfterDot = 10
+    const caretPosition = { lineNumber: 1, column: columnAfterDot }
+
+    const entities = parser.getAllEntities(sql, caretPosition) ?? []
+
+    expect(tokenTypeOf(parser, sql, 'FROM')).toBe(MySqlLexer.KW_FROM)
+    expect(entities.map((entity) => entity.text)).toContain('toms.properties')
+  })
+
   it('keeps an unqualified keyword as a keyword', () => {
     const parser = new EditorMySQLParser()
 

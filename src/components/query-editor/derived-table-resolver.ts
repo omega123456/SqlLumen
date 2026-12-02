@@ -81,9 +81,9 @@ export function buildDerivedTableMap(
   activeDatabase: string | null
 ): DerivedTableMap {
   const map: DerivedTableMap = new Map()
-  const derivedEntities = (entities ?? []).filter(isDerivedTableEntity)
+  const derivedEntities = entitiesInCaretStatement(entities ?? []).filter(isDerivedTableEntity)
 
-  for (const entity of entitiesInCaretStatement(derivedEntities)) {
+  for (const entity of derivedEntities) {
     const queryResult = entity.relatedEntities?.find(isQueryResult)
     if (!queryResult) continue
 

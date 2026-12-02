@@ -59,12 +59,11 @@ export function buildAliasMap(
   if (!entities) return map
   if (entities.length === 0) return map
 
-  const aliased = entities.filter(
+  const aliased = entitiesInCaretStatement(entities).filter(
     (entity) => entity.entityContextType === EntityContextType.TABLE && entity._alias
   )
-  if (aliased.length === 0) return map
 
-  for (const entity of entitiesInCaretStatement(aliased)) {
+  for (const entity of aliased) {
     const alias = entity._alias
     if (!alias) continue
 
