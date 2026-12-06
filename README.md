@@ -191,7 +191,7 @@ pnpm tauri build    # build installable bundles for your OS
 | `pnpm tauri dev`            | Run the full app (Rust and frontend)              |
 | `pnpm dev`                  | Frontend only, on port 1420                       |
 | `pnpm tauri build`          | Build installable bundles for your OS             |
-| `pnpm test:all`             | Vitest, Rust, and Playwright suites with coverage |
+| `pnpm test:all`             | Vitest, Rust, and Playwright suites with coverage, run by tdeck (`tdeck.yml`) |
 | `pnpm lint` / `pnpm clippy` | Lint the frontend and the Rust backend            |
 | `pnpm typecheck`            | TypeScript and `cargo check`                      |
 

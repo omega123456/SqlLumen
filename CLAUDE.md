@@ -18,10 +18,10 @@ pnpm build              # tsc + Vite production build
 pnpm tauri build        # Native app bundle (DMG / MSI)
 
 # Testing — run targeted tests for the changed functionality before finishing
-pnpm test:all           # Vitest coverage + Rust coverage + full Playwright (full-suite option)
-pnpm test:coverage      # Vitest with v8 coverage (90% threshold lines/functions/statements)
+pnpm test:all           # tdeck dashboard (tdeck.yml): Vitest coverage + Rust coverage + full Playwright
+pnpm test:coverage      # tdeck --suite frontend: Vitest with v8 coverage (90% lines/functions/statements)
 pnpm test:rust          # Rust tests via nextest, no coverage instrumentation (fast)
-pnpm test:rust:coverage # Rust tests via cargo-llvm-cov (needs cargo-llvm-cov + llvm-tools-preview)
+pnpm test:rust:coverage # tdeck --suite backend: Rust tests via cargo-llvm-cov (needs cargo-llvm-cov + llvm-tools-preview)
 pnpm test:e2e           # All Playwright specs under e2e/ (includes screenshots.spec.ts)
 
 # Single Vitest test file

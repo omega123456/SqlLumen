@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=./node_modules/tdeck/schema/config.json
+title: sqllumen
+outputDir: test-results
+
+suites:
+  frontend:
+    preset: vitest
+    tags: [unit]
+    coverage:
+      gates:
+        lines: 90
+        functions: 90
+        statements: 90
+    warnings:
+      - label: React act(...) not wrapped
+        pattern: "not wrapped in act\\("
+
+  backend:
+    preset: nextest
+    tags: [unit]
+    cwd: src-tauri
+    presetOptions:
+      cargo: [node, ../scripts/cargo-with-coverage-filter.mjs]
+      testArgs:
+        - --features
+        - test-utils
+        - --test
+        - integration
+    before:
+      - command: [node, scripts/prune-rust-coverage-binaries.mjs]
+        cwd: ..
+    coverage:
+      gates:
+        lines: 90
+        functions: 90
+        regions: 90
+
+  e2e:
+    preset: playwright
+    tags: [e2e]
+    exclusive: true
+    env:
+      VITE_PLAYWRIGHT: "true"
+    before:
+      - [node, scripts/ensure-playwright-port.mjs]
+      - [pnpm, exec, vite, build, --logLevel, error]
