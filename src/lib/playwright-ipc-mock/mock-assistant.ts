@@ -3,7 +3,9 @@ import type {
   ChatAccessRequest,
   ChatAccessSnapshot,
   ChatKey,
+  ChatReasoningRequest,
   CreateChatRequest,
+  ReasoningLevel,
   SendTurnRequest,
   SessionSnapshot,
 } from '../ai-commands'
@@ -51,6 +53,7 @@ export function mockCreateChat({ session }: CreateChatRequest): SessionSnapshot 
     title: NEW_CHAT_TITLE,
     createdAt: MOCK_CHAT_CREATED_AT,
     access: accessFor({ allowSelect: 'inherit', requireApproval: 'inherit' }),
+    reasoning: null,
     activeTurn: null,
     attachment: null,
     transcript: { exchanges: [] },
@@ -72,6 +75,12 @@ export function mockSetChatAccess(request: ChatAccessRequest): ChatAccessSnapsho
   const chat = chatOf(request)
   chat.access = accessFor(request.overrides)
   return chat.access
+}
+
+export function mockSetChatReasoning(request: ChatReasoningRequest): ReasoningLevel | null {
+  const chat = chatOf(request)
+  chat.reasoning = request.reasoning
+  return chat.reasoning
 }
 
 export function mockAccessDefaults(): AccessDefaults {

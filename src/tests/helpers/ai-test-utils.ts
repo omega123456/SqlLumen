@@ -100,7 +100,7 @@ export function makeApprovalSnapshot(overrides?: Partial<ApprovalSnapshot>): App
       target: '`shop`.`deliveries`',
       statement: 'SELECT `id`, `status` FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
       boundValues: [{ typeName: 'string', value: 'failed' }],
-      limits: '100 rows · 64 KiB · 30 s',
+      limits: '100 rows · 64 KiB · 60 s',
     },
     ...overrides,
   }

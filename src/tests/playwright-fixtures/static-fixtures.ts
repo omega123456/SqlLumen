@@ -1,6 +1,6 @@
 import type { ExportResult } from '../../lib/export-commands'
 import type { ProcessRow } from '../../lib/processlist-commands'
-import type { SchemaIndexStatus, SearchResult } from '../../lib/schema-index-commands'
+import type { SchemaIndexStatus } from '../../lib/schema-index-commands'
 import type {
   DumpJobProgress,
   ExportableDatabase,
@@ -42,7 +42,7 @@ import {
   QUERY_SIMULATION,
   type PlaywrightQuerySimulationFixture,
 } from './query-execution'
-import { SCHEMA_INDEX_STATUS, SEMANTIC_SEARCH_RESULTS } from './schema-index'
+import { SCHEMA_INDEX_STATUS } from './schema-index'
 import { EXPORTABLE_DATABASES, SCHEMA_METADATA } from './schema-metadata'
 import { SQL_DUMP_JOB_ID, SQL_DUMP_PROGRESS_COMPLETED } from './sql-dump'
 import { SQL_IMPORT_JOB_ID, SQL_IMPORT_PROGRESS_RUNNING } from './sql-import'
@@ -85,7 +85,6 @@ export interface PlaywrightStaticFixtures {
   favorites: FavoriteEntry[]
   createdFavoriteId: number
   aiChat: PlaywrightAiChatFixture
-  semanticSearchResults: SearchResult[]
   schemaIndexStatus: SchemaIndexStatus
 }
 
@@ -126,6 +125,5 @@ export const DEFAULT_STATIC_FIXTURES: PlaywrightStaticFixtures = {
   favorites: FAVORITES,
   createdFavoriteId: CREATED_FAVORITE_ID,
   aiChat: AI_CHAT_FIXTURE,
-  semanticSearchResults: SEMANTIC_SEARCH_RESULTS,
   schemaIndexStatus: SCHEMA_INDEX_STATUS,
 }

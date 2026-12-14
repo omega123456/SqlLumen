@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::transcript::Transcript;
+use crate::ai::provider::ReasoningLevel;
 use crate::ai::tool_results::ChatResults;
 
 macro_rules! identity_type {
@@ -110,6 +111,7 @@ pub struct Chat {
     pub summary: Option<String>,
     pub active_turn: Option<ActiveTurn>,
     pub attachment: Option<AttachmentOrigin>,
+    pub reasoning_override: Option<ReasoningLevel>,
     pub results: ChatResults,
 }
 
@@ -165,6 +167,7 @@ pub struct TurnSeed {
     pub transcript: Transcript,
     pub summary: Option<String>,
     pub results: ChatResults,
+    pub reasoning_override: Option<ReasoningLevel>,
     pub cancellation: CancellationToken,
 }
 
@@ -229,6 +232,7 @@ impl SessionRegistry {
             summary: None,
             active_turn: None,
             attachment: None,
+            reasoning_override: None,
             results: request.results,
         });
         Ok(id)
@@ -298,6 +302,7 @@ impl SessionRegistry {
             transcript: chat.transcript.clone(),
             summary: chat.summary.clone(),
             results: chat.results.clone(),
+            reasoning_override: chat.reasoning_override,
             cancellation,
         })
     }

@@ -14,10 +14,12 @@ import type {
   ChatAccessRequest,
   ChatAccessSnapshot,
   ChatKey,
+  ChatReasoningRequest,
   ConfigureMcpServerRequest,
   CreateChatRequest,
   EnableMcpServerRequest,
   McpServerSnapshot,
+  ReasoningLevel,
   SelectMcpToolRequest,
   SendTurnRequest,
   SentTurn,
@@ -72,6 +74,10 @@ export function stopTurn(key: ChatKey): Promise<boolean> {
 
 export function setChatAccess(request: ChatAccessRequest): Promise<ChatAccessSnapshot> {
   return invokeCommand({ command: 'assistant_set_chat_access', payload: request })
+}
+
+export function setChatReasoning(request: ChatReasoningRequest): Promise<ReasoningLevel | null> {
+  return invokeCommand({ command: 'assistant_set_chat_reasoning', payload: request })
 }
 
 export function decideApproval(input: ApprovalDecisionInput): Promise<void> {

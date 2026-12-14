@@ -15,6 +15,13 @@ const ENVELOPE_BYTES: usize = 512;
 const FIELD_OVERHEAD: usize = 128;
 const MORE_ROWS_PROBE: usize = 1;
 
+pub struct StatementInput<'a> {
+    pub request: &'a ReadRequest,
+    pub verified: &'a Verified,
+    pub identity: &'a CallIdentity,
+    pub deadline: std::time::Duration,
+}
+
 pub struct Statement {
     pub review: ApprovalRequest,
     pub marker: String,
@@ -134,11 +141,10 @@ impl SelectList {
 }
 
 impl Statement {
-    pub fn build(
-        request: &ReadRequest,
-        verified: &Verified,
-        identity: &CallIdentity,
-    ) -> Result<Self, String> {
+    pub fn build(input: &StatementInput<'_>) -> Result<Self, String> {
+        let request = input.request;
+        let verified = input.verified;
+        let identity = input.identity;
         let marker = format!("read_{}", uuid::Uuid::new_v4().simple());
         let list = SelectList::build(request, verified, &marker)?;
         let projection = list.expressions.join(", ");
@@ -186,7 +192,7 @@ impl Statement {
             target: request.target()?,
             statement: sql,
             bound_values,
-            limits: "100 rows · 64 KiB · 30 s".into(),
+            limits: format!("100 rows · 64 KiB · {} s", input.deadline.as_secs()),
         };
         Ok(Self {
             review,

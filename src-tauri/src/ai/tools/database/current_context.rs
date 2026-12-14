@@ -11,7 +11,7 @@ const CLOCK_DEADLINE: Duration = Duration::from_secs(2);
 const MAX_CLOCK_BYTES: usize = 420;
 const UNAVAILABLE: &str = "Database clock unavailable.";
 
-pub(crate) struct Clock {
+pub struct Clock {
     pub zone: String,
     pub text: String,
 }
@@ -47,7 +47,7 @@ fn datetime(row: &DecodedRow, index: usize) -> Result<DateTime, String> {
         .map_err(|_| unavailable("invalid_time"))
 }
 
-fn render(row: DecodedRow, database: Option<String>) -> Result<Clock, String> {
+pub fn render(row: DecodedRow, database: Option<String>) -> Result<Clock, String> {
     let local = datetime(&row, 1)?;
     let utc = datetime(&row, 2)?;
     let zone = row.required_text(3).map_err(|_| unavailable("zone"))?;

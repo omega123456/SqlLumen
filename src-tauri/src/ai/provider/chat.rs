@@ -3,13 +3,12 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::reasoning::{apply_chat_reasoning_fields, should_retry_chat_without_reasoning};
 use super::{
     ConversationItem, DeltaCallback, HttpFailure, HttpRound, NativeToolCall, ProviderError,
     RoundDelta, RoundOutput, SseEvent, SseLineReader, ToolCallDraft, classify_http_failure,
-    finalize_tool_calls, json_parse_error, next_stream_bytes, read_error_body, send_json,
+    finalize_tool_calls, is_context_exceeded_body, json_parse_error, next_stream_bytes,
+    read_error_body, send_json,
 };
-use crate::ai::types::AiTransport;
 use crate::ai::url::normalise_to_chat_completions_url;
 
 const DONE_MARKER: &str = "[DONE]";
@@ -20,9 +19,8 @@ pub(super) async fn stream_round(
     on_delta: DeltaCallback<'_>,
 ) -> Result<RoundOutput, ProviderError> {
     let url = normalise_to_chat_completions_url(&round.settings.endpoint);
-    let body = chat_body(round);
-    let response = send_with_reasoning_retry(round, &url, body).await?;
-    let mut stream = ChatStream::new(round.settings.enable_reasoning);
+    let response = send_with_reasoning_retry(round, &url).await?;
+    let mut stream = ChatStream::new(round.settings.thinking.is_on());
     let mut byte_stream = response.bytes_stream();
     while let Some(bytes) = next_stream_bytes(&mut byte_stream, round.cancellation).await? {
         let events = stream.reader.push(&bytes)?;
@@ -35,7 +33,7 @@ pub(super) async fn stream_round(
     stream.finish_at_end_of_stream()
 }
 
-fn chat_body(round: &HttpRound<'_>) -> Map<String, Value> {
+fn chat_body(round: &HttpRound<'_>, reasoning_fields: Map<String, Value>) -> Map<String, Value> {
     let mut body = Map::new();
     body.insert("model".to_string(), json!(round.settings.model));
     body.insert(
@@ -68,7 +66,7 @@ fn chat_body(round: &HttpRound<'_>) -> Map<String, Value> {
             json!(round.request.tool_choice.wire_value()),
         );
     }
-    apply_chat_reasoning_fields(&mut body, round.settings.enable_reasoning);
+    body.extend(reasoning_fields);
     body
 }
 
@@ -105,38 +103,34 @@ fn chat_tool_call(call: &NativeToolCall) -> Value {
 async fn send_with_reasoning_retry(
     round: &HttpRound<'_>,
     url: &str,
-    body: Map<String, Value>,
 ) -> Result<reqwest::Response, ProviderError> {
-    let response = send_json(round, url, &Value::Object(body.clone())).await?;
-    let status = response.status();
-    if status.is_success() {
-        return Ok(response);
+    let thinking = round.settings.thinking;
+    let ladder = round.reasoning.for_thinking(thinking);
+    let mut tier = ladder.current_tier();
+    loop {
+        let body = Value::Object(chat_body(round, ladder.fields(thinking, tier)));
+        let response = send_json(round, url, &body).await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        let error_body = read_error_body(response).await;
+        let can_step_down = status == reqwest::StatusCode::BAD_REQUEST
+            && !is_context_exceeded_body(&error_body)
+            && ladder.has_tier_below(tier);
+        if !can_step_down {
+            return Err(chat_http_error(round, status, &error_body));
+        }
+        let next_tier = ladder.step_down_from(thinking, tier);
+        tracing::warn!(
+            endpoint = %round.settings.endpoint,
+            model = %round.settings.model,
+            previous_tier = tier,
+            next_tier,
+            "chat completions endpoint returned 400; stepping down reasoning tier"
+        );
+        tier = next_tier;
     }
-    let error_body = read_error_body(response).await;
-    let rejected_reasoning = should_retry_chat_without_reasoning(status, &error_body);
-    if !rejected_reasoning {
-        return Err(chat_http_error(round, status, &error_body));
-    }
-    if !round.settings.enable_reasoning {
-        return Err(ProviderError::invalid_response(format!(
-            "Provider rejected reasoning disable parameter reasoning_effort=none; cannot safely disable thinking for this endpoint/model. HTTP {status}: {error_body}"
-        )));
-    }
-    tracing::warn!(
-        endpoint = %round.settings.endpoint,
-        model = %round.settings.model,
-        status = %status,
-        "chat completions endpoint rejected reasoning_effort; retrying without it"
-    );
-    let mut retry_body = body;
-    retry_body.remove("reasoning_effort");
-    let retry_response = send_json(round, url, &Value::Object(retry_body)).await?;
-    let retry_status = retry_response.status();
-    if retry_status.is_success() {
-        return Ok(retry_response);
-    }
-    let retry_error_body = read_error_body(retry_response).await;
-    Err(chat_http_error(round, retry_status, &retry_error_body))
 }
 
 fn chat_http_error(
@@ -261,7 +255,6 @@ impl ChatStream {
             text: self.text,
             tool_calls,
             prompt_tokens: self.prompt_tokens,
-            transport: AiTransport::ChatCompletions,
         })
     }
 }

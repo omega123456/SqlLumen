@@ -8,6 +8,7 @@ import { logFrontend } from '../../lib/app-log-commands'
 import { toErrorMessage } from '../../lib/error-message'
 import { withoutKey } from '../../lib/record-utils'
 import { withChatAccess } from './access'
+import { withChatReasoning } from './reasoning'
 import {
   connectionForSession,
   evidenceKey,
@@ -145,6 +146,13 @@ const EVENT_HANDLERS: EventHandlers = {
       ? withChatAccess(context.state, {
           chatId: context.event.chat,
           access: context.payload.access,
+        })
+      : {},
+  reasoningChanged: (context) =>
+    context.event.chat
+      ? withChatReasoning(context.state, {
+          chatId: context.event.chat,
+          reasoning: context.payload.reasoning,
         })
       : {},
   turnStarted: (context) =>

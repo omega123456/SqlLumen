@@ -4,12 +4,10 @@ use serde::{Deserialize, Serialize};
 use super::builder::normalize_table_ddl;
 
 mod graph_expansion;
-mod hints;
 mod lexical;
 mod pipeline;
 
 pub use graph_expansion::{apply_graph_expansion, multi_query_search_extended};
-pub use hints::multi_query_search_with_hints;
 pub use pipeline::multi_query_search_configured;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,38 +43,10 @@ impl Default for SearchConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableHint {
-    pub db_name: String,
-    pub table_name: String,
-    pub weight: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableRef {
-    pub db_name: String,
-    pub table_name: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RetrievalHints {
-    #[serde(default)]
-    pub recent_tables: Vec<TableHint>,
-    #[serde(default)]
-    pub editor_tables: Vec<TableRef>,
-    #[serde(default)]
-    pub accepted_tables: Vec<TableHint>,
-}
-
 #[derive(Debug, Clone)]
 pub struct SearchConfigExt {
     pub base: SearchConfig,
     pub graph_depth: u32,
-    pub feedback_boost: f64,
-    pub hints: RetrievalHints,
 }
 
 impl Default for SearchConfigExt {
@@ -84,8 +54,6 @@ impl Default for SearchConfigExt {
         Self {
             base: SearchConfig::default(),
             graph_depth: 2,
-            feedback_boost: 0.15,
-            hints: RetrievalHints::default(),
         }
     }
 }

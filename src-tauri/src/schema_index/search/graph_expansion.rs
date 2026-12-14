@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     GraphExpansion, ScoredTable, SearchConfigExt, SearchQueries, SearchResult, load_table_chunk,
-    multi_query_search_with_hints,
+    multi_query_search_configured,
 };
 use crate::schema_index::graph;
 
@@ -130,7 +130,7 @@ pub fn multi_query_search_extended(
     queries: &SearchQueries<'_>,
     config: &SearchConfigExt,
 ) -> Result<Vec<SearchResult>> {
-    let results = multi_query_search_with_hints(conn, queries, config)?;
+    let results = multi_query_search_configured(conn, queries, &config.base)?;
     if results.is_empty() {
         return Ok(results);
     }

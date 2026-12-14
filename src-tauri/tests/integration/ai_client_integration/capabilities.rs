@@ -1,12 +1,12 @@
 use serde_json::json;
 use sqllumen_lib::ai::provider::capabilities::{NativeToolSupport, probe_native_tool_support};
 use sqllumen_lib::ai::provider::{
-    HttpModelProviderFactory, ModelProviderFactory, ProviderError, ProviderErrorKind,
+    HttpModelProviderFactory, ModelProviderFactory, ProviderError, ProviderErrorKind, Thinking,
 };
 use tokio_util::sync::CancellationToken;
 use wiremock::{MockServer, ResponseTemplate};
 
-use super::{CHAT_TRANSPORT, chat_sse, fixture, http_settings, request_bodies};
+use super::{chat_sse, fixture, http_settings, request_bodies};
 use crate::common::ai_fixtures::{
     ScriptedModel, ScriptedRound, native_call, probe_round, text_round, tool_round,
 };
@@ -86,7 +86,7 @@ async fn http_probe_sends_only_the_inert_tool() {
     .await;
     let provider = HttpModelProviderFactory::new()
         .expect("factory builds")
-        .create(&http_settings(&server, CHAT_TRANSPORT));
+        .create(&http_settings(&server, Thinking::OFF));
 
     let support = probe_native_tool_support(provider.as_ref(), &CancellationToken::new()).await;
 
@@ -107,7 +107,7 @@ async fn http_tool_rejection_is_unsupported() {
         .await;
     let provider = HttpModelProviderFactory::new()
         .expect("factory builds")
-        .create(&http_settings(&server, CHAT_TRANSPORT));
+        .create(&http_settings(&server, Thinking::OFF));
 
     let support = probe_native_tool_support(provider.as_ref(), &CancellationToken::new()).await;
 

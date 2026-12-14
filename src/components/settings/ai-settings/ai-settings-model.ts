@@ -103,14 +103,6 @@ export const GENERATION_FIELDS: NumericSettingFieldConfig[] = [
     step: '0.1',
   },
   {
-    settingKey: 'ai.maxTokens',
-    label: 'Max tokens',
-    id: 'settings-ai-max-tokens',
-    testId: 'settings-ai-max-tokens',
-    min: 1,
-    max: 128000,
-  },
-  {
     settingKey: 'ai.contextWindow',
     label: 'Context window (tokens)',
     id: 'settings-ai-context-window',
@@ -165,15 +157,6 @@ export const GRAPH_FIELDS: NumericSettingFieldConfig[] = [
     min: 1,
     max: 3,
   },
-  {
-    settingKey: 'ai.retrieval.feedbackBoost',
-    label: 'Feedback boost (μ)',
-    id: 'settings-ai-feedback-boost',
-    testId: 'settings-ai-retrieval-feedback-boost',
-    min: 0,
-    max: 1,
-    step: '0.05',
-  },
 ]
 
 export const DEFAULT_ENDPOINT_PLACEHOLDER = 'http://localhost:11434/v1'
@@ -184,10 +167,6 @@ export function setPendingSetting(settingKey: string, value: string): void {
 
 export function isTrueSetting(value: string): boolean {
   return value === 'true'
-}
-
-export function isNotFalseSetting(value: string): boolean {
-  return value !== 'false'
 }
 
 export async function forceReindexAllSessions(): Promise<void> {

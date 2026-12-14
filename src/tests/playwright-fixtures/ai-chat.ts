@@ -80,7 +80,7 @@ export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
     statement:
       'SELECT s0.`reason` AS `reason`, COUNT(*) AS `failures`\nFROM `shop`.`deliveries` AS s0\nWHERE s0.`status` = ?\nGROUP BY s0.`reason`\nORDER BY `failures` DESC\nLIMIT 100',
     boundValues: [{ typeName: 'string', value: 'failed' }],
-    limits: '100 rows · 64 KiB · 30 s',
+    limits: '100 rows · 64 KiB · 60 s',
   },
   readAnswer: 'Postal code checks account for **64% of failures**. The carrier rejected 96 of 150.',
   rejectedAnswer: 'I did not read any rows because the query was rejected.',

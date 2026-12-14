@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { act } from '@testing-library/react'
 import {
+  AI_READ_TIMEOUT_ERROR,
+  AI_REASONING_BUDGET_ERROR,
   useSettingsStore,
   SETTINGS_DEFAULTS,
   SETTINGS_VALIDATORS,
@@ -86,18 +88,19 @@ describe('useSettingsStore defaults and validation', () => {
       expect(SETTINGS_DEFAULTS['ai.retrieval.topN']).toBe('20')
       expect(SETTINGS_DEFAULTS['ai.retrieval.fkFanoutCap']).toBe('30')
       expect(SETTINGS_DEFAULTS['ai.retrieval.lexicalWeight']).toBe('0.2')
-      expect(SETTINGS_DEFAULTS['ai.retrieval.rerankEnabled']).toBe('false')
       expect(SETTINGS_DEFAULTS['ai.retrieval.embedRichText']).toBe('true')
       expect(SETTINGS_DEFAULTS['ai.retrieval.graphDepth']).toBe('2')
-      expect(SETTINGS_DEFAULTS['ai.retrieval.feedbackBoost']).toBe('0.15')
       expect(SETTINGS_DEFAULTS['ai.assistant.allowSelect']).toBe('false')
       expect(SETTINGS_DEFAULTS['ai.assistant.requireApproval']).toBe('true')
+      expect(SETTINGS_DEFAULTS['ai.assistant.readTimeoutSeconds']).toBe('60')
+      expect(SETTINGS_DEFAULTS['ai.reasoningLevel']).toBe('medium')
+      expect(SETTINGS_DEFAULTS['ai.reasoningBudgetTokens']).toBe('')
     })
 
     it('getSetting returns defaults for ai.retrieval.* and ai.assistant.* keys when not set', () => {
       const { getSetting } = useSettingsStore.getState()
       expect(getSetting('ai.retrieval.topKPerQuery')).toBe('30')
-      expect(getSetting('ai.retrieval.rerankEnabled')).toBe('false')
+      expect(getSetting('ai.retrieval.graphDepth')).toBe('2')
       expect(getSetting('ai.assistant.allowSelect')).toBe('false')
       expect(getSetting('ai.assistant.requireApproval')).toBe('true')
     })
@@ -190,6 +193,35 @@ describe('useSettingsStore defaults and validation', () => {
         useSettingsStore.getState().discard()
       })
       expect(useSettingsStore.getState().validationErrors).toEqual({})
+    })
+  })
+
+  describe('AI reasoning budget and read timeout validation', () => {
+    it.each([
+      ['', null],
+      ['   ', null],
+      ['1024', null],
+      ['131072', null],
+      [' 4096 ', null],
+      ['1023', AI_REASONING_BUDGET_ERROR],
+      ['131073', AI_REASONING_BUDGET_ERROR],
+      ['12.5', AI_REASONING_BUDGET_ERROR],
+      ['abc', AI_REASONING_BUDGET_ERROR],
+    ])('validates ai.reasoningBudgetTokens %j', (value, expected) => {
+      expect(SETTINGS_VALIDATORS['ai.reasoningBudgetTokens'](value)).toBe(expected)
+    })
+
+    it.each([
+      ['5', null],
+      ['60', null],
+      ['600', null],
+      ['4', AI_READ_TIMEOUT_ERROR],
+      ['601', AI_READ_TIMEOUT_ERROR],
+      ['12.5', AI_READ_TIMEOUT_ERROR],
+      ['', AI_READ_TIMEOUT_ERROR],
+      ['abc', AI_READ_TIMEOUT_ERROR],
+    ])('validates ai.assistant.readTimeoutSeconds %j', (value, expected) => {
+      expect(SETTINGS_VALIDATORS['ai.assistant.readTimeoutSeconds'](value)).toBe(expected)
     })
   })
 })

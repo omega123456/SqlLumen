@@ -97,7 +97,7 @@ export const APPROVAL_1_SNAPSHOT: ApprovalSnapshot = {
     target: '`shop`.`deliveries`',
     statement: 'SELECT `id` FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
     boundValues: [{ typeName: 'string', value: 'failed' }],
-    limits: '100 rows · 64 KiB · 30 s',
+    limits: '100 rows · 64 KiB · 60 s',
   },
 }
 
@@ -116,7 +116,7 @@ export const APPROVAL_B_SNAPSHOT: ApprovalSnapshot = {
     target: '`billing`.`invoices`',
     statement: 'SELECT `id` FROM `billing`.`invoices` LIMIT 100',
     boundValues: [],
-    limits: '100 rows · 64 KiB · 30 s',
+    limits: '100 rows · 64 KiB · 60 s',
   },
 }
 

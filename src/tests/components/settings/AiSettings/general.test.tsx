@@ -12,7 +12,7 @@ beforeEach(() => {
 })
 
 describe('AiSettings', () => {
-  it('renders the disabled AI section with its labels, defaults and toggles', async () => {
+  it('renders the disabled AI section with reasoning, thinking budget, read timeout, and no obsolete controls', async () => {
     await renderAiSettings()
 
     expect(screen.getByTestId('settings-ai')).toBeInTheDocument()
@@ -25,17 +25,29 @@ describe('AiSettings', () => {
     expect(screen.getByText('Chat Base URL')).toBeInTheDocument()
     expect(screen.getByText('Embedding Base URL (optional)')).toBeInTheDocument()
     expect(screen.getByText('Temperature')).toBeInTheDocument()
-    expect(screen.getByText('Max tokens')).toBeInTheDocument()
+    expect(screen.getByText('Reasoning')).toBeInTheDocument()
+    expect(screen.getByText('Thinking budget')).toBeInTheDocument()
+    expect(screen.getByText('Read timeout (seconds)')).toBeInTheDocument()
+
+    expect(screen.queryByTestId('settings-ai-max-tokens')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('settings-ai-prefer-responses-api')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('settings-ai-enable-reasoning')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('settings-ai-retrieval-rerank')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('settings-ai-retrieval-feedback-boost')).not.toBeInTheDocument()
 
     expect(checkboxIn('settings-ai-enabled')).not.toBeChecked()
-    expect(checkboxIn('settings-ai-enable-reasoning')).toBeChecked()
-    expect(checkboxIn('settings-ai-prefer-responses-api')).not.toBeChecked()
-
     expect(screen.getByTestId('settings-ai-endpoint')).toBeDisabled()
     expect(screen.getByTestId('settings-ai-temperature')).toBeDisabled()
     expect(screen.getByTestId('settings-ai-temperature')).toHaveDisplayValue('0.3')
-    expect(screen.getByTestId('settings-ai-max-tokens')).toBeDisabled()
-    expect(screen.getByTestId('settings-ai-max-tokens')).toHaveDisplayValue('32000')
+    expect(screen.getByTestId('settings-ai-reasoning-level')).toBeDisabled()
+    expect(screen.getByTestId('settings-ai-reasoning-level')).toHaveTextContent('Medium')
+    expect(screen.getByTestId('settings-ai-reasoning-budget')).toBeDisabled()
+    expect(screen.getByTestId('settings-ai-reasoning-budget')).toHaveAttribute(
+      'placeholder',
+      'Level default'
+    )
+    expect(screen.getByTestId('settings-ai-read-timeout')).toBeDisabled()
+    expect(screen.getByTestId('settings-ai-read-timeout')).toHaveDisplayValue('60')
     expect(screen.getByTestId('settings-ai').children[1]).toHaveAttribute('data-state', 'disabled')
     expect(screen.queryByTestId('ai-model-list-section')).not.toBeInTheDocument()
   })
@@ -47,7 +59,9 @@ describe('AiSettings', () => {
 
     expect(screen.getByTestId('settings-ai-endpoint')).not.toBeDisabled()
     expect(screen.getByTestId('settings-ai-temperature')).not.toBeDisabled()
-    expect(screen.getByTestId('settings-ai-max-tokens')).not.toBeDisabled()
+    expect(screen.getByTestId('settings-ai-reasoning-level')).not.toBeDisabled()
+    expect(screen.getByTestId('settings-ai-reasoning-budget')).not.toBeDisabled()
+    expect(screen.getByTestId('settings-ai-read-timeout')).not.toBeDisabled()
     expect(screen.getByTestId('settings-ai').children[1]).toHaveAttribute('data-state', 'enabled')
     expect(screen.queryByTestId('settings-ai-model')).not.toBeInTheDocument()
     expect(screen.queryByText('Model name')).not.toBeInTheDocument()
@@ -77,11 +91,11 @@ describe('AiSettings', () => {
       expect(screen.getByTestId('settings-ai-endpoint')).not.toBeDisabled()
     })
     expect(screen.getByTestId('settings-ai-temperature')).not.toBeDisabled()
-    expect(screen.getByTestId('settings-ai-max-tokens')).not.toBeDisabled()
+    expect(screen.getByTestId('settings-ai-reasoning-budget')).not.toBeDisabled()
     expect(useSettingsStore.getState().pendingChanges['ai.enabled']).toBe('true')
   })
 
-  it('sets pending changes when the endpoint, temperature and max tokens are modified', async () => {
+  it('sets pending changes and validates reasoning level, thinking budget, and read timeout', async () => {
     const user = userEvent.setup()
     resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
     await renderAiSettings()
@@ -92,14 +106,37 @@ describe('AiSettings', () => {
     const tempInput = screen.getByTestId('settings-ai-temperature')
     await user.clear(tempInput)
     await user.type(tempInput, '0.7')
-    const maxTokensInput = screen.getByTestId('settings-ai-max-tokens')
-    await user.clear(maxTokensInput)
-    await user.type(maxTokensInput, '4096')
+
+    await user.click(screen.getByTestId('settings-ai-reasoning-level'))
+    await user.click(screen.getByTestId('settings-ai-reasoning-level-option-high'))
+
+    const budgetInput = screen.getByTestId('settings-ai-reasoning-budget')
+    await user.type(budgetInput, '500')
+    await user.tab()
+    expect(screen.getByTestId('settings-ai-reasoning-budget-error')).toBeInTheDocument()
+
+    await user.clear(budgetInput)
+    await user.type(budgetInput, '8192')
+    await user.tab()
+    expect(screen.queryByTestId('settings-ai-reasoning-budget-error')).not.toBeInTheDocument()
+
+    const timeoutInput = screen.getByTestId('settings-ai-read-timeout')
+    await user.clear(timeoutInput)
+    await user.type(timeoutInput, '2')
+    await user.tab()
+    expect(screen.getByTestId('settings-ai-read-timeout-error')).toBeInTheDocument()
+
+    await user.clear(timeoutInput)
+    await user.type(timeoutInput, '120')
+    await user.tab()
+    expect(screen.queryByTestId('settings-ai-read-timeout-error')).not.toBeInTheDocument()
 
     const { pendingChanges } = useSettingsStore.getState()
     expect(pendingChanges['ai.endpoint']).toBe('https://api.example.com/v1')
     expect(pendingChanges['ai.temperature']).toBe('0.7')
-    expect(pendingChanges['ai.maxTokens']).toBe('4096')
+    expect(pendingChanges['ai.reasoningLevel']).toBe('high')
+    expect(pendingChanges['ai.reasoningBudgetTokens']).toBe('8192')
+    expect(pendingChanges['ai.assistant.readTimeoutSeconds']).toBe('120')
   })
 
   it('reset section restores AI defaults', async () => {
@@ -110,7 +147,9 @@ describe('AiSettings', () => {
         'ai.model': 'custom-model',
         'ai.embeddingModel': 'custom-embed',
         'ai.temperature': '1.0',
-        'ai.maxTokens': '8192',
+        'ai.reasoningLevel': 'high',
+        'ai.reasoningBudgetTokens': '8192',
+        'ai.assistant.readTimeoutSeconds': '120',
       })
     )
 
@@ -122,23 +161,10 @@ describe('AiSettings', () => {
     expect(state.pendingChanges['ai.model']).toBe('')
     expect(state.pendingChanges['ai.embeddingModel']).toBe('')
     expect(state.pendingChanges['ai.temperature']).toBe('0.3')
-    expect(state.pendingChanges['ai.maxTokens']).toBe('32000')
+    expect(state.pendingChanges['ai.reasoningLevel']).toBe('medium')
+    expect(state.pendingChanges['ai.reasoningBudgetTokens']).toBe('')
+    expect(state.pendingChanges['ai.assistant.readTimeoutSeconds']).toBe('60')
     expect(state.isDirty).toBe(true)
-  })
-
-  it('toggling reasoning off and the responses api on sets pending changes', async () => {
-    const user = userEvent.setup()
-    useSettingsStore.setState({
-      settings: { ...useSettingsStore.getState().settings, 'ai.enabled': 'true' },
-    })
-    await renderAiSettings()
-
-    await user.click(checkboxIn('settings-ai-enable-reasoning'))
-    await user.click(checkboxIn('settings-ai-prefer-responses-api'))
-
-    const { pendingChanges } = useSettingsStore.getState()
-    expect(pendingChanges['ai.enableReasoning']).toBe('false')
-    expect(pendingChanges['ai.preferResponsesApi']).toBe('true')
   })
 
   it('shows pending values over saved values', async () => {

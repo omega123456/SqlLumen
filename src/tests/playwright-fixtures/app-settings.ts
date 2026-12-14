@@ -4,9 +4,9 @@ export const AI_DEFAULT_SETTINGS: Record<string, string> = {
   'ai.model': '',
   'ai.embeddingModel': '',
   'ai.temperature': '0.3',
-  'ai.maxTokens': '2048',
-  'ai.enableReasoning': 'false',
-  'ai.preferResponsesApi': 'false',
+  'ai.reasoningLevel': 'medium',
+  'ai.reasoningBudgetTokens': '',
+  'ai.assistant.readTimeoutSeconds': '60',
 }
 
 export const DEFAULT_APP_SETTINGS: Record<string, string> = {

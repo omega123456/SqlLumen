@@ -14,7 +14,7 @@ use sqllumen_lib::ai::harness::session::{
 use sqllumen_lib::ai::harness::{
     AssistantRuntime, AssistantRuntimeParts, StartTurnRequest, TurnSummary,
 };
-use sqllumen_lib::ai::provider::ModelSettings;
+use sqllumen_lib::ai::provider::{ModelSettings, Thinking};
 use tempfile::TempDir;
 
 use super::TEST_MODEL;
@@ -25,7 +25,6 @@ pub const TEST_PROFILE_ID: &str = "profile-assistant";
 pub const TEST_CONNECTION_LABEL: &str = "Commerce";
 pub const TEST_ENDPOINT: &str = "http://127.0.0.1:9/v1";
 pub const TEST_CONTEXT_WINDOW: usize = 65_536;
-pub const TEST_MAX_OUTPUT_TOKENS: u32 = 2_048;
 const TEST_TEMPERATURE: f64 = 0.0;
 const CLOCK_START_SECONDS: i64 = 1_765_000_000;
 const FIRST_GENERATION: u64 = 1;
@@ -245,10 +244,9 @@ pub fn settings_with_window(context_window_tokens: usize) -> ModelSettings {
     ModelSettings {
         endpoint: TEST_ENDPOINT.to_string(),
         model: TEST_MODEL.to_string(),
-        prefer_responses_api: false,
-        enable_reasoning: false,
+        thinking: Thinking::OFF,
+        reasoning_budget_override: None,
         temperature: TEST_TEMPERATURE,
-        max_output_tokens: TEST_MAX_OUTPUT_TOKENS,
         context_window_tokens,
     }
 }

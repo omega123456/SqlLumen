@@ -219,3 +219,55 @@ async fn refuses_serializable_failed_setup_and_ddl_error_without_replay() {
         );
     }
 }
+
+#[tokio::test]
+async fn configured_read_timeout_reaches_approval_limits_and_deadline_enforces_timeout() {
+    let mut script_ok = script();
+    script_ok.steps.push(mock_rows(EXECUTION, "data"));
+    let server_ok = MockMySqlServer::start_with(script_ok).await;
+    let harness_ok = Harness::mock(&server_ok);
+    {
+        let conn = harness_ok.state.db.lock().expect("db lock");
+        sqllumen_lib::db::settings::set_setting(
+            &conn,
+            sqllumen_lib::ai::tools::database::execution::READ_TIMEOUT_SETTING,
+            "120",
+        )
+        .expect("timeout setting saved");
+    }
+    harness_ok.permissions(true, true);
+    let task = harness_ok.start(&harness_ok.chat);
+    let desk = harness_ok.state.assistant.approvals();
+    assert!(wait_until(BACKGROUND_WORK_DEADLINE, || !desk.pending().is_empty()).await);
+    let pending = desk.pending().pop().expect("pending approval");
+    assert_eq!(pending.request.limits, "100 rows · 64 KiB · 120 s");
+    harness_ok
+        .state
+        .assistant
+        .decide_approval(&ApprovalDecisionInput {
+            approval_id: pending.approval_id,
+            session: harness_ok.session.clone(),
+            chat: harness_ok.chat.clone(),
+            fingerprint: pending.fingerprint,
+            decision: ApprovalDecision::Reject,
+        })
+        .expect("reject approval");
+    assert_eq!(task.await.expect("task").status, ToolStatus::Rejected);
+
+    let mut script_timeout = script();
+    script_timeout.steps.push(mock_rows(EXECUTION, "data"));
+    let server_timeout = MockMySqlServer::start_with(script_timeout).await;
+    let harness_timeout = Harness::mock(&server_timeout);
+    harness_timeout.permissions(true, false);
+    harness_timeout
+        .provider
+        .override_read_deadline(std::time::Duration::from_millis(80));
+    harness_timeout
+        .provider
+        .hold_after_read(sqllumen_lib::ai::tools::database::ReadBarrier::default());
+    let outcome = harness_timeout
+        .start(&harness_timeout.chat)
+        .await
+        .expect("timeout task");
+    assert_eq!(outcome.status, ToolStatus::TimedOut);
+}

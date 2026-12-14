@@ -240,6 +240,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
     effective: { schemaInspection: true, allowSelect: true, requireApproval: true },
     revision: { global: 1, chat: NEXT_ASSISTANT_SEQUENCE },
   }),
+  assistant_set_chat_reasoning: () => null,
   assistant_decide_approval: () => undefined,
   assistant_access_defaults: () => ({ allowSelect: false, requireApproval: true }),
   assistant_set_access_defaults: (args) => {
@@ -265,7 +266,6 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
 
   build_schema_index: () => null,
   force_rebuild_schema_index: () => null,
-  semantic_search: () => [],
   get_index_status: () => ({ status: 'not_configured' }),
   invalidate_schema_index: () => null,
   list_indexed_tables: () => [],

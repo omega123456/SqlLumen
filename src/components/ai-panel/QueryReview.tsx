@@ -21,10 +21,23 @@ import { SQL_HIGHLIGHT_CLASS_NAMES } from '../../lib/sql-highlight-class-names'
 import { SqlSyntaxHighlighter } from '../../lib/sql-syntax-highlighter'
 import { answerApproval, stopActivityOperation } from '../../stores/ai-store/activity'
 import type { FinishedOperation } from '../../stores/ai-store/sessions'
+import {
+  AI_READ_TIMEOUT_MAX,
+  AI_READ_TIMEOUT_MIN,
+  useSettingValue,
+} from '../../stores/settings-store'
 import { Button } from '../common/Button'
 
-const READ_DEADLINE_SECONDS = 30
+const DEFAULT_READ_DEADLINE_SECONDS = 60
+const READ_TIMEOUT_SETTING_KEY = 'ai.assistant.readTimeoutSeconds'
 const ELAPSED_TICK_MS = secondsToMilliseconds(1)
+
+function parseDeadlineSeconds(raw: string): number {
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return DEFAULT_READ_DEADLINE_SECONDS
+  const parsed = Number(trimmed)
+  return Math.min(AI_READ_TIMEOUT_MAX, Math.max(AI_READ_TIMEOUT_MIN, parsed))
+}
 
 const STATE_LABELS: Record<OperationState['state'], string> = {
   awaitingApproval: 'Awaiting approval',
@@ -37,7 +50,7 @@ const STATE_LABELS: Record<OperationState['state'], string> = {
 const TERMINAL_LABELS: Record<OperationTerminal['terminal'], string> = {
   completed: 'Completed',
   failed: 'Failed',
-  timedOut: 'Timed out after 30 s',
+  timedOut: 'Timed out',
   rejected: 'Rejected · nothing was sent to the database',
   cancelled: 'Cancelled',
   stopped: 'Stopped',
@@ -55,7 +68,8 @@ function operationStateLabel(state: OperationState): string {
   return STATE_LABELS[state.state]
 }
 
-function terminalLabel(terminal: OperationTerminal): string {
+function terminalLabel(terminal: OperationTerminal, deadlineSeconds: number): string {
+  if (terminal.terminal === 'timedOut') return `Timed out after ${deadlineSeconds} s`
   if (terminal.terminal === 'failed')
     return `${TERMINAL_LABELS.failed}${LABEL_SEPARATOR}${terminal.message}`
   if (terminal.terminal === 'invalidated') {
@@ -96,8 +110,12 @@ function targetOf({ approval, operation }: ReviewSource): string {
   return approval?.request.target ?? operation?.details.target ?? operation?.details.label ?? ''
 }
 
-function stateLabel(props: QueryReviewProps, elapsed: number | null): string {
-  if (props.finished) return terminalLabel(props.finished.terminal)
+function stateLabel(
+  props: QueryReviewProps,
+  elapsed: number | null,
+  deadlineSeconds: number
+): string {
+  if (props.finished) return terminalLabel(props.finished.terminal, deadlineSeconds)
   const state = props.operation?.state
   if (!state) return STATE_LABELS.awaitingApproval
   const label = operationStateLabel(state)
@@ -113,8 +131,10 @@ async function copyStatement(statement: string): Promise<void> {
   }
 }
 
-function ReviewActions(props: QueryReviewProps & { elapsed: number | null }) {
-  const { approval, operation, finished, elapsed } = props
+function ReviewActions(
+  props: QueryReviewProps & { elapsed: number | null; deadlineSeconds: number }
+) {
+  const { approval, operation, finished, elapsed, deadlineSeconds } = props
   if (finished) return null
   const state = operation?.state.state ?? 'awaitingApproval'
   const awaitingDecision = approval !== null && state === 'awaitingApproval'
@@ -140,7 +160,7 @@ function ReviewActions(props: QueryReviewProps & { elapsed: number | null }) {
     )
   }
   if (!operation) return null
-  return <StopAction operation={operation} elapsed={elapsed} />
+  return <StopAction operation={operation} elapsed={elapsed} deadlineSeconds={deadlineSeconds} />
 }
 
 const STOP_LABELS: Partial<Record<OperationState['state'], string>> = {
@@ -153,14 +173,16 @@ const STOP_LABELS: Partial<Record<OperationState['state'], string>> = {
 function StopAction({
   operation,
   elapsed,
+  deadlineSeconds,
 }: {
   operation: OperationSnapshot
   elapsed: number | null
+  deadlineSeconds: number
 }) {
   const label = STOP_LABELS[operation.state.state]
   if (!label) return null
   const tracksDeadline = operation.state.state === 'running' && elapsed !== null
-  const remaining = tracksDeadline ? READ_DEADLINE_SECONDS - (elapsed ?? 0) : 0
+  const remaining = tracksDeadline ? deadlineSeconds - (elapsed ?? 0) : 0
   const showsRemaining = remaining > 0
   return (
     <div className={ASSISTANT_SNIPPET_FOOTER}>
@@ -200,6 +222,7 @@ function BoundValues({ approval, operation }: ReviewSource) {
 
 export function QueryReview(props: QueryReviewProps) {
   const { approval, showTarget = true } = props
+  const deadlineSeconds = parseDeadlineSeconds(useSettingValue(READ_TIMEOUT_SETTING_KEY))
   const isRunning = props.operation?.state.state === 'running'
   const runningSince = isRunning ? (props.stateSince ?? null) : null
   const elapsed = useSecondsSince(runningSince)
@@ -215,7 +238,7 @@ export function QueryReview(props: QueryReviewProps) {
       <div className={ASSISTANT_SNIPPET}>
         <div className={ASSISTANT_SNIPPET_HEADER}>
           <strong className="font-semibold" role="status" aria-live="polite">
-            {stateLabel(props, elapsed)}
+            {stateLabel(props, elapsed, deadlineSeconds)}
           </strong>
           <Button variant="subtleMuted" size="xs" onClick={() => void copyStatement(statement)}>
             <Copy size={14} aria-hidden />
@@ -226,7 +249,7 @@ export function QueryReview(props: QueryReviewProps) {
           {SqlSyntaxHighlighter.highlightSql(statement, SQL_HIGHLIGHT_CLASS_NAMES)}
         </pre>
         <BoundValues approval={approval} operation={props.operation} />
-        <ReviewActions {...props} elapsed={elapsed} />
+        <ReviewActions {...props} elapsed={elapsed} deadlineSeconds={deadlineSeconds} />
       </div>
       {approval && <p className={ASSISTANT_SUBTLE_TEXT}>{approval.request.limits}</p>}
     </div>

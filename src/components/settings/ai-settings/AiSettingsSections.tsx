@@ -1,7 +1,20 @@
 import { useFetchModels } from '../../../hooks/useFetchModels'
 import { Dropdown } from '../../common/Dropdown'
+import { TextInput } from '../../common/TextInput'
+import { SettingsCaption } from '../SettingsField'
 import { SettingsSection } from '../SettingsSection'
-import { useSettingValue } from '../../../stores/settings-store'
+import {
+  AI_REASONING_BUDGET_MAX,
+  AI_REASONING_BUDGET_MIN,
+  useSettingsStore,
+  useSettingValue,
+} from '../../../stores/settings-store'
+import {
+  REASONING_BUDGET_SETTING_KEY,
+  REASONING_LEVEL_OPTIONS,
+  REASONING_LEVEL_SETTING_KEY,
+  resolveReasoningLevel,
+} from '../../../stores/ai-store/reasoning'
 import {
   DEFAULT_ENDPOINT_PLACEHOLDER,
   GRAPH_FIELDS,
@@ -9,8 +22,6 @@ import {
   RANKING_FIELDS,
   REMEMBER_SCOPE_OPTIONS,
   hasEnabledEndpoint,
-  isNotFalseSetting,
-  isTrueSetting,
   resolveModelCategories,
   resolveRememberScope,
   setPendingSetting,
@@ -22,7 +33,7 @@ import {
   useModelFetchOnEndpoint,
 } from './use-ai-model-fetch'
 import { FetchStatus, ModelCategoryGrids } from './ModelCategoryGrids'
-import { EndpointField, NumericSettingGrid, ReindexRow, SettingSwitch } from './AiSettingControls'
+import { EndpointField, NumericSettingGrid, ReindexRow } from './AiSettingControls'
 import { SETTINGS_MUTED_FIELD_LABEL } from '../../../lib/class-names-settings'
 
 interface ModelListSectionProps {
@@ -135,26 +146,78 @@ export function AiConnectionSection({ aiEnabled, onRequestReindex }: AiConnectio
   )
 }
 
+function ThinkingBudgetField({ aiEnabled }: { aiEnabled: boolean }) {
+  const reasoningBudget = useSettingValue(REASONING_BUDGET_SETTING_KEY)
+  const validateSetting = useSettingsStore((state) => state.validateSetting)
+  const budgetError = useSettingsStore(
+    (state) => state.validationErrors[REASONING_BUDGET_SETTING_KEY] ?? null
+  )
+  return (
+    <div className="mt-2">
+      <label htmlFor="settings-ai-reasoning-budget" className={SETTINGS_MUTED_FIELD_LABEL}>
+        Thinking budget
+      </label>
+      <TextInput
+        id="settings-ai-reasoning-budget"
+        type="number"
+        min={AI_REASONING_BUDGET_MIN}
+        max={AI_REASONING_BUDGET_MAX}
+        placeholder="Level default"
+        value={reasoningBudget}
+        invalid={budgetError !== null}
+        aria-invalid={budgetError !== null}
+        aria-describedby={
+          budgetError !== null
+            ? 'settings-ai-reasoning-budget-help settings-ai-reasoning-budget-error'
+            : 'settings-ai-reasoning-budget-help'
+        }
+        onChange={(event) => setPendingSetting(REASONING_BUDGET_SETTING_KEY, event.target.value)}
+        onBlur={() => validateSetting(REASONING_BUDGET_SETTING_KEY)}
+        disabled={!aiEnabled}
+        fieldWidth="narrow"
+        data-testid="settings-ai-reasoning-budget"
+      />
+      <SettingsCaption id="settings-ai-reasoning-budget-help">
+        Optional token cap for thinking (1,024–131,072). Leave blank to use each level&apos;s
+        default (1,024 / 4,096 / 8,192 / 16,384). Capped at a quarter of the context window.
+      </SettingsCaption>
+      {budgetError !== null && (
+        <SettingsCaption
+          id="settings-ai-reasoning-budget-error"
+          tone="error"
+          data-testid="settings-ai-reasoning-budget-error"
+        >
+          {budgetError}
+        </SettingsCaption>
+      )}
+    </div>
+  )
+}
+
 export function AiGenerationSection({ aiEnabled }: { aiEnabled: boolean }) {
+  const reasoningLevel = resolveReasoningLevel(useSettingValue(REASONING_LEVEL_SETTING_KEY))
   return (
     <SettingsSection title="Generation" description="Control how the AI generates responses.">
       <NumericSettingGrid fields={GENERATION_FIELDS} disabled={!aiEnabled} />
-      <SettingSwitch
-        settingKey="ai.enableReasoning"
-        label="Enable reasoning / thinking"
-        description="When enabled, the AI's chain-of-thought reasoning is shown in a collapsible block above each response. Disable to hide reasoning output entirely."
-        isChecked={isNotFalseSetting}
-        disabled={!aiEnabled}
-        testId="settings-ai-enable-reasoning"
-      />
-      <SettingSwitch
-        settingKey="ai.preferResponsesApi"
-        label="Use Responses API when reasoning is enabled"
-        description="Off by default for better local provider compatibility and prompt cache reuse. Turn on only if your endpoint supports the Responses API well."
-        isChecked={isTrueSetting}
-        disabled={!aiEnabled}
-        testId="settings-ai-prefer-responses-api"
-      />
+      <div className="mt-2">
+        <span id="settings-ai-reasoning-level-label" className={SETTINGS_MUTED_FIELD_LABEL}>
+          Reasoning
+        </span>
+        <Dropdown
+          id="settings-ai-reasoning-level"
+          labelledBy="settings-ai-reasoning-level-label"
+          options={REASONING_LEVEL_OPTIONS}
+          value={reasoningLevel}
+          onChange={(value) => setPendingSetting(REASONING_LEVEL_SETTING_KEY, value)}
+          disabled={!aiEnabled}
+          data-testid="settings-ai-reasoning-level"
+        />
+        <SettingsCaption id="settings-ai-reasoning-level-help">
+          How much the model thinks before it answers. Higher is slower. Some models ignore this.
+          Each chat can override it.
+        </SettingsCaption>
+      </div>
+      <ThinkingBudgetField aiEnabled={aiEnabled} />
     </SettingsSection>
   )
 }
@@ -166,14 +229,6 @@ export function AiRetrievalSection({ aiEnabled }: { aiEnabled: boolean }) {
       description="Control how the optional schema index ranks semantic schema search. Direct schema search and table inspection work without embeddings."
     >
       <NumericSettingGrid fields={RANKING_FIELDS} disabled={!aiEnabled} />
-      <SettingSwitch
-        settingKey="ai.retrieval.rerankEnabled"
-        label="LLM re-rank"
-        description="Use the chat model to re-rank retrieval results (slower, may improve relevance)."
-        isChecked={isTrueSetting}
-        disabled={!aiEnabled}
-        testId="settings-ai-retrieval-rerank"
-      />
       <NumericSettingGrid fields={GRAPH_FIELDS} disabled={!aiEnabled} />
     </SettingsSection>
   )

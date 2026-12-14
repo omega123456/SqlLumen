@@ -6,7 +6,9 @@ use sqllumen_lib::ai::harness::budget::{BudgetInput, ContextBudgets, estimate_to
 use sqllumen_lib::ai::harness::compaction::{SummaryLimits, validate_summary};
 use sqllumen_lib::ai::harness::events::{AssistantEventPayload, CompactionMode, TurnOutcome};
 use sqllumen_lib::ai::harness::session::ChatKey;
-use sqllumen_lib::ai::provider::{ConversationItem, ProviderError, ProviderErrorKind};
+use sqllumen_lib::ai::provider::{
+    ConversationItem, ProviderError, ProviderErrorKind, ReasoningLevel, Thinking,
+};
 use sqllumen_lib::ai::tool_results::ResultReference;
 
 use super::{fixture, fixture_text, transcript};
@@ -19,7 +21,6 @@ const SMALL_CONTEXT_WINDOW: usize = 4_096;
 const LONG_QUESTION_CHARACTERS: usize = 4_000;
 const OVERSIZED_QUESTION_CHARACTERS: usize = 7_900;
 const SUMMARY_WORD_LIMIT: usize = 40;
-const BUDGET_OUTPUT_TOKENS: usize = 2_048;
 const SHORT_ANSWER: &str = "Answer.";
 const QUESTION_PHRASE: &str = "where are late deliveries ";
 const ONE_EXCHANGE: usize = 1;
@@ -31,10 +32,12 @@ fn long_question(characters: usize) -> String {
 }
 
 fn long_turn(key: &ChatKey, characters: usize) -> StartTurnRequest {
+    let mut model = settings_with_window(SMALL_CONTEXT_WINDOW);
+    model.thinking = Thinking::from_level(ReasoningLevel::Medium, None);
     StartTurnRequest {
         key: key.clone(),
         question: long_question(characters),
-        model: settings_with_window(SMALL_CONTEXT_WINDOW),
+        model,
     }
 }
 
@@ -52,10 +55,23 @@ fn compaction_modes(harness: &AssistantHarness) -> Vec<CompactionMode> {
 
 #[test]
 fn budgets_follow_the_context_window_and_token_estimates() {
+    let prompt = fixture_text("budgetSystemPrompt");
     let budgets = ContextBudgets::derive(&BudgetInput {
         context_window: TEST_CONTEXT_WINDOW,
-        max_output_tokens: BUDGET_OUTPUT_TOKENS,
-        system_prompt: &fixture_text("budgetSystemPrompt"),
+        thinking: Thinking::from_level(ReasoningLevel::Medium, None),
+        system_prompt: &prompt,
+        definitions: &[],
+    });
+    let capped = ContextBudgets::derive(&BudgetInput {
+        context_window: SMALL_CONTEXT_WINDOW,
+        thinking: Thinking::from_level(ReasoningLevel::Xhigh, None),
+        system_prompt: &prompt,
+        definitions: &[],
+    });
+    let off = ContextBudgets::derive(&BudgetInput {
+        context_window: SMALL_CONTEXT_WINDOW,
+        thinking: Thinking::OFF,
+        system_prompt: &prompt,
         definitions: &[],
     });
 
@@ -66,6 +82,9 @@ fn budgets_follow_the_context_window_and_token_estimates() {
         "summaryWordLimit": budgets.summary_word_limit,
         "fixedOverhead": budgets.fixed_overhead,
         "perToolResultBytes": budgets.per_tool_result_bytes,
+        "cappedReplyReserve": capped.reply_reserve,
+        "cappedCompactionTrigger": capped.compaction_trigger,
+        "offReplyReserve": off.reply_reserve,
         "estimates": [estimate_tokens(""), estimate_tokens("seven c"), estimate_tokens("Größe")],
     });
     assert_eq!(snapshot, fixture("budgets"));

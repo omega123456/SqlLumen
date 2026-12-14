@@ -11,6 +11,9 @@ use crate::ai::harness::access::{
 use crate::ai::harness::budget::DEFAULT_CONTEXT_WINDOW_TOKENS;
 use crate::ai::harness::session::{AttachmentOrigin, ChatId, ChatKey, ConnectedSessionId, TurnId};
 use crate::ai::harness::{AssistantRuntime, SessionSnapshot, StartTurnRequest};
+use crate::ai::provider::thinking::{
+    DEFAULT_REASONING_LEVEL, ReasoningLevel, Thinking, parse_budget_override,
+};
 use crate::ai::provider::ModelSettings;
 use crate::commands::helpers::{lock_connection, lock_db};
 use crate::db::settings::{get_setting, set_setting};
@@ -22,14 +25,12 @@ const AI_ENABLED_SETTING: &str = "ai.enabled";
 const ENDPOINT_SETTING: &str = "ai.endpoint";
 const MODEL_SETTING: &str = "ai.model";
 const TEMPERATURE_SETTING: &str = "ai.temperature";
-const MAX_TOKENS_SETTING: &str = "ai.maxTokens";
-const ENABLE_REASONING_SETTING: &str = "ai.enableReasoning";
-const PREFER_RESPONSES_SETTING: &str = "ai.preferResponsesApi";
+const REASONING_LEVEL_SETTING: &str = "ai.reasoningLevel";
+const REASONING_BUDGET_SETTING: &str = "ai.reasoningBudgetTokens";
 const CONTEXT_WINDOW_SETTING: &str = "ai.contextWindow";
 const TRUE_SETTING: &str = "true";
 const FALSE_SETTING: &str = "false";
 const DEFAULT_TEMPERATURE: f64 = 0.3;
-const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 4_096;
 const ASSISTANT_DISABLED_MESSAGE: &str = "Turn on the AI assistant in AI settings first.";
 const MODEL_MISSING_MESSAGE: &str = "Choose an endpoint and chat model in AI settings first.";
 const ATTACHMENT_HEADING: &str = "Attached SQL from the editor (for reference only):";
@@ -65,6 +66,14 @@ pub struct ChatAccessRequest {
     pub session: ConnectedSessionId,
     pub chat: ChatId,
     pub overrides: AccessOverrides,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatReasoningRequest {
+    pub session: ConnectedSessionId,
+    pub chat: ChatId,
+    pub reasoning: Option<ReasoningLevel>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,14 +112,20 @@ pub fn load_model_settings(connection: &Connection) -> Result<ModelSettings, Str
     if !enabled {
         return Err(ASSISTANT_DISABLED_MESSAGE.to_string());
     }
+    let reasoning_level = stored_text(connection, REASONING_LEVEL_SETTING)
+        .as_deref()
+        .and_then(ReasoningLevel::from_stored)
+        .unwrap_or(DEFAULT_REASONING_LEVEL);
+    let reasoning_budget_override = match stored_text(connection, REASONING_BUDGET_SETTING) {
+        Some(raw) => parse_budget_override(&raw)?,
+        None => None,
+    };
     Ok(ModelSettings {
         endpoint: require_configured_text(connection, ENDPOINT_SETTING)?,
         model: require_configured_text(connection, MODEL_SETTING)?,
-        prefer_responses_api: stored_flag(connection, PREFER_RESPONSES_SETTING).unwrap_or(false),
-        enable_reasoning: stored_flag(connection, ENABLE_REASONING_SETTING).unwrap_or(true),
+        thinking: Thinking::from_level(reasoning_level, reasoning_budget_override),
+        reasoning_budget_override,
         temperature: stored_number(connection, TEMPERATURE_SETTING).unwrap_or(DEFAULT_TEMPERATURE),
-        max_output_tokens: stored_number(connection, MAX_TOKENS_SETTING)
-            .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS),
         context_window_tokens: stored_number(connection, CONTEXT_WINDOW_SETTING)
             .unwrap_or(DEFAULT_CONTEXT_WINDOW_TOKENS),
     })
@@ -259,6 +274,20 @@ pub fn assistant_set_chat_access_impl(
         .map_err(session_error)
 }
 
+pub fn assistant_set_chat_reasoning_impl(
+    state: &AppState,
+    request: ChatReasoningRequest,
+) -> Result<Option<ReasoningLevel>, String> {
+    let key = ChatKey {
+        session: request.session,
+        chat: request.chat,
+    };
+    state
+        .assistant
+        .set_chat_reasoning(&key, request.reasoning)
+        .map_err(session_error)
+}
+
 pub fn assistant_decide_approval_impl(
     state: &AppState,
     decision: &ApprovalDecisionInput,
@@ -345,6 +374,15 @@ pub fn assistant_set_chat_access(
     state: State<'_, AppState>,
 ) -> Result<ChatAccessSnapshot, String> {
     assistant_set_chat_access_impl(&state, payload)
+}
+
+#[cfg(not(coverage))]
+#[tauri::command]
+pub fn assistant_set_chat_reasoning(
+    payload: ChatReasoningRequest,
+    state: State<'_, AppState>,
+) -> Result<Option<ReasoningLevel>, String> {
+    assistant_set_chat_reasoning_impl(&state, payload)
 }
 
 #[cfg(not(coverage))]

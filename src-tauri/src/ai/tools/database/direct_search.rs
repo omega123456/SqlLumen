@@ -82,6 +82,10 @@ pub(super) async fn search(lease: &PoolLease, arguments: &Value) -> Result<Disco
     let rows = fetch_decoded_pooled(&lease.pool, statement)
         .await
         .map_err(|error| error.to_string())?;
+    decode_rows(rows)
+}
+
+pub fn decode_rows(rows: Vec<crate::mysql::cell_values::DecodedRow>) -> Result<Discovery, String> {
     let mut records = Vec::new();
     for row in rows {
         let name = format!("{}.{}", row.required_text(0)?, row.required_text(1)?);

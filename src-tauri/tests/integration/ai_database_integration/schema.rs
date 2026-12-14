@@ -43,7 +43,7 @@ fn seed_index(harness: &Harness, endpoint: &str) {
 }
 
 #[tokio::test]
-async fn revoked_index_hits_and_graph_neighbors_never_reach_reranking_or_results() {
+async fn revoked_index_hits_and_graph_neighbors_never_reach_results() {
     let fixture = data(SCHEMA);
     let mut script = script();
     script.steps[0].rows.truncate(1);
@@ -52,7 +52,6 @@ async fn revoked_index_hits_and_graph_neighbors_never_reach_reranking_or_results
     let harness = Harness::mock(&server);
     let http = wiremock::MockServer::start().await;
     mount_json(&http, EMBEDDINGS_PATH, fixture["embedding"].clone()).await;
-    mount_json(&http, CHAT_COMPLETIONS_PATH, fixture["ranking"].clone()).await;
     seed_index(&harness, &server_endpoint(&http, API_BASE_PATH));
     let call = harness.call(fixture_text(SCHEMA, "semantic"), fixture["search"].clone());
     assert_eq!(
@@ -60,18 +59,10 @@ async fn revoked_index_hits_and_graph_neighbors_never_reach_reranking_or_results
         fixture["visible"]
     );
     let requests = http.received_requests().await.unwrap();
-    let [embed, rank] = requests.as_slice() else {
+    let [embed] = requests.as_slice() else {
         panic!("unexpected requests")
     };
     assert_eq!(embed.url.path(), EMBEDDINGS_PATH);
-    assert_eq!(rank.url.path(), CHAT_COMPLETIONS_PATH);
-    let body: Value = rank.body_json().unwrap();
-    let prompt = body["messages"][1]["content"].as_str().unwrap();
-    let (_, candidates) = prompt.split_once("Candidates: ").unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(candidates.lines().next().unwrap()).unwrap(),
-        fixture["reranked"]
-    );
     let lookups = server
         .prepared_executions()
         .into_iter()

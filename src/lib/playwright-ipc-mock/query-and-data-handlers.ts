@@ -41,6 +41,7 @@ import {
   mockSessionSnapshot,
   mockSetAccessDefaults,
   mockSetChatAccess,
+  mockSetChatReasoning,
 } from './mock-assistant'
 import { mockDecideApproval, mockStopOperation, mockStopTurn } from './mock-assistant-reads'
 import {
@@ -205,13 +206,13 @@ export const AI_PAYLOAD_HANDLERS = {
   assistant_send_turn: mockSendTurn,
   assistant_stop_turn: mockStopTurn,
   assistant_set_chat_access: mockSetChatAccess,
+  assistant_set_chat_reasoning: mockSetChatReasoning,
   assistant_decide_approval: mockDecideApproval,
   assistant_set_access_defaults: mockSetAccessDefaults,
   assistant_configure_mcp_server: mockConfigureMcpServer,
   assistant_enable_mcp_server: mockEnableMcpServer,
   assistant_authenticate_mcp_server: mockAuthenticateMcpServer,
   assistant_select_mcp_tool: mockSelectMcpTool,
-  semantic_search: () => getStaticFixture('semanticSearchResults'),
   invalidate_schema_index: returnNull,
   save_memory: (payload) => getSavedMemoryFixture(payload),
   move_memory: (payload) => getMovedMemoryFixture(payload),

@@ -309,8 +309,7 @@ impl TurnRunner {
     fn budgets(&self, definitions: &[ToolDefinition]) -> ContextBudgets {
         ContextBudgets::derive(&BudgetInput {
             context_window: self.settings.context_window_tokens,
-            max_output_tokens: usize::try_from(self.settings.max_output_tokens)
-                .unwrap_or(usize::MAX),
+            thinking: self.settings.thinking,
             system_prompt: &self.system_prompt,
             definitions,
         })

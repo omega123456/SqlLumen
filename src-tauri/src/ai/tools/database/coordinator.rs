@@ -1,7 +1,7 @@
 use super::execution::Read;
 use super::read_policy::Verified;
 use super::read_request::ReadRequest;
-use super::statement::Statement;
+use super::statement::{Statement, StatementInput};
 use crate::ai::harness::access::{ApprovalGrant, ApprovalOutcome, ApprovalWait, GrantCheck};
 use crate::ai::harness::events::{OperationDetails, OperationState, OperationTerminal};
 use crate::ai::harness::session::{ChatId, OperationId};
@@ -103,6 +103,8 @@ pub struct Coordinator {
     changes: watch::Sender<u64>,
     #[cfg(feature = "test-utils")]
     pub barrier: Mutex<Option<super::ReadBarrier>>,
+    #[cfg(feature = "test-utils")]
+    pub deadline_override: Mutex<Option<std::time::Duration>>,
 }
 
 pub struct Ticket<'a> {
@@ -190,8 +192,13 @@ impl Coordinator {
             failure=context.invalidated()=>return Err(failure),
             result=context.inspect(&request)=>result?,
         };
-        let statement = Statement::build(&request, &verified, &context.invocation.identity)
-            .map_err(|_| Failure::Denied)?;
+        let statement = Statement::build(&StatementInput {
+            request: &request,
+            verified: &verified,
+            identity: &context.invocation.identity,
+            deadline: context.deadline,
+        })
+        .map_err(|_| Failure::Denied)?;
         let details = OperationDetails {
             label: format!("Read {}", statement.review.target),
             target: Some(statement.review.target.clone()),
@@ -206,6 +213,7 @@ impl Coordinator {
             verified,
             statement,
             operation: &operation,
+            deadline: context.deadline,
             #[cfg(feature = "test-utils")]
             barrier: self.barrier.lock().expect("barrier lock").clone(),
         };
@@ -247,6 +255,7 @@ pub struct Context<'a> {
     pub registry: &'a ConnectionRegistry,
     pub lease: &'a PoolLease,
     pub invocation: &'a ToolInvocation,
+    pub deadline: std::time::Duration,
 }
 impl Context<'_> {
     async fn inspect(&self, request: &ReadRequest) -> Result<Verified, Failure> {

@@ -8,6 +8,8 @@ export interface AiModelInfo {
 
 export type AccessSetting = 'inherit' | 'on' | 'off'
 
+export type ReasoningLevel = 'none' | 'low' | 'medium' | 'high' | 'xhigh'
+
 export interface AccessOverrides {
   allowSelect: AccessSetting
   requireApproval: AccessSetting
@@ -132,6 +134,7 @@ export interface ChatSnapshot {
   title: string
   createdAt: string
   access: ChatAccessSnapshot | null
+  reasoning?: ReasoningLevel | null
   activeTurn: string | null
   attachment: AttachmentOrigin | null
   transcript: Transcript
@@ -262,6 +265,12 @@ export interface ChatAccessRequest {
   overrides: AccessOverrides
 }
 
+export interface ChatReasoningRequest {
+  session: string
+  chat: string
+  reasoning: ReasoningLevel | null
+}
+
 export type ApprovalDecision = 'approve' | 'reject'
 
 export interface ApprovalDecisionInput {
@@ -291,6 +300,7 @@ export type AssistantEventPayload =
   | { kind: 'chatCreated'; title: string }
   | { kind: 'chatDeleted' }
   | { kind: 'accessChanged'; access: ChatAccessSnapshot }
+  | { kind: 'reasoningChanged'; reasoning: ReasoningLevel | null }
   | { kind: 'turnStarted'; question: string }
   | { kind: 'modelWaiting'; round: number; phase: ModelPhase }
   | { kind: 'thinkingDelta'; round: number; text: string }

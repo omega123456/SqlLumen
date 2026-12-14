@@ -1,7 +1,10 @@
 pub mod access;
 pub mod budget;
 pub mod compaction;
+#[cfg(not(feature = "test-utils"))]
 mod diagnostics;
+#[cfg(feature = "test-utils")]
+pub mod diagnostics;
 pub mod environment;
 pub mod events;
 pub mod evidence;
@@ -32,7 +35,7 @@ use self::session::{
 };
 use self::transcript::Transcript;
 use crate::ai::provider::capabilities::NativeToolSupport;
-use crate::ai::provider::{ModelProviderFactory, ModelSettings};
+use crate::ai::provider::{ModelProviderFactory, ModelSettings, ReasoningLevel};
 use crate::ai::tool_results::inspect::ResultInspectionProvider;
 use crate::ai::tool_results::{
     ChatResults, CleanupReport, Completeness, ResultReference, ResultRoot, ResultSource,
@@ -95,6 +98,7 @@ pub struct ChatSnapshot {
     pub title: String,
     pub created_at: String,
     pub access: Option<ChatAccessSnapshot>,
+    pub reasoning: Option<ReasoningLevel>,
     pub active_turn: Option<TurnId>,
     pub attachment: Option<AttachmentOrigin>,
     pub transcript: Transcript,
@@ -398,6 +402,20 @@ impl AssistantRuntime {
         Ok(access)
     }
 
+    pub fn set_chat_reasoning(
+        &self,
+        key: &ChatKey,
+        reasoning: Option<ReasoningLevel>,
+    ) -> Result<Option<ReasoningLevel>, SessionError> {
+        self.sessions
+            .with_chat_mut(key, |chat| chat.reasoning_override = reasoning)?;
+        self.events.publish(
+            &chat_scope(key),
+            AssistantEventPayload::ReasoningChanged { reasoning },
+        );
+        Ok(reasoning)
+    }
+
     fn invalidate_approvals_without_select(&self) {
         let access = Arc::clone(&self.access);
         self.approvals.invalidate_where(
@@ -478,12 +496,15 @@ impl AssistantRuntime {
             .info(&request.key.session)
             .map(|info| info.label)
             .unwrap_or_default();
+        let model = request
+            .model
+            .with_reasoning_override(seed.reasoning_override);
         let launch = runner::TurnLaunch {
             runtime: Arc::clone(self),
             key: request.key,
             turn: turn.clone(),
             question,
-            model: request.model,
+            model,
             seed,
             connection_label,
         };
@@ -604,6 +625,7 @@ fn chat_snapshot(chat: &session::Chat, access: &AccessBoard) -> ChatSnapshot {
         title: chat.title.clone(),
         created_at: crate::timestamps::stored_timestamp(chat.created_at),
         access: access.chat_access(&chat.id),
+        reasoning: chat.reasoning_override,
         active_turn: chat.active_turn.as_ref().map(|active| active.turn.clone()),
         attachment: chat.attachment.clone(),
         transcript: chat.transcript.clone(),

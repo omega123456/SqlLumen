@@ -1,7 +1,6 @@
 mod capabilities;
 mod chat;
 mod reasoning;
-mod responses;
 mod streaming;
 
 use std::sync::LazyLock;
@@ -9,7 +8,7 @@ use std::sync::LazyLock;
 use serde_json::{Value, json};
 use sqllumen_lib::ai::provider::{
     ConversationItem, HttpModelProviderFactory, ModelProviderFactory, ModelSettings, ProviderError,
-    ProviderRound, RoundDelta, RoundOutput, RoundRequest, ToolChoice, ToolDefinition,
+    ProviderRound, RoundDelta, RoundOutput, RoundRequest, Thinking, ToolChoice, ToolDefinition,
 };
 use tokio_util::sync::CancellationToken;
 use wiremock::MockServer;
@@ -31,29 +30,13 @@ pub fn fixture(key: &str) -> Value {
     PROVIDER_FIXTURE[key].clone()
 }
 
-pub struct Transport {
-    pub prefer_responses_api: bool,
-    pub enable_reasoning: bool,
-}
-
-pub const CHAT_TRANSPORT: Transport = Transport {
-    prefer_responses_api: false,
-    enable_reasoning: false,
-};
-
-pub const RESPONSES_TRANSPORT: Transport = Transport {
-    prefer_responses_api: true,
-    enable_reasoning: true,
-};
-
-pub fn http_settings(server: &MockServer, transport: Transport) -> ModelSettings {
+pub fn http_settings(server: &MockServer, thinking: Thinking) -> ModelSettings {
     ModelSettings {
         endpoint: server.uri(),
         model: TEST_MODEL.to_string(),
-        prefer_responses_api: transport.prefer_responses_api,
-        enable_reasoning: transport.enable_reasoning,
+        thinking,
+        reasoning_budget_override: None,
         temperature: TEST_TEMPERATURE,
-        max_output_tokens: TEST_MAX_OUTPUT_TOKENS,
         context_window_tokens: TEST_CONTEXT_WINDOW,
     }
 }
@@ -98,6 +81,14 @@ pub async fn run_round(call: RoundCall<'_>) -> RoundRun {
     let provider = HttpModelProviderFactory::new()
         .expect("factory builds")
         .create(&call.settings);
+    run_round_on_provider(provider.as_ref(), call.request, &call.cancellation).await
+}
+
+pub async fn run_round_on_provider(
+    provider: &dyn sqllumen_lib::ai::provider::ModelProvider,
+    request: &RoundRequest,
+    cancellation: &CancellationToken,
+) -> RoundRun {
     let mut text_deltas = Vec::new();
     let mut thinking_deltas = Vec::new();
     let mut record_delta = |delta: RoundDelta<'_>| match delta {
@@ -106,8 +97,8 @@ pub async fn run_round(call: RoundCall<'_>) -> RoundRun {
     };
     let result = provider
         .stream_round(ProviderRound {
-            request: call.request,
-            cancellation: &call.cancellation,
+            request,
+            cancellation,
             on_delta: &mut record_delta,
         })
         .await;
@@ -144,21 +135,6 @@ pub fn chat_sse_without_done(chunks: &Value) -> String {
         .expect("chunks are an array")
         .iter()
         .map(|chunk| format!("data: {chunk}\n\n"))
-        .collect()
-}
-
-pub fn responses_sse(events: &Value) -> String {
-    events
-        .as_array()
-        .expect("events are an array")
-        .iter()
-        .map(|event| {
-            format!(
-                "event: {}\ndata: {}\n\n",
-                event["event"].as_str().unwrap_or_default(),
-                event["data"]
-            )
-        })
         .collect()
 }
 

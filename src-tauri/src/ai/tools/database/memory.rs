@@ -107,7 +107,7 @@ fn fit(mut row: Value, allowance: usize) -> Option<Value> {
     None
 }
 
-pub(super) fn render(rows: Vec<Value>, budget: RemainingBudget) -> ToolOutcome {
+pub fn render(rows: Vec<Value>, budget: RemainingBudget) -> ToolOutcome {
     let limit = budget.max_result_bytes.min(INLINE_LIMIT_BYTES);
     let mut remaining = limit.saturating_sub("[]".len());
     let total = rows.len();

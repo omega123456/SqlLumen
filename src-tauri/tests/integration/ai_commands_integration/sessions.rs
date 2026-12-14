@@ -1,8 +1,10 @@
 use sqllumen_lib::ai::harness::access::{AccessDefaults, AccessOverrides, AccessSetting};
+use sqllumen_lib::ai::provider::{ReasoningLevel, Thinking};
 use sqllumen_lib::commands::ai::sessions::{
-    ChatAccessRequest, TurnAttachment, assistant_access_defaults_impl, assistant_delete_chat_impl,
-    assistant_send_turn_impl, assistant_session_snapshot_impl, assistant_set_access_defaults_impl,
-    assistant_set_chat_access_impl, assistant_stop_turn_impl, load_access_defaults,
+    ChatAccessRequest, ChatReasoningRequest, TurnAttachment, assistant_access_defaults_impl,
+    assistant_delete_chat_impl, assistant_send_turn_impl, assistant_session_snapshot_impl,
+    assistant_set_access_defaults_impl, assistant_set_chat_access_impl,
+    assistant_set_chat_reasoning_impl, assistant_stop_turn_impl, load_access_defaults,
     load_model_settings, restore_access_defaults,
 };
 use sqllumen_lib::db::settings::{get_setting, set_setting};
@@ -60,6 +62,27 @@ fn model_settings_come_from_the_saved_ai_settings() {
         load_model_settings(&connection),
         Ok(commands.harness.settings())
     );
+
+    set_setting(&connection, "ai.reasoningLevel", "high").expect("level saved");
+    set_setting(&connection, "ai.reasoningBudgetTokens", "12000").expect("budget saved");
+    let custom = load_model_settings(&connection).expect("custom settings load");
+    assert_eq!(
+        custom.thinking,
+        Thinking {
+            level: ReasoningLevel::High,
+            budget_tokens: 12_000,
+        }
+    );
+    assert_eq!(custom.reasoning_budget_override, Some(12_000));
+
+    set_setting(&connection, "ai.reasoningBudgetTokens", "500").expect("low budget saved");
+    assert!(load_model_settings(&connection).is_err());
+
+    set_setting(&connection, "ai.reasoningBudgetTokens", "200000").expect("high budget saved");
+    assert!(load_model_settings(&connection).is_err());
+
+    set_setting(&connection, "ai.reasoningBudgetTokens", "abc").expect("bad budget saved");
+    assert!(load_model_settings(&connection).is_err());
 }
 
 #[tokio::test]
@@ -125,6 +148,68 @@ async fn chat_access_overrides_stay_within_one_chat() {
         .find(|chat| chat.chat == second_snapshot.chats[1].chat)
         .expect("second chat remains");
     assert_eq!(to_json(untouched.access), fixture("newChatAccess"));
+}
+
+#[tokio::test]
+async fn chat_reasoning_override_stays_within_one_chat_and_routes_into_turn() {
+    let commands = CommandHarness::new();
+    commands.configure_model();
+    {
+        let connection = commands.state.db.lock().expect("settings database");
+        set_setting(&connection, "ai.reasoningBudgetTokens", "10000").expect("budget saved");
+    }
+    commands
+        .harness
+        .model
+        .push_all(vec![probe_round(), text_round(&fixture_text("answer"))]);
+    let first = commands.open_chat();
+    let second_snapshot = super::assistant_create_chat_impl(
+        &commands.state,
+        super::CreateChatRequest {
+            session: first.session.clone(),
+            title: None,
+        },
+    )
+    .expect("second chat");
+
+    let changed = assistant_set_chat_reasoning_impl(
+        &commands.state,
+        ChatReasoningRequest {
+            session: first.session.clone(),
+            chat: first.chat.clone(),
+            reasoning: Some(ReasoningLevel::High),
+        },
+    )
+    .expect("reasoning changes");
+
+    assert_eq!(changed, Some(ReasoningLevel::High));
+    let chats = commands.snapshot().chats;
+    assert_eq!(chats[0].reasoning, Some(ReasoningLevel::High));
+    assert_eq!(
+        chats
+            .iter()
+            .find(|chat| chat.chat == second_snapshot.chats[1].chat)
+            .expect("second chat remains")
+            .reasoning,
+        None
+    );
+
+    assistant_send_turn_impl(&commands.state, send_request(&first, &fixture_text("question")))
+        .expect("turn starts");
+    assert!(commands.wait_for_idle(&first).await);
+    let created = commands
+        .harness
+        .factory
+        .created_with
+        .lock()
+        .expect("factory lock");
+    assert_eq!(
+        created[0].thinking,
+        Thinking {
+            level: ReasoningLevel::High,
+            budget_tokens: 10_000,
+        }
+    );
 }
 
 #[test]

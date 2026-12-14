@@ -4,7 +4,7 @@ use crate::common::{DEFAULT_DATABASE, DEFAULT_PROFILE_ID};
 
 use sqllumen_lib::commands::schema_index::{
     IndexErrorPayload, IndexStatusResponse, IndexedTableInfo, get_index_status_impl,
-    list_indexed_tables_impl, semantic_search_impl,
+    list_indexed_tables_impl,
 };
 #[cfg(coverage)]
 use sqllumen_lib::commands::schema_index::{
@@ -429,105 +429,6 @@ fn register_dummy_session(state: &AppState, session_id: &str, profile_id: &str) 
             profile_id,
             ..MockSession::new(session_id)
         },
-    );
-}
-
-#[tokio::test]
-async fn semantic_search_no_model_configured() {
-    let state = crate::common::test_app_state();
-
-    register_dummy_session(&state, "sess-search", "profile-search");
-
-    let result = semantic_search_impl(
-        &state,
-        sqllumen_lib::commands::schema_index::SemanticSearchRequest {
-            session_id: "sess-search".to_string(),
-            queries: vec!["find users".to_string()],
-            hints: None,
-        },
-    )
-    .await;
-
-    assert!(result.is_err());
-    assert!(
-        result
-            .unwrap_err()
-            .contains("No embedding model configured")
-    );
-}
-
-#[tokio::test]
-async fn semantic_search_empty_queries_returns_empty() {
-    let state = crate::common::test_app_state();
-
-    {
-        let conn = state.db.lock().unwrap();
-        settings::set_setting(&conn, "ai.embeddingModel", "nomic-embed-text").unwrap();
-    }
-
-    register_dummy_session(&state, "sess-search2", "profile-search2");
-
-    let result = semantic_search_impl(
-        &state,
-        sqllumen_lib::commands::schema_index::SemanticSearchRequest {
-            session_id: "sess-search2".to_string(),
-            queries: vec![],
-            hints: None,
-        },
-    )
-    .await;
-
-    assert!(result.is_ok());
-    assert!(result.unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn semantic_search_session_not_found() {
-    let state = crate::common::test_app_state();
-
-    let result = semantic_search_impl(
-        &state,
-        sqllumen_lib::commands::schema_index::SemanticSearchRequest {
-            session_id: "nonexistent-session".to_string(),
-            queries: vec!["find users".to_string()],
-            hints: None,
-        },
-    )
-    .await;
-
-    assert!(result.is_err());
-    assert!(result.unwrap_err().contains("not found"));
-}
-
-#[tokio::test]
-async fn semantic_search_with_queries_hits_coverage_stub() {
-    let state = crate::common::test_app_state();
-
-    {
-        let conn = state.db.lock().unwrap();
-        settings::set_setting(&conn, "ai.embeddingModel", "nomic-embed-text").unwrap();
-    }
-
-    register_dummy_session(&state, "sess-search3", "profile-search3");
-
-    let result = semantic_search_impl(
-        &state,
-        sqllumen_lib::commands::schema_index::SemanticSearchRequest {
-            session_id: "sess-search3".to_string(),
-            queries: vec!["find all users".to_string()],
-            hints: None,
-        },
-    )
-    .await;
-
-    assert!(result.is_err());
-    let error = result.unwrap_err();
-    let describes_search_failure = ["stub", "Embedding", "search", "failed"]
-        .iter()
-        .any(|fragment| error.contains(fragment));
-    assert!(
-        describes_search_failure,
-        "Expected an error about stub, embedding, or search, got: {error}"
     );
 }
 

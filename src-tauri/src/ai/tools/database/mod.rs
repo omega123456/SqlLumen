@@ -2,14 +2,26 @@
 mod cancellation;
 #[cfg(feature = "test-utils")]
 pub mod cancellation;
+#[cfg(not(feature = "test-utils"))]
 mod continuation;
+#[cfg(feature = "test-utils")]
+pub mod continuation;
 #[cfg(not(feature = "test-utils"))]
 mod coordinator;
 #[cfg(feature = "test-utils")]
 pub mod coordinator;
+#[cfg(not(feature = "test-utils"))]
 pub(crate) mod current_context;
+#[cfg(feature = "test-utils")]
+pub mod current_context;
+#[cfg(not(feature = "test-utils"))]
 mod direct_search;
+#[cfg(feature = "test-utils")]
+pub mod direct_search;
+#[cfg(not(feature = "test-utils"))]
 mod discovery;
+#[cfg(feature = "test-utils")]
+pub mod discovery;
 mod discovery_request;
 #[cfg(not(feature = "test-utils"))]
 mod execution;
@@ -145,6 +157,7 @@ impl DatabaseProvider {
                 registry: &state.registry,
                 lease: &lease,
                 invocation: call,
+                deadline: self.resolve_read_deadline(state),
             };
             let read = ReadRequest::parse(request.arguments).map_err(|_| Failure::Denied)?;
             return self.coordinator.run(context, read).await;
@@ -190,6 +203,19 @@ impl DatabaseProvider {
             return Err("Schema index unavailable".into());
         }
         discovery_request::validate(request.tool, input)
+    }
+
+    fn resolve_read_deadline(&self, state: &AppState) -> std::time::Duration {
+        #[cfg(feature = "test-utils")]
+        if let Some(deadline) = *self
+            .coordinator
+            .deadline_override
+            .lock()
+            .expect("deadline override")
+        {
+            return deadline;
+        }
+        read_deadline(state)
     }
 
     async fn invoke(&self, call: &mut ToolInvocation) -> Result<ToolOutcome, Failure> {
@@ -325,6 +351,30 @@ async fn lookup(
     Ok(results.first_page(call))
 }
 
+fn read_deadline(state: &AppState) -> std::time::Duration {
+    let Ok(connection) = state.db.lock() else {
+        tracing::warn!("assistant read timeout falls back to default; DB lock poisoned");
+        return execution::DEFAULT_DEADLINE;
+    };
+    match crate::db::settings::get_setting(&connection, execution::READ_TIMEOUT_SETTING) {
+        Ok(Some(raw)) => execution::parse_read_timeout(&raw).unwrap_or_else(|| {
+            tracing::warn!(
+                value = %raw,
+                "ignoring invalid ai.assistant.readTimeoutSeconds; using default"
+            );
+            execution::DEFAULT_DEADLINE
+        }),
+        Ok(None) => execution::DEFAULT_DEADLINE,
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                "failed to read ai.assistant.readTimeoutSeconds; using default"
+            );
+            execution::DEFAULT_DEADLINE
+        }
+    }
+}
+
 #[cfg(feature = "test-utils")]
 #[derive(Clone, Default)]
 pub struct ReadBarrier {
@@ -344,5 +394,17 @@ impl ReadBarrier {
 impl DatabaseProvider {
     pub fn hold_after_read(&self, barrier: ReadBarrier) {
         *self.coordinator.barrier.lock().expect("read barrier") = Some(barrier);
+    }
+
+    pub fn override_read_deadline(&self, deadline: std::time::Duration) {
+        *self
+            .coordinator
+            .deadline_override
+            .lock()
+            .expect("deadline override") = Some(deadline);
+    }
+
+    pub fn resolved_read_deadline(&self, state: &AppState) -> std::time::Duration {
+        self.resolve_read_deadline(state)
     }
 }

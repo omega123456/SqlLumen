@@ -205,7 +205,13 @@ function ChatArea({ connectionId, chat }: ChatAreaProps) {
         />
       )}
       {chat?.access && (
-        <ChatAccess connectionId={connectionId} chatId={chat.chat} access={chat.access} />
+        <ChatAccess
+          connectionId={connectionId}
+          chatId={chat.chat}
+          access={chat.access}
+          reasoning={chat.reasoning ?? null}
+          isStreaming={Boolean(chat.activeTurn)}
+        />
       )}
     </>
   )

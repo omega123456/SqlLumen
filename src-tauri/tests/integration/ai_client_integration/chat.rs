@@ -1,13 +1,15 @@
 use serde_json::{Value, json};
-use sqllumen_lib::ai::provider::{ConversationItem, ProviderErrorKind, RoundRequest};
-use sqllumen_lib::ai::types::AiTransport;
+use sqllumen_lib::ai::provider::{
+    ConversationItem, HttpModelProviderFactory, ModelProviderFactory, ProviderErrorKind,
+    ReasoningLevel, RoundRequest, Thinking,
+};
 use tokio_util::sync::CancellationToken;
 use wiremock::{MockServer, ResponseTemplate};
 
 use super::{
-    CHAT_TRANSPORT, RoundCall, Transport, chat_sse, chat_sse_without_done, error_kind, fixture,
-    http_settings, output_json, question_request, request_bodies, request_paths, run_question,
-    run_round, search_tool,
+    RoundCall, chat_sse, chat_sse_without_done, error_kind, fixture, http_settings, output_json,
+    question_request, request_bodies, request_paths, run_question, run_round,
+    run_round_on_provider, search_tool,
 };
 use crate::common::ai_fixtures::native_call;
 use crate::common::mock_http::{
@@ -15,13 +17,13 @@ use crate::common::mock_http::{
     unreachable_endpoint,
 };
 
-const REASONING_CHAT_TRANSPORT: Transport = Transport {
-    prefer_responses_api: false,
-    enable_reasoning: true,
-};
-const NO_THINK_SUFFIX: &str = "/no_think";
-const REASONING_REJECTION: &str = "unknown parameter: reasoning_effort";
 const BAD_REQUEST_STATUS: u16 = 400;
+const UNKNOWN_FIELD_ERROR: &str = "unknown field `enable_thinking`";
+const CONTEXT_EXCEEDED_ERROR: &str = "maximum context length exceeded";
+
+fn medium_thinking() -> Thinking {
+    Thinking::from_level(ReasoningLevel::Medium, None)
+}
 
 #[tokio::test]
 async fn chat_stream_assembles_native_tool_call_deltas() {
@@ -33,11 +35,10 @@ async fn chat_stream_assembles_native_tool_call_deltas() {
     )
     .await;
 
-    let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+    let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
     let output = run.result.expect("tool round succeeds");
     assert_eq!(output_json(&output), fixture("expectedChatToolOutput"));
-    assert_eq!(output.transport, AiTransport::ChatCompletions);
     let bodies = request_bodies(&server).await;
     assert_eq!(bodies[0]["tools"], json!([search_tool().chat_json()]));
     assert_eq!(bodies[0]["tool_choice"], json!("auto"));
@@ -53,7 +54,7 @@ async fn chat_stream_streams_text_and_reasoning_without_tool_calls() {
     )
     .await;
 
-    let run = run_question(http_settings(&server, REASONING_CHAT_TRANSPORT)).await;
+    let run = run_question(http_settings(&server, medium_thinking())).await;
 
     let output = run.result.expect("text round succeeds");
     assert_eq!(output.tool_calls, Vec::new());
@@ -73,7 +74,7 @@ async fn text_that_looks_like_a_tool_call_stays_text() {
         json!([{ "choices": [{ "delta": { "content": lookalike }, "finish_reason": "stop" }] }]);
     mount_sse(&server, CHAT_COMPLETIONS_PATH, &chat_sse(&chunks)).await;
 
-    let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+    let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
     let output = run.result.expect("text round succeeds");
     assert_eq!(output.tool_calls, Vec::new());
@@ -86,7 +87,7 @@ async fn malformed_native_tool_calls_are_rejected() {
         let server = MockServer::start().await;
         mount_sse(&server, CHAT_COMPLETIONS_PATH, &chat_sse(&case["chunks"])).await;
 
-        let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+        let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
         let error = run.result.expect_err("malformed calls fail");
         assert_eq!(
@@ -109,7 +110,7 @@ async fn chat_stream_that_ends_before_finishing_is_invalid() {
     )
     .await;
 
-    let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+    let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
     assert_eq!(
         run.result.expect_err("interrupted").kind,
@@ -127,7 +128,7 @@ async fn chat_finish_reason_without_done_marker_completes() {
     )
     .await;
 
-    let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+    let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
     assert_eq!(
         output_json(&run.result.expect("completes")),
@@ -149,7 +150,7 @@ async fn http_failures_are_classified() {
             .mount(&server)
             .await;
 
-        let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+        let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
         assert_eq!(error_kind(&run.result.expect_err("fails")), failure["kind"]);
     }
@@ -167,16 +168,17 @@ async fn chat_body_carries_tool_calls_and_tool_results() {
     let request = conversation_with_tool_round();
 
     let run = run_round(RoundCall {
-        settings: http_settings(&server, CHAT_TRANSPORT),
+        settings: http_settings(&server, Thinking::OFF),
         request: &request,
         cancellation: CancellationToken::new(),
     })
     .await;
 
     run.result.expect("round succeeds");
-    let mut messages = request_bodies(&server).await[0]["messages"].clone();
-    strip_no_think(&mut messages);
-    assert_eq!(messages, fixture("expectedChatMessages"));
+    assert_eq!(
+        request_bodies(&server).await[0]["messages"],
+        fixture("expectedChatMessages")
+    );
 }
 
 pub fn conversation_with_tool_round() -> RoundRequest {
@@ -196,22 +198,8 @@ pub fn conversation_with_tool_round() -> RoundRequest {
     request
 }
 
-fn strip_no_think(messages: &mut Value) {
-    let Some(items) = messages.as_array_mut() else {
-        return;
-    };
-    for message in items.iter_mut().filter(|message| message["role"] == "user") {
-        let content = message["content"].as_str().unwrap_or_default();
-        let stripped = content
-            .trim_end_matches(NO_THINK_SUFFIX)
-            .trim_end()
-            .to_string();
-        message["content"] = json!(stripped);
-    }
-}
-
 #[tokio::test]
-async fn disabled_reasoning_sends_off_switches_and_no_think() {
+async fn disabled_reasoning_sends_off_fields_and_suppresses_thinking_deltas() {
     let server = MockServer::start().await;
     mount_sse(
         &server,
@@ -220,7 +208,7 @@ async fn disabled_reasoning_sends_off_switches_and_no_think() {
     )
     .await;
 
-    let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+    let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
     assert_eq!(run.thinking_deltas, Vec::<String>::new());
     let body = &request_bodies(&server).await[0];
@@ -228,18 +216,20 @@ async fn disabled_reasoning_sends_off_switches_and_no_think() {
     assert_eq!(body["enable_thinking"], json!(false));
     assert_eq!(
         body["chat_template_kwargs"],
-        json!({ "enable_thinking": false })
+        json!({ "enable_thinking": false, "thinking": false, "reasoning": false })
     );
-    let last_user = body["messages"][1]["content"].as_str().unwrap_or_default();
-    assert!(last_user.ends_with(NO_THINK_SUFFIX));
+    assert_eq!(
+        body["messages"][1]["content"],
+        json!("Where is shipment status stored?")
+    );
 }
 
 #[tokio::test]
-async fn enabled_reasoning_retries_once_without_reasoning_effort() {
+async fn reasoning_steps_down_on_bad_request_and_keeps_working_tier_for_later_rounds() {
     let server = MockServer::start().await;
     post_route(CHAT_COMPLETIONS_PATH)
         .respond_with(
-            ResponseTemplate::new(BAD_REQUEST_STATUS).set_body_string(REASONING_REJECTION),
+            ResponseTemplate::new(BAD_REQUEST_STATUS).set_body_string(UNKNOWN_FIELD_ERROR),
         )
         .up_to_n_times(1)
         .mount(&server)
@@ -249,33 +239,70 @@ async fn enabled_reasoning_retries_once_without_reasoning_effort() {
         .mount(&server)
         .await;
 
-    let run = run_question(http_settings(&server, REASONING_CHAT_TRANSPORT)).await;
+    let provider = HttpModelProviderFactory::new()
+        .expect("factory builds")
+        .create(&http_settings(&server, medium_thinking()));
+    let request = question_request();
+    let cancellation = CancellationToken::new();
 
-    run.result.expect("retry succeeds");
+    let first = run_round_on_provider(provider.as_ref(), &request, &cancellation).await;
+    let second = run_round_on_provider(provider.as_ref(), &request, &cancellation).await;
+
+    first.result.expect("first round succeeds after step-down");
+    second
+        .result
+        .expect("second round reuses sticky tier without 400");
     let bodies = request_bodies(&server).await;
-    assert_eq!(
-        request_paths(&server).await,
-        vec![CHAT_COMPLETIONS_PATH, CHAT_COMPLETIONS_PATH]
-    );
+    assert_eq!(bodies.len(), 3);
+    assert_eq!(bodies[0]["enable_thinking"], json!(true));
     assert_eq!(bodies[0]["reasoning_effort"], json!("medium"));
-    assert_eq!(bodies[1].get("reasoning_effort"), None);
+    assert_eq!(bodies[1].get("enable_thinking"), None);
+    assert_eq!(bodies[1]["reasoning_effort"], json!("medium"));
+    assert_eq!(bodies[2].get("enable_thinking"), None);
+    assert_eq!(bodies[2]["reasoning_effort"], json!("medium"));
 }
 
 #[tokio::test]
-async fn disabled_reasoning_rejection_is_not_retried() {
+async fn xhigh_steps_down_to_widely_supported_tier_first() {
     let server = MockServer::start().await;
     post_route(CHAT_COMPLETIONS_PATH)
         .respond_with(
-            ResponseTemplate::new(BAD_REQUEST_STATUS).set_body_string(REASONING_REJECTION),
+            ResponseTemplate::new(BAD_REQUEST_STATUS).set_body_string("invalid reasoning_effort"),
+        )
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    post_route(CHAT_COMPLETIONS_PATH)
+        .respond_with(event_stream_response(&chat_sse(&fixture("chatTextChunks"))))
+        .mount(&server)
+        .await;
+
+    let xhigh = Thinking::from_level(ReasoningLevel::Xhigh, None);
+    let run = run_question(http_settings(&server, xhigh)).await;
+
+    run.result.expect("xhigh step-down succeeds");
+    let bodies = request_bodies(&server).await;
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0]["reasoning_effort"], json!("xhigh"));
+    assert_eq!(bodies[1]["reasoning_effort"], json!("high"));
+    assert_eq!(bodies[1]["enable_thinking"], json!(true));
+}
+
+#[tokio::test]
+async fn context_exceeded_bad_request_does_not_step_down() {
+    let server = MockServer::start().await;
+    post_route(CHAT_COMPLETIONS_PATH)
+        .respond_with(
+            ResponseTemplate::new(BAD_REQUEST_STATUS).set_body_string(CONTEXT_EXCEEDED_ERROR),
         )
         .mount(&server)
         .await;
 
-    let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+    let run = run_question(http_settings(&server, medium_thinking())).await;
 
     assert_eq!(
-        run.result.expect_err("fails").kind,
-        ProviderErrorKind::InvalidResponse
+        run.result.expect_err("fails immediately").kind,
+        ProviderErrorKind::ContextExceeded
     );
     assert_eq!(request_paths(&server).await, vec![CHAT_COMPLETIONS_PATH]);
 }
@@ -288,7 +315,7 @@ async fn cancelled_round_sends_nothing() {
     cancellation.cancel();
 
     let run = run_round(RoundCall {
-        settings: http_settings(&server, CHAT_TRANSPORT),
+        settings: http_settings(&server, Thinking::OFF),
         request: &request,
         cancellation,
     })
@@ -311,7 +338,7 @@ async fn unindexed_fragments_are_assembled_by_call_identity() {
     )
     .await;
 
-    let run = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+    let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
     let output = run.result.expect("tool round succeeds");
     assert_eq!(output_json(&output), fixture("expectedUnindexedToolOutput"));
@@ -321,10 +348,10 @@ async fn unindexed_fragments_are_assembled_by_call_identity() {
 async fn invalid_stream_json_and_unreachable_endpoints_fail() {
     let server = MockServer::start().await;
     mount_sse(&server, CHAT_COMPLETIONS_PATH, "data: {not json}\n\n").await;
-    let mut unreachable = http_settings(&server, CHAT_TRANSPORT);
+    let mut unreachable = http_settings(&server, Thinking::OFF);
     unreachable.endpoint = unreachable_endpoint(API_BASE_PATH);
 
-    let invalid = run_question(http_settings(&server, CHAT_TRANSPORT)).await;
+    let invalid = run_question(http_settings(&server, Thinking::OFF)).await;
     let refused = run_question(unreachable).await;
 
     assert_eq!(

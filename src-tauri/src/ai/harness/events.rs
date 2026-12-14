@@ -12,6 +12,7 @@ use super::access::{ApprovalSnapshot, BoundValueDisplay, ChatAccessSnapshot};
 use super::environment::TurnEnvironment;
 use super::session::{CallIdentity, ChatId, ConnectedSessionId, OperationId, TurnId};
 use super::transcript::ReadSummary;
+use crate::ai::provider::ReasoningLevel;
 use crate::ai::tool_results::RecordedResult;
 use crate::ai::tools::contracts::ToolStatus;
 
@@ -117,6 +118,9 @@ pub enum AssistantEventPayload {
     ChatDeleted,
     AccessChanged {
         access: ChatAccessSnapshot,
+    },
+    ReasoningChanged {
+        reasoning: Option<ReasoningLevel>,
     },
     TurnStarted {
         question: String,

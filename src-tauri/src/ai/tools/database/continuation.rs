@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 static CURSOR_KEY: LazyLock<Uuid> = LazyLock::new(Uuid::new_v4);
 
-pub(super) struct Position {
+#[derive(Default)]
+pub struct Position {
     reference: Option<ResultReference>,
     index: usize,
 }
@@ -53,7 +54,7 @@ impl Position {
     }
 }
 
-pub(super) fn save(call: &ToolInvocation, discovery: &Discovery) -> Position {
+pub fn save(call: &ToolInvocation, discovery: &Discovery) -> Position {
     let mut writer = call.results.begin(ResultSource::tool(&call.tool));
     for record in &discovery.records {
         let line = serde_json::to_string(record).expect("serializable discovery record");
@@ -74,7 +75,7 @@ pub(super) fn save(call: &ToolInvocation, discovery: &Discovery) -> Position {
     }
 }
 
-pub(super) fn load(call: &ToolInvocation, position: &Position) -> Option<Discovery> {
+pub fn load(call: &ToolInvocation, position: &Position) -> Option<Discovery> {
     let store = call.results.store()?;
     let access = store.access(position.reference.as_ref()?);
     let EntryAccess::Ready { entry, path } = access else {

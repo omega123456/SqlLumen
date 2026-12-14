@@ -64,6 +64,12 @@ test.describe('AI Assistant', () => {
     await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toContainText(
       AI_ASSISTANT_E2E.question
     )
+
+    const reasoning = aiPanel(page).getByTestId('ai-reasoning')
+    await expect(reasoning).toContainText('Reasoning: Medium')
+    await reasoning.click()
+    await page.getByRole('option', { name: 'High', exact: true }).click()
+    await expect(reasoning).toContainText('Reasoning: High')
   })
 
   test('follows a growing answer unless the reader scrolls up', async ({ page }) => {

@@ -2,12 +2,12 @@ use super::*;
 use serde_json::json;
 use sqllumen_lib::ai::tools::database::{
     coordinator::{Context, Coordinator, Failure, Permit},
-    execution::Read,
+    execution::{DEFAULT_DEADLINE, Read},
     memory,
     metadata::{Field, Metadata},
     read_policy::Verified,
     read_request::ReadRequest,
-    statement::Statement,
+    statement::{Statement, StatementInput},
 };
 use sqllumen_lib::ai_memory::storage::insert_memory;
 use sqllumen_lib::mysql::registry::PoolLease;
@@ -50,7 +50,13 @@ fn make_read<'a>(
 ) -> Read<'a> {
     let parsed = simple_request();
     let verified = verified_deliveries();
-    let statement = Statement::build(&parsed, &verified, &invocation.identity).expect("statement");
+    let statement = Statement::build(&StatementInput {
+        request: &parsed,
+        verified: &verified,
+        identity: &invocation.identity,
+        deadline: DEFAULT_DEADLINE,
+    })
+    .expect("statement");
     Read {
         invocation,
         lease,
@@ -58,6 +64,7 @@ fn make_read<'a>(
         verified,
         statement,
         operation,
+        deadline: DEFAULT_DEADLINE,
         barrier: None,
     }
 }
@@ -145,6 +152,7 @@ fn make_ctx<'a>(
         registry: &harness.state.registry,
         lease,
         invocation,
+        deadline: DEFAULT_DEADLINE,
     }
 }
 

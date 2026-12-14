@@ -1,5 +1,4 @@
 use crate::db::settings;
-use crate::schema_index::search::RetrievalHints;
 use crate::schema_index::storage;
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
@@ -10,9 +9,7 @@ use crate::schema_index::embeddings_cache::EmbeddingCacheKey;
 #[cfg(not(coverage))]
 use crate::schema_index::search;
 #[cfg(not(coverage))]
-use crate::schema_index::search::SearchConfigExt;
-#[cfg(not(coverage))]
-use crate::schema_index::{builder, embeddings, rerank, types::BuildConfig};
+use crate::schema_index::{builder, embeddings, types::BuildConfig};
 #[cfg(not(coverage))]
 use crate::timestamps::stored_timestamp_now;
 #[cfg(not(coverage))]
@@ -22,14 +19,6 @@ use tokio_util::sync::CancellationToken;
 use tauri::{Emitter, State};
 
 pub use crate::schema_index::search::SearchResult;
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SemanticSearchRequest {
-    pub session_id: String,
-    pub queries: Vec<String>,
-    pub hints: Option<RetrievalHints>,
-}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,11 +57,13 @@ use super::helpers::resolve_session_profile;
 
 mod index_build;
 mod invalidation;
+#[cfg(not(coverage))]
 mod search_run;
 mod status;
 pub use index_build::*;
 pub use invalidation::*;
-pub use search_run::*;
+#[cfg(not(coverage))]
+pub(crate) use search_run::assistant_search;
 pub use status::*;
 
 fn read_setting(
@@ -171,15 +162,6 @@ pub async fn force_rebuild_schema_index(
     session_id: String,
 ) -> Result<(), String> {
     force_rebuild_schema_index_impl(app_handle, &state, session_id).await
-}
-
-#[cfg(not(coverage))]
-#[tauri::command]
-pub async fn semantic_search(
-    state: State<'_, AppState>,
-    payload: SemanticSearchRequest,
-) -> Result<Vec<SearchResult>, String> {
-    semantic_search_impl(&state, payload).await
 }
 
 #[cfg(not(coverage))]

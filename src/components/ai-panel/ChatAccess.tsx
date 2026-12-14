@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { ShieldCheck } from '@phosphor-icons/react'
-import type { AccessSetting, ChatAccessSnapshot } from '../../lib/ai-commands'
+import type { AccessSetting, ChatAccessSnapshot, ReasoningLevel } from '../../lib/ai-commands'
 import { joinClassNames } from '../../lib/class-names'
 import {
   ASSISTANT_BAND,
@@ -20,6 +20,7 @@ import {
 import { Button } from '../common/Button'
 import { Dropdown } from '../common/Dropdown'
 import { Switch } from '../common/Switch'
+import { ChatReasoning } from './ChatReasoning'
 
 const ACCESS_KINDS: AccessKind[] = ['allowSelect', 'requireApproval']
 
@@ -33,6 +34,8 @@ export interface ChatAccessProps {
   connectionId: string
   chatId: string
   access: ChatAccessSnapshot
+  reasoning?: ReasoningLevel | null
+  isStreaming?: boolean
 }
 
 interface AccessUpdate {
@@ -128,6 +131,12 @@ export function ChatAccess(props: ChatAccessProps) {
           <AccessDropdown kind="allowSelect" access={props.access} onChange={changeAccess} />
         </div>
         <AccessDropdown kind="requireApproval" access={props.access} onChange={changeAccess} />
+        <ChatReasoning
+          connectionId={props.connectionId}
+          chatId={props.chatId}
+          reasoning={props.reasoning ?? null}
+          disabled={props.isStreaming ?? false}
+        />
       </div>
     </div>
   )

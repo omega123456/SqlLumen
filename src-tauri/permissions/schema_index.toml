@@ -5,12 +5,6 @@ description = "Allow triggering a schema index build"
 allow = ["build_schema_index"]
 
 [[permission]]
-identifier = "allow-semantic-search"
-description = "Allow semantic search against the schema index"
-[permission.commands]
-allow = ["semantic_search"]
-
-[[permission]]
 identifier = "allow-get-index-status"
 description = "Allow getting schema index status"
 [permission.commands]

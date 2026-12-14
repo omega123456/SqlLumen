@@ -1,4 +1,4 @@
-use crate::ai::provider::{ConversationItem, ToolDefinition};
+use crate::ai::provider::{ConversationItem, Thinking, ToolDefinition};
 use crate::ai::tool_results::INSPECTION_LIMIT_BYTES;
 
 pub const DEFAULT_ROUND_LIMIT: usize = 25;
@@ -6,7 +6,8 @@ pub const DEFAULT_MAX_CALLS_PER_ROUND: usize = 5;
 pub const DEFAULT_CONTEXT_WINDOW_TOKENS: usize = 32_768;
 pub const MIN_CONTEXT_WINDOW_TOKENS: usize = 4_096;
 pub const MAX_ANSWER_RESERVE_TOKENS: usize = 16_384;
-pub const ANSWER_RESERVE_WINDOW_DIVISOR: usize = 4;
+pub const ANSWER_RESERVE_WINDOW_DIVISOR: usize = 8;
+pub const THINKING_RESERVE_WINDOW_DIVISOR: usize = 4;
 pub const SUMMARY_WINDOW_DIVISOR: usize = 12;
 pub const MIN_SUMMARY_WORDS: usize = 120;
 pub const WORDS_PER_TOKEN_NUMERATOR: usize = 3;
@@ -45,7 +46,7 @@ pub struct ContextBudgets {
 
 pub struct BudgetInput<'a> {
     pub context_window: usize,
-    pub max_output_tokens: usize,
+    pub thinking: Thinking,
     pub system_prompt: &'a str,
     pub definitions: &'a [ToolDefinition],
 }
@@ -53,8 +54,7 @@ pub struct BudgetInput<'a> {
 impl ContextBudgets {
     pub fn derive(input: &BudgetInput<'_>) -> Self {
         let context_window = input.context_window.max(MIN_CONTEXT_WINDOW_TOKENS);
-        let reply_reserve =
-            answer_reserve_tokens(context_window).min(input.max_output_tokens.max(1));
+        let reply_reserve = reply_reserve_tokens(context_window, input.thinking);
         let fixed_overhead =
             estimate_tokens(input.system_prompt) + estimate_definitions_tokens(input.definitions);
         let compaction_trigger = context_window.saturating_sub(reply_reserve);
@@ -76,8 +76,24 @@ impl ContextBudgets {
     }
 }
 
+pub fn effective_thinking(context_window: usize, requested: Thinking) -> Thinking {
+    if !requested.is_on() {
+        return Thinking::OFF;
+    }
+    let thinking_ceiling = context_window / THINKING_RESERVE_WINDOW_DIVISOR;
+    Thinking {
+        level: requested.level,
+        budget_tokens: requested.budget_tokens.min(thinking_ceiling),
+    }
+}
+
 pub fn answer_reserve_tokens(context_window: usize) -> usize {
     (context_window / ANSWER_RESERVE_WINDOW_DIVISOR).min(MAX_ANSWER_RESERVE_TOKENS)
+}
+
+pub fn reply_reserve_tokens(context_window: usize, requested: Thinking) -> usize {
+    let thinking = effective_thinking(context_window, requested);
+    answer_reserve_tokens(context_window) + thinking.budget_tokens
 }
 
 pub fn summary_word_budget(context_window: usize) -> usize {

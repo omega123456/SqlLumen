@@ -1,162 +1,151 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use serde_json::{Map, Value, json};
 
-const REASONING_ON_EFFORT: &str = "medium";
-const REASONING_OFF_EFFORT: &str = "none";
-const NO_THINK_DIRECTIVE: &str = "/no_think";
-const USER_ROLE: &str = "user";
-const REASONING_SUMMARY_MODE: &str = "auto";
+use super::thinking::Thinking;
 
-const REJECTABLE_REQUEST_STATUSES: [reqwest::StatusCode; 3] = [
-    reqwest::StatusCode::BAD_REQUEST,
-    reqwest::StatusCode::UNPROCESSABLE_ENTITY,
-    reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE,
+type TierFields = fn(Thinking) -> Value;
+
+fn full_reasoning_off_fields(_thinking: Thinking) -> Value {
+    json!({
+        "reasoning_effort": "none",
+        "reasoning": {"enabled": false, "exclude": true},
+        "thinking": {"type": "disabled", "budget_tokens": 0},
+        "enable_thinking": false,
+        "think": false,
+        "thinking_budget": 0,
+        "reasoning_budget": 0,
+        "thinking_budget_tokens": 0,
+        "chat_template_kwargs": {"enable_thinking": false, "thinking": false, "reasoning": false},
+        "google": {"thinking_config": {"thinking_budget": 0, "include_thoughts": false}},
+    })
+}
+
+fn none_effort_fields(_thinking: Thinking) -> Value {
+    json!({"reasoning_effort": "none"})
+}
+
+fn low_effort_fields(_thinking: Thinking) -> Value {
+    json!({"reasoning_effort": "low"})
+}
+
+fn full_reasoning_on_fields(thinking: Thinking) -> Value {
+    let effort = thinking.level.as_str();
+    let budget = thinking.budget_tokens;
+    json!({
+        "reasoning_effort": effort,
+        "reasoning": {"enabled": true, "effort": effort},
+        "thinking": {"type": "enabled", "budget_tokens": budget},
+        "enable_thinking": true,
+        "think": true,
+        "thinking_budget": budget,
+        "reasoning_budget": budget,
+        "thinking_budget_tokens": budget,
+        "chat_template_kwargs": {"enable_thinking": true, "thinking": true, "reasoning_effort": effort},
+        "google": {"thinking_config": {"thinking_budget": budget, "include_thoughts": true}},
+    })
+}
+
+fn widely_supported_full_reasoning_on_fields(thinking: Thinking) -> Value {
+    full_reasoning_on_fields(thinking.widely_supported())
+}
+
+fn level_effort_fields(thinking: Thinking) -> Value {
+    json!({"reasoning_effort": thinking.level.as_str()})
+}
+
+fn widely_supported_effort_fields(thinking: Thinking) -> Value {
+    level_effort_fields(thinking.widely_supported())
+}
+
+const REASONING_OFF_TIERS: [TierFields; 3] = [
+    full_reasoning_off_fields,
+    none_effort_fields,
+    low_effort_fields,
 ];
 
-const MISSING_ENDPOINT_STATUSES: [reqwest::StatusCode; 3] = [
-    reqwest::StatusCode::NOT_FOUND,
-    reqwest::StatusCode::METHOD_NOT_ALLOWED,
-    reqwest::StatusCode::NOT_IMPLEMENTED,
+const REASONING_ON_TIERS: [TierFields; 4] = [
+    full_reasoning_on_fields,
+    widely_supported_full_reasoning_on_fields,
+    level_effort_fields,
+    widely_supported_effort_fields,
 ];
 
-const RESPONSES_INCOMPATIBILITY_MARKERS: [&str; 31] = [
-    "previous_response_id",
-    "max_output_tokens",
-    "unknown parameter",
-    "invalid type for 'input'",
-    "invalid value for 'input'",
-    "invalid type for 'role'",
-    "invalid value for 'role'",
-    "invalid_union",
-    "developer",
-    "instructions",
-    "messages[0].role",
-    "not supported",
-    "unrecognized",
-    "does not exist",
-    "no such endpoint",
-    "unknown field `input`",
-    "unknown field \"input\"",
-    "unknown field `stream`",
-    "unknown field `max_output_tokens`",
-    "unknown field \"max_output_tokens\"",
-    "unknown field `reasoning`",
-    "unknown field \"reasoning\"",
-    "unknown field `summary`",
-    "unknown field \"summary\"",
-    "unknown field `effort`",
-    "unknown field \"effort\"",
-    "reasoning.effort",
-    "reasoning.summary",
-    "invalid value for 'reasoning'",
-    "invalid value for 'reasoning.effort'",
-    "invalid value for 'reasoning.summary'",
-];
-
-const REASONING_EFFORT_REJECTION_MARKERS: [&str; 8] = [
-    "reasoning_effort",
-    "unknown field `reasoning_effort`",
-    "unknown field \"reasoning_effort\"",
-    "unknown parameter: reasoning_effort",
-    "unknown parameter 'reasoning_effort'",
-    "unsupported parameter: reasoning_effort",
-    "invalid value for 'reasoning_effort'",
-    "reasoning effort",
-];
-
-pub fn reasoning_effort_level(enable_reasoning: bool) -> &'static str {
-    if enable_reasoning {
-        return REASONING_ON_EFFORT;
-    }
-    REASONING_OFF_EFFORT
-}
-
-pub fn responses_reasoning_config(enable_reasoning: bool) -> Value {
-    let effort = reasoning_effort_level(enable_reasoning);
-    if !enable_reasoning {
-        return json!({ "effort": effort });
-    }
-    json!({ "effort": effort, "summary": REASONING_SUMMARY_MODE })
-}
-
-pub fn apply_chat_reasoning_fields(body: &mut Map<String, Value>, enable_reasoning: bool) {
-    if enable_reasoning {
-        body.insert(
-            "reasoning_effort".to_string(),
-            Value::String(REASONING_ON_EFFORT.to_string()),
-        );
-        return;
-    }
-    apply_reasoning_off_compatibility(body);
-}
-
-pub fn apply_reasoning_off_compatibility(body: &mut Map<String, Value>) {
-    body.insert(
-        "reasoning_effort".to_string(),
-        Value::String(REASONING_OFF_EFFORT.to_string()),
-    );
-    body.insert("enable_thinking".to_string(), Value::Bool(false));
-    body.insert(
-        "chat_template_kwargs".to_string(),
-        json!({ "enable_thinking": false }),
-    );
-    apply_no_think_to_json_messages(body);
-}
-
-pub fn append_no_think_directive(content: &str) -> String {
-    let already_directed = content
-        .split_whitespace()
-        .any(|token| token == NO_THINK_DIRECTIVE);
-    if already_directed {
-        return content.to_string();
-    }
-    format!("{content}\n\n{NO_THINK_DIRECTIVE}")
-}
-
-pub fn apply_no_think_to_json_messages(body: &mut Map<String, Value>) {
-    let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) else {
-        return;
+fn tier_fields(tiers: &[TierFields], thinking: Thinking, tier: usize) -> Map<String, Value> {
+    let Some(builder) = tiers.get(tier) else {
+        return Map::new();
     };
-    let Some(message) = messages
-        .iter_mut()
-        .rev()
-        .find(|message| is_user_message(message))
-    else {
-        return;
-    };
-    let Some(object) = message.as_object_mut() else {
-        return;
-    };
-    let Some(content) = object.get("content").and_then(Value::as_str) else {
-        return;
-    };
-    let updated = append_no_think_directive(content);
-    object.insert("content".to_string(), Value::String(updated));
-}
-
-pub fn should_fallback_from_responses_status(status: reqwest::StatusCode, body: &str) -> bool {
-    if MISSING_ENDPOINT_STATUSES.contains(&status) {
-        return true;
+    match builder(thinking) {
+        Value::Object(map) => map,
+        _ => Map::new(),
     }
-    if !REJECTABLE_REQUEST_STATUSES.contains(&status) {
-        return false;
+}
+
+pub fn reasoning_off_fields(tier: usize) -> Map<String, Value> {
+    tier_fields(&REASONING_OFF_TIERS, Thinking::OFF, tier)
+}
+
+pub fn reasoning_on_fields(thinking: Thinking, tier: usize) -> Map<String, Value> {
+    tier_fields(&REASONING_ON_TIERS, thinking, tier)
+}
+
+pub(super) struct ReasoningLadder {
+    tiers: &'static [TierFields],
+    sticky_tier: AtomicUsize,
+}
+
+impl ReasoningLadder {
+    fn new(tiers: &'static [TierFields]) -> Self {
+        Self {
+            tiers,
+            sticky_tier: AtomicUsize::new(0),
+        }
     }
-    body_mentions_any(body, &RESPONSES_INCOMPATIBILITY_MARKERS)
-}
 
-pub fn should_retry_chat_without_reasoning(status: reqwest::StatusCode, body: &str) -> bool {
-    if !REJECTABLE_REQUEST_STATUSES.contains(&status) {
-        return false;
+    pub(super) fn current_tier(&self) -> usize {
+        self.sticky_tier.load(Ordering::SeqCst)
     }
-    body_mentions_any(body, &REASONING_EFFORT_REJECTION_MARKERS)
+
+    pub(super) fn fields(&self, thinking: Thinking, tier: usize) -> Map<String, Value> {
+        tier_fields(self.tiers, thinking, tier)
+    }
+
+    pub(super) fn has_tier_below(&self, tier: usize) -> bool {
+        tier < self.tiers.len()
+    }
+
+    pub(super) fn step_down_from(&self, thinking: Thinking, tier: usize) -> usize {
+        let rejected_fields = self.fields(thinking, tier);
+        let send_nothing_tier = self.tiers.len();
+        let sends_different_fields =
+            |candidate: &usize| self.fields(thinking, *candidate) != rejected_fields;
+        let next_tier = (tier + 1..send_nothing_tier)
+            .find(sends_different_fields)
+            .unwrap_or(send_nothing_tier);
+        self.sticky_tier.store(next_tier, Ordering::SeqCst);
+        next_tier
+    }
 }
 
-fn body_mentions_any(body: &str, markers: &[&str]) -> bool {
-    let normalized_body = body.to_ascii_lowercase();
-    markers
-        .iter()
-        .any(|marker| normalized_body.contains(marker))
+pub(super) struct ReasoningLadders {
+    off: ReasoningLadder,
+    on: ReasoningLadder,
 }
 
-fn is_user_message(message: &Value) -> bool {
-    message.get("role").and_then(Value::as_str) == Some(USER_ROLE)
+impl Default for ReasoningLadders {
+    fn default() -> Self {
+        Self {
+            off: ReasoningLadder::new(&REASONING_OFF_TIERS),
+            on: ReasoningLadder::new(&REASONING_ON_TIERS),
+        }
+    }
+}
+
+impl ReasoningLadders {
+    pub(super) fn for_thinking(&self, thinking: Thinking) -> &ReasoningLadder {
+        if thinking.is_on() {
+            return &self.on;
+        }
+        &self.off
+    }
 }

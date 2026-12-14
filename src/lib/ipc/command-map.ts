@@ -43,10 +43,12 @@ import type {
   AuthenticateMcpServerRequest,
   ChatAccessRequest,
   ChatAccessSnapshot,
+  ChatReasoningRequest,
   ConfigureMcpServerRequest,
   CreateChatRequest,
   EnableMcpServerRequest,
   McpServerSnapshot,
+  ReasoningLevel,
   SelectMcpToolRequest,
   SendTurnRequest,
   SentTurn,
@@ -98,12 +100,7 @@ import type {
   UpdateResultCellRequest,
 } from '../query-commands'
 import type { DatabaseEncodingRequest, RenameTableRequest } from '../schema-commands'
-import type {
-  IndexedTableInfo,
-  RetrievalHints,
-  SchemaIndexStatus,
-  SearchResult,
-} from '../schema-index-commands'
+import type { IndexedTableInfo, SchemaIndexStatus } from '../schema-index-commands'
 import type { CreateSnapshotArgs, SnapshotSummary } from '../session-snapshot-commands'
 import type {
   DumpJobProgress,
@@ -153,6 +150,7 @@ export interface PayloadCommandMap {
   assistant_send_turn: Command<SendTurnRequest, SentTurn>
   assistant_stop_turn: Command<ChatKeyRequest, boolean>
   assistant_set_chat_access: Command<ChatAccessRequest, ChatAccessSnapshot>
+  assistant_set_chat_reasoning: Command<ChatReasoningRequest, ReasoningLevel | null>
   assistant_decide_approval: Command<ApprovalDecisionInput, void>
   assistant_set_access_defaults: Command<AccessDefaults, AccessDefaults>
   assistant_configure_mcp_server: Command<ConfigureMcpServerRequest, McpServerSnapshot[]>
@@ -224,10 +222,6 @@ export interface PayloadCommandMap {
 
   save_schema_cache_snapshot: Command<{ connectionId: string; snapshotJson: string }, void>
 
-  semantic_search: Command<
-    { sessionId: string; queries: string[]; hints: RetrievalHints | null },
-    SearchResult[]
-  >
   invalidate_schema_index: Command<{ sessionId: string; tables: string[] }, void>
 
   create_session_snapshot: Command<CreateSnapshotArgs, number>

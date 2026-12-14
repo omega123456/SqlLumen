@@ -4,14 +4,14 @@ use crate::ai::tools::contracts::{ToolInvocation, ToolOutcome, ToolPayload, Tool
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub(super) const PAGE_SIZE: usize = 20;
+pub const PAGE_SIZE: usize = 20;
 const PRIORITY_COUNT: usize = 10;
 const TARGET_BYTES: usize = 6 * KIB;
 const BUDGET_ERROR: &str = "Not enough space for a complete identifier. Narrow the search.";
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(untagged)]
-pub(super) enum Record {
+pub enum Record {
     Candidate {
         table: String,
         reason: String,
@@ -36,7 +36,7 @@ pub(super) enum Record {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
-pub(super) struct Hint {
+pub struct Hint {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: String,
@@ -69,7 +69,7 @@ struct Response<'a> {
     limit: Option<&'static str>,
 }
 
-pub(super) struct Discovery {
+pub struct Discovery {
     pub records: Vec<Record>,
     pub exhaustive: bool,
 }
@@ -94,7 +94,7 @@ impl Discovery {
     }
 }
 
-pub(super) fn resume(call: &ToolInvocation, cursor: &str) -> ToolOutcome {
+pub fn resume(call: &ToolInvocation, cursor: &str) -> ToolOutcome {
     let Some(position) = Position::parse(call, cursor) else {
         return unavailable();
     };

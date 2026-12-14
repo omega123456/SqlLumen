@@ -38,21 +38,19 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   'ai.model': '',
   'ai.embeddingModel': '',
   'ai.temperature': '0.3',
-  'ai.maxTokens': '32000',
-  'ai.enableReasoning': 'true',
-  'ai.preferResponsesApi': 'false',
+  'ai.reasoningLevel': 'medium',
+  'ai.reasoningBudgetTokens': '',
   'ai.contextWindow': '32768',
   'ai.assistant.allowSelect': 'false',
   'ai.assistant.requireApproval': 'true',
+  'ai.assistant.readTimeoutSeconds': '60',
   'ai.rememberScope': 'connection',
   'ai.retrieval.topKPerQuery': '30',
   'ai.retrieval.topN': '20',
   'ai.retrieval.fkFanoutCap': '30',
   'ai.retrieval.lexicalWeight': '0.2',
-  'ai.retrieval.rerankEnabled': 'false',
   'ai.retrieval.embedRichText': 'true',
   'ai.retrieval.graphDepth': '2',
-  'ai.retrieval.feedbackBoost': '0.15',
 }
 
 const GENERAL_SETTING_KEYS = new Set([
@@ -86,6 +84,19 @@ export const RESULTS_MAX_ROWS_MAX = 1_000_000
 
 export const RESULTS_MAX_ROWS_ERROR = 'Enter a whole number from 1,000 to 1,000,000.'
 
+export const AI_REASONING_BUDGET_MIN = 1_024
+
+export const AI_REASONING_BUDGET_MAX = 131_072
+
+export const AI_REASONING_BUDGET_ERROR =
+  'Enter a whole number from 1,024 to 131,072, or leave blank for the level default.'
+
+export const AI_READ_TIMEOUT_MIN = 5
+
+export const AI_READ_TIMEOUT_MAX = 600
+
+export const AI_READ_TIMEOUT_ERROR = 'Enter a whole number from 5 to 600.'
+
 export const SETTINGS_VALIDATORS: Record<string, (value: string) => string | null> = {
   'results.maxRows': (value) => {
     const trimmed = value.trim()
@@ -93,6 +104,21 @@ export const SETTINGS_VALIDATORS: Record<string, (value: string) => string | nul
     const parsed = Number(trimmed)
     const isWithinRange = parsed >= RESULTS_MAX_ROWS_MIN && parsed <= RESULTS_MAX_ROWS_MAX
     return isWithinRange ? null : RESULTS_MAX_ROWS_ERROR
+  },
+  'ai.reasoningBudgetTokens': (value) => {
+    const trimmed = value.trim()
+    if (trimmed === '') return null
+    if (!/^\d+$/.test(trimmed)) return AI_REASONING_BUDGET_ERROR
+    const parsed = Number(trimmed)
+    const isWithinRange = parsed >= AI_REASONING_BUDGET_MIN && parsed <= AI_REASONING_BUDGET_MAX
+    return isWithinRange ? null : AI_REASONING_BUDGET_ERROR
+  },
+  'ai.assistant.readTimeoutSeconds': (value) => {
+    const trimmed = value.trim()
+    if (!/^\d+$/.test(trimmed)) return AI_READ_TIMEOUT_ERROR
+    const parsed = Number(trimmed)
+    const isWithinRange = parsed >= AI_READ_TIMEOUT_MIN && parsed <= AI_READ_TIMEOUT_MAX
+    return isWithinRange ? null : AI_READ_TIMEOUT_ERROR
   },
 }
 

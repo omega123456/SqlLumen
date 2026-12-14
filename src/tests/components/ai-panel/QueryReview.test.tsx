@@ -31,7 +31,7 @@ describe('QueryReview', () => {
     expect(screen.getByRole('list', { name: 'Bound values in order' })).toHaveTextContent(
       '1. string failed'
     )
-    expect(screen.getByText('100 rows · 64 KiB · 30 s')).toBeInTheDocument()
+    expect(screen.getByText('100 rows · 64 KiB · 60 s')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Copy SQL' }))
     await waitFor(() => {
@@ -103,7 +103,7 @@ describe('QueryReview', () => {
         finished={{ operation: RUNNING_OPERATION, terminal: { terminal: 'timedOut' } }}
       />
     )
-    expect(screen.getByRole('status')).toHaveTextContent('Timed out after 30 s')
+    expect(screen.getByRole('status')).toHaveTextContent('Timed out after 60 s')
     expect(screen.queryByTestId('ai-stop-operation')).not.toBeInTheDocument()
   })
 })

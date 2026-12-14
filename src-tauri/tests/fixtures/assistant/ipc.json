@@ -4,9 +4,8 @@
     "ai.endpoint": "http://127.0.0.1:9/v1",
     "ai.model": "test-model",
     "ai.temperature": "0",
-    "ai.maxTokens": "2048",
-    "ai.enableReasoning": "false",
-    "ai.preferResponsesApi": "false",
+    "ai.reasoningLevel": "none",
+    "ai.reasoningBudgetTokens": "",
     "ai.contextWindow": "65536"
   },
   "sessionInfo": {

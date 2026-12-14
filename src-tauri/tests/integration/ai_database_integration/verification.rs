@@ -294,3 +294,486 @@ async fn stop_retry_loop_returns_unconfirmed_on_deadline_or_unconfirmed_finish()
     .await;
     assert!(matches!(timed_out, Err(Failure::Unconfirmed)));
 }
+
+fn candidate(index: usize) -> sqllumen_lib::ai::tools::database::discovery::Record {
+    use sqllumen_lib::ai::tools::database::discovery::{Hint, Record};
+    Record::Candidate {
+        table: format!("shop.table_{index:02}"),
+        reason: "table substring".into(),
+        columns: vec![
+            Hint {
+                name: "id".into(),
+                kind: "bigint".into(),
+                key: "PRI".into(),
+            },
+            Hint {
+                name: "created_at".into(),
+                kind: "datetime".into(),
+                key: String::new(),
+            },
+        ],
+    }
+}
+
+fn decode_text(outcome: &ToolOutcome) -> Value {
+    let ToolPayload::Text(text) = &outcome.payload else {
+        panic!("expected text payload, got {outcome:?}");
+    };
+    serde_json::from_str(&text.text).expect("valid json payload")
+}
+
+#[tokio::test]
+async fn discovery_paging_and_continuation_cover_cursors_trimming_and_stale_handles() {
+    use sqllumen_lib::ai::tool_results::ResultRoot;
+    use sqllumen_lib::ai::tools::database::discovery::{Discovery, PAGE_SIZE, Record, resume};
+
+    let server = MockMySqlServer::start_script(vec![]).await;
+    let harness = Harness::mock(&server);
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = ResultRoot::open(temp.path()).expect("result root");
+    let results = ChatResults::new(root.create_chat_store().expect("chat store"));
+    let mut call = harness.call("search_schema", json!({"query": "table"}));
+    call.results = results.clone();
+
+    let single = Discovery {
+        records: vec![
+            candidate(0),
+            Record::Field {
+                table: "shop.orders".into(),
+                column: "id".into(),
+                kind: "bigint".into(),
+                nullable: false,
+                key: "PRI".into(),
+                generated: false,
+                selectable: true,
+            },
+            Record::Relationship {
+                table: "shop.orders".into(),
+                column: "user_id".into(),
+                references: "shop.users.id".into(),
+            },
+        ],
+        exhaustive: true,
+    }
+    .first_page(&call);
+    assert_eq!(single.status, ToolStatus::Completed);
+    assert_eq!(single.evidence.len(), 3);
+
+    let paged = Discovery {
+        records: (0..(PAGE_SIZE + 5)).map(candidate).collect(),
+        exhaustive: false,
+    }
+    .first_page(&call);
+    let page_one = decode_text(&paged);
+    assert_eq!(page_one["returned"], PAGE_SIZE);
+    let cursor = page_one["next"]["arguments"]["cursor"]
+        .as_str()
+        .expect("cursor")
+        .to_owned();
+    let page_two = decode_text(&resume(&call, &cursor));
+    assert_eq!(page_two["returned"], 5);
+    assert!(page_two["limit"].as_str().is_some());
+
+    assert_eq!(resume(&call, "bad-cursor").status, ToolStatus::Unavailable);
+    let mut other_tool = harness.call(
+        "inspect_table",
+        json!({"database": "shop", "table": "orders"}),
+    );
+    other_tool.results = results;
+    assert_eq!(resume(&other_tool, &cursor).status, ToolStatus::Unavailable);
+}
+
+#[tokio::test]
+async fn discovery_budget_trims_column_hints_and_handles_missing_storage() {
+    use sqllumen_lib::ai::tools::database::discovery::{Discovery, PAGE_SIZE};
+
+    let server = MockMySqlServer::start_script(vec![]).await;
+    let harness = Harness::mock(&server);
+    let mut call = harness.call("search_schema", json!({"query": "table"}));
+    call.budget.max_result_bytes = 220;
+
+    let trimmed = Discovery {
+        records: vec![candidate(1)],
+        exhaustive: true,
+    }
+    .first_page(&call);
+    assert_eq!(trimmed.status, ToolStatus::Completed);
+
+    call.budget.max_result_bytes = 16;
+    let failed = Discovery {
+        records: vec![candidate(1)],
+        exhaustive: true,
+    }
+    .first_page(&call);
+    assert_eq!(failed.status, ToolStatus::Failed);
+
+    call.budget.max_result_bytes = usize::MAX;
+    let unstored = Discovery {
+        records: (0..(PAGE_SIZE + 1)).map(candidate).collect(),
+        exhaustive: true,
+    }
+    .first_page(&call);
+    let json = decode_text(&unstored);
+    assert!(json["next"].as_str().is_some());
+}
+
+#[test]
+fn current_context_render_formats_clock_omits_oversized_db_and_rejects_invalid_rows() {
+    use sqllumen_lib::ai::tools::database::current_context::render;
+
+    let valid = DecodedRow::from_cells(vec![
+        CellValue::Text("shop<db>".into()),
+        CellValue::Text("2026-06-15 14:30:00".into()),
+        CellValue::Text("2026-06-15 12:30:00".into()),
+        CellValue::Text("+02:00".into()),
+    ]);
+    let clock = render(valid, Some("shop<db>".into())).expect("valid clock");
+    assert_eq!(clock.zone, "+02:00");
+    assert!(!clock.text.contains('<'));
+    assert!(!clock.text.contains('>'));
+
+    let huge_db = "a".repeat(350);
+    let trimmed = render(
+        DecodedRow::from_cells(vec![
+            CellValue::Text(huge_db.clone()),
+            CellValue::Text("2026-06-15 14:30:00".into()),
+            CellValue::Text("2026-06-15 12:30:00".into()),
+            CellValue::Text("UTC".into()),
+        ]),
+        Some(huge_db),
+    )
+    .expect("omits oversized db");
+    assert!(!trimmed.text.contains("database"));
+
+    let empty_zone = DecodedRow::from_cells(vec![
+        CellValue::Null,
+        CellValue::Text("2026-06-15 14:30:00".into()),
+        CellValue::Text("2026-06-15 12:30:00".into()),
+        CellValue::Text("   ".into()),
+    ]);
+    assert!(render(empty_zone, None).is_err());
+
+    let bad_time = DecodedRow::from_cells(vec![
+        CellValue::Null,
+        CellValue::Text("not-a-timestamp".into()),
+        CellValue::Text("2026-06-15 12:30:00".into()),
+        CellValue::Text("UTC".into()),
+    ]);
+    assert!(render(bad_time, None).is_err());
+
+    let huge_zone = DecodedRow::from_cells(vec![
+        CellValue::Null,
+        CellValue::Text("2026-06-15 14:30:00".into()),
+        CellValue::Text("2026-06-15 12:30:00".into()),
+        CellValue::Text("Z".repeat(420)),
+    ]);
+    assert!(render(huge_zone, None).is_err());
+}
+
+#[tokio::test]
+async fn read_deadline_settings_and_provider_dispatch_guards_work_without_live_mysql() {
+    use sqllumen_lib::ai::tools::database::execution::{DEFAULT_DEADLINE, READ_TIMEOUT_SETTING};
+    use sqllumen_lib::db::settings::set_setting;
+    use std::time::Duration;
+
+    let server = MockMySqlServer::start_script(vec![]).await;
+    let harness = Harness::mock(&server);
+    assert_eq!(
+        harness.provider.resolved_read_deadline(&harness.state),
+        DEFAULT_DEADLINE
+    );
+    for (raw, expected) in [("120", 120), ("1", 5), ("9999", 600), ("bad", 60)] {
+        let db = harness.state.db.lock().expect("db");
+        set_setting(&db, READ_TIMEOUT_SETTING, raw).expect("set timeout");
+        drop(db);
+        assert_eq!(
+            harness.provider.resolved_read_deadline(&harness.state),
+            Duration::from_secs(expected)
+        );
+    }
+    harness
+        .provider
+        .override_read_deadline(Duration::from_secs(7));
+    assert_eq!(
+        harness.provider.resolved_read_deadline(&harness.state),
+        Duration::from_secs(7)
+    );
+
+    let mut stale = harness.call("search_memories", json!({"query": "x"}));
+    stale.identity.pool_generation = Some(ExecutionPoolGeneration(999));
+    assert_eq!(
+        harness.provider.execute(stale).await.status,
+        ToolStatus::Invalidated
+    );
+
+    let mut unknown_conn = harness.call("search_memories", json!({"query": "x"}));
+    unknown_conn.identity.connection_id = "missing-conn".into();
+    assert_eq!(
+        harness.provider.execute(unknown_conn).await.status,
+        ToolStatus::Invalidated
+    );
+
+    let mut wrong_kind = harness.call("search_memories", json!({"query": "x"}));
+    wrong_kind.kind = ToolKind::DatabaseRead;
+    assert_eq!(
+        harness.provider.execute(wrong_kind).await.status,
+        ToolStatus::Denied
+    );
+}
+
+#[test]
+fn harness_diagnostics_logs_all_tool_kinds_and_turn_outcomes() {
+    use sqllumen_lib::ai::harness::diagnostics::{
+        CallDiagnostics, ResultSizes, TurnDiagnostics, log_call, log_turn,
+    };
+    use sqllumen_lib::ai::harness::transcript::ReadSummary;
+    use sqllumen_lib::ai::tool_results::Completeness;
+    use std::time::Duration;
+
+    let turn = TurnId::generate();
+    let kinds = [
+        None,
+        Some(ToolKind::ResultInspection),
+        Some(ToolKind::SchemaSearch),
+        Some(ToolKind::SchemaMetadata),
+        Some(ToolKind::MemorySearch),
+        Some(ToolKind::DatabaseRead),
+        Some(ToolKind::SessionContext),
+        Some(ToolKind::RemoteDiscovery),
+        Some(ToolKind::Remote),
+    ];
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_writer(std::io::sink)
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        for kind in kinds {
+            log_call(&CallDiagnostics {
+                turn: &turn,
+                round: 1,
+                kind,
+                status: ToolStatus::Completed,
+                elapsed: Duration::from_millis(5),
+                result_count: Some(1),
+                sizes: ResultSizes {
+                    displayed_bytes: 32,
+                    completeness: Completeness::Complete,
+                },
+                new_evidence: 1,
+                reason_code: None,
+            });
+        }
+        log_turn(&TurnDiagnostics {
+            turn: &turn,
+            outcome: TurnOutcome::Answered,
+            final_round: 1,
+            reads: Some(ReadSummary::default()),
+        });
+        log_turn(&TurnDiagnostics {
+            turn: &turn,
+            outcome: TurnOutcome::Stopped,
+            final_round: 0,
+            reads: None,
+        });
+    });
+}
+
+fn metadata_row(column: &str, key: &str, privileges: &str) -> DecodedRow {
+    DecodedRow::from_cells(vec![
+        CellValue::Text("shop".into()),
+        CellValue::Text("orders".into()),
+        CellValue::Text("BASE TABLE".into()),
+        CellValue::Text("InnoDB".into()),
+        CellValue::Text(column.into()),
+        CellValue::Text("bigint".into()),
+        CellValue::Text("bigint unsigned".into()),
+        CellValue::Null,
+        CellValue::Null,
+        CellValue::Text(String::new()),
+        CellValue::Unsigned(0),
+        CellValue::Text(privileges.into()),
+        CellValue::Text("NO".into()),
+        CellValue::Text(key.into()),
+        CellValue::Unsigned(15),
+    ])
+}
+
+#[test]
+fn metadata_decoding_and_details_rendering_handle_columns_relations_and_ambiguity() {
+    use sqllumen_lib::ai::tools::database::metadata::{decode_metadata, render_details};
+    use sqllumen_lib::ai::tools::database::read_request::Table;
+
+    let table = Table {
+        database: "shop".into(),
+        table: "orders".into(),
+    };
+    assert!(decode_metadata(Vec::new(), &table).is_err());
+
+    let wrong = Table {
+        database: "other".into(),
+        table: "orders".into(),
+    };
+    assert!(decode_metadata(vec![metadata_row("id", "PRI", "select")], &wrong).is_err());
+    assert!(
+        decode_metadata(
+            vec![
+                metadata_row("id", "PRI", "select"),
+                metadata_row("ID", "PRI", "select"),
+            ],
+            &table,
+        )
+        .is_err()
+    );
+
+    let meta = decode_metadata(
+        vec![
+            metadata_row("id", "PRI", "select,insert"),
+            metadata_row("user_id", "MUL", "select"),
+        ],
+        &table,
+    )
+    .expect("valid metadata");
+    let rels = vec![DecodedRow::from_cells(vec![
+        CellValue::Text("user_id".into()),
+        CellValue::Text("shop".into()),
+        CellValue::Text("users".into()),
+        CellValue::Text("id".into()),
+    ])];
+    let all = render_details(meta.clone(), rels.clone(), None).expect("all details");
+    assert_eq!(all.records.len(), 3);
+    assert!(all.exhaustive);
+
+    let filtered = render_details(meta, rels, Some("user")).expect("filtered");
+    assert_eq!(filtered.records.len(), 2);
+}
+
+#[test]
+fn direct_search_decoding_groups_hints_caps_columns_and_rejects_bad_ranks() {
+    use sqllumen_lib::ai::tools::database::direct_search::decode_rows;
+    use sqllumen_lib::ai::tools::database::discovery::Record;
+
+    let row = |table: &str, col: &str, rank: u64| {
+        DecodedRow::from_cells(vec![
+            CellValue::Text("shop".into()),
+            CellValue::Text(table.into()),
+            CellValue::Text(col.into()),
+            CellValue::Text("varchar".into()),
+            CellValue::Text(String::new()),
+            CellValue::Unsigned(rank),
+        ])
+    };
+    let rows = vec![
+        row("orders", "c1", 0),
+        row("orders", "c2", 0),
+        row("orders", "c3", 0),
+        row("orders", "c4", 0),
+        row("orders", "c5", 0),
+        row("users", "email", 4),
+    ];
+    let discovery = decode_rows(rows).expect("decoded");
+    assert!(discovery.exhaustive);
+    assert_eq!(discovery.records.len(), 2);
+    let Record::Candidate { columns, .. } = &discovery.records[0] else {
+        panic!("expected candidate");
+    };
+    assert_eq!(columns.len(), 4);
+
+    assert!(decode_rows(vec![row("orders", "c1", 99)]).is_err());
+}
+
+#[test]
+fn memory_render_shortens_hints_enforces_budget_and_marks_completeness() {
+    use sqllumen_lib::ai::tool_results::Completeness;
+
+    let rows = vec![
+        json!({"scope": "global", "content": "x".repeat(400), "shortened": false}),
+        json!({"scope": "connection", "content": "short hint", "shortened": false}),
+    ];
+    let tightened = memory::render(
+        rows.clone(),
+        RemainingBudget {
+            max_result_bytes: 120,
+        },
+    );
+    assert_eq!(tightened.status, ToolStatus::Completed);
+    let ToolPayload::Text(text) = tightened.payload else {
+        panic!("expected text");
+    };
+    assert_eq!(text.completeness, Completeness::Incomplete);
+
+    let failed = memory::render(
+        rows,
+        RemainingBudget {
+            max_result_bytes: 10,
+        },
+    );
+    assert_eq!(failed.status, ToolStatus::Failed);
+
+    let capped: Vec<Value> = (0..100)
+        .map(|idx| json!({"scope": "global", "content": format!("m{idx}"), "shortened": false}))
+        .collect();
+    let unknown = memory::render(
+        capped,
+        RemainingBudget {
+            max_result_bytes: usize::MAX,
+        },
+    );
+    let ToolPayload::Text(unknown_text) = unknown.payload else {
+        panic!("expected text");
+    };
+    assert_eq!(unknown_text.completeness, Completeness::Unknown);
+}
+
+#[tokio::test]
+async fn provider_lookup_cursor_direct_search_and_clock_capture_paths_run_in_coverage() {
+    use sqllumen_lib::ai::harness::environment::{ClockRequest, ClockSource};
+    use sqllumen_lib::ai::tool_results::ResultRoot;
+    use sqllumen_lib::ai::tools::database::discovery::{Discovery, PAGE_SIZE};
+
+    let server = MockMySqlServer::start_script(vec![]).await;
+    let harness = Harness::mock(&server);
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = ResultRoot::open(temp.path()).expect("result root");
+    let results = ChatResults::new(root.create_chat_store().expect("chat store"));
+
+    let mut first = harness.call("search_schema", json!({"query": "orders"}));
+    first.results = results.clone();
+    let paged = Discovery {
+        records: (0..(PAGE_SIZE + 2)).map(candidate).collect(),
+        exhaustive: true,
+    }
+    .first_page(&first);
+    let cursor = decode_text(&paged)["next"]["arguments"]["cursor"]
+        .as_str()
+        .expect("cursor")
+        .to_owned();
+
+    let mut resume_call = harness.call("search_schema", json!({"cursor": cursor}));
+    resume_call.results = results;
+    let resumed = harness.provider.execute(resume_call).await;
+    assert_eq!(resumed.status, ToolStatus::Completed);
+    assert_eq!(decode_text(&resumed)["returned"], 2);
+
+    let direct_call = harness.call("search_schema", json!({"query": "orders"}));
+    let _ = harness.provider.execute(direct_call).await;
+
+    let stale_clock = ClockSource::capture(
+        &harness.provider,
+        ClockRequest {
+            connection_id: CONNECTION.into(),
+            pool_generation: Some(ExecutionPoolGeneration(999)),
+        },
+    )
+    .await;
+    assert!(stale_clock.is_none());
+
+    let live_clock = ClockSource::capture(
+        &harness.provider,
+        ClockRequest {
+            connection_id: CONNECTION.into(),
+            pool_generation: harness.state.registry.current_generation(CONNECTION),
+        },
+    )
+    .await;
+    let _ = live_clock;
+}

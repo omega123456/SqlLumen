@@ -228,11 +228,14 @@
   "budgetSystemPrompt": "You are the SqlLumen assistant.",
   "budgets": {
     "contextWindow": 65536,
-    "replyReserve": 2048,
-    "compactionTrigger": 63488,
+    "replyReserve": 12288,
+    "compactionTrigger": 53248,
     "summaryWordLimit": 4095,
     "fixedOverhead": 9,
     "perToolResultBytes": 8192,
+    "cappedReplyReserve": 1536,
+    "cappedCompactionTrigger": 2560,
+    "offReplyReserve": 512,
     "estimates": [
       0,
       2,

@@ -57,7 +57,7 @@ export const PENDING_APPROVAL: ApprovalSnapshot = makeApprovalSnapshot({
     target: '`shop`.`deliveries`',
     statement: 'SELECT `reason`, COUNT(*) FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
     boundValues: [{ typeName: 'string', value: 'failed' }],
-    limits: '100 rows · 64 KiB · 30 s',
+    limits: '100 rows · 64 KiB · 60 s',
   },
 })
 

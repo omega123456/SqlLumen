@@ -311,7 +311,7 @@ async fn virtual_deadline_stops_original_read() {
     let task = harness.start(&harness.chat);
     active(&server, 1).await;
     tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(30)).await;
+    tokio::time::advance(sqllumen_lib::ai::tools::database::execution::DEFAULT_DEADLINE).await;
     tokio::time::resume();
     assert_eq!(task.await.unwrap().status, ToolStatus::TimedOut);
     assert!(harness.operations.list().is_empty());

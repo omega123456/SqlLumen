@@ -1,8 +1,7 @@
 use rusqlite::Connection;
 use sqllumen_lib::schema_index::search::{
-    RetrievalHints, SearchConfig, SearchConfigExt, SearchResult, TableHint, TableRef,
-    apply_graph_expansion, multi_query_search, multi_query_search_configured,
-    multi_query_search_extended, multi_query_search_with_hints,
+    SearchConfig, SearchConfigExt, SearchResult, apply_graph_expansion, multi_query_search,
+    multi_query_search_configured, multi_query_search_extended,
 };
 use sqllumen_lib::schema_index::storage;
 use sqllumen_lib::schema_index::types::{ChunkInsert, ChunkType, FkEdge};
@@ -14,9 +13,6 @@ use crate::common::schema_index_chunks::{
     insert_default_table_chunk, insert_table_chunk, setup_vec_db, unit_vec,
 };
 
-const GRAPH_WALK_DISABLED: u32 = 0;
-const STRONG_FEEDBACK_BOOST: f64 = 1.0;
-const VERY_STRONG_FEEDBACK_BOOST: f64 = 2.0;
 const ONE_HOP_SCORE_DECAY: f64 = 0.5;
 struct FkChunkFixture<'a> {
     connection_id: &'a str,
@@ -454,8 +450,6 @@ fn test_fk_fanout_is_capped() {
             lexical_weight: 0.0,
         },
         graph_depth: 1,
-        feedback_boost: 0.0,
-        hints: RetrievalHints::default(),
     };
 
     let results = multi_query_search_extended(
@@ -1434,52 +1428,6 @@ fn test_top_k_per_query_limit() {
 }
 
 #[test]
-fn extended_search_applies_hint_boost_to_reorder_results() {
-    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
-
-    insert_conn1_table_chunk(&conn, "db1.users", unit_vec(0));
-    insert_conn1_table_chunk(&conn, "db1.orders", blend_vec(0, 1, 0.95));
-
-    let query = vec![unit_vec(0)];
-    let config = SearchConfigExt {
-        base: SearchConfig {
-            top_k_per_query: 10,
-            top_n_results: 10,
-            max_fk_chunks: 30,
-            lexical_weight: 0.0,
-        },
-        graph_depth: GRAPH_WALK_DISABLED,
-        feedback_boost: STRONG_FEEDBACK_BOOST,
-        hints: RetrievalHints {
-            recent_tables: vec![TableHint {
-                db_name: "db1".to_string(),
-                table_name: "orders".to_string(),
-                weight: 1.0,
-            }],
-            editor_tables: vec![],
-            accepted_tables: vec![],
-        },
-    };
-
-    let results = multi_query_search_extended(
-        &conn,
-        &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: DEFAULT_CONNECTION_ID,
-            query_texts: &[],
-            query_vectors: &query,
-        },
-        &config,
-    )
-    .expect("extended search");
-
-    assert_eq!(
-        chunk_keys(&results),
-        vec!["table:db1.orders", "table:db1.users"]
-    );
-    assert_eq!(results[0].table_name, "orders");
-}
-
-#[test]
 fn extended_search_graph_walk_adds_related_tables() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
 
@@ -1505,8 +1453,6 @@ fn extended_search_graph_walk_adds_related_tables() {
             lexical_weight: 0.0,
         },
         graph_depth: 1,
-        feedback_boost: 0.0,
-        hints: RetrievalHints::default(),
     };
 
     let results = multi_query_search_extended(
@@ -1542,64 +1488,6 @@ fn extended_search_graph_walk_adds_related_tables() {
 }
 
 #[test]
-fn extended_search_editor_tables_become_graph_seeds() {
-    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
-
-    insert_conn1_table_chunk(&conn, "db1.X", unit_vec(0));
-    insert_conn1_table_chunk(&conn, "db1.Y", unit_vec(2));
-    insert_conn1_table_chunk(&conn, "db1.Z", unit_vec(3));
-
-    insert_conn1_fk_edge_without_rules(
-        &conn,
-        QualifiedForeignKey {
-            from: "db1.Y.id",
-            to: "db1.Z.y_id",
-            constraint_name: "fk_Y_Z",
-        },
-    );
-
-    let query = vec![unit_vec(0)];
-    let config = SearchConfigExt {
-        base: SearchConfig {
-            top_k_per_query: 10,
-            top_n_results: 10,
-            max_fk_chunks: 30,
-            lexical_weight: 0.0,
-        },
-        graph_depth: 1,
-        feedback_boost: 0.15,
-        hints: RetrievalHints {
-            recent_tables: vec![],
-            editor_tables: vec![TableRef {
-                db_name: "db1".to_string(),
-                table_name: "Y".to_string(),
-            }],
-            accepted_tables: vec![],
-        },
-    };
-
-    let results = multi_query_search_extended(
-        &conn,
-        &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: DEFAULT_CONNECTION_ID,
-            query_texts: &[],
-            query_vectors: &query,
-        },
-        &config,
-    )
-    .expect("extended search with editor tables as seeds");
-
-    let names: Vec<&str> = results
-        .iter()
-        .map(|result| result.table_name.as_str())
-        .collect();
-    assert!(
-        names.contains(&"Z"),
-        "Z should be reachable via editor table Y's graph walk"
-    );
-}
-
-#[test]
 fn extended_search_empty_vectors_returns_empty() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     let config = SearchConfigExt::default();
@@ -1614,51 +1502,6 @@ fn extended_search_empty_vectors_returns_empty() {
     )
     .unwrap();
     assert!(results.is_empty());
-}
-
-#[test]
-fn extended_search_with_accepted_tables_boost() {
-    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
-
-    insert_conn1_table_chunk(&conn, "db1.alpha", unit_vec(0));
-    insert_conn1_table_chunk(&conn, "db1.beta", blend_vec(0, 1, 0.95));
-
-    let query = vec![unit_vec(0)];
-    let config = SearchConfigExt {
-        base: SearchConfig {
-            top_k_per_query: 10,
-            top_n_results: 10,
-            max_fk_chunks: 30,
-            lexical_weight: 0.0,
-        },
-        graph_depth: 0,
-        feedback_boost: VERY_STRONG_FEEDBACK_BOOST,
-        hints: RetrievalHints {
-            recent_tables: vec![],
-            editor_tables: vec![],
-            accepted_tables: vec![TableHint {
-                db_name: "db1".to_string(),
-                table_name: "beta".to_string(),
-                weight: 1.0,
-            }],
-        },
-    };
-
-    let results = multi_query_search_extended(
-        &conn,
-        &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: DEFAULT_CONNECTION_ID,
-            query_texts: &[],
-            query_vectors: &query,
-        },
-        &config,
-    )
-    .unwrap();
-    assert_eq!(
-        chunk_keys(&results),
-        vec!["table:db1.beta", "table:db1.alpha"]
-    );
-    assert_eq!(results[0].table_name, "beta");
 }
 
 #[test]
@@ -1874,7 +1717,7 @@ fn seed_abc_fk_chain(conn: &Connection) {
 }
 
 #[test]
-fn extended_search_graph_walk_with_lexical_and_hints() {
+fn extended_search_graph_walk_with_lexical() {
     let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
     seed_abc_fk_chain(&conn);
 
@@ -1889,16 +1732,6 @@ fn extended_search_graph_walk_with_lexical_and_hints() {
             lexical_weight: 0.3,
         },
         graph_depth: 2,
-        feedback_boost: 0.5,
-        hints: RetrievalHints {
-            recent_tables: vec![TableHint {
-                db_name: "db1".to_string(),
-                table_name: "B".to_string(),
-                weight: 0.8,
-            }],
-            editor_tables: vec![],
-            accepted_tables: vec![],
-        },
     };
 
     let results = multi_query_search_extended(
@@ -2075,70 +1908,6 @@ fn configured_search_with_zero_lexical_weight() {
         "should return results even with zero lexical weight"
     );
     assert_eq!(results[0].table_name, "items");
-}
-
-#[test]
-fn with_hints_applies_feedback_boost() {
-    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
-
-    insert_conn1_table_chunk(&conn, "db1.users", unit_vec(0));
-    insert_conn1_table_chunk(&conn, "db1.orders", unit_vec(1));
-
-    let slightly_closer_to_users = blend_vec(0, 1, 0.6);
-    let query = vec![slightly_closer_to_users];
-    let query_texts = vec!["find users".to_string()];
-
-    let config = SearchConfigExt {
-        base: SearchConfig {
-            top_k_per_query: 10,
-            top_n_results: 10,
-            max_fk_chunks: 30,
-            lexical_weight: 0.0,
-        },
-        graph_depth: 0,
-        feedback_boost: 1.0,
-        hints: RetrievalHints {
-            recent_tables: vec![],
-            editor_tables: vec![],
-            accepted_tables: vec![TableHint {
-                db_name: "db1".to_string(),
-                table_name: "orders".to_string(),
-                weight: 1.0,
-            }],
-        },
-    };
-
-    let results = multi_query_search_with_hints(
-        &conn,
-        &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: DEFAULT_CONNECTION_ID,
-            query_texts: &query_texts,
-            query_vectors: &query,
-        },
-        &config,
-    )
-    .unwrap();
-
-    assert!(!results.is_empty());
-    assert_eq!(results[0].table_name, "orders");
-}
-
-#[test]
-fn with_hints_empty_results() {
-    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
-
-    let config = SearchConfigExt::default();
-    let results = multi_query_search_with_hints(
-        &conn,
-        &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: DEFAULT_CONNECTION_ID,
-            query_texts: &[],
-            query_vectors: &[],
-        },
-        &config,
-    )
-    .unwrap();
-    assert!(results.is_empty());
 }
 
 #[test]

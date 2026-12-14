@@ -69,7 +69,6 @@ export function setUpConnectionStoreTest(): void {
   ipc.override('build_schema_index', () => undefined)
   ipc.override('get_index_status', () => ({ status: 'ready' }))
   ipc.override('invalidate_schema_index', () => undefined)
-  ipc.override('semantic_search', () => [])
   ipc.override('list_indexed_tables', () => [])
 }
 

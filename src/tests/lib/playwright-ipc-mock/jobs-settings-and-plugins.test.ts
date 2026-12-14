@@ -206,7 +206,7 @@ describe('playwrightIpcMockHandler', () => {
     const settings = invokeMock<Record<string, string>>('get_all_settings')
 
     expect(settings.theme).toBe('system')
-    expect(settings['ai.maxTokens']).toBe('2048')
+    expect(settings['ai.reasoningLevel']).toBe('medium')
     expect(typeof settings['commandPalette.recents']).toBe('string')
   })
 

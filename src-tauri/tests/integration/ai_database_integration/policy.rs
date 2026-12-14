@@ -2,10 +2,11 @@ use super::*;
 use serde_json::json;
 use sqllumen_lib::ai::harness::hooks::database_safety::{SafetyRequest, SafetyVerdict, evaluate};
 use sqllumen_lib::ai::tools::database::{
+    execution::DEFAULT_DEADLINE,
     metadata::{Field, Metadata, decode_metadata},
     read_policy::{Category, Verified},
     read_request::{ReadRequest, Table, identifier, schema, table_schema},
-    statement::Statement,
+    statement::{Statement, StatementInput},
 };
 use sqllumen_lib::mysql::cell_values::{CellValue, DecodedRow};
 use sqllumen_lib::mysql::logged_query::LoggedStatement;
@@ -179,6 +180,17 @@ fn sample_identity() -> CallIdentity {
     }
 }
 
+fn build_statement(request: &ReadRequest, verified: &Verified) -> Statement {
+    let identity = sample_identity();
+    Statement::build(&StatementInput {
+        request,
+        verified,
+        identity: &identity,
+        deadline: DEFAULT_DEADLINE,
+    })
+    .expect("statement builds")
+}
+
 #[test]
 fn statement_builder_covers_joins_aggregates_filters_and_previews() {
     assert!(identifier("orders").is_ok());
@@ -218,18 +230,10 @@ fn statement_builder_covers_joins_aggregates_filters_and_previews() {
         Ok(Category::Temporal)
     ));
 
-    let identity = sample_identity();
-    let built = Statement::build(&parsed, &verified, &identity).expect("statement builds");
-    assert!(
-        built
-            .review
-            .statement
-            .contains("JOIN `shop`.`orders` AS s1")
-    );
-    assert!(built.review.statement.contains(" OR "));
-    assert!(built.review.statement.contains("GROUP BY"));
-    assert!(built.review.statement.contains("ORDER BY"));
-    assert!(built.review.statement.contains("LEFT("));
+    let built = build_statement(&parsed, &verified);
+    let sql = &built.review.statement;
+    assert!(sql.contains("JOIN `shop`.`orders` AS s1"));
+    assert!(sql.contains(" OR ") && sql.contains("GROUP BY") && sql.contains("ORDER BY") && sql.contains("LEFT("));
     assert!(matches!(built.logged(), LoggedStatement::Bound(_)));
 
     let plain = ReadRequest::parse(&json!({
@@ -239,8 +243,42 @@ fn statement_builder_covers_joins_aggregates_filters_and_previews() {
         "limit": 10
     }))
     .expect("plain read parses");
-    let plain_stmt = Statement::build(&plain, &verified, &identity).expect("plain builds");
+    let plain_stmt = build_statement(&plain, &verified);
     assert!(matches!(plain_stmt.logged(), LoggedStatement::Text(_)));
+    assert_eq!(plain_stmt.review.limits, "100 rows · 64 KiB · 60 s");
+}
+
+#[test]
+fn read_timeout_parser_clamps_and_reaches_statement_limits() {
+    let verified = deliveries_and_orders();
+    let plain = ReadRequest::parse(&json!({
+        "sources": [{"database": "shop", "table": "deliveries"}],
+        "projections": [{"column": {"source": 0, "name": "id"}}],
+        "limit": 10
+    }))
+    .expect("plain read parses");
+    let custom_deadline = sqllumen_lib::ai::tools::database::execution::parse_read_timeout("120")
+        .expect("120 s parses");
+    assert_eq!(
+        sqllumen_lib::ai::tools::database::execution::parse_read_timeout("1"),
+        Some(std::time::Duration::from_secs(5))
+    );
+    assert_eq!(
+        sqllumen_lib::ai::tools::database::execution::parse_read_timeout("999"),
+        Some(std::time::Duration::from_secs(600))
+    );
+    assert_eq!(
+        sqllumen_lib::ai::tools::database::execution::parse_read_timeout("abc"),
+        None
+    );
+    let custom_stmt = Statement::build(&StatementInput {
+        request: &plain,
+        verified: &verified,
+        identity: &sample_identity(),
+        deadline: custom_deadline,
+    })
+    .expect("custom deadline builds");
+    assert_eq!(custom_stmt.review.limits, "100 rows · 64 KiB · 120 s");
 }
 
 #[test]

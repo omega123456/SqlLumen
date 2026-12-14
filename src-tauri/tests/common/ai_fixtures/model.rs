@@ -8,7 +8,6 @@ use sqllumen_lib::ai::provider::{
     ModelProvider, ModelProviderFactory, ModelSettings, NativeToolCall, ProviderError,
     ProviderRound, RoundDelta, RoundOutput, RoundRequest,
 };
-use sqllumen_lib::ai::types::AiTransport;
 
 const PROBE_CALL_ID: &str = "probe-call";
 const PROBE_TOKEN: &str = "ready";
@@ -124,7 +123,6 @@ async fn play(
                 text: text.concat(),
                 tool_calls,
                 prompt_tokens: None,
-                transport: AiTransport::ChatCompletions,
             })
         }
     }

@@ -111,8 +111,16 @@ pub(super) async fn details(
     let rows = fetch_decoded(connection, statement(RELATIONS, table))
         .await
         .map_err(|error| error.to_string())?;
+    render_details(metadata, rows, column)
+}
+
+pub fn render_details(
+    metadata: Metadata,
+    rows: Vec<DecodedRow>,
+    column: Option<&str>,
+) -> Result<Discovery, String> {
     let filter = column.unwrap_or_default().to_lowercase();
-    let qualified = format!("{}.{}", table.database, table.table);
+    let qualified = format!("{}.{}", metadata.database, metadata.table);
     let exhaustive = rows.len() < RELATIONSHIP_LIMIT;
     let mut relationships = relationships(rows, &qualified)?;
     let mut records = Vec::new();

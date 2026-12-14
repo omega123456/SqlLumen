@@ -148,6 +148,53 @@ fn test_v15_maps_ssl_enabled_to_ssl_mode() {
 }
 
 #[test]
+fn test_v17_maps_enable_reasoning_and_deletes_obsolete_ai_settings() {
+    let mut conn = unmigrated_test_conn();
+    embedded_main::migrations::runner()
+        .set_target(Target::Version(16))
+        .run(&mut conn)
+        .expect("run to V16");
+    conn.execute_batch(
+        "INSERT INTO settings (key, value) VALUES
+            ('ai.enableReasoning', '\"false\"'),
+            ('ai.maxTokens', '\"4096\"'),
+            ('ai.preferResponsesApi', '\"true\"'),
+            ('ai.retrieval.rerankEnabled', '\"true\"'),
+            ('ai.retrieval.feedbackBoost', '\"0.15\"'),
+            ('ai.temperature', '\"0.4\"');",
+    )
+    .expect("seed V16 settings");
+
+    run_migrations(&mut conn).expect("V17 should apply");
+
+    let all = sqllumen_lib::db::settings::get_all_settings(&conn).expect("read settings");
+    assert_eq!(all.get("ai.reasoningLevel").map(String::as_str), Some("none"));
+    assert_eq!(all.get("ai.temperature").map(String::as_str), Some("0.4"));
+    for deleted in [
+        "ai.enableReasoning",
+        "ai.maxTokens",
+        "ai.preferResponsesApi",
+        "ai.retrieval.rerankEnabled",
+        "ai.retrieval.feedbackBoost",
+    ] {
+        assert!(!all.contains_key(deleted), "{deleted} should be deleted");
+    }
+
+    let mut conn_on = unmigrated_test_conn();
+    embedded_main::migrations::runner()
+        .set_target(Target::Version(16))
+        .run(&mut conn_on)
+        .expect("run to V16");
+    sqllumen_lib::db::settings::set_setting(&conn_on, "ai.enableReasoning", "true")
+        .expect("seed enableReasoning=true");
+    run_migrations(&mut conn_on).expect("V17 should apply");
+    assert_eq!(
+        sqllumen_lib::db::settings::get_setting(&conn_on, "ai.reasoningLevel").expect("read"),
+        Some("medium".to_string())
+    );
+}
+
+#[test]
 fn test_run_migrations_is_idempotent() {
     let mut conn = unmigrated_test_conn();
     run_migrations(&mut conn).expect("first run should succeed");
@@ -157,21 +204,21 @@ fn test_run_migrations_is_idempotent() {
         second.is_empty(),
         "second run applies nothing on an up-to-date DB"
     );
-    assert_eq!(history_count(&conn), 16);
+    assert_eq!(history_count(&conn), 17);
 }
 
 #[test]
-fn test_cutover_fresh_install_applies_all_16() {
+fn test_cutover_fresh_install_applies_all_17() {
     let mut conn = unmigrated_test_conn();
     let applied = run_migrations(&mut conn).expect("fresh install should run all migrations");
 
-    assert_eq!(applied, (1..=16).collect::<Vec<i32>>());
-    assert_eq!(history_count(&conn), 16);
+    assert_eq!(applied, (1..=17).collect::<Vec<i32>>());
+    assert_eq!(history_count(&conn), 17);
     assert!(!table_exists(&conn, "_migrations"));
 }
 
 #[test]
-fn test_cutover_partial_legacy_upgrade_fakes_1_to_12_and_applies_13_to_16() {
+fn test_cutover_partial_legacy_upgrade_fakes_1_to_12_and_applies_13_to_17() {
     let mut conn = unmigrated_test_conn();
 
     embedded_main::migrations::runner()
@@ -210,10 +257,10 @@ fn test_cutover_partial_legacy_upgrade_fakes_1_to_12_and_applies_13_to_16() {
 
     assert_eq!(
         applied,
-        vec![13, 14, 15, 16],
-        "only 13 to 16 applied for real"
+        vec![13, 14, 15, 16, 17],
+        "only 13 to 17 applied for real"
     );
-    assert_eq!(history_count(&conn), 16, "history fully populated");
+    assert_eq!(history_count(&conn), 17, "history fully populated");
     assert!(!table_exists(&conn, "_migrations"), "legacy table dropped");
 
     let sentinel: String = conn
@@ -260,10 +307,10 @@ fn test_cutover_fully_current_legacy_fakes_all_and_applies_only_post_legacy() {
 
     assert_eq!(
         applied,
-        vec![15, 16],
+        vec![15, 16, 17],
         "only the post-legacy migrations applied"
     );
-    assert_eq!(history_count(&conn), 16);
+    assert_eq!(history_count(&conn), 17);
     assert!(!table_exists(&conn, "_migrations"));
 }
 
@@ -277,7 +324,7 @@ fn test_cutover_already_on_refinery_drops_stray_legacy() {
     let applied = run_migrations(&mut conn).expect("should succeed and drop the stray");
 
     assert!(applied.is_empty());
-    assert_eq!(history_count(&conn), 16);
+    assert_eq!(history_count(&conn), 17);
     assert!(!table_exists(&conn, "_migrations"), "stray dropped");
 }
 
@@ -297,8 +344,8 @@ fn test_cutover_empty_legacy_runs_all() {
 
     let applied = run_migrations(&mut conn).expect("empty/garbage legacy should run all");
 
-    assert_eq!(applied, (1..=16).collect::<Vec<i32>>());
-    assert_eq!(history_count(&conn), 16);
+    assert_eq!(applied, (1..=17).collect::<Vec<i32>>());
+    assert_eq!(history_count(&conn), 17);
     assert!(!table_exists(&conn, "_migrations"));
 }
 

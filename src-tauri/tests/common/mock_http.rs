@@ -6,7 +6,6 @@ use crate::common::silent_listener::closed_port;
 
 pub const API_BASE_PATH: &str = "/v1";
 pub const CHAT_COMPLETIONS_PATH: &str = "/v1/chat/completions";
-pub const RESPONSES_PATH: &str = "/v1/responses";
 pub const EMBEDDINGS_PATH: &str = "/v1/embeddings";
 pub const MODELS_PATH: &str = "/v1/models";
 

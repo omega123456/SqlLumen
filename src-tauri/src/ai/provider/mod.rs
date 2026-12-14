@@ -1,7 +1,7 @@
 pub mod capabilities;
 mod chat;
 pub mod reasoning;
-mod responses;
+pub mod thinking;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,7 +12,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::ai::types::AiTransport;
+use self::reasoning::ReasoningLadders;
+pub use self::thinking::{ReasoningLevel, Thinking};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(330);
@@ -50,15 +51,6 @@ impl ToolDefinition {
                 "description": self.description,
                 "parameters": self.parameters,
             }
-        })
-    }
-
-    pub fn responses_json(&self) -> Value {
-        json!({
-            "type": "function",
-            "name": self.name,
-            "description": self.description,
-            "parameters": self.parameters,
         })
     }
 }
@@ -129,7 +121,6 @@ pub struct RoundOutput {
     pub text: String,
     pub tool_calls: Vec<NativeToolCall>,
     pub prompt_tokens: Option<usize>,
-    pub transport: AiTransport,
 }
 
 pub type DeltaCallback<'a> = &'a mut (dyn FnMut(RoundDelta<'_>) + Send);
@@ -192,25 +183,24 @@ pub trait ModelProvider: Send + Sync {
 pub struct ModelSettings {
     pub endpoint: String,
     pub model: String,
-    pub prefer_responses_api: bool,
-    pub enable_reasoning: bool,
+    pub thinking: Thinking,
+    pub reasoning_budget_override: Option<usize>,
     pub temperature: f64,
-    pub max_output_tokens: u32,
     pub context_window_tokens: usize,
 }
 
 impl ModelSettings {
-    pub fn uses_responses_api(&self) -> bool {
-        self.prefer_responses_api && self.enable_reasoning
+    pub fn capability_key(&self) -> String {
+        format!("{}\n{}", self.endpoint.trim(), self.model.trim())
     }
 
-    pub fn capability_key(&self) -> String {
-        format!(
-            "{}\n{}\n{}",
-            self.endpoint.trim(),
-            self.model.trim(),
-            self.uses_responses_api()
-        )
+    pub fn with_reasoning_override(&self, override_level: Option<ReasoningLevel>) -> Self {
+        let Some(level) = override_level else {
+            return self.clone();
+        };
+        let mut updated = self.clone();
+        updated.thinking = Thinking::from_level(level, self.reasoning_budget_override);
+        updated
     }
 }
 
@@ -239,6 +229,7 @@ impl ModelProviderFactory for HttpModelProviderFactory {
         Arc::new(HttpModelProvider {
             client: self.client.clone(),
             settings: settings.clone(),
+            reasoning: ReasoningLadders::default(),
         })
     }
 }
@@ -246,11 +237,13 @@ impl ModelProviderFactory for HttpModelProviderFactory {
 pub struct HttpModelProvider {
     client: reqwest::Client,
     settings: ModelSettings,
+    reasoning: ReasoningLadders,
 }
 
-pub(crate) struct HttpRound<'a> {
+struct HttpRound<'a> {
     pub client: &'a reqwest::Client,
     pub settings: &'a ModelSettings,
+    pub reasoning: &'a ReasoningLadders,
     pub request: &'a RoundRequest,
     pub cancellation: &'a CancellationToken,
 }
@@ -264,6 +257,7 @@ impl ModelProvider for HttpModelProvider {
             let http_round = HttpRound {
                 client: &self.client,
                 settings: &self.settings,
+                reasoning: &self.reasoning,
                 request: round.request,
                 cancellation: round.cancellation,
             };
@@ -276,25 +270,10 @@ async fn stream_with_preferred_transport(
     round: HttpRound<'_>,
     on_delta: DeltaCallback<'_>,
 ) -> Result<RoundOutput, ProviderError> {
-    if !round.settings.uses_responses_api() {
-        return chat::stream_round(&round, on_delta).await;
-    }
-    let responses_attempt = responses::stream_round(&round, on_delta).await;
-    let fallback = match responses_attempt {
-        Ok(output) => return Ok(output),
-        Err(responses::ResponsesFailure::Final(error)) => return Err(error),
-        Err(responses::ResponsesFailure::FallBackBeforeOutput(error)) => error,
-    };
-    tracing::warn!(
-        endpoint = %round.settings.endpoint,
-        model = %round.settings.model,
-        error = %fallback.detail,
-        "Responses API unavailable before any output; using chat completions"
-    );
     chat::stream_round(&round, on_delta).await
 }
 
-pub(crate) async fn send_json(
+async fn send_json(
     round: &HttpRound<'_>,
     url: &str,
     body: &Value,
@@ -342,6 +321,13 @@ pub fn classify_http_failure(failure: &HttpFailure<'_>) -> ProviderError {
     ProviderError::new(kind, detail)
 }
 
+pub(crate) fn is_context_exceeded_body(body: &str) -> bool {
+    let lowered = body.to_ascii_lowercase();
+    CONTEXT_EXCEEDED_MARKERS
+        .iter()
+        .any(|marker| lowered.contains(marker))
+}
+
 fn http_failure_kind(failure: &HttpFailure<'_>) -> ProviderErrorKind {
     let status = failure.status;
     let is_authentication_failure =
@@ -355,13 +341,10 @@ fn http_failure_kind(failure: &HttpFailure<'_>) -> ProviderErrorKind {
     if status.is_server_error() {
         return ProviderErrorKind::Server;
     }
-    let lowered = failure.body.to_ascii_lowercase();
-    if CONTEXT_EXCEEDED_MARKERS
-        .iter()
-        .any(|marker| lowered.contains(marker))
-    {
+    if is_context_exceeded_body(failure.body) {
         return ProviderErrorKind::ContextExceeded;
     }
+    let lowered = failure.body.to_ascii_lowercase();
     let mentions_tools = TOOLS_UNSUPPORTED_MARKERS
         .iter()
         .any(|marker| lowered.contains(marker));
@@ -450,13 +433,11 @@ fn parse_tool_arguments(arguments: &str) -> Result<Value, ProviderError> {
 const MAX_SSE_LINE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_STREAM_BYTES: usize = 32 * 1024 * 1024;
 const SSE_DATA_PREFIX: &str = "data:";
-const SSE_EVENT_PREFIX: &str = "event:";
 const SSE_COMMENT_PREFIX: char = ':';
 const LINE_FEED: u8 = b'\n';
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SseEvent {
-    pub event: Option<String>,
     pub data: String,
 }
 
@@ -464,7 +445,6 @@ pub struct SseEvent {
 pub struct SseLineReader {
     pending: Vec<u8>,
     total_bytes: usize,
-    event_type: Option<String>,
 }
 
 impl SseLineReader {
@@ -504,15 +484,10 @@ impl SseLineReader {
         if is_ignorable {
             return Ok(None);
         }
-        if let Some(event_type) = trimmed.strip_prefix(SSE_EVENT_PREFIX) {
-            self.event_type = Some(event_type.trim().to_string());
-            return Ok(None);
-        }
         let Some(data) = trimmed.strip_prefix(SSE_DATA_PREFIX) else {
             return Ok(None);
         };
         Ok(Some(SseEvent {
-            event: self.event_type.take(),
             data: data.trim().to_string(),
         }))
     }

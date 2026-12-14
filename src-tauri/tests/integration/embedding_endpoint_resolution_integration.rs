@@ -109,7 +109,7 @@ fn resolver_and_chat_endpoint_diverge_for_semantic_search_split() {
     assert_eq!(chat_endpoint, "http://chat.local:11434/v1");
     assert_ne!(
         embedding_endpoint, chat_endpoint,
-        "embedding and chat endpoints must diverge so embed_texts and rerank_with_llm target different servers"
+        "embedding and chat endpoints must diverge so embeddings and chat completions target different servers"
     );
 }
 

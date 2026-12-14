@@ -41,6 +41,12 @@ commands.allow = ["assistant_set_chat_access"]
 commands.deny = []
 
 [[permission]]
+identifier = "allow-assistant-set-chat-reasoning"
+description = "Allow invoking the assistant_set_chat_reasoning command"
+commands.allow = ["assistant_set_chat_reasoning"]
+commands.deny = []
+
+[[permission]]
 identifier = "allow-assistant-decide-approval"
 description = "Allow invoking the assistant_decide_approval command"
 commands.allow = ["assistant_decide_approval"]

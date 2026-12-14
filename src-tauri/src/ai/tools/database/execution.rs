@@ -16,8 +16,18 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout, timeout_at};
 
 pub const MAX_BYTES: usize = 64 * KIB;
-const DEADLINE: Duration = Duration::from_secs(30);
+pub const READ_TIMEOUT_SETTING: &str = "ai.assistant.readTimeoutSeconds";
+pub const DEFAULT_READ_TIMEOUT_SECONDS: u64 = 60;
+pub const MIN_READ_TIMEOUT_SECONDS: u64 = 5;
+pub const MAX_READ_TIMEOUT_SECONDS: u64 = 600;
+pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(DEFAULT_READ_TIMEOUT_SECONDS);
 const CLEANUP: Duration = Duration::from_secs(1);
+
+pub fn parse_read_timeout(raw: &str) -> Option<Duration> {
+    let seconds = raw.trim().parse::<u64>().ok()?;
+    let clamped = seconds.clamp(MIN_READ_TIMEOUT_SECONDS, MAX_READ_TIMEOUT_SECONDS);
+    Some(Duration::from_secs(clamped))
+}
 const SESSION: &str =
     "SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone";
 const START: &str = "START TRANSACTION READ ONLY";
@@ -112,6 +122,7 @@ pub struct Read<'a> {
     pub verified: Verified,
     pub statement: Statement,
     pub operation: &'a OperationHandle,
+    pub deadline: Duration,
     #[cfg(feature = "test-utils")]
     pub barrier: Option<super::ReadBarrier>,
 }
@@ -137,7 +148,7 @@ impl Read<'_> {
     }
 
     async fn execute(&self, connection: &mut Conn, permit: Permit<'_>) -> Result<Output, Failure> {
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now() + self.deadline;
         let stop = self.operation.stop_signal();
         tokio::select! {
             biased;
