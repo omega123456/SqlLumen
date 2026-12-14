@@ -22,10 +22,10 @@ import {
   EXPECTED_UPDATER_DOWNLOAD_EVENTS,
 } from './playwright-ipc-mock.expected'
 import {
-  AI_CHAT_REQUEST_FIXTURE,
   CUSTOM_RESULT_EXPORT_FAILED_PROGRESS,
   CUSTOM_RESULT_EXPORT_JOB_ID,
   CUSTOM_RESULT_EXPORT_RUNNING_PROGRESS,
+  MCP_DESTINATION_FIXTURE,
   OVERRIDDEN_HISTORY_PAGE,
   SCHEMA_METADATA_FULL_OVERRIDE,
 } from './playwright-ipc-mock.fixtures'
@@ -138,18 +138,22 @@ describe('playwrightIpcMockHandler', () => {
     ).toBeNull()
   })
 
-  it('returns null for ai_chat (async streaming happens via events)', () => {
-    const result = playwrightIpcMockHandler('ai_chat', {
-      request: AI_CHAT_REQUEST_FIXTURE,
+  it('serves assistant access defaults and MCP server configuration commands', () => {
+    expect(playwrightIpcMockHandler('assistant_access_defaults')).toEqual({
+      allowSelect: false,
+      requireApproval: true,
     })
-    expect(result).toBeNull()
-  })
+    expect(
+      playwrightIpcMockHandler('assistant_set_access_defaults', {
+        payload: { allowSelect: true, requireApproval: false },
+      })
+    ).toEqual({ allowSelect: true, requireApproval: false })
 
-  it('returns null for ai_cancel', () => {
-    const result = playwrightIpcMockHandler('ai_cancel', {
-      streamId: 'mock-stream-1',
-    })
-    expect(result).toBeNull()
+    const configured = invokeMock<Array<{ id: string; destination: { name: string } }>>(
+      'assistant_configure_mcp_server',
+      { payload: { serverId: null, destination: MCP_DESTINATION_FIXTURE } }
+    )
+    expect(configured.map((server) => server.destination.name)).toContain('Runbooks')
   })
 
   it('returns null for invalidate_metadata_cache', () => {
@@ -173,7 +177,7 @@ describe('playwrightIpcMockHandler', () => {
 
   it('captures event listener callback IDs via plugin:event|listen', () => {
     const result = playwrightIpcMockHandler(PLUGIN_EVENT_LISTEN_COMMAND, {
-      event: 'ai-stream-chunk',
+      event: 'assistant-event',
       handler: MOCK_EVENT_HANDLER_ID,
       target: { kind: 'Any' },
     })
@@ -182,7 +186,7 @@ describe('playwrightIpcMockHandler', () => {
 
   it('returns null for plugin:event|unlisten', () => {
     const result = playwrightIpcMockHandler(PLUGIN_EVENT_UNLISTEN_COMMAND, {
-      event: 'ai-stream-chunk',
+      event: 'assistant-event',
       eventId: MOCK_EVENT_HANDLER_ID,
     })
     expect(result).toBeNull()

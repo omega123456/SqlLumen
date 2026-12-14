@@ -34,7 +34,14 @@ export function resetPlaywrightSessionAllocator(): void {
 }
 
 type PlaywrightMockWindowFlag =
-  '__mockQueryError__' | '__mockQueryDelay__' | '__mockAiError__' | '__mockAiThinking__'
+  | '__mockQueryError__'
+  | '__mockQueryDelay__'
+  | '__mockAiError__'
+  | '__mockAiThinking__'
+  | '__mockAiDocument__'
+  | '__mockAiHoldRead__'
+  | '__mockAiStopFails__'
+  | '__mockMcpSignInFails__'
 
 export function readMockWindowFlag(flag: PlaywrightMockWindowFlag): unknown {
   if (!hasWindow()) return undefined

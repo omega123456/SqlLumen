@@ -4,7 +4,7 @@ import { tableSurfaceRef, useTableDataStore } from '../table-data-store'
 import { requestNavigationAction } from '../data-view/navigation-guard'
 import { useTableDesignerStore } from '../table-designer-store'
 import { useObjectEditorStore } from '../object-editor-store'
-import { useAiStore } from '../ai-store'
+import { detachTab } from '../ai-store/attachments'
 import { useSettingsStore } from '../settings-store'
 import { getWorkspaceStackKeyForTab, isTabInStack } from '../../lib/workspace-tab-stacks'
 import { activeTabIdAfterRemoval, normalizeWorkspaceActiveTab } from './workspace-tab-lists'
@@ -133,7 +133,7 @@ function prepareGuardedClose(
     return 'handled'
   }
   guard.cleanupTab(tabId)
-  useAiStore.getState().cleanupTab(tabId)
+  detachTab(tabId)
   return 'proceed'
 }
 
@@ -236,7 +236,7 @@ export function cleanupTabStore(connectionId: string, tab: WorkspaceTab): void {
 export function cleanupClosedQueryTab(connectionId: string, closingTab: WorkspaceTab): void {
   if (closingTab.type !== 'query-editor') return
   useQueryStore.getState().cleanupTab(connectionId, closingTab.id)
-  useAiStore.getState().cleanupTab(closingTab.id)
+  detachTab(closingTab.id)
 }
 
 export function removeWorkspaceTab(removal: WorkspaceTabRemoval): void {

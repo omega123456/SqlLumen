@@ -32,7 +32,27 @@ import {
   getSqlImportProgressFixture,
   getStaticFixture,
 } from '../../tests/playwright-fixtures'
-import { startMockAiChat } from './mock-events'
+import {
+  mockAccessDefaults,
+  mockActivity,
+  mockCreateChat,
+  mockDeleteChat,
+  mockSendTurn,
+  mockSessionSnapshot,
+  mockSetAccessDefaults,
+  mockSetChatAccess,
+} from './mock-assistant'
+import { mockDecideApproval, mockStopOperation, mockStopTurn } from './mock-assistant-reads'
+import {
+  mockAuthenticateMcpServer,
+  mockConfigureMcpServer,
+  mockEnableMcpServer,
+  mockMcpServers,
+  mockRemoveMcpServer,
+  mockSelectMcpTool,
+  mockSignInMcpServer,
+  mockSignOutMcpServer,
+} from './mock-assistant-mcp'
 import {
   returnAvailableStatus,
   returnEmptyList,
@@ -180,6 +200,17 @@ export const PROCESS_LIST_AND_HISTORY_ARGUMENT_HANDLERS = {
 } satisfies Partial<ArgumentCommandHandlers>
 
 export const AI_PAYLOAD_HANDLERS = {
+  assistant_create_chat: mockCreateChat,
+  assistant_delete_chat: mockDeleteChat,
+  assistant_send_turn: mockSendTurn,
+  assistant_stop_turn: mockStopTurn,
+  assistant_set_chat_access: mockSetChatAccess,
+  assistant_decide_approval: mockDecideApproval,
+  assistant_set_access_defaults: mockSetAccessDefaults,
+  assistant_configure_mcp_server: mockConfigureMcpServer,
+  assistant_enable_mcp_server: mockEnableMcpServer,
+  assistant_authenticate_mcp_server: mockAuthenticateMcpServer,
+  assistant_select_mcp_tool: mockSelectMcpTool,
   semantic_search: () => getStaticFixture('semanticSearchResults'),
   invalidate_schema_index: returnNull,
   save_memory: (payload) => getSavedMemoryFixture(payload),
@@ -189,10 +220,16 @@ export const AI_PAYLOAD_HANDLERS = {
 } satisfies Partial<PayloadCommandHandlers>
 
 export const AI_ARGUMENT_HANDLERS = {
-  ai_chat: startMockAiChat,
-  ai_cancel: returnNull,
   list_ai_models: (argument) => ({ models: getAiModelsFixture(argument.endpoint) }),
-  ai_query_expand: () => getStaticFixture('aiQueryExpansion'),
+  assistant_session_snapshot: (argument) => mockSessionSnapshot(argument.connectionId),
+  assistant_access_defaults: mockAccessDefaults,
+  assistant_activity: mockActivity,
+  assistant_stop_operation: (argument) => mockStopOperation(argument.operationId),
+  assistant_mcp_servers: mockMcpServers,
+  assistant_remove_mcp_server: (argument) => mockRemoveMcpServer(argument.serverId),
+  assistant_sign_in_mcp_server: (argument) => mockSignInMcpServer(argument.serverId),
+  assistant_sign_out_mcp_server: (argument) => mockSignOutMcpServer(argument.serverId),
+  assistant_refresh_mcp_server: () => mockMcpServers(),
   build_schema_index: returnNull,
   force_rebuild_schema_index: returnNull,
   get_index_status: () => getStaticFixture('schemaIndexStatus'),

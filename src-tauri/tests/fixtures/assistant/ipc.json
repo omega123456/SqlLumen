@@ -1,0 +1,111 @@
+{
+  "modelSettings": {
+    "ai.enabled": "true",
+    "ai.endpoint": "http://127.0.0.1:9/v1",
+    "ai.model": "test-model",
+    "ai.temperature": "0",
+    "ai.maxTokens": "2048",
+    "ai.enableReasoning": "false",
+    "ai.preferResponsesApi": "false",
+    "ai.contextWindow": "65536"
+  },
+  "sessionInfo": {
+    "connectionId": "conn-assistant",
+    "profileId": "conn-assistant",
+    "label": "conn-assistant"
+  },
+  "disabledError": "Turn on the AI assistant in AI settings first.",
+  "missingModelError": "Choose an endpoint and chat model in AI settings first.",
+  "unknownChatError": "The chat no longer exists",
+  "changedRequestError": "The request changed after it was shown",
+  "noLongerPendingError": "The approval request is no longer pending",
+  "mcpUnavailableError": "Remote tools are unavailable because their settings could not be loaded.",
+  "invalidatedError": "The MCP tool or its permissions changed. Search again.",
+  "question": "Why are our deliveries failing so often in the northern warehouse region this month?",
+  "expectedTitle": "Why are our deliveries failing so often in the n…",
+  "answer": "The reason column records why a delivery failed.",
+  "attachedSql": "SELECT reason FROM shop.deliveries",
+  "newChatAccess": {
+    "overrides": {
+      "allowSelect": "inherit",
+      "requireApproval": "inherit"
+    },
+    "defaults": {
+      "allowSelect": false,
+      "requireApproval": true
+    },
+    "effective": {
+      "schemaInspection": true,
+      "allowSelect": false,
+      "requireApproval": true
+    },
+    "revision": {
+      "global": 0,
+      "chat": 0
+    }
+  },
+  "selectOnAccess": {
+    "overrides": {
+      "allowSelect": "on",
+      "requireApproval": "inherit"
+    },
+    "defaults": {
+      "allowSelect": false,
+      "requireApproval": true
+    },
+    "effective": {
+      "schemaInspection": true,
+      "allowSelect": true,
+      "requireApproval": true
+    },
+    "revision": {
+      "global": 0,
+      "chat": 1
+    }
+  },
+  "expectedAttachment": {
+    "tabId": "tab-query-1",
+    "textFingerprint": "b8cb80d246a3f041d51ac574d53b58a48991b1b003fc7d7026495c4c036603d4"
+  },
+  "answeredTranscript": {
+    "exchanges": [
+      {
+        "question": "Why are our deliveries failing so often in the northern warehouse region this month?\n\nAttached SQL from the editor (for reference only):\n```sql\nSELECT reason FROM shop.deliveries\n```",
+        "readSummary": { "limited": 0, "successful": 0, "unsuccessful": 0 },
+        "turns": [
+          {
+            "kind": "assistantText",
+            "text": "The reason column records why a delivery failed."
+          }
+        ]
+      }
+    ]
+  },
+  "awaitingApprovalState": {
+    "state": "awaitingApproval"
+  },
+  "stoppingState": {
+    "state": "stopping"
+  },
+  "sortedLabels": [
+    "conn-assistant",
+    "conn-other"
+  ],
+  "serverName": "Operations handbook",
+  "serverSecret": "handbook-secret-token",
+  "configuredServer": {
+    "id": null,
+    "destination": {
+      "name": "Operations handbook",
+      "endpoint": null,
+      "authentication": {
+        "kind": "bearer"
+      }
+    },
+    "enabled": false,
+    "hasCredential": false,
+    "connected": false,
+    "tools": [],
+    "error": null
+  }
+}

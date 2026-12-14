@@ -1,5 +1,5 @@
-import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { useAiStore } from '../../../stores/ai-store'
+import { useCallback, useState, type RefObject } from 'react'
+import { askQuestion } from '../../../stores/ai-store/sessions'
 import {
   executeRemember,
   isEmptyRememberInvocation,
@@ -22,7 +22,7 @@ function logRejectedSlashCommand(invocation: SlashInvocation, error: unknown): v
 
 export interface ChatDraft {
   value: string
-  setValue: Dispatch<SetStateAction<string>>
+  setValue: (next: string | ((previous: string) => string)) => void
   clearInput: () => void
 }
 
@@ -106,12 +106,12 @@ function useSlashInvocationRunner({
 }
 
 export interface ChatSendOptions extends SlashInvocationRunnerOptions {
-  tabId: string
+  chatId: string | null
   canSend: boolean
 }
 
 export function useChatSend(options: ChatSendOptions) {
-  const { tabId, connectionId, canSend, draft } = options
+  const { chatId, connectionId, canSend, draft } = options
   const { value, clearInput } = draft
   const runSlashInvocation = useSlashInvocationRunner(options)
 
@@ -126,12 +126,13 @@ export function useChatSend(options: ChatSendOptions) {
       return
     }
     if (!connectionId) return
+    if (!chatId) return
 
-    useAiStore.getState().sendMessage(tabId, {
-      connectionId: connectionId,
-      message: trimmed,
-      settings: {},
-    })
     clearInput()
-  }, [value, connectionId, canSend, tabId, clearInput, runSlashInvocation])
+    void askQuestion({ connectionId: connectionId, chatId: chatId, question: trimmed }).then(
+      (sent) => {
+        if (!sent) draft.setValue(trimmed)
+      }
+    )
+  }, [value, connectionId, canSend, chatId, clearInput, runSlashInvocation, draft])
 }

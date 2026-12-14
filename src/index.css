@@ -273,6 +273,8 @@
   --text-row--line-height: 18px;
   --text-caption: 12px;
   --text-caption--line-height: 16px;
+  --text-meta: 12px;
+  --text-meta--line-height: 17px;
   --text-mono: 13px;
   --text-mono--line-height: 20px;
   --text-mono-relaxed: 13px;
@@ -332,6 +334,7 @@
   --spacing-progress-bar: 4px;
   --spacing-context-menu: 260px;
   --spacing-toast: 380px;
+  --spacing-assistant-pane: 420px;
   --spacing-elapsed-timer: 9ch;
   --spacing-rail-tooltip: calc(100% + 2px);
   --spacing-lookup-dialog: 70vh;

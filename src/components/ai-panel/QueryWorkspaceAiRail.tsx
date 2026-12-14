@@ -1,19 +1,15 @@
+import type { Ref } from 'react'
 import { Sparkle } from '@phosphor-icons/react'
-import { useAiStore } from '../../stores/ai-store'
-import { useQueryStore } from '../../stores/query-store'
 import { IconButton } from '../common/IconButton'
-import type { QueryEditorTab as QueryEditorTabType } from '../../types/schema'
-import { isEditorLockStatus } from '../../lib/query-tab-status'
 
 export interface QueryWorkspaceAiRailProps {
-  tab: QueryEditorTabType
+  isOpen: boolean
+  onToggle: () => void
+  triggerRef?: Ref<HTMLButtonElement>
 }
 
-export function QueryWorkspaceAiRail({ tab }: QueryWorkspaceAiRailProps) {
-  const openPanel = useAiStore((state) => state.openPanel)
-  const status = useQueryStore((state) => state.tabs[tab.id]?.tabStatus ?? 'idle')
-  const isDisabled = isEditorLockStatus(status)
-
+export function QueryWorkspaceAiRail({ isOpen, onToggle, triggerRef }: QueryWorkspaceAiRailProps) {
+  const label = isOpen ? 'Hide AI assistant' : 'Open AI assistant'
   return (
     <div
       className="flex min-h-0 w-11 shrink-0 flex-col border-l border-light-stroke-divider bg-light-surface-container dark:border-dark-stroke-divider dark:bg-dark-surface-container"
@@ -24,14 +20,13 @@ export function QueryWorkspaceAiRail({ tab }: QueryWorkspaceAiRailProps) {
         data-testid="ai-workspace-rail"
       >
         <IconButton
+          ref={triggerRef}
           size="lg"
-          title="Open AI assistant"
-          aria-label="Open AI assistant"
-          disabled={isDisabled}
+          title={label}
+          aria-label={label}
+          aria-expanded={isOpen}
           data-testid="ai-sidebar-expand"
-          onClick={() => {
-            openPanel(tab.id)
-          }}
+          onClick={onToggle}
         >
           <Sparkle size={16} weight="regular" />
         </IconButton>

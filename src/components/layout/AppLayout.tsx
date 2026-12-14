@@ -4,6 +4,7 @@ import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { ConnectionTabBar } from './ConnectionTabBar'
 import { AppBody } from './AppBody'
 import { StatusBar } from './StatusBar'
+import { AssistantActivity } from '../ai-panel/AssistantActivity'
 import { SettingsDialog } from '../settings/SettingsDialog'
 import { ToastViewport } from '../common/ToastViewport'
 import SqlImportDialog from '../dialogs/SqlImportDialog'
@@ -345,7 +346,10 @@ export function AppLayout() {
         onOpenSettings={handleOpenSettings}
         onOpenSnapshots={() => useSnapshotStore.getState().openDialog()}
       />
-      <AppBody />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <AppBody />
+        <AssistantActivity />
+      </div>
       <StatusBar />
       <SettingsDialog isOpen={isSettingsOpen} onClose={handleCloseSettings} />
       <SnapshotDialog />

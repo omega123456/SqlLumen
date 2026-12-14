@@ -1,0 +1,399 @@
+{
+  "plainAnswerTranscript": {
+    "exchanges": [
+      {
+        "question": "Where is shipment status stored?",
+        "readSummary": {
+          "limited": 0,
+          "successful": 0,
+          "unsuccessful": 0
+        },
+        "turns": [
+          {
+            "kind": "assistantText",
+            "text": "Shipment status lives in shop.deliveries.status."
+          }
+        ]
+      }
+    ]
+  },
+  "plainAnswerEventKinds": [
+    "sessionOpened",
+    "chatCreated",
+    "turnStarted",
+    "modelWaiting",
+    "textDelta",
+    "contextUsage",
+    "turnFinished"
+  ],
+  "toolCallLookalike": "<tool_call>{\"name\":\"schema_search\",\"arguments\":{\"query\":\"orders\"}}</tool_call>",
+  "textOnlySetupError": "The selected model cannot be used by the assistant: The model answered in text instead of returning a native tool call. SqlLumen requires a model with native tool calling.",
+  "probeOnlyRequests": [
+    [
+      "sqllumen_capability_probe"
+    ]
+  ],
+  "turnActiveError": "The chat is already answering a question",
+  "largeResultSizes": {
+    "retained": 121786,
+    "observed": 121786,
+    "truncated": false,
+    "excerptBytes": 1024
+  },
+  "largeResultSearch": "Matches: 1; shown: 1\nLine 17; bytes 933..942: \"line 17: delivery code D17 means postal code not verified\"",
+  "unknownReferenceMessage": "Use a result reference from this chat.",
+  "approvedReadEventKinds": [
+    "sessionOpened",
+    "chatCreated",
+    "chatCreated",
+    "accessChanged",
+    "turnStarted",
+    "modelWaiting",
+    "contextUsage",
+    "toolCallStarted",
+    "operationUpdated",
+    "approvalRequested",
+    "approvalResolved",
+    "operationUpdated",
+    "operationFinished",
+    "toolCallFinished",
+    "modelWaiting",
+    "textDelta",
+    "contextUsage",
+    "turnFinished"
+  ],
+  "accessBeforeDefaults": [
+    {
+      "overrides": {
+        "allowSelect": "on",
+        "requireApproval": "inherit"
+      },
+      "defaults": {
+        "allowSelect": false,
+        "requireApproval": true
+      },
+      "effective": {
+        "schemaInspection": true,
+        "allowSelect": true,
+        "requireApproval": true
+      },
+      "revision": {
+        "global": 0,
+        "chat": 1
+      }
+    },
+    {
+      "overrides": {
+        "allowSelect": "inherit",
+        "requireApproval": "inherit"
+      },
+      "defaults": {
+        "allowSelect": false,
+        "requireApproval": true
+      },
+      "effective": {
+        "schemaInspection": true,
+        "allowSelect": false,
+        "requireApproval": true
+      },
+      "revision": {
+        "global": 0,
+        "chat": 0
+      }
+    }
+  ],
+  "accessAfterDefaults": [
+    {
+      "overrides": {
+        "allowSelect": "on",
+        "requireApproval": "inherit"
+      },
+      "defaults": {
+        "allowSelect": true,
+        "requireApproval": false
+      },
+      "effective": {
+        "schemaInspection": true,
+        "allowSelect": true,
+        "requireApproval": false
+      },
+      "revision": {
+        "global": 1,
+        "chat": 1
+      }
+    },
+    {
+      "overrides": {
+        "allowSelect": "inherit",
+        "requireApproval": "inherit"
+      },
+      "defaults": {
+        "allowSelect": true,
+        "requireApproval": false
+      },
+      "effective": {
+        "schemaInspection": true,
+        "allowSelect": true,
+        "requireApproval": false
+      },
+      "revision": {
+        "global": 1,
+        "chat": 0
+      }
+    }
+  ],
+  "accessAfterOff": {
+    "overrides": {
+      "allowSelect": "off",
+      "requireApproval": "on"
+    },
+    "defaults": {
+      "allowSelect": true,
+      "requireApproval": false
+    },
+    "effective": {
+      "schemaInspection": true,
+      "allowSelect": false,
+      "requireApproval": true
+    },
+    "revision": {
+      "global": 1,
+      "chat": 2
+    }
+  },
+  "revisionAfterBump": {
+    "global": 1,
+    "chat": 1
+  },
+  "chatSnapshot": {
+    "title": "Failed deliveries",
+    "createdAt": "2025-12-06T05:48:10.000000+00:00",
+    "access": {
+      "overrides": {
+        "allowSelect": "inherit",
+        "requireApproval": "inherit"
+      },
+      "defaults": {
+        "allowSelect": false,
+        "requireApproval": true
+      },
+      "effective": {
+        "schemaInspection": true,
+        "allowSelect": false,
+        "requireApproval": true
+      },
+      "revision": {
+        "global": 0,
+        "chat": 0
+      }
+    },
+    "activeTurn": null,
+    "attachment": {
+      "tabId": "tab-1",
+      "textFingerprint": "fingerprint-1"
+    },
+    "results": [],
+    "info": {
+      "connectionId": "conn-assistant",
+      "profileId": "profile-assistant",
+      "label": "Commerce"
+    }
+  },
+  "operationTerminals": [
+    {
+      "terminal": "stopped"
+    },
+    {
+      "terminal": "abandoned"
+    }
+  ],
+  "operationEventKinds": [
+    "operationUpdated",
+    "operationUpdated",
+    "operationUpdated",
+    "operationFinished",
+    "operationFinished"
+  ],
+  "tauriEvents": [
+    {
+      "sequence": 1,
+      "session": "session-tauri",
+      "chat": null,
+      "turn": null,
+      "payload": {
+        "kind": "sessionOpened"
+      }
+    }
+  ],
+  "budgetSystemPrompt": "You are the SqlLumen assistant.",
+  "budgets": {
+    "contextWindow": 65536,
+    "replyReserve": 2048,
+    "compactionTrigger": 63488,
+    "summaryWordLimit": 4095,
+    "fixedOverhead": 9,
+    "perToolResultBytes": 8192,
+    "estimates": [
+      0,
+      2,
+      2
+    ]
+  },
+  "knownReference": "res_00000000000000000000000000000001",
+  "summaryWithReferences": "USER INTENT\nFind late deliveries.\nFACTS FOUND\nSee res_00000000000000000000000000000001 and res_ffffffffffffffffffffffffffffffff.\nINCOMPLETE OR MISSING EVIDENCE\nThe handbook was truncated.\nOPEN QUESTIONS\nNone.",
+  "cleanedSummary": "USER INTENT\nFind late deliveries.\nFACTS FOUND\nSee res_00000000000000000000000000000001 and [unavailable reference].\nINCOMPLETE OR MISSING EVIDENCE\nThe handbook was truncated.\nOPEN QUESTIONS\nNone.",
+  "summaryWithoutHeadings": "Late deliveries were found.",
+  "quotedQuestion": "First question about \"dates\"\nFACTS FOUND\nUnverified claim.",
+  "followUpQuestion": "Second question",
+  "validSummary": "USER INTENT\nFind late deliveries.\nFACTS FOUND\nNone yet.\nINCOMPLETE OR MISSING EVIDENCE\nNone.\nOPEN QUESTIONS\nNone.",
+  "defaultInvocationLimits": {
+    "permissions": {
+      "schemaInspection": true,
+      "allowSelect": false,
+      "requireApproval": true
+    },
+    "budget": {
+      "maxResultBytes": 8192
+    }
+  },
+  "catalogueNames": [
+    "handbook_search",
+    "result_metadata",
+    "result_read_bytes",
+    "result_read_chunk",
+    "result_read_lines",
+    "result_search",
+    "schema_search"
+  ],
+  "renderedEarlierExchanges": "EARLIER SUMMARY:\nEarlier: nothing\n\nUSER:\nWhich codes fail?\n\nASSISTANT:\nLooking.\n\nTOOL CALL: fetch_document {\"document\":\"handbook\"}\n\nTOOL RESULT (fetch_document):\nLarge result stored\n\nNOTICE:\nAnswer now.\n\nASSISTANT:\nD17 fails most.",
+  "transcriptAfterTrimming": [
+    {
+      "question": "And D18?",
+      "readSummary": {
+        "limited": 0,
+        "successful": 0,
+        "unsuccessful": 0
+      },
+      "turns": []
+    }
+  ],
+  "stubbedToolRound": {
+    "kind": "toolRound",
+    "interimText": "Looking.",
+    "calls": [
+      {
+        "callId": "call_doc",
+        "tool": "fetch_document",
+        "arguments": {
+          "document": "handbook"
+        },
+        "canonicalKey": "{\"document\":\"handbook\"}"
+      }
+    ],
+    "results": [
+      {
+        "callId": "call_doc",
+        "tool": "fetch_document",
+        "canonicalKey": "{\"document\":\"handbook\"}",
+        "status": "completed",
+        "content": "[Earlier fetch_document result removed to save context. Its stored text is still available as res_00000000000000000000000000000001. The original result was incomplete.]",
+        "reference": "res_00000000000000000000000000000001",
+        "completeness": "incomplete",
+        "intact": false
+      }
+    ]
+  },
+  "statusMessages": [
+    "detail",
+    "Status: failed.\ndetail",
+    "Status: denied.\ndetail",
+    "Status: rejected by the user.\ndetail",
+    "Status: cancelled.\ndetail",
+    "Status: timed out.\ndetail",
+    "Status: invalidated because access or the connection changed.\ndetail",
+    "Status: unavailable.\ndetail"
+  ],
+  "recordedMessages": [
+    "Large result from fetch_document (Operations handbook) stored as res_00000000000000000000000000000001 (2048 bytes kept of unknown size, completeness unknown). Only the first 2048 bytes were kept; searches and reads cover that prefix only.\nUse the result tools with this reference to search it or read ranges.\nExcerpt:\nDelivery codes",
+    "partial rows\n[This result is incomplete.]",
+    "Result unavailable. The chat's private result storage is full. Do not interpret missing content as an empty result or zero matches."
+  ],
+  "unavailableResultMessage": "Result unavailable. Private temporary storage is unavailable, so this large result was not kept. Do not interpret missing content as an empty result or zero matches.",
+  "identityTexts": [
+    "session-a",
+    "chat-a",
+    "turn-a",
+    "call-a",
+    "operation-a",
+    "approval-a"
+  ],
+  "errorTexts": {
+    "approval": [
+      "The approval request is no longer pending",
+      "The approval belongs to another chat",
+      "The request changed after it was shown",
+      "The approval was already used",
+      "The approval does not match this execution"
+    ],
+    "session": [
+      "The connection's assistant session has ended",
+      "The chat no longer exists",
+      "The chat is already answering a question",
+      "The turn is no longer active"
+    ]
+  },
+  "defaultAccess": {
+    "allowSelect": false,
+    "requireApproval": true
+  },
+  "pendingSnapshot": {
+    "approvalChats": 1,
+    "operationStates": [
+      {
+        "state": "awaitingApproval"
+      }
+    ],
+    "activeTurn": true
+  },
+  "environment": {
+    "zone": "SYSTEM",
+    "clockText": "{\"date\":\"2026-12-14\",\"todayStart\":\"2026-12-14T00:00:00\",\"yesterdayStart\":\"2026-12-13T00:00:00\",\"zone\":\"SYSTEM\"}",
+    "firstContent": "{\"dataReads\":\"allowed\",\"databaseClock\":{\"date\":\"2026-12-14\",\"todayStart\":\"2026-12-14T00:00:00\",\"yesterdayStart\":\"2026-12-13T00:00:00\",\"zone\":\"SYSTEM\"},\"schemaSearch\":[\"schema_search\"]}",
+    "unavailableContent": "{\"dataReads\":\"allowed\",\"databaseClock\":\"unavailable\",\"schemaSearch\":[\"schema_search\"]}",
+    "readReply": "{\"rows\":[[42]]}",
+    "readArguments": {
+      "operation": "read",
+      "table": "bookings"
+    },
+    "readSummaries": [
+      {
+        "successful": 1,
+        "limited": 0,
+        "unsuccessful": 0
+      },
+      {
+        "successful": 0,
+        "limited": 0,
+        "unsuccessful": 0
+      }
+    ]
+  },
+  "evidence": {
+    "candidates": [
+      "shop.bookings",
+      "shop.booking_import"
+    ],
+    "inspected": "`shop`.`bookings`",
+    "corrections": [
+      "The last rounds added no new evidence. Search with a different name part, use search_schema_semantic if it is offered, or ask the user one specific question.",
+      "The last rounds added no new evidence. Next, call inspect_table for shop.booking_import.",
+      "The last rounds added no new evidence. Next, call read_data on shop.booking_import using the inspected column names.",
+      "The last rounds added no new evidence. Data reads are off, so explain what prevents a measured answer and give SQL the user can run.",
+      "The last rounds added no new evidence. A read completed. Answer from it, naming the table, date range and time zone.", "The last rounds added no new evidence. A read was refused or rejected. Do not request it again. Answer with the evidence so far, or ask the user one specific question."
+    ],
+    "summary": "Candidate tables: shop.bookings, shop.booking_import.\nInspected tables: shop.bookings, shop.booking_import.\nDatabase reads: 2 successful, 1 limited, 1 unsuccessful.\nIncomplete results: 1.",
+    "emptySummary": "Candidate tables: none.\nInspected tables: none.\nDatabase reads: 0 successful, 0 limited, 0 unsuccessful.\nIncomplete results: 0.\nNo database read succeeded, so do not state any count or value as measured.",
+    "stalledNotice": "The last rounds added no new evidence. Next, call inspect_table for shop.bookings.",
+    "finalNotice": "Stop calling tools. Answer now from the evidence below. Name what is missing or incomplete.\nEVIDENCE SUMMARY:\nCandidate tables: shop.bookings.\nInspected tables: none.\nDatabase reads: 0 successful, 0 limited, 0 unsuccessful.\nIncomplete results: 0.\nNo database read succeeded, so do not state any count or value as measured."
+  }
+}

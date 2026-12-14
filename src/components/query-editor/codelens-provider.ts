@@ -5,7 +5,8 @@ import { skipLeadingTrivia, splitStatements } from './sql-parser-utils'
 import type { StatementRange } from './sql-parser-utils'
 import { useSettingsStore } from '../../stores/settings-store'
 import { useQueryStore, isCallSql, isExecutionLocked } from '../../stores/query-store'
-import { useAiStore } from '../../stores/ai-store'
+import { attachSelection } from '../../stores/ai-store/attachments'
+import { openPane } from '../../stores/ai-store/activity'
 
 export function offsetToLineNumber(text: string, offset: number): number {
   let line = 1
@@ -58,32 +59,31 @@ export function handleRunStatement({
   })
 }
 
-export function handleAskAi({ tabId, statement, fullText }: CodeLensAskAiTarget): void {
-  const aiStore = useAiStore.getState()
-
-  if (!aiStore.tabs[tabId]?.isPanelOpen) {
-    aiStore.openPanel(tabId)
-  }
-
+export function handleAskAi({
+  connectionId,
+  tabId,
+  statement,
+  fullText,
+}: CodeLensAskAiTarget): void {
   const rawSegment = fullText.slice(statement.start, statement.end)
   const sqlOffset = rawSegment.indexOf(statement.sql)
   const actualStart = statement.start + (sqlOffset >= 0 ? sqlOffset : 0)
   const actualEnd = actualStart + statement.sql.length
 
-  const startLine = offsetToLineNumber(fullText, actualStart)
-  const startColumn = offsetToColumn(fullText, actualStart)
-  const endLine = offsetToLineNumber(fullText, actualEnd)
-  const endColumn = offsetToColumn(fullText, actualEnd)
-
-  aiStore.setAttachedContext(tabId, {
-    sql: statement.sql,
-    range: {
-      startLineNumber: startLine,
-      startColumn: startColumn,
-      endLineNumber: endLine,
-      endColumn: endColumn,
+  attachSelection({
+    connectionId: connectionId,
+    selection: {
+      tabId: tabId,
+      sql: statement.sql,
+      range: {
+        startLineNumber: offsetToLineNumber(fullText, actualStart),
+        startColumn: offsetToColumn(fullText, actualStart),
+        endLineNumber: offsetToLineNumber(fullText, actualEnd),
+        endColumn: offsetToColumn(fullText, actualEnd),
+      },
     },
   })
+  void openPane(connectionId)
 }
 
 const RUN_COMMAND_ID = 'sqllumen.codelens.run'

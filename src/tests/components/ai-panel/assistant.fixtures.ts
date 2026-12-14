@@ -1,0 +1,142 @@
+import type {
+  ActivitySnapshot,
+  ApprovalSnapshot,
+  ChatAccessSnapshot,
+  ChatSnapshot,
+  OperationSnapshot,
+  RecordedResult,
+  SessionSnapshot,
+} from '../../../lib/ai-commands'
+import type { EvidenceItem } from '../../../components/ai-panel/tool-evidence-model'
+import {
+  makeAccessSnapshot,
+  makeApprovalSnapshot,
+  makeChatSnapshot,
+  makeOperationSnapshot,
+  makeRecordedResult,
+  makeSessionSnapshot,
+} from '../../helpers/ai-test-utils'
+
+export const TEST_CONN = 'conn-1'
+export const TEST_CONN_TWO = 'conn-2'
+export const TEST_SESSION = 'session-conn-1'
+
+export const FIRST_CHAT: ChatSnapshot = makeChatSnapshot({
+  chat: 'chat-1',
+  title: 'Failed deliveries',
+})
+
+export const SECOND_CHAT: ChatSnapshot = makeChatSnapshot({
+  chat: 'chat-2',
+  title: 'Order volume',
+})
+
+export const TWO_CHAT_SESSION: SessionSnapshot = makeSessionSnapshot({
+  session: TEST_SESSION,
+  info: { connectionId: TEST_CONN, profileId: 'prof-1', label: 'Commerce' },
+  chats: [FIRST_CHAT, SECOND_CHAT],
+})
+
+export const DEFAULT_CHAT_ACCESS: ChatAccessSnapshot = makeAccessSnapshot()
+
+export const SELECT_ON_CHAT_ACCESS: ChatAccessSnapshot = makeAccessSnapshot({
+  overrides: { allowSelect: 'on', requireApproval: 'inherit' },
+})
+
+export const PENDING_APPROVAL: ApprovalSnapshot = makeApprovalSnapshot({
+  approvalId: 'approval-review',
+  request: {
+    identity: {
+      session: TEST_SESSION,
+      connectionId: TEST_CONN,
+      chat: FIRST_CHAT.chat,
+      turn: 'turn-1',
+      call: 'call-read',
+      poolGeneration: 1,
+    },
+    target: '`shop`.`deliveries`',
+    statement: 'SELECT `reason`, COUNT(*) FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
+    boundValues: [{ typeName: 'string', value: 'failed' }],
+    limits: '100 rows · 64 KiB · 30 s',
+  },
+})
+
+export const RUNNING_OPERATION: OperationSnapshot = makeOperationSnapshot({
+  operationId: 'op-running',
+  identity: PENDING_APPROVAL.request.identity,
+  details: {
+    label: 'Read deliveries',
+    target: '`shop`.`deliveries`',
+    statement: PENDING_APPROVAL.request.statement,
+    boundValues: PENDING_APPROVAL.request.boundValues,
+  },
+  state: { state: 'running' },
+})
+
+export const QUEUED_OPERATION: OperationSnapshot = {
+  ...RUNNING_OPERATION,
+  operationId: 'op-queued',
+  state: { state: 'queued', position: 2 },
+}
+
+export const STOP_FAILED_OPERATION: OperationSnapshot = {
+  ...RUNNING_OPERATION,
+  operationId: 'op-stop-failed',
+  state: { state: 'stopFailed', message: 'Control checkout timed out' },
+}
+
+export const STOPPING_OPERATION: OperationSnapshot = {
+  ...RUNNING_OPERATION,
+  operationId: 'op-stopping',
+  state: { state: 'stopping' },
+}
+
+export const ACTIVITY_FEED: ActivitySnapshot = {
+  lastSequence: 5,
+  sessions: [
+    {
+      session: TEST_SESSION,
+      info: { connectionId: TEST_CONN, profileId: 'prof-1', label: 'Commerce' },
+      chats: [{ chat: FIRST_CHAT.chat, title: FIRST_CHAT.title, activeTurn: 'turn-1' }],
+    },
+  ],
+  pendingApprovals: [PENDING_APPROVAL],
+  operations: [RUNNING_OPERATION],
+}
+
+export const LARGE_HANDBOOK_RESULT: RecordedResult = makeRecordedResult({
+  excerpt: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7',
+  truncated: true,
+  completeness: 'incomplete',
+  message: 'Retained longest prefix within storage limit.',
+})
+
+export const HANDBOOK_EVIDENCE: EvidenceItem = {
+  callId: 'call-doc',
+  tool: 'handbook_read_document',
+  input: { document: 'delivery-codes' },
+  state: 'completed',
+  message: null,
+  result: LARGE_HANDBOOK_RESULT,
+}
+
+export const LINE_READ_EVIDENCE: EvidenceItem = {
+  callId: 'call-lines',
+  tool: 'result_read_lines',
+  input: { start_line: 418, end_line: 426 },
+  state: 'completed',
+  message: null,
+  result: null,
+}
+
+export const MEGABYTE_SAMPLE = 2 * 1024 * 1024
+export const SMALL_BYTE_SAMPLE = 512
+
+export const DENIED_READ_EVIDENCE: EvidenceItem = {
+  callId: 'call-denied',
+  tool: 'read_data',
+  input: {},
+  state: 'denied',
+  message: 'Writes are never allowed',
+  result: null,
+}

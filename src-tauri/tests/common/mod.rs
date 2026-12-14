@@ -3,6 +3,7 @@ pub mod blob_step_helpers;
 pub mod column_definition_patch;
 pub mod editor_session_fixtures;
 pub mod fake_credentials;
+pub mod first_connection_dropping_server;
 pub mod first_packet_reader;
 pub mod history_polling;
 pub mod job_polling;
@@ -230,7 +231,8 @@ fn app_state_with_db(conn: Connection) -> AppState {
         import_jobs: Default::default(),
         result_export_jobs: Default::default(),
         copy_jobs: Default::default(),
-        ai_requests: Default::default(),
+        assistant: ai_fixtures::app_assistant_runtime(),
+        mcp: None,
         index_build_tokens: Default::default(),
         session_profile_map: Default::default(),
         session_ref_counts: Default::default(),

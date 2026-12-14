@@ -1,133 +1,73 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-
 import { ipc } from '../ipc-mock'
 import {
-  sendAiChat,
-  cancelAiStream,
-  listenToAiStream,
+  ASSISTANT_EVENT_NAME,
+  authenticateMcpServer,
+  configureMcpServer,
+  createChat,
+  decideApproval,
+  deleteChat,
+  enableMcpServer,
+  fetchAccessDefaults,
+  fetchActivity,
+  fetchSessionSnapshot,
   listAiModels,
-  aiQueryExpand,
+  listMcpServers,
+  listenToAssistantEvents,
+  refreshMcpServer,
+  removeMcpServer,
+  saveAccessDefaults,
+  selectMcpTool,
+  sendTurn,
+  setChatAccess,
+  signInMcpServer,
+  signOutMcpServer,
+  stopOperation,
+  stopTurn,
 } from '../../lib/ai-commands'
-import { FULL_AI_CHAT_PARAMS, MINIMAL_AI_CHAT_PARAMS } from './ai-commands.fixtures'
+import {
+  OLLAMA_ENDPOINT,
+  SAMPLE_ACCESS_DEFAULTS,
+  SAMPLE_ACCESS_SNAPSHOT,
+  SAMPLE_ACTIVITY_SNAPSHOT,
+  SAMPLE_APPROVAL_DECISION,
+  SAMPLE_ASSISTANT_EVENT,
+  SAMPLE_AUTHENTICATE_MCP_REQUEST,
+  SAMPLE_CHAT_ACCESS_REQUEST,
+  SAMPLE_CHAT_KEY,
+  SAMPLE_CONFIGURE_MCP_REQUEST,
+  SAMPLE_CREATE_CHAT_REQUEST,
+  SAMPLE_ENABLE_MCP_REQUEST,
+  SAMPLE_MCP_SERVER,
+  SAMPLE_MODELS,
+  SAMPLE_SELECT_MCP_TOOL_REQUEST,
+  SAMPLE_SEND_TURN_REQUEST,
+  SAMPLE_SENT_TURN,
+  SAMPLE_SESSION_SNAPSHOT,
+  SERVER_ID,
+  UNREACHABLE_ENDPOINT,
+} from './ai-commands.fixtures'
 
 beforeEach(() => {
   vi.clearAllMocks()
 })
 
-describe('sendAiChat', () => {
-  it('invokes ai_chat with correct parameter mapping', async () => {
-    await sendAiChat(FULL_AI_CHAT_PARAMS)
-
-    expect(ipc.calls('ai_chat')).toEqual([
-      {
-        request: {
-          messages: FULL_AI_CHAT_PARAMS.messages,
-          endpoint: FULL_AI_CHAT_PARAMS.endpoint,
-          model: FULL_AI_CHAT_PARAMS.model,
-          temperature: FULL_AI_CHAT_PARAMS.temperature,
-          maxTokens: FULL_AI_CHAT_PARAMS.maxTokens,
-          streamId: FULL_AI_CHAT_PARAMS.streamId,
-          previousResponseId: 'resp_prev',
-          preferResponsesApi: true,
-          enableReasoning: true,
-        },
-      },
-    ])
-  })
-
-  it('defaults preferResponsesApi to false when omitted', async () => {
-    await sendAiChat(MINIMAL_AI_CHAT_PARAMS)
-
-    expect(ipc.calls('ai_chat')).toEqual([
-      {
-        request: expect.objectContaining({
-          preferResponsesApi: false,
-          enableReasoning: true,
-        }),
-      },
-    ])
-  })
-})
-
-describe('cancelAiStream', () => {
-  it('invokes ai_cancel with the streamId', async () => {
-    await cancelAiStream('stream-abc')
-    expect(ipc.calls('ai_cancel')).toEqual([{ streamId: 'stream-abc' }])
-  })
-})
-
-describe('listenToAiStream', () => {
-  it('registers three listeners and tears them down', async () => {
-    const callbacks = { onChunk: vi.fn(), onDone: vi.fn(), onError: vi.fn() }
-    const unlisten = await listenToAiStream('stream-xyz', callbacks)
-
-    await ipc.emit('ai-stream-chunk', { streamId: 'stream-xyz', content: 'hello' })
-    expect(callbacks.onChunk).toHaveBeenCalledWith('hello', 'content')
-    unlisten()
-  })
-
-  it('routes matching events and ignores non-matching stream ids', async () => {
-    const callbacks = { onChunk: vi.fn(), onDone: vi.fn(), onError: vi.fn() }
-    await listenToAiStream('stream-aaa', callbacks)
-
-    await ipc.emit('ai-stream-chunk', { streamId: 'stream-aaa', content: 'hello' })
-    await ipc.emit('ai-stream-chunk', { streamId: 'stream-bbb', content: 'ignored' })
-    await ipc.emit('ai-stream-chunk', {
-      streamId: 'stream-aaa',
-      content: 'reasoning...',
-      kind: 'thinking',
-    })
-    await ipc.emit('ai-stream-done', {
-      streamId: 'stream-aaa',
-      responseId: 'resp_123',
-      transport: 'responses',
-    })
-    await ipc.emit('ai-stream-error', { streamId: 'stream-aaa', error: 'timeout' })
-
-    expect(callbacks.onChunk.mock.calls).toEqual([
-      ['hello', 'content'],
-      ['reasoning...', 'thinking'],
-    ])
-    expect(callbacks.onDone).toHaveBeenCalledWith({
-      responseId: 'resp_123',
-      transport: 'responses',
-    })
-    expect(callbacks.onError).toHaveBeenCalledWith('timeout')
-  })
-})
-
 describe('listAiModels', () => {
-  it('returns models from the backend', async () => {
-    ipc.override('list_ai_models', () => ({
-      models: [
-        { id: 'codellama', name: null, category: 'chat' },
-        { id: 'deepseek-coder', name: null, category: 'chat' },
-      ],
-    }))
+  it('returns models from the backend and handles connection errors', async () => {
+    ipc.override('list_ai_models', () => ({ models: SAMPLE_MODELS }))
 
-    const result = await listAiModels('http://localhost:11434/v1')
+    const result = await listAiModels(OLLAMA_ENDPOINT)
 
-    expect(ipc.calls('list_ai_models')).toEqual([
-      {
-        endpoint: 'http://localhost:11434/v1',
-      },
-    ])
-    expect(result.models).toEqual([
-      { id: 'codellama', name: null, category: 'chat' },
-      { id: 'deepseek-coder', name: null, category: 'chat' },
-    ])
-    expect(result.error).toBeUndefined()
-  })
+    expect(ipc.calls('list_ai_models')).toEqual([{ endpoint: OLLAMA_ENDPOINT }])
+    expect(result).toEqual({ models: SAMPLE_MODELS })
 
-  it('returns empty models array and logs an error on failure', async () => {
     ipc.override('list_ai_models', () => {
       throw new Error('Connection refused')
     })
 
-    const result = await listAiModels('http://localhost:9999/v1')
+    const failed = await listAiModels(UNREACHABLE_ENDPOINT)
 
-    expect(result.models).toEqual([])
-    expect(result.error).toBe('Connection refused')
+    expect(failed).toEqual({ models: [], error: 'Connection refused' })
     expect(ipc.payloads('log_frontend')).toContainEqual({
       level: 'error',
       message: '[ai-commands] Failed to list AI models: Connection refused',
@@ -135,20 +75,87 @@ describe('listAiModels', () => {
   })
 })
 
-describe('aiQueryExpand', () => {
-  it('invokes ai_query_expand with correct parameter mapping', async () => {
-    ipc.override('ai_query_expand', () => ({ text: 'SELECT * FROM users' }))
+describe('assistant session and activity commands', () => {
+  it('dispatches session lifecycle, turn, access, approval and activity payloads', async () => {
+    ipc.override('assistant_session_snapshot', () => SAMPLE_SESSION_SNAPSHOT)
+    ipc.override('assistant_create_chat', () => SAMPLE_SESSION_SNAPSHOT)
+    ipc.override('assistant_delete_chat', () => SAMPLE_SESSION_SNAPSHOT)
+    ipc.override('assistant_send_turn', () => SAMPLE_SENT_TURN)
+    ipc.override('assistant_stop_turn', () => true)
+    ipc.override('assistant_set_chat_access', () => SAMPLE_ACCESS_SNAPSHOT)
+    ipc.override('assistant_access_defaults', () => SAMPLE_ACCESS_DEFAULTS)
+    ipc.override('assistant_set_access_defaults', () => SAMPLE_ACCESS_DEFAULTS)
+    ipc.override('assistant_activity', () => SAMPLE_ACTIVITY_SNAPSHOT)
+    ipc.override('assistant_stop_operation', () => true)
 
-    const req = {
-      endpoint: 'http://localhost:11434/v1',
-      model: 'llama3',
-      systemPrompt: 'You are a SQL assistant.',
-      userMessage: 'Find all users',
-    }
+    expect(await fetchSessionSnapshot('conn-1')).toEqual(SAMPLE_SESSION_SNAPSHOT)
+    expect(await createChat(SAMPLE_CREATE_CHAT_REQUEST)).toEqual(SAMPLE_SESSION_SNAPSHOT)
+    expect(await deleteChat(SAMPLE_CHAT_KEY)).toEqual(SAMPLE_SESSION_SNAPSHOT)
+    expect(await sendTurn(SAMPLE_SEND_TURN_REQUEST)).toEqual(SAMPLE_SENT_TURN)
+    expect(await stopTurn(SAMPLE_CHAT_KEY)).toBe(true)
+    expect(await setChatAccess(SAMPLE_CHAT_ACCESS_REQUEST)).toEqual(SAMPLE_ACCESS_SNAPSHOT)
+    await decideApproval(SAMPLE_APPROVAL_DECISION)
+    expect(await fetchAccessDefaults()).toEqual(SAMPLE_ACCESS_DEFAULTS)
+    expect(await saveAccessDefaults(SAMPLE_ACCESS_DEFAULTS)).toEqual(SAMPLE_ACCESS_DEFAULTS)
+    expect(await fetchActivity()).toEqual(SAMPLE_ACTIVITY_SNAPSHOT)
+    expect(await stopOperation('op-1')).toBe(true)
 
-    const result = await aiQueryExpand(req)
+    expect(ipc.calls('assistant_session_snapshot')).toEqual([{ connectionId: 'conn-1' }])
+    expect(ipc.payloads('assistant_create_chat')).toEqual([SAMPLE_CREATE_CHAT_REQUEST])
+    expect(ipc.payloads('assistant_delete_chat')).toEqual([SAMPLE_CHAT_KEY])
+    expect(ipc.payloads('assistant_send_turn')).toEqual([SAMPLE_SEND_TURN_REQUEST])
+    expect(ipc.payloads('assistant_stop_turn')).toEqual([SAMPLE_CHAT_KEY])
+    expect(ipc.payloads('assistant_set_chat_access')).toEqual([SAMPLE_CHAT_ACCESS_REQUEST])
+    expect(ipc.payloads('assistant_decide_approval')).toEqual([SAMPLE_APPROVAL_DECISION])
+    expect(ipc.payloads('assistant_set_access_defaults')).toEqual([SAMPLE_ACCESS_DEFAULTS])
+    expect(ipc.calls('assistant_stop_operation')).toEqual([{ operationId: 'op-1' }])
+  })
+})
 
-    expect(ipc.calls('ai_query_expand')).toEqual([{ req }])
-    expect(result.text).toBe('SELECT * FROM users')
+describe('assistant MCP commands and events', () => {
+  it('dispatches all remote MCP server configuration, auth and tool commands', async () => {
+    const servers = [SAMPLE_MCP_SERVER]
+    ipc.override('assistant_mcp_servers', () => servers)
+    ipc.override('assistant_configure_mcp_server', () => servers)
+    ipc.override('assistant_remove_mcp_server', () => [])
+    ipc.override('assistant_enable_mcp_server', () => servers)
+    ipc.override('assistant_authenticate_mcp_server', () => servers)
+    ipc.override('assistant_sign_in_mcp_server', () => servers)
+    ipc.override('assistant_sign_out_mcp_server', () => servers)
+    ipc.override('assistant_refresh_mcp_server', () => servers)
+    ipc.override('assistant_select_mcp_tool', () => servers)
+
+    expect(await listMcpServers()).toEqual(servers)
+    expect(await configureMcpServer(SAMPLE_CONFIGURE_MCP_REQUEST)).toEqual(servers)
+    expect(await removeMcpServer(SERVER_ID)).toEqual([])
+    expect(await enableMcpServer(SAMPLE_ENABLE_MCP_REQUEST)).toEqual(servers)
+    expect(await authenticateMcpServer(SAMPLE_AUTHENTICATE_MCP_REQUEST)).toEqual(servers)
+    expect(await signInMcpServer(SERVER_ID)).toEqual(servers)
+    expect(await signOutMcpServer(SERVER_ID)).toEqual(servers)
+    expect(await refreshMcpServer(SERVER_ID)).toEqual(servers)
+    expect(await selectMcpTool(SAMPLE_SELECT_MCP_TOOL_REQUEST)).toEqual(servers)
+
+    expect(ipc.payloads('assistant_configure_mcp_server')).toEqual([SAMPLE_CONFIGURE_MCP_REQUEST])
+    expect(ipc.calls('assistant_remove_mcp_server')).toEqual([{ serverId: SERVER_ID }])
+    expect(ipc.payloads('assistant_enable_mcp_server')).toEqual([SAMPLE_ENABLE_MCP_REQUEST])
+    expect(ipc.payloads('assistant_authenticate_mcp_server')).toEqual([
+      SAMPLE_AUTHENTICATE_MCP_REQUEST,
+    ])
+    expect(ipc.calls('assistant_sign_in_mcp_server')).toEqual([{ serverId: SERVER_ID }])
+    expect(ipc.calls('assistant_sign_out_mcp_server')).toEqual([{ serverId: SERVER_ID }])
+    expect(ipc.calls('assistant_refresh_mcp_server')).toEqual([{ serverId: SERVER_ID }])
+    expect(ipc.payloads('assistant_select_mcp_tool')).toEqual([SAMPLE_SELECT_MCP_TOOL_REQUEST])
+  })
+
+  it('forwards assistant-event payloads to listeners and tears down on unlisten', async () => {
+    const received = vi.fn()
+    const unlisten = await listenToAssistantEvents(received)
+
+    await ipc.emit(ASSISTANT_EVENT_NAME, SAMPLE_ASSISTANT_EVENT)
+    expect(received).toHaveBeenCalledWith(SAMPLE_ASSISTANT_EVENT)
+
+    unlisten()
+    await ipc.emit(ASSISTANT_EVENT_NAME, SAMPLE_ASSISTANT_EVENT)
+    expect(received.mock.calls).toEqual([[SAMPLE_ASSISTANT_EVENT]])
   })
 })

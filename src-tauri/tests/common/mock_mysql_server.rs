@@ -403,9 +403,65 @@ pub struct RecordedQuery {
     pub sql: String,
 }
 
-/// Every mock connection reports the same `CONNECTION_ID()`, so kills cannot be matched by thread id.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreparedExecution {
+    pub connection_id: u32,
+    pub statement_id: u32,
+    pub sql: String,
+    pub binds: Vec<RecordedBind>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RecordedBind {
+    Null,
+    Bytes(Vec<u8>),
+    Signed(i64),
+    Unsigned(u64),
+    Double(f64),
+    Date(Vec<u8>),
+    Time(Vec<u8>),
+    Datetime(Vec<u8>),
+}
+impl From<opensrv_mysql::ParamValue<'_>> for RecordedBind {
+    fn from(parameter: opensrv_mysql::ParamValue<'_>) -> Self {
+        use opensrv_mysql::ValueInner;
+        match parameter.value.into_inner() {
+            ValueInner::NULL => Self::Null,
+            ValueInner::Bytes(bytes) => Self::Bytes(bytes.to_vec()),
+            ValueInner::Int(number) => Self::Signed(number),
+            ValueInner::UInt(number) => Self::Unsigned(number),
+            ValueInner::Double(number) => Self::Double(number),
+            ValueInner::Date(bytes) => Self::Date(bytes.to_vec()),
+            ValueInner::Time(bytes) => Self::Time(bytes.to_vec()),
+            ValueInner::Datetime(bytes) => Self::Datetime(bytes.to_vec()),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ActiveStream {
+    sql: String,
+    interrupted: AtomicBool,
+}
+struct StreamGuard<'a> {
+    state: &'a MockKillState,
+    thread: u64,
+    stream: Arc<ActiveStream>,
+}
+impl Drop for StreamGuard<'_> {
+    fn drop(&mut self) {
+        self.state
+            .active
+            .lock()
+            .expect("streams")
+            .remove(&self.thread);
+    }
+}
+
 #[derive(Debug, Default)]
 struct MockKillState {
+    active: Mutex<HashMap<u64, Arc<ActiveStream>>>,
+    executions: Mutex<Vec<PreparedExecution>>,
     pending: AtomicBool,
     hits_next_statement: AtomicBool,
     received: AtomicUsize,
@@ -418,18 +474,47 @@ impl MockKillState {
             && self.pending.swap(false, Ordering::SeqCst)
     }
 
-    fn forget_kill_from_earlier_statement(&self) {
-        self.pending.store(false, Ordering::SeqCst);
+    fn begin(&self, thread: u64, sql: &str) -> StreamGuard<'_> {
+        let stream = Arc::new(ActiveStream {
+            sql: sql.into(),
+            interrupted: AtomicBool::new(false),
+        });
+        self.active
+            .lock()
+            .expect("streams")
+            .insert(thread, stream.clone());
+        StreamGuard {
+            state: self,
+            thread,
+            stream,
+        }
+    }
+
+    fn verified_thread(&self, binds: &[RecordedBind]) -> Option<u64> {
+        let [RecordedBind::Unsigned(thread), RecordedBind::Bytes(marker)] = binds else {
+            return None;
+        };
+        let marker = std::str::from_utf8(marker).ok()?;
+        let active = self.active.lock().expect("streams");
+        active.get(thread)?.sql.contains(marker).then_some(*thread)
+    }
+
+    fn interrupt(&self, thread: u64) {
+        if let Some(stream) = self.active.lock().expect("streams").get(&thread) {
+            stream.interrupted.store(true, Ordering::SeqCst);
+            return;
+        }
+        self.pending.store(true, Ordering::SeqCst);
     }
 
     fn record_kill(&self, kill_sql: &str) {
         self.received.fetch_add(1, Ordering::SeqCst);
-        self.pending.store(true, Ordering::SeqCst);
         let thread_id = kill_sql
             .split_whitespace()
             .last()
             .and_then(|last_word| last_word.parse::<u64>().ok());
         if let Some(thread_id) = thread_id {
+            self.interrupt(thread_id);
             self.killed_thread_ids
                 .lock()
                 .expect("killed thread ids lock poisoned")
@@ -452,10 +537,12 @@ const QUERY_INTERRUPTED_MESSAGE: &[u8] = b"Query execution was interrupted";
 #[derive(Clone)]
 struct MockMySqlBackend {
     steps: Arc<Vec<MockQueryStep>>,
+    one_shot_replies: Arc<Mutex<Vec<MockQueryStep>>>,
     /// Built up front because opensrv's result writer borrows the columns for the whole reply.
     multi_result_steps: Arc<Vec<(MockMultiResultStep, Vec<Column>)>>,
     unsupported_prepared_prefixes: Arc<Vec<String>>,
     prepared_steps: HashMap<u32, MockQueryStep>,
+    prepared_sql: HashMap<u32, String>,
     next_statement_id: u32,
     text_queries: Arc<Mutex<Vec<String>>>,
     stream_steps: Arc<Vec<(MockStreamStep, Vec<Column>)>>,
@@ -481,6 +568,7 @@ impl MockMySqlBackend {
     ) -> Self {
         Self {
             steps: Arc::new(steps),
+            one_shot_replies: Arc::default(),
             multi_result_steps: Arc::default(),
             unsupported_prepared_prefixes: Arc::new(
                 unsupported_prepared_prefixes
@@ -489,6 +577,7 @@ impl MockMySqlBackend {
                     .collect(),
             ),
             prepared_steps: HashMap::new(),
+            prepared_sql: HashMap::new(),
             next_statement_id: FIRST_QUERY_STATEMENT_ID,
             text_queries: Arc::default(),
             stream_steps: Arc::default(),
@@ -525,16 +614,13 @@ impl MockMySqlBackend {
 
     async fn write_stream_step<'a, W: AsyncWrite + Send + Unpin>(
         prepared: &'a (MockStreamStep, Vec<Column>),
-        kill: &MockKillState,
+        guard: StreamGuard<'_>,
         mut results: QueryResultWriter<'a, W>,
     ) -> io::Result<()> {
         let (step, columns) = prepared;
         results = write_leading_ok_packets(results, &step.leading_ok_affected).await?;
-        if step.stops_on_kill {
-            kill.forget_kill_from_earlier_statement();
-        }
         let mut writer = results.start(columns).await?;
-        let rows_end = write_stream_rows(&mut writer, step, kill).await?;
+        let rows_end = write_stream_rows(&mut writer, step, &guard.stream).await?;
         if rows_end == StreamRowsEnd::Killed {
             return writer
                 .finish_error(ErrorKind::ER_QUERY_INTERRUPTED, &QUERY_INTERRUPTED_MESSAGE)
@@ -591,6 +677,14 @@ impl MockMySqlBackend {
             (None, '\'' | '"' | '`') => Some(character),
             (None, _) => None,
         }
+    }
+
+    fn take_text_reply(&self, normalized: &str) -> Option<MockQueryStep> {
+        let mut replies = self.one_shot_replies.lock().expect("text replies");
+        let index = replies
+            .iter()
+            .position(|step| Self::normalize_query(step.query).eq_ignore_ascii_case(normalized))?;
+        Some(replies.remove(index))
     }
 
     fn find_step(&self, query: &str) -> Option<MockQueryStep> {
@@ -697,9 +791,28 @@ fn find_by_query<'items, T>(
     query_of: impl Fn(&T) -> &str,
 ) -> Option<&'items T> {
     let normalized = MockMySqlBackend::normalize_query(query);
+    let template = normalized
+        .split_whitespace()
+        .map(statement_token)
+        .collect::<Vec<_>>()
+        .join(" ");
     items.iter().find(|item| {
-        MockMySqlBackend::normalize_query(query_of(item)).eq_ignore_ascii_case(&normalized)
+        let expected = MockMySqlBackend::normalize_query(query_of(item));
+        expected.eq_ignore_ascii_case(&normalized) || expected.eq_ignore_ascii_case(&template)
     })
+}
+
+fn statement_token(token: &str) -> &str {
+    const UUID_HEX_LENGTH: usize = 32;
+    let alias = token.trim_end_matches(',').strip_prefix("read_");
+    let generated = alias.is_some_and(|suffix| {
+        suffix.len() == UUID_HEX_LENGTH && suffix.chars().all(|digit| digit.is_ascii_hexdigit())
+    });
+    match (generated, token.ends_with(',')) {
+        (true, true) => "{read},",
+        (true, false) => "{read}",
+        _ => token,
+    }
 }
 
 async fn write_leading_ok_packets<'a, W: AsyncWrite + Send + Unpin>(
@@ -788,6 +901,7 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
         self.record(MockQueryKind::Prepared, &normalized);
 
         if is_version_query(&normalized) {
+            self.prepared_sql.insert(VERSION_STATEMENT_ID, query.into());
             return info
                 .reply(VERSION_STATEMENT_ID, &[], &version_columns())
                 .await;
@@ -806,6 +920,10 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
         let statement_id = self.next_statement_id;
         self.next_statement_id += 1;
         let params = Self::placeholder_params(query);
+        self.prepared_sql.insert(statement_id, query.into());
+        if let Some((_, columns)) = self.find_stream_step(query) {
+            return info.reply(statement_id, &params, columns).await;
+        }
 
         if let Some(step) = self.find_step(query) {
             let columns = Self::step_columns(&step);
@@ -824,9 +942,30 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
     async fn on_execute<'a>(
         &'a mut self,
         statement_id: u32,
-        _params: ParamParser<'a>,
+        params: ParamParser<'a>,
         results: QueryResultWriter<'a, W>,
     ) -> Result<(), Self::Error> {
+        let sql = self.prepared_sql.get(&statement_id).expect("prepared SQL");
+        let binds = params
+            .into_iter()
+            .map(RecordedBind::from)
+            .collect::<Vec<_>>();
+        let execution = PreparedExecution {
+            connection_id: self.connection_id,
+            statement_id,
+            sql: sql.clone(),
+            binds,
+        };
+        let verified = self.kill.verified_thread(&execution.binds);
+        self.kill
+            .executions
+            .lock()
+            .expect("executions")
+            .push(execution);
+        if let Some(prepared) = self.find_stream_step(sql) {
+            let guard = self.kill.begin(u64::from(self.connection_id), sql);
+            return Self::write_stream_step(prepared, guard, results).await;
+        }
         if statement_id == VERSION_STATEMENT_ID {
             return write_version_row(results, MOCK_SERVER_VERSION.as_bytes()).await;
         }
@@ -835,14 +974,34 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
             return Self::write_step(step, results).await;
         }
 
+        if sql.starts_with(
+            "SELECT ID FROM information_schema.PROCESSLIST WHERE ID = ? AND COMMAND IN",
+        ) {
+            let columns = [MockColumnDef::new(
+                "ID",
+                ColumnType::MYSQL_TYPE_LONGLONG,
+                ColumnFlags::UNSIGNED_FLAG,
+            )];
+            let columns = Self::mock_columns(&columns);
+            let mut writer = results.start(&columns).await?;
+            if let Some(thread) = verified {
+                writer.write_col(thread)?;
+                writer.end_row().await?;
+            }
+            return writer.finish().await;
+        }
         if self.kill_statement_ids.contains(&statement_id) {
-            self.kill.record_kill(KILL_QUERY_PREFIX);
+            self.kill.record_kill(sql);
         }
 
         results.completed(OkResponse::default()).await
     }
 
-    async fn on_close<'a>(&'a mut self, _stmt: u32) {}
+    async fn on_close<'a>(&'a mut self, statement: u32) {
+        self.prepared_sql.remove(&statement);
+        self.prepared_steps.remove(&statement);
+        self.kill_statement_ids.remove(&statement);
+    }
 
     async fn on_init<'a>(
         &'a mut self,
@@ -886,12 +1045,17 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
                 .await;
         }
 
+        if let Some(step) = self.take_text_reply(&normalized) {
+            return Self::write_step(&step, results).await;
+        }
+
         if let Some((step, columns)) = self.find_multi_result_step(query) {
             return Self::write_multi_result_step(step, columns, results).await;
         }
 
         if let Some(prepared) = self.find_stream_step(query) {
-            return Self::write_stream_step(prepared, &self.kill, results).await;
+            let guard = self.kill.begin(u64::from(self.connection_id), query);
+            return Self::write_stream_step(prepared, guard, results).await;
         }
 
         if let Some(step) = self.find_step(query) {
@@ -904,6 +1068,7 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
 
 pub struct MockMySqlServer {
     pub port: u16,
+    one_shot_replies: Arc<Mutex<Vec<MockQueryStep>>>,
     accept_task: tokio::task::JoinHandle<()>,
     connections: Arc<AtomicUsize>,
     live_connections: Arc<AtomicUsize>,
@@ -987,6 +1152,7 @@ impl MockMySqlServer {
 
         let connections = Arc::new(AtomicUsize::new(0));
         let live_connections = Arc::new(AtomicUsize::new(0));
+        let one_shot_replies = Arc::clone(&backend.one_shot_replies);
         let text_queries = Arc::clone(&backend.text_queries);
         let recorded_queries = Arc::clone(&backend.recorded_queries);
         let kill = Arc::clone(&backend.kill);
@@ -1003,6 +1169,7 @@ impl MockMySqlServer {
 
         Self {
             port,
+            one_shot_replies,
             accept_task,
             connections,
             live_connections,
@@ -1011,6 +1178,27 @@ impl MockMySqlServer {
             recorded_queries,
             kill,
         }
+    }
+
+    pub fn reply_once_to_text(&self, step: MockQueryStep) {
+        self.one_shot_replies
+            .lock()
+            .expect("text replies")
+            .push(step);
+    }
+
+    pub fn prepared_executions(&self) -> Vec<PreparedExecution> {
+        self.kill.executions.lock().expect("executions").clone()
+    }
+
+    pub fn active_streams(&self) -> HashMap<u64, String> {
+        self.kill
+            .active
+            .lock()
+            .expect("streams")
+            .iter()
+            .map(|(thread, stream)| (*thread, stream.sql.clone()))
+            .collect()
     }
 
     pub fn kill_count(&self) -> usize {
@@ -1081,10 +1269,10 @@ enum StreamRowsEnd {
 async fn write_stream_rows<W: AsyncWrite + Send + Unpin>(
     writer: &mut RowWriter<'_, W>,
     step: &MockStreamStep,
-    kill: &MockKillState,
+    stream: &ActiveStream,
 ) -> io::Result<StreamRowsEnd> {
     for index in 0..step.rows.count {
-        let is_killed = step.stops_on_kill && kill.pending.swap(false, Ordering::SeqCst);
+        let is_killed = step.stops_on_kill && stream.interrupted.load(Ordering::SeqCst);
         if is_killed {
             return Ok(StreamRowsEnd::Killed);
         }

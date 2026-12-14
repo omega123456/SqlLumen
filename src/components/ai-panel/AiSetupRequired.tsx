@@ -12,11 +12,11 @@ export function AiSetupRequired() {
         <GearSix size={48} weight="duotone" />
       </div>
       <h3 className="font-headline text-size-body font-semibold wrap-break-word text-light-on-surface dark:text-dark-on-surface">
-        Set up your embedding model
+        Choose a chat model
       </h3>
       <p className="max-w-70 text-size-caption leading-body wrap-break-word text-light-on-surface-variant opacity-60 dark:text-dark-on-surface-variant">
-        An embedding model is required for AI-powered schema search. Select one in AI Settings to
-        get started.
+        The assistant needs an OpenAI-compatible endpoint and a chat model with native tool calling.
+        Embeddings are optional.
       </p>
       <Button
         onClick={() => useSettingsStore.getState().openDialog('ai')}

@@ -16,7 +16,7 @@ import { useTableDataStore } from '../../../stores/table-data-store'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { type TabQueryState } from '../../../stores/query-store'
-import { useAiStore } from '../../../stores/ai-store'
+import { resetAssistantStore } from '../../../stores/ai-store/sessions'
 import { useSettingsStore } from '../../../stores/settings-store'
 import { makeTableDataTabState } from '../../helpers/table-data-test-utils'
 import { ipc } from '../../ipc-mock'
@@ -33,7 +33,7 @@ export function setUpWorkspaceStoreTest(): void {
   useTableDataStore.setState({ tabs: {} })
   useTableDesignerStore.setState({ tabs: {} })
   useObjectEditorStore.setState({ tabs: {} })
-  useAiStore.setState({ tabs: {} })
+  resetAssistantStore()
   resetSettingsStore(settingsWith({ 'results.tableTabsInBottomPanel': 'false' }))
 }
 

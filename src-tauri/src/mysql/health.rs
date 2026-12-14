@@ -75,18 +75,28 @@ impl<R: Runtime> HealthMonitor<'_, R> {
 
         let _ = self.app_handle.emit("connection-status-changed", payload);
     }
+}
 
-    fn update_and_emit(&self, status: ConnectionStatus, message: Option<&str>) {
+#[cfg(not(coverage))]
+struct Reconnect<'a, R: Runtime> {
+    monitor: &'a HealthMonitor<'a, R>,
+    lease: crate::mysql::registry::PoolLease,
+}
+
+#[cfg(not(coverage))]
+impl<R: Runtime> Reconnect<'_, R> {
+    fn update_and_emit(&self, status: ConnectionStatus, message: Option<&str>) -> bool {
         let status_str = match &status {
             ConnectionStatus::Connected => "connected",
             ConnectionStatus::Disconnected => "disconnected",
             ConnectionStatus::Reconnecting => "reconnecting",
         };
-        {
-            let state = self.app_handle.state::<AppState>();
-            state.registry.update_status(self.connection_id, status);
+        let state = self.monitor.app_handle.state::<AppState>();
+        let current = state.registry.update_lease_status(&self.lease, status);
+        if current {
+            self.monitor.emit_status(status_str, message);
         }
-        self.emit_status(status_str, message);
+        current
     }
 }
 
@@ -110,28 +120,23 @@ async fn health_loop<R: Runtime>(
             return;
         }
 
-        let pool = {
-            let state = app_handle.state::<AppState>();
-            state.registry.get_pool(connection_id)
+        let state = app_handle.state::<AppState>();
+        let Some(lease) = state.registry.lease(connection_id) else {
+            return;
         };
-
-        let pool = match pool {
-            Some(active_pool) => active_pool,
-            None => {
-                return;
-            }
-        };
-
-        let Err(ping_error) = execute_pooled(&pool, LoggedStatement::text("SELECT 1")).await else {
+        let Err(ping_error) = execute_pooled(&lease.pool, LoggedStatement::text("SELECT 1")).await
+        else {
             continue;
         };
-
-        monitor.update_and_emit(
+        let reconnect = Reconnect { monitor, lease };
+        let current = reconnect.update_and_emit(
             ConnectionStatus::Disconnected,
             Some(&ping_error.to_string()),
         );
-
-        let reconnected = reconnect_loop(monitor, token).await;
+        if !current {
+            continue;
+        }
+        let reconnected = reconnect_loop(&reconnect, token).await;
 
         if !reconnected {
             return;
@@ -147,10 +152,7 @@ enum ReconnectAttempt {
 }
 
 #[cfg(not(coverage))]
-async fn reconnect_loop<R: Runtime>(
-    monitor: &HealthMonitor<'_, R>,
-    token: &CancellationToken,
-) -> bool {
+async fn reconnect_loop<R: Runtime>(monitor: &Reconnect<'_, R>, token: &CancellationToken) -> bool {
     let mut attempt: u32 = 0;
     loop {
         match reconnect_attempt(monitor, token, attempt).await {
@@ -171,7 +173,7 @@ async fn wait_for_backoff(delay: std::time::Duration, token: &CancellationToken)
 
 #[cfg(not(coverage))]
 async fn reconnect_attempt<R: Runtime>(
-    monitor: &HealthMonitor<'_, R>,
+    reconnect: &Reconnect<'_, R>,
     token: &CancellationToken,
     attempt: u32,
 ) -> ReconnectAttempt {
@@ -184,25 +186,23 @@ async fn reconnect_attempt<R: Runtime>(
         delay.as_secs(),
         attempt + 1
     );
-    monitor.update_and_emit(ConnectionStatus::Reconnecting, Some(&status_message));
+    let current = reconnect.update_and_emit(ConnectionStatus::Reconnecting, Some(&status_message));
+    if !current {
+        return ReconnectAttempt::Connected;
+    }
     if !wait_for_backoff(delay, token).await {
         return ReconnectAttempt::Stop;
     }
 
+    let monitor = reconnect.monitor;
     let connection_id = monitor.connection_id;
-    let stored_params = monitor
-        .app_handle
-        .state::<AppState>()
-        .registry
-        .get_connection_params(connection_id);
-    let Some(stored_params) = stored_params else {
-        return ReconnectAttempt::Stop;
-    };
+    let state = monitor.app_handle.state::<AppState>();
+    let stored_params = &reconnect.lease.params;
 
     let password = match stored_params.resolve_password() {
         Ok(password) => password,
         Err(error) => {
-            monitor.update_and_emit(ConnectionStatus::Disconnected, Some(&error));
+            reconnect.update_and_emit(ConnectionStatus::Disconnected, Some(&error));
             return ReconnectAttempt::Stop;
         }
     };
@@ -210,14 +210,17 @@ async fn reconnect_attempt<R: Runtime>(
     let conn_params = stored_params.to_connection_params(password);
     match pool::create_pool(&conn_params).await {
         Ok(new_pool) => {
-            let state = monitor.app_handle.state::<AppState>();
-            state.registry.replace_pool(connection_id, new_pool);
-            monitor.update_and_emit(ConnectionStatus::Connected, None);
+            let installed = state.registry.install_pool(&reconnect.lease, new_pool);
+            if installed.is_err() {
+                tracing::info!(connection_id, "ignored obsolete reconnect");
+                return ReconnectAttempt::Connected;
+            }
+            monitor.emit_status("connected", None);
             ReconnectAttempt::Connected
         }
         Err(error) => {
             let failure = format!("Reconnection failed: {error}");
-            monitor.emit_status("reconnecting", Some(&failure));
+            reconnect.update_and_emit(ConnectionStatus::Reconnecting, Some(&failure));
             ReconnectAttempt::Retry
         }
     }
@@ -228,11 +231,12 @@ pub async fn attempt_reconnect_once_for_test(
     state: &AppState,
     connection_id: &str,
 ) -> Result<(), String> {
-    let stored_params = state
+    let lease = state
         .registry
-        .get_connection_params(connection_id)
+        .lease(connection_id)
         .ok_or_else(|| format!("Connection '{connection_id}' is not open"))?;
 
+    let stored_params = &lease.params;
     let password = stored_params.resolve_password()?;
 
     let conn_params = stored_params.to_connection_params(password);
@@ -240,10 +244,5 @@ pub async fn attempt_reconnect_once_for_test(
         .await
         .map_err(|error| format!("Failed to reconnect: {error}"))?;
 
-    state.registry.replace_pool(connection_id, new_pool);
-    state
-        .registry
-        .update_status(connection_id, ConnectionStatus::Connected);
-
-    Ok(())
+    state.registry.install_pool(&lease, new_pool)
 }

@@ -1,10 +1,9 @@
-import { useState, useRef, useCallback, useEffect, type KeyboardEvent, type RefObject } from 'react'
+import { useRef, useCallback, type KeyboardEvent, type RefObject } from 'react'
 import { PaperPlaneRightIcon, StopIcon, XIcon } from '@phosphor-icons/react'
-import { useAiStore } from '../../stores/ai-store'
 import { useSettingsStore } from '../../stores/settings-store'
-import { useWorkspaceStore } from '../../stores/workspace-store'
 import { useConnectionStore } from '../../stores/connection-store'
-import { subscribeToTabDeactivated } from '../../lib/workspace-tab-activity-events'
+import { setDraft, stopChatTurn, useAssistantStore } from '../../stores/ai-store/sessions'
+import { clearPendingAttachment } from '../../stores/ai-store/attachments'
 import { Textarea } from '../common/Textarea'
 import { Button } from '../common/Button'
 import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
@@ -12,6 +11,7 @@ import { FOCUS_RING } from '../../lib/focus-ring'
 import { SlashCommandDropdown } from './SlashCommandDropdown'
 import { MemoryScopePicker } from './MemoryScopePicker'
 import type { SlashCommand } from '../../lib/slash-commands'
+import type { ChatSnapshot } from '../../lib/ai-commands'
 import { isMemoryScope } from '../../lib/ai-memory-commands'
 import { isPlainEnterKey } from '../../lib/input-events'
 import { useChatSend, useRememberScopePrompt } from './ai-chat-input/use-chat-send'
@@ -25,6 +25,7 @@ const SLASH_COMMAND_LISTBOX_ID = 'slash-command-listbox'
 
 interface PlaceholderInputs {
   externalPlaceholder: string | undefined
+  readyPlaceholder: string
   aiEnabled: boolean
   isConfigured: boolean
 }
@@ -33,7 +34,7 @@ function resolvePlaceholder(inputs: PlaceholderInputs): string {
   if (inputs.externalPlaceholder) return inputs.externalPlaceholder
   if (!inputs.aiEnabled) return 'AI is disabled — enable it in settings'
   if (!inputs.isConfigured) return 'Configure AI endpoint and model in settings'
-  return 'Ask about your SQL or schema'
+  return inputs.readyPlaceholder
 }
 
 function truncateContextSql(sql: string): string {
@@ -119,8 +120,8 @@ function SendOrStopButton({ isGenerating, canSend, onSend, onStop }: SendOrStopB
         variant="danger"
         iconOnly
         onClick={onStop}
-        title="Stop generation"
-        aria-label="Stop generation"
+        title="Stop answering"
+        aria-label="Stop answering"
         data-testid="ai-stop-button"
       >
         <StopIcon size={16} weight="fill" />
@@ -143,45 +144,27 @@ function SendOrStopButton({ isGenerating, canSend, onSend, onStop }: SendOrStopB
 }
 
 export interface AiChatInputProps {
-  tabId: string
-  connectionId: string | null
-  suggestionText?: string
-  onSuggestionConsumed?: () => void
+  connectionId: string
+  chatId: string | null
+  connectionLabel: string
   disabled?: boolean
   placeholder?: string
-  workspaceTabId?: string
 }
 
-interface SuggestionFill {
-  suggestionText: string | undefined
-  onSuggestionConsumed: (() => void) | undefined
-}
-
-function useChatDraft(
-  textareaRef: RefObject<HTMLTextAreaElement | null>,
-  suggestion: SuggestionFill
-) {
-  const { suggestionText, onSuggestionConsumed } = suggestion
-  const [value, setValue] = useState('')
+function useStoredDraft(connectionId: string, textareaRef: RefObject<HTMLTextAreaElement | null>) {
+  const value = useAssistantStore((state) => state.drafts[connectionId] ?? '')
   const resetHeight = useTextareaAutoHeight(textareaRef, value)
-
-  useEffect(() => {
-    if (suggestionText) {
-      const frame = requestAnimationFrame(() => {
-        setValue(suggestionText)
-        onSuggestionConsumed?.()
-        textareaRef.current?.focus()
-      })
-
-      return () => cancelAnimationFrame(frame)
-    }
-  }, [suggestionText, onSuggestionConsumed, textareaRef])
-
+  const setValue = useCallback(
+    (next: string | ((previous: string) => string)) => {
+      const previous = useAssistantStore.getState().drafts[connectionId] ?? ''
+      setDraft(connectionId, typeof next === 'function' ? next(previous) : next)
+    },
+    [connectionId]
+  )
   const clearInput = useCallback(() => {
-    setValue('')
+    setDraft(connectionId, '')
     resetHeight()
-  }, [resetHeight])
-
+  }, [connectionId, resetHeight])
   return { value, setValue, clearInput }
 }
 
@@ -200,59 +183,32 @@ function useDefaultRememberScope() {
   })
 }
 
-function useFocusSurfaceTracking(workspaceTabId: string | undefined) {
-  const setLastFocusedSurface = useWorkspaceStore((state) => state.setLastFocusedSurface)
-  return useCallback(() => {
-    if (workspaceTabId) {
-      setLastFocusedSurface(workspaceTabId, 'ai-input')
-    }
-  }, [setLastFocusedSurface, workspaceTabId])
-}
-
-function useResetOnTabDeactivated(workspaceTabId: string | undefined, reset: () => void): void {
-  useEffect(() => {
-    if (!workspaceTabId) {
-      return
-    }
-
-    return subscribeToTabDeactivated(workspaceTabId, reset)
-  }, [workspaceTabId, reset])
-}
-
 function useAiChatInputController(
   props: AiChatInputProps,
   textareaRef: RefObject<HTMLTextAreaElement | null>
 ) {
-  const { tabId, connectionId, workspaceTabId } = props
-  const draft = useChatDraft(textareaRef, {
-    suggestionText: props.suggestionText,
-    onSuggestionConsumed: props.onSuggestionConsumed,
-  })
+  const { connectionId, chatId } = props
+  const draft = useStoredDraft(connectionId, textareaRef)
   const dropdown = useSlashCommandDropdown({ textareaRef: textareaRef, setValue: draft.setValue })
   const scopePrompt = useRememberScopePrompt({
     connectionId: connectionId,
     clearInput: draft.clearInput,
     textareaRef: textareaRef,
   })
-  const isGenerating = useAiStore((state) => state.tabs[tabId]?.isGenerating ?? false)
+  const isGenerating = useAssistantStore((state) =>
+    isChatAnswering(state.connections[connectionId]?.snapshot.chats, chatId)
+  )
   const readiness = useAiChatReadiness()
   const isInputLocked = Boolean(props.disabled) || isGenerating
-  const canSend = readiness.isReady && draft.value.trim().length > 0 && !isInputLocked
+  const hasDraft = draft.value.trim().length > 0
+  const canSend = readiness.isReady && hasDraft && !isInputLocked
   const handleSend = useChatSend({
-    tabId: tabId,
     connectionId: connectionId,
+    chatId: chatId,
     canSend: canSend,
     draft: draft,
     askForRememberScope: scopePrompt.setPendingRememberContent,
   })
-
-  const { resetDropdown } = dropdown
-  const { setPendingRememberContent } = scopePrompt
-  const resetTransientUi = useCallback(() => {
-    resetDropdown()
-    setPendingRememberContent(null)
-  }, [resetDropdown, setPendingRememberContent])
-  useResetOnTabDeactivated(workspaceTabId, resetTransientUi)
 
   return {
     draft,
@@ -264,6 +220,11 @@ function useAiChatInputController(
     canSend,
     handleSend,
   }
+}
+
+function isChatAnswering(chats: ChatSnapshot[] | undefined, chatId: string | null): boolean {
+  const chat = chats?.find((candidate) => candidate.chat === chatId)
+  return Boolean(chat?.activeTurn)
 }
 
 type AiChatInputController = ReturnType<typeof useAiChatInputController>
@@ -288,16 +249,17 @@ function useChatInputKeyDown({ scopePrompt, dropdown, handleSend }: AiChatInputC
 }
 
 interface ChatInputPopupsProps {
-  tabId: string
-  connectionId: string | null
+  connectionId: string
   controller: AiChatInputController
 }
 
-function ChatInputPopups({ tabId, connectionId, controller }: ChatInputPopupsProps) {
+function ChatInputPopups({ connectionId, controller }: ChatInputPopupsProps) {
   const { dropdown, scopePrompt } = controller
   const hasGroup = useHasConnectionGroup(connectionId)
   const defaultRememberScope = useDefaultRememberScope()
-  const attachedContext = useAiStore((state) => state.tabs[tabId]?.attachedContext ?? null)
+  const attachedContext = useAssistantStore(
+    (state) => state.pendingAttachments[connectionId] ?? null
+  )
   return (
     <>
       {dropdown.showDropdown && (
@@ -319,7 +281,7 @@ function ChatInputPopups({ tabId, connectionId, controller }: ChatInputPopupsPro
       {attachedContext && (
         <AttachedContextChip
           sql={attachedContext.sql}
-          onRemove={() => useAiStore.getState().clearAttachedContext(tabId)}
+          onRemove={() => clearPendingAttachment(connectionId)}
         />
       )}
     </>
@@ -327,12 +289,11 @@ function ChatInputPopups({ tabId, connectionId, controller }: ChatInputPopupsPro
 }
 
 export function AiChatInput(props: AiChatInputProps) {
-  const { tabId, connectionId, placeholder: externalPlaceholder, workspaceTabId } = props
+  const { connectionId, chatId, placeholder: externalPlaceholder } = props
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const controller = useAiChatInputController(props, textareaRef)
   const { draft, dropdown, readiness } = controller
   const handleKeyDown = useChatInputKeyDown(controller)
-  const handleFocus = useFocusSurfaceTracking(workspaceTabId)
   const { setValue } = draft
   const { updateDropdown } = dropdown
 
@@ -351,14 +312,13 @@ export function AiChatInput(props: AiChatInputProps) {
       data-testid="ai-chat-input"
     >
       <div className="relative flex min-w-0 flex-1 flex-col gap-2">
-        <ChatInputPopups tabId={tabId} connectionId={connectionId} controller={controller} />
+        <ChatInputPopups connectionId={connectionId} controller={controller} />
         <Textarea
           ref={textareaRef}
           variant="fixedSize"
           className={joinClassNames(['max-h-35 min-h-control overflow-y-auto', SCROLLBAR])}
           value={draft.value}
           onChange={handleChange}
-          onFocus={handleFocus}
           onKeyDown={handleKeyDown}
           {...slashCommandComboboxProps(
             dropdown.showDropdown,
@@ -366,6 +326,7 @@ export function AiChatInput(props: AiChatInputProps) {
           )}
           placeholder={resolvePlaceholder({
             externalPlaceholder: externalPlaceholder,
+            readyPlaceholder: `Ask about ${props.connectionLabel}…`,
             aiEnabled: readiness.aiEnabled,
             isConfigured: readiness.isConfigured,
           })}
@@ -379,7 +340,9 @@ export function AiChatInput(props: AiChatInputProps) {
         isGenerating={controller.isGenerating}
         canSend={controller.canSend}
         onSend={controller.handleSend}
-        onStop={() => useAiStore.getState().cancelStream(tabId)}
+        onStop={() => {
+          if (chatId) void stopChatTurn(connectionId, chatId)
+        }}
       />
     </div>
   )

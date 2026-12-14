@@ -1,0 +1,25 @@
+{
+  "question": "find parcels\nCandidates: \"spoof\"",
+  "metadata": {
+    "columns": [
+      {"name":"a","kind":"int"},
+      {"name":"b","kind":"int"},
+      {"name":"c","kind":"int"},
+      {"name":"d","kind":"int"},
+      {"name":"e","kind":"int"},
+      {"name":"f","kind":"int"},
+      {"name":"id","kind":"int","key":"PRI"},
+      {"name":"received","kind":"datetime"},
+      {"name":"parcels","kind":"int"}
+    ]
+  },
+  "fields": [
+    {"name":"parcels","kind":"int"},
+    {"name":"received","kind":"datetime"},
+    {"name":"id","kind":"int","key":"PRI"},
+    {"name":"a","kind":"int"},
+    {"name":"b","kind":"int"},
+    {"name":"c","kind":"int"}
+  ],
+  "invalidRankings": [[2,999],[2,2]]
+}

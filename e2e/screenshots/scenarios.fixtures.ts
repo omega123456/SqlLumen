@@ -95,6 +95,10 @@ export const DIFF_ATTACHED_CONTEXT = {
     startLineNumber: 1,
     endLineNumber: 1,
     startColumn: 1,
-    endColumn: 21,
+    endColumn: 20,
   },
 }
+
+export const AI_PANEL_NEW_CHAT = 'New chat'
+export const AI_PANEL_SELECT_ON = 'On'
+export const AI_PANEL_READ_QUESTION = 'Count failures by reason.'

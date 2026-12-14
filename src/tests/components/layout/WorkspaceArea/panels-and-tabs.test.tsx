@@ -188,7 +188,7 @@ describe('WorkspaceArea panels and tabs', () => {
     expect(screen.getByTestId('result-panel')).toBeInTheDocument()
   })
 
-  it('shows the workspace AI panel host when AI is enabled and a query tab is active', () => {
+  it('shows the workspace AI rail when AI is enabled', () => {
     resetSettingsStore(
       settingsWith({ 'ai.enabled': 'true', 'ai.embeddingModel': 'nomic-embed-text' })
     )
@@ -197,7 +197,7 @@ describe('WorkspaceArea panels and tabs', () => {
 
     render(<WorkspaceArea />)
 
-    expect(screen.getByTestId('workspace-ai-panel-host')).toBeInTheDocument()
+    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
   })
 
   it('renders TableDesignerTab for table-designer tab type', async () => {

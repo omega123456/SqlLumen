@@ -4,6 +4,7 @@ import { DEFAULT_UPDATE_INTERVAL } from '../lib/update-intervals'
 import type { SettingsSection } from '../types/schema'
 
 import { logFrontendError } from '../lib/app-log-commands'
+import { ACCESS_SETTING_KEYS, applyAccessDefaults, defaultsFromSettings } from './ai-store/access'
 
 export const SETTINGS_DEFAULTS: Record<string, string> = {
   theme: 'system',
@@ -40,19 +41,18 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   'ai.maxTokens': '32000',
   'ai.enableReasoning': 'true',
   'ai.preferResponsesApi': 'false',
+  'ai.contextWindow': '32768',
+  'ai.assistant.allowSelect': 'false',
+  'ai.assistant.requireApproval': 'true',
   'ai.rememberScope': 'connection',
   'ai.retrieval.topKPerQuery': '30',
   'ai.retrieval.topN': '20',
   'ai.retrieval.fkFanoutCap': '30',
   'ai.retrieval.lexicalWeight': '0.2',
   'ai.retrieval.rerankEnabled': 'false',
-  'ai.retrieval.tokenBudget': '30000',
   'ai.retrieval.embedRichText': 'true',
-  'ai.retrieval.hydeEnabled': 'true',
-  'ai.retrieval.expansionMaxQueries': '8',
   'ai.retrieval.graphDepth': '2',
   'ai.retrieval.feedbackBoost': '0.15',
-  'ai.retrieval.recentQueryWindow': '20',
 }
 
 const GENERAL_SETTING_KEYS = new Set([
@@ -165,6 +165,37 @@ function validateSetting(key: string): boolean {
   return error === null
 }
 
+type SettingEntry = [string, string]
+
+function isAccessSetting([key]: SettingEntry): boolean {
+  return ACCESS_SETTING_KEYS.includes(key)
+}
+
+async function saveGeneralSettings(entries: SettingEntry[]): Promise<string[]> {
+  const failedKeys: string[] = []
+  for (const [key, value] of entries.filter((entry) => !isAccessSetting(entry))) {
+    try {
+      await setSetting(key, value)
+    } catch (error) {
+      logFrontendError(`[settings-store] Failed to save setting "${key}":`, error)
+      failedKeys.push(key)
+    }
+  }
+  return failedKeys
+}
+
+async function saveAccessSettings(entries: SettingEntry[]): Promise<string[]> {
+  const accessKeys = entries.filter(isAccessSetting).map(([key]) => key)
+  if (accessKeys.length === 0) return []
+  try {
+    await applyAccessDefaults(defaultsFromSettings(getEffectiveSetting))
+    return []
+  } catch (error) {
+    logFrontendError('[settings-store] Failed to save assistant access defaults:', error)
+    return accessKeys
+  }
+}
+
 async function save(): Promise<void> {
   const pendingKeys = Object.keys(useSettingsStore.getState().pendingChanges)
   const allValid = pendingKeys
@@ -176,16 +207,7 @@ async function save(): Promise<void> {
 
   const state = useSettingsStore.getState()
   const entries = Object.entries(state.pendingChanges)
-  const errors: string[] = []
-
-  for (const [key, value] of entries) {
-    try {
-      await setSetting(key, value)
-    } catch (error) {
-      logFrontendError(`[settings-store] Failed to save setting "${key}":`, error)
-      errors.push(key)
-    }
-  }
+  const errors = [...(await saveGeneralSettings(entries)), ...(await saveAccessSettings(entries))]
 
   const failedKeys = new Set(errors)
   const remaining: Record<string, string> = {}

@@ -1,0 +1,338 @@
+{
+  "ddl": {
+    "sql": "SHOW CREATE TABLE `shop`.`items`",
+    "rows": [
+      [
+        "items",
+        "CREATE TABLE `items` (id INT PRIMARY KEY)"
+      ]
+    ]
+  },
+  "lookups": [
+    "items",
+    "revoked",
+    "items",
+    "hidden_neighbor"
+  ],
+  "semantic": "search_schema_semantic",
+  "model": "test-model",
+  "candidates": [
+    "items",
+    "revoked",
+    "hidden_neighbor"
+  ],
+  "edge": {
+    "connectionId": "conn-1",
+    "srcDb": "shop",
+    "srcTbl": "items",
+    "srcCol": "id",
+    "dstDb": "shop",
+    "dstTbl": "hidden_neighbor",
+    "dstCol": "id",
+    "constraintName": "private_fk"
+  },
+  "embedding": {
+    "data": [
+      {
+        "index": 0,
+        "embedding": [
+          1,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "ranking": {
+    "choices": [
+      {
+        "message": {
+          "content": "{\"ranked\":[1]}"
+        }
+      }
+    ]
+  },
+  "settings": {
+    "ai.retrieval.rerankEnabled": "true",
+    "ai.model": "test-model",
+    "ai.retrieval.topN": "2",
+    "ai.retrieval.topKPerQuery": "2"
+  },
+  "visible": {
+    "complete": false,
+    "returned": 1,
+    "limit": "Not exhaustive. Narrow the search for other matches.",
+    "results": [
+      {
+        "table": "shop.items",
+        "reason": "verified index or related table",
+        "columns": [
+          {
+            "name": "id",
+            "type": "int",
+            "key": "PRI"
+          }
+        ]
+      }
+    ]
+  },
+  "reranked": [
+    {
+      "id": 1,
+      "name": "`shop`.`items`",
+      "fields": [
+        {
+          "name": "id",
+          "kind": "int",
+          "key": "PRI"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "sql": "SELECT c.TABLE_SCHEMA, c.TABLE_NAME, t.TABLE_TYPE, t.ENGINE, c.COLUMN_NAME, c.DATA_TYPE, LEFT(c.COLUMN_TYPE, 256), c.CHARACTER_SET_NAME, c.COLLATION_NAME, c.EXTRA, COALESCE(CHAR_LENGTH(c.GENERATION_EXPRESSION), 0), c.PRIVILEGES, c.IS_NULLABLE, c.COLUMN_KEY, CHAR_LENGTH(c.COLUMN_TYPE) FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME WHERE c.TABLE_SCHEMA = ? AND c.TABLE_NAME = ? ORDER BY c.ORDINAL_POSITION LIMIT 1025",
+    "rows": [
+      [
+        "shop",
+        "items",
+        "BASE TABLE",
+        "InnoDB",
+        "id",
+        "int",
+        "int",
+        null,
+        null,
+        "",
+        0,
+        "select",
+        "NO",
+        "PRI",
+        3
+      ],
+      [
+        "shop",
+        "items",
+        "BASE TABLE",
+        "InnoDB",
+        "label",
+        "longtext",
+        "longtext",
+        "utf8mb4",
+        "utf8mb4_bin",
+        "",
+        0,
+        "select",
+        "YES",
+        "",
+        8
+      ],
+      [
+        "shop",
+        "items",
+        "BASE TABLE",
+        "InnoDB",
+        "payload",
+        "blob",
+        "blob",
+        null,
+        null,
+        "",
+        0,
+        "select",
+        "YES",
+        "",
+        4
+      ]
+    ]
+  },
+  "direct": {
+    "sql": "WITH matched AS ( SELECT TABLE_SCHEMA, TABLE_NAME, MIN(CASE WHEN TABLE_NAME = ? THEN 0 WHEN COLUMN_NAME = ? THEN 1 WHEN LOCATE(?, TABLE_NAME) = 1 THEN 2 WHEN LOCATE(?, COLUMN_NAME) = 1 THEN 3 WHEN LOCATE(?, TABLE_NAME) > 0 THEN 4 WHEN LOCATE(?, COLUMN_NAME) > 0 THEN 5 ELSE 6 END) AS relevance, CAST(TABLE_SCHEMA AS BINARY) = CAST(? AS BINARY) AS preferred FROM information_schema.COLUMNS WHERE (? IS NULL OR CAST(TABLE_SCHEMA AS BINARY) = CAST(? AS BINARY)) AND (? IS NULL OR CAST(TABLE_NAME AS BINARY) = CAST(? AS BINARY)) AND (? IS NULL OR LOCATE(?, COLUMN_NAME) > 0) AND (LOCATE(?, TABLE_NAME) > 0 OR LOCATE(?, COLUMN_NAME) > 0 OR LOCATE(?, TABLE_SCHEMA) > 0) GROUP BY TABLE_SCHEMA, TABLE_NAME, CAST(TABLE_SCHEMA AS BINARY), CAST(TABLE_NAME AS BINARY) ORDER BY relevance, preferred DESC, CAST(TABLE_SCHEMA AS BINARY), CAST(TABLE_NAME AS BINARY) LIMIT 100 ), classified AS ( SELECT m.*, c.COLUMN_NAME, c.DATA_TYPE, c.COLUMN_KEY, c.ORDINAL_POSITION, CASE WHEN LOCATE(?, c.COLUMN_NAME) > 0 THEN 0 WHEN LOCATE(?, c.COLUMN_NAME) > 0 THEN 1 WHEN c.COLUMN_KEY = 'PRI' THEN 2 WHEN c.DATA_TYPE IN ('timestamp','datetime','date') THEN 3 WHEN c.COLUMN_KEY <> '' THEN 4 ELSE 5 END AS category FROM matched m JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = m.TABLE_SCHEMA AND c.TABLE_NAME = m.TABLE_NAME AND CAST(c.TABLE_SCHEMA AS BINARY) = CAST(m.TABLE_SCHEMA AS BINARY) AND CAST(c.TABLE_NAME AS BINARY) = CAST(m.TABLE_NAME AS BINARY) ), hints AS ( SELECT classified.*, ROW_NUMBER() OVER ( PARTITION BY CAST(TABLE_SCHEMA AS BINARY), CAST(TABLE_NAME AS BINARY), category ORDER BY ORDINAL_POSITION) AS position_in_category FROM classified ) SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_KEY, relevance FROM hints WHERE position_in_category = 1 ORDER BY relevance, preferred DESC, CAST(TABLE_SCHEMA AS BINARY), CAST(TABLE_NAME AS BINARY), category",
+    "rows": [
+      [
+        "shop",
+        "items",
+        "label",
+        "longtext",
+        "",
+        1
+      ]
+    ]
+  },
+  "relationships": {
+    "sql": "SELECT k.COLUMN_NAME, k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = k.REFERENCED_TABLE_SCHEMA AND c.TABLE_NAME = k.REFERENCED_TABLE_NAME AND c.COLUMN_NAME = k.REFERENCED_COLUMN_NAME WHERE k.TABLE_SCHEMA = ? AND k.TABLE_NAME = ? ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION LIMIT 256",
+    "rows": [
+      [
+        "id",
+        "shop",
+        "products",
+        "item"
+      ]
+    ]
+  },
+  "search": {
+    "query": "label"
+  },
+  "table": {
+    "database": "shop",
+    "table": "items"
+  },
+  "matches": {
+    "complete": true,
+    "returned": 1,
+    "results": [
+      {
+        "table": "shop.items",
+        "columns": [
+          {
+            "name": "label",
+            "type": "longtext"
+          }
+        ],
+        "reason": "exact column"
+      }
+    ]
+  },
+  "tools": [
+    "search_schema",
+    "inspect_table",
+    "search_memories"
+  ],
+  "memories": [
+    {
+      "scope": "global",
+      "content": "label all",
+      "shortened": false
+    },
+    {
+      "scope": "group",
+      "content": "label group",
+      "shortened": false
+    },
+    {
+      "scope": "connection",
+      "content": "label local",
+      "shortened": false
+    }
+  ],
+  "details": {
+    "complete": true,
+    "returned": 4,
+    "results": [
+      {
+        "table": "shop.items",
+        "column": "id",
+        "type": "int",
+        "key": "PRI",
+        "nullable": false,
+        "generated": false,
+        "selectable": true
+      },
+      {
+        "table": "shop.items",
+        "column": "id",
+        "references": "shop.products.item"
+      },
+      {
+        "table": "shop.items",
+        "column": "label",
+        "type": "longtext",
+        "key": "",
+        "nullable": true,
+        "generated": false,
+        "selectable": true
+      },
+      {
+        "table": "shop.items",
+        "column": "payload",
+        "type": "blob",
+        "key": "",
+        "nullable": true,
+        "generated": false,
+        "selectable": true
+      }
+    ]
+  },
+  "seed": "INSERT INTO connection_groups (id,name,created_at) VALUES ('g','shop','2026-01-01'); INSERT INTO connections (id,name,host,port,username,group_id,created_at,updated_at) VALUES ('conn-1','shop','localhost',3306,'reader','g','2026-01-01','2026-01-01')",
+  "paging": {
+    "query": {
+      "query": "t"
+    },
+    "tables": 25,
+    "firstPage": {
+      "returned": 20,
+      "complete": false,
+      "tool": "search_schema"
+    },
+    "secondPage": {
+      "returned": 5,
+      "complete": true,
+      "results": [
+        {
+          "table": "shop.t20",
+          "reason": "table substring",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int",
+              "key": "PRI"
+            }
+          ]
+        },
+        {
+          "table": "shop.t21",
+          "reason": "table substring",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int",
+              "key": "PRI"
+            }
+          ]
+        },
+        {
+          "table": "shop.t22",
+          "reason": "table substring",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int",
+              "key": "PRI"
+            }
+          ]
+        },
+        {
+          "table": "shop.t23",
+          "reason": "table substring",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int",
+              "key": "PRI"
+            }
+          ]
+        },
+        {
+          "table": "shop.t24",
+          "reason": "table substring",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int",
+              "key": "PRI"
+            }
+          ]
+        }
+      ]
+    },
+    "mixedCursor": {
+      "query": "t",
+      "cursor": "res_0.0.0"
+    },
+    "mixedError": "Send cursor alone for a discovery page.",
+    "staleCursor": {
+      "cursor": "res_00000000000000000000000000000001.20.0"
+    },
+    "staleMessage": "This page is unavailable or stale. Narrow the search instead."
+  }
+}

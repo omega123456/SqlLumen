@@ -1,305 +1,185 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, act } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+
+vi.unmock('react-markdown')
+vi.unmock('remark-gfm')
+vi.unmock('rehype-highlight')
 import userEvent from '@testing-library/user-event'
 import { AiPanel } from '../../../components/ai-panel/AiPanel'
-import { useAiStore } from '../../../stores/ai-store'
-import { useAiMemoryStore } from '../../../stores/ai-memory-store'
-import { useConnectionStore } from '../../../stores/connection-store'
-import { makeActiveConnection, makeSavedConnection } from '../../helpers/connection-test-utils'
-import { makeAiTabState } from '../../helpers/ai-test-utils'
+import {
+  AiDiffBridgeProvider,
+  useRegisterAiDiffHandler,
+} from '../../../components/query-editor/ai-diff-bridge-context'
+import { useQueryStore } from '../../../stores/query-store'
+import { useSettingsStore } from '../../../stores/settings-store'
+import { useWorkspaceStore } from '../../../stores/workspace-store'
+import {
+  applySnapshot,
+  resetAssistantStore,
+  useAssistantStore,
+} from '../../../stores/ai-store/sessions'
+import { ipc } from '../../ipc-mock'
+import { makeAttachedSelection, makeSessionSnapshot } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
-import { TEST_CONNECTION_ID, TEST_DATABASE, TEST_TAB_ID } from '../../helpers/test-constants'
-import {
-  DIFF_TRIGGER_RANGE,
-  FINISHING_REEMBED_STATUS,
-  RUNNING_REEMBED_STATUS,
-} from './AiPanel.fixtures'
+import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
+import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
+import { PANEL_SESSION_SNAPSHOT, SQL_ANSWER_CHAT } from './AiPanel.fixtures'
 
-function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
-  return makeAiTabState({ isPanelOpen: true, ...overrides })
+function DiffRegistrationHost({ onDiff }: { onDiff: (sql: string, range: unknown) => void }) {
+  useRegisterAiDiffHandler(TEST_TAB_ID, onDiff)
+  return null
 }
 
 beforeEach(() => {
   silenceConsole()
   vi.clearAllMocks()
-
+  resetWorkspaceStore()
+  useQueryStore.setState({ tabs: {} })
+  resetAssistantStore()
   resetSettingsStore(
     settingsWith({
       'ai.enabled': 'true',
       'ai.endpoint': 'http://localhost:11434/v1',
-      'ai.model': 'llama3',
-      'ai.embeddingModel': 'nomic-embed-text',
+      'ai.model': 'qwen3',
     })
   )
-
-  useAiStore.setState({ tabs: { [TEST_TAB_ID]: emptyTabState() } })
+  ipc.override('assistant_session_snapshot', () => PANEL_SESSION_SNAPSHOT)
 })
 
 describe('AiPanel', () => {
-  it('renders with correct data-testid, renders the header and 5 more checks', () => {
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-panel-header')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-chat-messages')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-welcome-state')).toBeInTheDocument()
-    expect(screen.queryByTestId('ai-index-waiting')).not.toBeInTheDocument()
-  })
-
-  it('auto-scrolls to bottom on new messages', async () => {
-    const scrollIntoViewMock = vi.fn()
-    Element.prototype.scrollIntoView = scrollIntoViewMock
-
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          messages: [
-            { id: '1', role: 'user', content: 'Hello', timestamp: Date.now() },
-            { id: '2', role: 'assistant', content: 'Hi there!', timestamp: Date.now() },
-          ],
-        }),
-      },
+  it('renders header, selector, messages, access bar and input, and fills draft from suggestions', async () => {
+    const emptySession = makeSessionSnapshot({
+      session: `session-${TEST_CONNECTION_ID}`,
+      info: { connectionId: TEST_CONNECTION_ID, profileId: 'prof-1', label: 'Commerce' },
     })
+    ipc.override('assistant_session_snapshot', () => emptySession)
+    const user = userEvent.setup()
+
+    render(<AiPanel connectionId={TEST_CONNECTION_ID} onClose={vi.fn()} />)
 
     await waitFor(() => {
-      expect(scrollIntoViewMock).toHaveBeenCalled()
+      expect(screen.getByTestId('ai-chat-messages')).toBeInTheDocument()
     })
-  })
-
-  it('shows all three sections: header, messages, and input', () => {
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    const panel = screen.getByTestId('ai-panel')
-    expect(panel.querySelector('[data-testid="ai-panel-header"]')).toBeInTheDocument()
-    expect(panel.querySelector('[data-testid="ai-chat-messages"]')).toBeInTheDocument()
-    expect(panel.querySelector('[data-testid="ai-chat-input"]')).toBeInTheDocument()
-  })
-
-  it('suggestion chips fill the textarea', async () => {
-    const user = userEvent.setup()
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
+    expect(screen.getByTestId('ai-panel-header')).toHaveTextContent('AI assistant · Commerce')
+    expect(screen.getByTestId('ai-chat-selector')).toBeInTheDocument()
+    expect(screen.getByTestId('ai-chat-access')).toBeInTheDocument()
+    expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
 
     const chips = screen.getAllByTestId('ai-suggestion-chip')
     await user.click(chips[0])
+    expect(screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea').value).toBe(
+      'Explain this query step by step'
+    )
+  })
 
-    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
+  it('shows Diff only when the original attached editor is active and unchanged, keeping Copy when stale', async () => {
+    const onDiff = vi.fn()
+    const user = userEvent.setup()
+    const selection = makeAttachedSelection({ tabId: TEST_TAB_ID, sql: 'SELECT * FROM users' })
+
+    useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT * FROM users')
+    useWorkspaceStore.setState({
+      activeTabByConnection: { [TEST_CONNECTION_ID]: TEST_TAB_ID },
+    })
+    applySnapshot({ connectionId: TEST_CONNECTION_ID, snapshot: PANEL_SESSION_SNAPSHOT })
+    useAssistantStore.setState({ chatAttachments: { [SQL_ANSWER_CHAT.chat]: selection } })
+
+    render(
+      <AiDiffBridgeProvider>
+        <DiffRegistrationHost onDiff={onDiff} />
+        <AiPanel connectionId={TEST_CONNECTION_ID} onClose={vi.fn()} />
+      </AiDiffBridgeProvider>
+    )
+
     await waitFor(() => {
-      expect(textarea.value).toBe('Explain this query step by step')
+      expect(screen.getByTestId('ai-code-diff-button')).toBeInTheDocument()
     })
-  })
+    await user.click(screen.getByTestId('ai-code-diff-button'))
+    expect(onDiff).toHaveBeenCalledWith('SELECT id FROM users WHERE active = 1;\n', selection.range)
 
-  it('passes onTriggerDiff through to messages area', () => {
-    const onTriggerDiff = vi.fn()
-    render(
-      <AiPanel
-        tabId={TEST_TAB_ID}
-        connectionId={TEST_CONNECTION_ID}
-        onTriggerDiff={onTriggerDiff}
-      />
-    )
-    expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
-  })
-
-  it('handleTriggerDiff calls onTriggerDiff with attachedContext range', () => {
-    const onTriggerDiff = vi.fn()
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          attachedContext: { sql: 'SELECT 1', range: DIFF_TRIGGER_RANGE },
-          messages: [
-            { id: '1', role: 'user', content: 'Explain', timestamp: Date.now() },
-            { id: '2', role: 'assistant', content: 'Here it is', timestamp: Date.now() },
-          ],
-        }),
-      },
+    act(() => {
+      useQueryStore.getState().setContent(TEST_TAB_ID, 'SELECT * FROM orders')
     })
 
-    render(
-      <AiPanel
-        tabId={TEST_TAB_ID}
-        connectionId={TEST_CONNECTION_ID}
-        onTriggerDiff={onTriggerDiff}
-      />
-    )
-
-    expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
-  })
-
-  it('handleTriggerDiff does nothing when attachedContext is null', () => {
-    const onTriggerDiff = vi.fn()
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          attachedContext: null,
-        }),
-      },
+    await waitFor(() => {
+      expect(screen.queryByTestId('ai-code-diff-button')).not.toBeInTheDocument()
     })
-
-    render(
-      <AiPanel
-        tabId={TEST_TAB_ID}
-        connectionId={TEST_CONNECTION_ID}
-        onTriggerDiff={onTriggerDiff}
-      />
-    )
-    expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
-    expect(onTriggerDiff).not.toHaveBeenCalled()
+    expect(screen.getByTestId('ai-code-copy-button')).toBeInTheDocument()
   })
 
-  it('shows waiting for index indicator when isWaitingForIndex is true', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          isWaitingForIndex: true,
-        }),
-      },
-    })
-
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-index-waiting')).toBeInTheDocument()
-    expect(screen.getByText('Waiting for schema index...')).toBeInTheDocument()
-  })
-})
-
-describe('AiPanel — setup required state', () => {
-  it('shows AiSetupRequired when AI is enabled but embedding model is empty and still shows the header when setup required', () => {
+  it('shows setup required when endpoint or chat model is missing, without requiring embeddings', async () => {
     resetSettingsStore(
       settingsWith({
         'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-        'ai.model': 'llama3',
+        'ai.endpoint': '',
+        'ai.model': '',
         'ai.embeddingModel': '',
       })
     )
 
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
+    render(<AiPanel connectionId={TEST_CONNECTION_ID} onClose={vi.fn()} />)
     expect(screen.getByTestId('ai-setup-required')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-panel-header')).toBeInTheDocument()
-  })
-
-  it('does not show AiSetupRequired when embedding model is configured', () => {
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.queryByTestId('ai-setup-required')).not.toBeInTheDocument()
-  })
-
-  it('does not show messages area when setup required but shows disabled input', () => {
-    resetSettingsStore(
-      settingsWith({
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-        'ai.model': 'llama3',
-        'ai.embeddingModel': '',
-      })
-    )
-
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.queryByTestId('ai-chat-messages')).not.toBeInTheDocument()
-    expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
-    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-    expect(textarea.disabled).toBe(true)
-    expect(textarea.placeholder).toContain('Embedding model required')
-  })
+    expect(screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea').disabled).toBe(true)
 
-  it('does not show setup required when AI is disabled', () => {
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'false', 'ai.embeddingModel': '' }))
-
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.queryByTestId('ai-setup-required')).not.toBeInTheDocument()
-  })
-
-  it('AiSetupRequired disappears when embedding model is configured reactively', async () => {
-    resetSettingsStore(
-      settingsWith({
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-        'ai.model': 'llama3',
-        'ai.embeddingModel': '',
-      })
-    )
-
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-setup-required')).toBeInTheDocument()
-
-    resetSettingsStore(
-      settingsWith({
-        'ai.enabled': 'true',
-        'ai.endpoint': 'http://localhost:11434/v1',
-        'ai.model': 'llama3',
-        'ai.embeddingModel': 'nomic-embed-text',
-      })
-    )
+    act(() => {
+      resetSettingsStore(
+        settingsWith({
+          'ai.enabled': 'true',
+          'ai.endpoint': 'http://localhost:11434/v1',
+          'ai.model': 'qwen3',
+          'ai.embeddingModel': '',
+        })
+      )
+    })
 
     await waitFor(() => {
       expect(screen.queryByTestId('ai-setup-required')).not.toBeInTheDocument()
+      expect(screen.getByTestId('ai-chat-messages')).toBeInTheDocument()
     })
-    expect(screen.getByTestId('ai-chat-messages')).toBeInTheDocument()
   })
-})
 
-describe('AiPanel — re-embedding banner', () => {
-  beforeEach(() => {
-    useConnectionStore.setState({
-      activeConnections: {
-        [TEST_CONNECTION_ID]: makeActiveConnection({
-          id: TEST_CONNECTION_ID,
-          profile: makeSavedConnection({
-            id: 'profile-1',
-            name: 'Test',
-            host: 'localhost',
-            defaultDatabase: '',
-            color: null,
-          }),
-          sessionDatabase: TEST_DATABASE,
-          serverVersion: '8.0',
-        }),
+  it('shows connection errors and turn outcomes with settings and retry actions', async () => {
+    const user = userEvent.setup()
+    ipc.override('assistant_send_turn', () => ({
+      turn: 'turn-retry',
+      snapshot: PANEL_SESSION_SNAPSHOT,
+    }))
+    applySnapshot({ connectionId: TEST_CONNECTION_ID, snapshot: PANEL_SESSION_SNAPSHOT })
+    useAssistantStore.setState({
+      connectionErrors: { [TEST_CONNECTION_ID]: 'Network dropped' },
+      outcomes: {
+        [SQL_ANSWER_CHAT.chat]: {
+          outcome: 'setupRequired',
+          error: 'Model lacks native tool calling',
+          question: 'Retry question',
+        },
       },
     })
-  })
 
-  it('does not show re-embedding banner when status is idle', () => {
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.queryByTestId('ai-memory-reembed-banner')).not.toBeInTheDocument()
-  })
-
-  it('shows re-embedding banner when status is running', () => {
-    act(() => {
-      useAiMemoryStore.setState({
-        reembedStatus: {
-          'profile-1': RUNNING_REEMBED_STATUS,
-        },
-      })
-    })
-
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    const banner = screen.getByTestId('ai-memory-reembed-banner')
-    expect(banner).toBeInTheDocument()
-    expect(banner.textContent).toContain('3/10')
-  })
-
-  it('banner disappears when status returns to idle', async () => {
-    act(() => {
-      useAiMemoryStore.setState({
-        reembedStatus: {
-          'profile-1': FINISHING_REEMBED_STATUS,
-        },
-      })
-    })
-
-    render(<AiPanel tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-memory-reembed-banner')).toBeInTheDocument()
-
-    act(() => {
-      useAiMemoryStore.setState({
-        reembedStatus: {
-          'profile-1': { status: 'idle', done: 0, total: 0 },
-        },
-      })
-    })
+    render(<AiPanel connectionId={TEST_CONNECTION_ID} onClose={vi.fn()} />)
 
     await waitFor(() => {
-      expect(screen.queryByTestId('ai-memory-reembed-banner')).not.toBeInTheDocument()
+      expect(screen.getByTestId('ai-error-banner')).toHaveTextContent('Network dropped')
     })
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByTestId('ai-error-banner')).not.toBeInTheDocument()
+
+    expect(screen.getByTestId('ai-turn-outcome')).toHaveTextContent(
+      'Model lacks native tool calling'
+    )
+    await user.click(screen.getByRole('button', { name: 'AI settings' }))
+    expect(useSettingsStore.getState().isDialogOpen).toBe(true)
+
+    await user.click(screen.getByTestId('ai-error-retry-button'))
+    expect(ipc.payloads('assistant_send_turn')).toEqual([
+      {
+        session: PANEL_SESSION_SNAPSHOT.session,
+        chat: SQL_ANSWER_CHAT.chat,
+        question: 'Retry question',
+        attachment: null,
+      },
+    ])
   })
 })

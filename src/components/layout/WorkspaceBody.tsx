@@ -1,26 +1,23 @@
-import { useEffect, lazy, Suspense } from 'react'
-import type { ReactNode, RefObject } from 'react'
-import {
-  Group,
-  Panel,
-  Separator,
-  usePanelRef,
-  type PanelImperativeHandle,
-} from 'react-resizable-panels'
+import { lazy, Suspense, useCallback, useEffect, useRef, type ReactNode } from 'react'
+import { Group, Panel, Separator, type PanelSize } from 'react-resizable-panels'
 import { joinClassNames } from '../../lib/class-names'
 import { FOCUS_RING } from '../../lib/focus-ring'
 import { dispatchWorkspaceLayoutResize } from '../../lib/workspace-layout-events'
-import { useAiStore } from '../../stores/ai-store'
+import { useElementSize } from '../../hooks/use-element-size'
 import { useSettingsStore } from '../../stores/settings-store'
-import { useWorkspaceStore } from '../../stores/workspace-store'
-import type { QueryEditorTab, WorkspaceTab } from '../../types/schema'
+import { isPaneOpen, rememberPaneWidth, setPaneOpen } from '../../stores/ai-store/activity'
+import { useAssistantStore } from '../../stores/ai-store/sessions'
+import type { WorkspaceTab } from '../../types/schema'
 import AiPanelSkeleton from '../skeletons/AiPanelSkeleton'
 import { QueryWorkspaceAiRail } from '../ai-panel/QueryWorkspaceAiRail'
-import { useAiDiffTrigger } from '../query-editor/ai-diff-bridge-context'
 
 const LazyAiPanel = lazy(() => import('../ai-panel/AiPanel'))
 
-const AI_PANEL_OPEN_WIDTH_PX = 340
+const EDITOR_MIN_WIDTH_PX = 480
+const PANE_MIN_WIDTH_PX = 300
+const PANE_MAX_SIZE = '60%'
+const MAIN_PANEL_ID = 'workspace-main'
+const ASSISTANT_PANEL_ID = 'workspace-assistant'
 
 export interface WorkspaceBodyProps {
   tabs: WorkspaceTab[]
@@ -35,152 +32,96 @@ export interface WorkspaceBodyProps {
   }) => ReactNode
 }
 
-function isQueryEditorTab(tab: WorkspaceTab): tab is QueryEditorTab {
-  return tab.type === 'query-editor'
+function useAiEnabledSetting(): boolean {
+  return useSettingsStore((state) => (state.settings['ai.enabled'] ?? 'false') === 'true')
 }
 
-const AI_PANEL_EXPANDED_DEFAULT_SIZE = '25%'
-const AI_PANEL_COLLAPSED_SIZE = '0%'
-
-function aiPanelDefaultSizeFor(shouldExpand: boolean): string {
-  if (shouldExpand) return AI_PANEL_EXPANDED_DEFAULT_SIZE
-  return AI_PANEL_COLLAPSED_SIZE
+interface PaneMode {
+  isOpen: boolean
+  isDrawer: boolean
+  widthPx: number
 }
 
-function findActiveQueryTab(
-  queryTabs: QueryEditorTab[],
-  activeTabId: string | null
-): QueryEditorTab | null {
-  return queryTabs.find((tab) => tab.id === activeTabId) ?? null
+function usePaneMode(connectionId: string, containerWidth: number): PaneMode {
+  const isOpen = useAssistantStore((state) => isPaneOpen(state, connectionId))
+  const widthPx = useAssistantStore((state) => state.pane.widthPx)
+  const isMeasured = containerWidth > 0
+  const leavesEditorTooNarrow = containerWidth - widthPx < EDITOR_MIN_WIDTH_PX
+  return { isOpen: isOpen, isDrawer: isMeasured && leavesEditorTooNarrow, widthPx: widthPx }
 }
 
-function expandAiPanel(panel: PanelImperativeHandle | null): void {
-  if (!panel) return
-  panel.expand()
-  if (panel.getSize().inPixels < AI_PANEL_OPEN_WIDTH_PX) {
-    panel.resize(`${AI_PANEL_OPEN_WIDTH_PX}px`)
-  }
+interface AssistantPaneProps {
+  connectionId: string
+  onClose: () => void
 }
 
-function syncAiPanelOpenState(tabId: string, collapsed: boolean): void {
-  const aiState = useAiStore.getState()
-  const storeOpen = aiState.tabs[tabId]?.isPanelOpen ?? false
-  const shouldClosePanel = collapsed && storeOpen
-  const shouldOpenPanel = !collapsed && !storeOpen
-  if (shouldClosePanel) {
-    aiState.closePanel(tabId)
-    return
-  }
-  if (shouldOpenPanel) {
-    aiState.openPanel(tabId)
-  }
+function AssistantPaneContent({ connectionId, onClose }: AssistantPaneProps) {
+  return (
+    <Suspense fallback={<AiPanelSkeleton />}>
+      <LazyAiPanel connectionId={connectionId} onClose={onClose} />
+    </Suspense>
+  )
 }
 
-const AI_PANEL_HOST_CLASS_NAMES: Record<'active' | 'inactive', string> = {
-  active: 'absolute inset-0',
-  inactive: 'pointer-events-none invisible absolute inset-0',
+function AssistantDrawer({ connectionId, onClose }: AssistantPaneProps) {
+  return (
+    <div
+      className="absolute inset-y-0 right-11 z-20 flex w-assistant-pane max-w-viewport-cap border-l border-light-stroke-divider shadow-light-flyout dark:border-dark-stroke-divider dark:shadow-dark-flyout"
+      role="dialog"
+      aria-label="AI assistant"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        if (event.defaultPrevented) return
+        event.stopPropagation()
+        onClose()
+      }}
+      data-testid="ai-assistant-drawer"
+    >
+      <div className="min-w-0 flex-1">
+        <AssistantPaneContent connectionId={connectionId} onClose={onClose} />
+      </div>
+    </div>
+  )
 }
 
-interface AiPanelHostsProps {
-  queryTabs: QueryEditorTab[]
-  activeQueryTabId: string | null
+function useRailToggle(connectionId: string) {
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const close = useCallback(() => {
+    setPaneOpen(connectionId, false)
+    triggerRef.current?.focus()
+  }, [connectionId])
+  const toggle = useCallback(() => {
+    const open = isPaneOpen(useAssistantStore.getState(), connectionId)
+    setPaneOpen(connectionId, !open)
+  }, [connectionId])
+  return { triggerRef, close, toggle }
 }
 
-function AiPanelHosts({ queryTabs, activeQueryTabId }: AiPanelHostsProps) {
-  const triggerDiff = useAiDiffTrigger()
-  const setLastFocusedSurface = useWorkspaceStore((state) => state.setLastFocusedSurface)
+interface AssistantSplitPaneProps extends AssistantPaneProps {
+  widthPx: number
+}
+
+function AssistantSplitPane({ connectionId, widthPx, onClose }: AssistantSplitPaneProps) {
   return (
     <>
-      {queryTabs.map((tab) => {
-        const isActive = tab.id === activeQueryTabId
-        return (
-          <div
-            key={tab.id}
-            className={AI_PANEL_HOST_CLASS_NAMES[isActive ? 'active' : 'inactive']}
-            aria-hidden={isActive ? undefined : true}
-            data-testid="workspace-ai-panel-host"
-            data-tab-id={tab.id}
-            onFocusCapture={() => setLastFocusedSurface(tab.id, 'ai-input')}
-          >
-            <Suspense fallback={<AiPanelSkeleton />}>
-              <LazyAiPanel
-                tabId={tab.id}
-                connectionId={tab.connectionId}
-                onTriggerDiff={(sql, range) => {
-                  triggerDiff(tab.id, sql, range)
-                }}
-              />
-            </Suspense>
-          </div>
-        )
-      })}
+      <Separator
+        className={joinClassNames([
+          'shrink-0 grow-0 basis-resize-handle cursor-col-resize',
+          FOCUS_RING,
+        ])}
+      />
+      <Panel
+        id={ASSISTANT_PANEL_ID}
+        defaultSize={`${widthPx}px`}
+        minSize={`${PANE_MIN_WIDTH_PX}px`}
+        maxSize={PANE_MAX_SIZE}
+        groupResizeBehavior="preserve-pixel-size"
+        className="relative min-w-0 overflow-hidden border-l border-light-stroke-divider dark:border-dark-stroke-divider"
+        onResize={(size: PanelSize) => rememberPaneWidth(size.inPixels)}
+      >
+        <AssistantPaneContent connectionId={connectionId} onClose={onClose} />
+      </Panel>
     </>
-  )
-}
-
-function useAiEnabledSetting(): boolean {
-  return useSettingsStore(
-    (state) =>
-      (state.pendingChanges['ai.enabled'] ?? state.settings['ai.enabled'] ?? 'false') === 'true'
-  )
-}
-
-interface AiPanelLayout {
-  aiChatPanelRef: RefObject<PanelImperativeHandle | null>
-  aiPanelDefaultSize: string
-  handleAiChatResize: () => void
-}
-
-function useAiPanelLayout(activeQueryTabId: string | null): AiPanelLayout {
-  const isActiveQueryPanelOpen = useAiStore((state) =>
-    activeQueryTabId ? (state.tabs[activeQueryTabId]?.isPanelOpen ?? false) : false
-  )
-  const aiChatPanelRef = usePanelRef()
-  const shouldExpandAiPanel = activeQueryTabId != null && isActiveQueryPanelOpen
-
-  useEffect(() => {
-    if (!shouldExpandAiPanel) {
-      aiChatPanelRef.current?.collapse()
-      return
-    }
-    expandAiPanel(aiChatPanelRef.current)
-  }, [aiChatPanelRef, shouldExpandAiPanel])
-
-  function handleAiChatResize(): void {
-    if (activeQueryTabId) {
-      syncAiPanelOpenState(activeQueryTabId, aiChatPanelRef.current?.isCollapsed() ?? false)
-    }
-    dispatchWorkspaceLayoutResize()
-  }
-
-  return {
-    aiChatPanelRef: aiChatPanelRef,
-    aiPanelDefaultSize: aiPanelDefaultSizeFor(shouldExpandAiPanel),
-    handleAiChatResize: handleAiChatResize,
-  }
-}
-
-interface AiPanelStackProps {
-  queryTabs: QueryEditorTab[]
-  activeQueryTabId: string | null
-  layout: AiPanelLayout
-}
-
-function AiPanelStack({ queryTabs, activeQueryTabId, layout }: AiPanelStackProps) {
-  const { aiChatPanelRef, aiPanelDefaultSize, handleAiChatResize } = layout
-  return (
-    <Panel
-      panelRef={aiChatPanelRef}
-      defaultSize={aiPanelDefaultSize}
-      minSize="15%"
-      maxSize="48%"
-      collapsible={true}
-      collapsedSize="0%"
-      className="relative min-w-0 overflow-hidden"
-      onResize={handleAiChatResize}
-    >
-      <AiPanelHosts queryTabs={queryTabs} activeQueryTabId={activeQueryTabId} />
-    </Panel>
   )
 }
 
@@ -191,42 +132,42 @@ export function WorkspaceBody({
   sessionId,
   renderTabStack,
 }: WorkspaceBodyProps) {
-  const queryTabs = tabs.filter(isQueryEditorTab)
-  const activeQueryTab = findActiveQueryTab(queryTabs, activeTabId)
-  const activeQueryTabId = activeQueryTab?.id ?? null
+  const containerRef = useRef<HTMLDivElement>(null)
+  const { width } = useElementSize(containerRef)
   const aiEnabled = useAiEnabledSetting()
-  const showActiveQueryAiLayout = aiEnabled && activeQueryTab != null
-  const shouldRenderAiPanelStack = aiEnabled && queryTabs.length > 0
-  const aiPanelLayout = useAiPanelLayout(activeQueryTabId)
+  const pane = usePaneMode(connectionId, width)
+  const { triggerRef, close, toggle } = useRailToggle(connectionId)
+  const showsSplitPane = aiEnabled && pane.isOpen && !pane.isDrawer
+  const showsDrawer = aiEnabled && pane.isOpen && pane.isDrawer
+
+  useEffect(() => {
+    dispatchWorkspaceLayoutResize()
+  }, [showsSplitPane])
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-row" data-testid="workspace-body">
+    <div
+      ref={containerRef}
+      className="relative flex h-full min-h-0 min-w-0 flex-row"
+      data-testid="workspace-body"
+      data-assistant-mode={pane.isDrawer ? 'drawer' : 'split'}
+    >
       <Group orientation="horizontal" className="flex h-full min-h-0 min-w-0 flex-row">
         <Panel
-          defaultSize="75%"
-          minSize="35%"
+          id={MAIN_PANEL_ID}
+          minSize={`${EDITOR_MIN_WIDTH_PX}px`}
           className="relative min-w-0 flex-1"
           onResize={() => dispatchWorkspaceLayoutResize()}
         >
           {renderTabStack({ tabs, activeTabId, connectionId, sessionId })}
         </Panel>
-        {showActiveQueryAiLayout ? <QueryWorkspaceAiRail tab={activeQueryTab} /> : null}
-        {showActiveQueryAiLayout ? (
-          <Separator
-            className={joinClassNames([
-              'shrink-0 grow-0 basis-resize-handle cursor-col-resize',
-              FOCUS_RING,
-            ])}
-          />
-        ) : null}
-        {shouldRenderAiPanelStack ? (
-          <AiPanelStack
-            queryTabs={queryTabs}
-            activeQueryTabId={activeQueryTabId}
-            layout={aiPanelLayout}
-          />
-        ) : null}
+        {aiEnabled && (
+          <QueryWorkspaceAiRail isOpen={pane.isOpen} onToggle={toggle} triggerRef={triggerRef} />
+        )}
+        {showsSplitPane && (
+          <AssistantSplitPane connectionId={connectionId} widthPx={pane.widthPx} onClose={close} />
+        )}
       </Group>
+      {showsDrawer && <AssistantDrawer connectionId={connectionId} onClose={close} />}
     </div>
   )
 }

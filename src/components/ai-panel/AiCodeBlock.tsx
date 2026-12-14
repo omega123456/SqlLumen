@@ -53,7 +53,6 @@ export interface AiCodeBlockProps {
   children: ReactNode
   onTriggerDiff?: (sql: string) => void
   showDiffButton?: boolean
-  onSqlAccepted?: (sql: string) => void
 }
 
 function extractText(node: ReactNode): string {
@@ -124,7 +123,6 @@ export function AiCodeBlock({
   children,
   onTriggerDiff,
   showDiffButton = false,
-  onSqlAccepted,
 }: AiCodeBlockProps) {
   const [copied, setCopied] = useState(false)
 
@@ -139,13 +137,6 @@ export function AiCodeBlock({
     return splitStatements(text).length === 1
   }, [isSql, getTextContent])
 
-  const notifyAccepted = useCallback(
-    (text: string) => {
-      if (isSql && onSqlAccepted) onSqlAccepted(text)
-    },
-    [isSql, onSqlAccepted]
-  )
-
   const handleCopy = useCallback(async () => {
     try {
       const text = getTextContent()
@@ -159,10 +150,8 @@ export function AiCodeBlock({
 
   const handleDiff = useCallback(() => {
     if (!onTriggerDiff) return
-    const text = getTextContent()
-    onTriggerDiff(text)
-    notifyAccepted(text)
-  }, [onTriggerDiff, getTextContent, notifyAccepted])
+    onTriggerDiff(getTextContent())
+  }, [onTriggerDiff, getTextContent])
 
   const canShowDiff = Boolean(showDiffButton && isSql && isSingleStatement && onTriggerDiff)
 

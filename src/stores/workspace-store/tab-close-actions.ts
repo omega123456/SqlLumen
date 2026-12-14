@@ -1,5 +1,5 @@
 import type { WorkspaceTab } from '../../types/schema'
-import { useAiStore } from '../ai-store'
+import { detachTab } from '../ai-store/attachments'
 import { isPinnedWorkspaceTab } from '../../lib/workspace-tab-stacks'
 import { isObjectScopedTab } from './workspace-tab-lists'
 import { connectionTabs, removeConnection } from './workspace-reducers'
@@ -43,7 +43,7 @@ export function forceCloseTab(connectionId: string, tabId: string): void {
   if (isPinnedWorkspaceTab(closingTab)) return
 
   cleanupTabStore(connectionId, closingTab)
-  useAiStore.getState().cleanupTab(tabId)
+  detachTab(tabId)
   removeWorkspaceTab({ connectionId: connectionId, closingTab: closingTab })
 }
 
@@ -70,7 +70,7 @@ export function clearConnectionTabs(connectionId: string): void {
   const tabs = connectionTabs(useWorkspaceStore.getState(), connectionId)
   cleanupConnectionQueryTabs(connectionId, tabs)
   tabs.filter(isObjectScopedTab).forEach((tab) => cleanupTabStore(connectionId, tab))
-  tabs.forEach((tab) => useAiStore.getState().cleanupTab(tab.id))
+  tabs.forEach((tab) => detachTab(tab.id))
   useWorkspaceStore.setState((state) => removeConnection(state, connectionId))
 }
 

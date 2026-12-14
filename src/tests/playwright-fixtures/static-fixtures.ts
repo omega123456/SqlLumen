@@ -1,4 +1,3 @@
-import type { AiQueryExpandResponse } from '../../lib/ai-commands'
 import type { ExportResult } from '../../lib/export-commands'
 import type { ProcessRow } from '../../lib/processlist-commands'
 import type { SchemaIndexStatus, SearchResult } from '../../lib/schema-index-commands'
@@ -20,7 +19,7 @@ import type {
   SchemaMetadataResponse,
   TableDesignerSchema,
 } from '../../types/schema'
-import { AI_CHAT_FIXTURE, AI_QUERY_EXPANSION, type PlaywrightAiChatFixture } from './ai-chat'
+import { AI_CHAT_FIXTURE, type PlaywrightAiChatFixture } from './ai-chat'
 import { APP_INFO, PLAYWRIGHT_PLATFORM } from './app-info'
 import { AI_DEFAULT_SETTINGS, DEFAULT_APP_SETTINGS } from './app-settings'
 import {
@@ -86,7 +85,6 @@ export interface PlaywrightStaticFixtures {
   favorites: FavoriteEntry[]
   createdFavoriteId: number
   aiChat: PlaywrightAiChatFixture
-  aiQueryExpansion: AiQueryExpandResponse
   semanticSearchResults: SearchResult[]
   schemaIndexStatus: SchemaIndexStatus
 }
@@ -128,7 +126,6 @@ export const DEFAULT_STATIC_FIXTURES: PlaywrightStaticFixtures = {
   favorites: FAVORITES,
   createdFavoriteId: CREATED_FAVORITE_ID,
   aiChat: AI_CHAT_FIXTURE,
-  aiQueryExpansion: AI_QUERY_EXPANSION,
   semanticSearchResults: SEMANTIC_SEARCH_RESULTS,
   schemaIndexStatus: SCHEMA_INDEX_STATUS,
 }

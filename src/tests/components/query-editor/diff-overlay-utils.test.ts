@@ -7,7 +7,7 @@ import {
   DIFF_OVERLAY_INITIAL,
 } from '../../../components/query-editor/diff-overlay-utils'
 import type { DiffOverlayState } from '../../../components/query-editor/diff-overlay-utils'
-import { useAiStore } from '../../../stores/ai-store'
+import { resetAssistantStore, useAssistantStore } from '../../../stores/ai-store/sessions'
 import { useQueryStore } from '../../../stores/query-store'
 import { useToastStore, _resetToastTimeoutsForTests } from '../../../stores/toast-store'
 import { requireDefined } from '../../helpers/assertion-utils'
@@ -18,6 +18,8 @@ import { FIRST_LINE_RANGE } from './diff-overlay-utils.fixtures'
 
 beforeEach(() => {
   silenceConsole()
+  resetAssistantStore()
+  useQueryStore.setState({ tabs: {} })
   useToastStore.setState({ toasts: [] })
 })
 
@@ -128,6 +130,26 @@ describe('applyDiff', () => {
     const result = applyDiff({ editor: editor, state: state, finalSql: 'SELECT id FROM users' })
     expect(result).toBe(false)
   })
+
+  it('rejects applying diff when the editor text changed after comparison opened', () => {
+    const editor = makeMockEditor(() => 'SELECT * FROM orders')
+    const state: DiffOverlayState = {
+      visible: true,
+      originalSql: 'SELECT * FROM users',
+      proposedSql: 'SELECT id FROM users',
+      originalRange: DEFAULT_RANGE,
+    }
+
+    const result = applyDiff({ editor: editor, state: state, finalSql: 'SELECT id FROM users' })
+    expect(result).toBe(false)
+    expect(editor._mockModel.pushEditOperations).not.toHaveBeenCalled()
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({
+        variant: 'error',
+        title: 'Could not apply changes',
+      }),
+    ])
+  })
 })
 
 describe('restoreTabAfterDiff', () => {
@@ -153,23 +175,23 @@ describe('restoreTabAfterDiff', () => {
     )
   })
 
-  it('calls useAiStore restoreTabStatus', () => {
+  it('restores query tab status from ai-reviewing back to previous status', () => {
+    useQueryStore.getState().setContent('test-tab', 'SELECT 1')
     useQueryStore.getState().setTabStatus('test-tab', 'ai-reviewing')
 
-    const spy = vi.spyOn(useAiStore.getState(), 'restoreTabStatus')
     restoreTabAfterDiff('test-tab')
-    expect(spy).toHaveBeenCalledWith('test-tab')
-    spy.mockRestore()
+    expect(useQueryStore.getState().tabs['test-tab']?.tabStatus).toBe('idle')
   })
 })
 
-describe('handleDiffAccept flow — attachedContext staleness', () => {
-  it('updates attachedContext.sql to finalSql after applyDiff + restoreTabAfterDiff', () => {
+describe('handleDiffAccept flow — chat attachment range update', () => {
+  it('updates chatAttachments sql to finalSql after applyDiff + restoreTabAfterDiff', () => {
     const originalSql = 'SELECT * FROM users'
     const range = FIRST_LINE_RANGE
 
-    useAiStore.getState().setAttachedContext(TEST_TAB_ID, { sql: originalSql, range: range })
-    expect(useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext?.sql).toBe(originalSql)
+    useAssistantStore.setState({
+      chatAttachments: { 'chat-1': { tabId: TEST_TAB_ID, sql: originalSql, range: range } },
+    })
 
     const finalSql = 'SELECT id, name FROM users WHERE active = 1'
     const editor = makeMockEditor(() => originalSql)
@@ -192,7 +214,7 @@ describe('handleDiffAccept flow — attachedContext staleness', () => {
 
     restoreTabAfterDiff(TEST_TAB_ID)
 
-    expect(useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext?.sql).toBe(finalSql)
+    expect(useAssistantStore.getState().chatAttachments['chat-1']?.sql).toBe(finalSql)
   })
 })
 
@@ -207,8 +229,8 @@ describe('computeUpdatedRange', () => {
   })
 })
 
-describe('applyDiff — attachedContext sync edge cases', () => {
-  it('does NOT update attachedContext when tab has no context set', () => {
+describe('applyDiff — chat attachment sync edge cases', () => {
+  it('does NOT create a chat attachment when tab has no attachment set', () => {
     const range = FIRST_LINE_RANGE
     const editor = makeMockEditor()
     const state: DiffOverlayState = {
@@ -224,14 +246,16 @@ describe('applyDiff — attachedContext sync edge cases', () => {
       finalSql: 'SELECT id FROM users',
       tabId: 'tab-empty',
     })
-    expect(useAiStore.getState().tabs['tab-empty']?.attachedContext).toBeUndefined()
+    expect(useAssistantStore.getState().chatAttachments).toEqual({})
   })
 
-  it('updates attachedContext range for multi-line finalSql', () => {
+  it('updates chat attachment range for multi-line finalSql', () => {
     const range = FIRST_LINE_RANGE
-    useAiStore
-      .getState()
-      .setAttachedContext('tab-multi', { sql: 'SELECT * FROM users', range: range })
+    useAssistantStore.setState({
+      chatAttachments: {
+        'chat-multi': { tabId: 'tab-multi', sql: 'SELECT * FROM users', range: range },
+      },
+    })
 
     const editor = makeMockEditor()
     const state: DiffOverlayState = {
@@ -249,7 +273,7 @@ describe('applyDiff — attachedContext sync edge cases', () => {
       tabId: 'tab-multi',
     })
 
-    const attachedContext = useAiStore.getState().tabs['tab-multi']?.attachedContext
+    const attachedContext = useAssistantStore.getState().chatAttachments['chat-multi']
     expect(attachedContext?.sql).toBe('SELECT\n  id\nFROM users')
     expect(attachedContext?.range.endLineNumber).toBe(MULTILINE_END_LINE)
     expect(attachedContext?.range.endColumn).toBe('FROM users'.length + 1)

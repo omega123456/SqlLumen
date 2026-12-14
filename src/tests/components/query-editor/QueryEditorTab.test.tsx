@@ -3,9 +3,10 @@ import { render, screen, waitFor, act } from '@testing-library/react'
 import { QueryEditorTab } from '../../../components/query-editor/QueryEditorTab'
 import { useQueryStore } from '../../../stores/query-store'
 import { useSettingsStore } from '../../../stores/settings-store'
-import { useAiStore } from '../../../stores/ai-store'
+import { resetAssistantStore } from '../../../stores/ai-store/sessions'
+import { setPaneOpen } from '../../../stores/ai-store/activity'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
-import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { seedConnectionSession } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import {
   createMonacoEditorFake,
@@ -20,7 +21,6 @@ import { useToastStore } from '../../../stores/toast-store'
 import * as CompletionServiceModule from '../../../components/query-editor/completion-service'
 import * as MonacoEditorReactModule from '@monaco-editor/react'
 
-const emptyAiTabState = makeAiTabState
 const mockTab = queryTab(TEST_TAB_ID, 'Query 1')
 const AI_ENABLED_SETTING_KEY = 'ai.enabled'
 const WORKSPACE_VIEWPORT_HEIGHT_PX = 400
@@ -38,7 +38,7 @@ function installEditorSpies(editorInstance: Record<string, unknown>, readOnly = 
 beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
   resetWorkspaceStore()
-  useAiStore.setState({ tabs: {} })
+  resetAssistantStore()
   useSettingsStore.setState({
     settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
   })
@@ -61,9 +61,7 @@ describe('QueryEditorTab', () => {
     useSettingsStore.setState({
       settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
     })
-    useAiStore.setState({
-      tabs: { [TEST_TAB_ID]: emptyAiTabState({ isPanelOpen: true }) },
-    })
+    setPaneOpen(TEST_CONNECTION_ID, true)
     render(<QueryEditorTab tab={mockTab} />)
     expect(screen.queryByTestId('ai-panel')).not.toBeInTheDocument()
   })
@@ -78,10 +76,6 @@ describe('QueryEditorTab', () => {
 })
 
 describe('diff overlay and AI panel', () => {
-  function openAiTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
-    return makeAiTabState({ isPanelOpen: true, connectionId: TEST_CONNECTION_ID, ...overrides })
-  }
-
   function renderQueryTabWithAiWorkspace() {
     return render(
       <AiDiffBridgeProvider>
@@ -101,7 +95,7 @@ describe('diff overlay and AI panel', () => {
     silenceConsole('error')
     useQueryStore.setState({ tabs: {} })
     resetWorkspaceStore()
-    useAiStore.setState({ tabs: {} })
+    resetAssistantStore()
     useToastStore.setState({ toasts: [] })
     useSettingsStore.setState({
       settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'true' },
@@ -110,9 +104,8 @@ describe('diff overlay and AI panel', () => {
 
   describe('QueryEditorTab — diff overlay', () => {
     it('editor area renders alongside AI panel and result panel', async () => {
-      useAiStore.setState({
-        tabs: { [TEST_TAB_ID]: openAiTabState() },
-      })
+      seedConnectionSession(TEST_CONNECTION_ID)
+      setPaneOpen(TEST_CONNECTION_ID, true)
       renderQueryTabWithAiWorkspace()
       expect(screen.getByTestId('query-editor-tab')).toBeInTheDocument()
       expect(await screen.findByTestId('monaco-editor-wrapper')).toBeInTheDocument()
@@ -135,7 +128,7 @@ describe('editor focus on mount', () => {
     vi.clearAllMocks()
     useQueryStore.setState({ tabs: {} })
     resetWorkspaceStore()
-    useAiStore.setState({ tabs: {} })
+    resetAssistantStore()
     useSettingsStore.setState({
       settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
     })
@@ -165,7 +158,7 @@ describe('AI sidebar open state (Monaco layout)', () => {
     vi.clearAllMocks()
     useQueryStore.setState({ tabs: {} })
     resetWorkspaceStore()
-    useAiStore.setState({ tabs: {} })
+    resetAssistantStore()
     useSettingsStore.setState({
       settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
     })
@@ -179,10 +172,8 @@ describe('AI sidebar open state (Monaco layout)', () => {
       })
     })
 
-    it('calls editor.layout() when isPanelOpen toggles in the AI store', async () => {
-      useAiStore.setState({
-        tabs: { [TEST_TAB_ID]: emptyAiTabState({ isPanelOpen: false }) },
-      })
+    it('calls editor.layout() when the assistant pane toggles in the store', async () => {
+      setPaneOpen(TEST_CONNECTION_ID, false)
       render(<QueryEditorTab tab={mockTab} />)
 
       await waitFor(() => {
@@ -191,9 +182,7 @@ describe('AI sidebar open state (Monaco layout)', () => {
       mockLayout.mockClear()
 
       act(() => {
-        useAiStore.setState({
-          tabs: { [TEST_TAB_ID]: emptyAiTabState({ isPanelOpen: true }) },
-        })
+        setPaneOpen(TEST_CONNECTION_ID, true)
       })
 
       await waitFor(() => {

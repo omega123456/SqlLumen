@@ -330,11 +330,7 @@ async fn send_embedding_request(
         dimensions: endpoint.dimensions,
     };
 
-    let response = client
-        .post(endpoint.url)
-        .timeout(endpoint.request_timeout)
-        .json(&body)
-        .send()
+    let response = post_with_one_reconnect(client, endpoint, &body)
         .await
         .map_err(|error| EmbeddingError::HttpRequest(error.to_string()))?;
 
@@ -344,14 +340,6 @@ async fn send_embedding_request(
             .text()
             .await
             .unwrap_or_else(|_| "<failed to read body>".to_string());
-
-        let is_request_rejected = matches!(status.as_u16(), 400 | 413);
-        if is_request_rejected {
-            return Err(EmbeddingError::HttpStatus {
-                status: status.as_u16(),
-                body: body_text,
-            });
-        }
         return Err(EmbeddingError::HttpStatus {
             status: status.as_u16(),
             body: body_text,
@@ -364,6 +352,44 @@ async fn send_embedding_request(
         .map_err(|error| EmbeddingError::ParseError(error.to_string()))?;
 
     Ok(api_response)
+}
+
+async fn post_with_one_reconnect(
+    client: &reqwest::Client,
+    endpoint: &EmbeddingEndpoint<'_>,
+    body: &EmbeddingApiRequest,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let first = post_embedding_request(client, endpoint, body).await;
+    let Err(error) = first else {
+        return first;
+    };
+    if !is_stale_connection_error(&error) {
+        return Err(error);
+    }
+    tracing::warn!(
+        model = %endpoint.model,
+        error = %error,
+        "embed_texts: request could not be sent; retrying once on a new connection"
+    );
+    post_embedding_request(client, endpoint, body).await
+}
+
+async fn post_embedding_request(
+    client: &reqwest::Client,
+    endpoint: &EmbeddingEndpoint<'_>,
+    body: &EmbeddingApiRequest,
+) -> Result<reqwest::Response, reqwest::Error> {
+    client
+        .post(endpoint.url)
+        .timeout(endpoint.request_timeout)
+        .json(body)
+        .send()
+        .await
+}
+
+fn is_stale_connection_error(error: &reqwest::Error) -> bool {
+    let unsent = error.is_connect() || error.is_request();
+    unsent && !error.is_timeout()
 }
 
 const HTTP_BAD_REQUEST: u16 = 400;

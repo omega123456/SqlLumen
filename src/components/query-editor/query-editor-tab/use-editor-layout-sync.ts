@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import type * as MonacoType from 'monaco-editor'
-import { useAiStore } from '../../../stores/ai-store'
+import { useAssistantStore } from '../../../stores/ai-store/sessions'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { WORKSPACE_LAYOUT_EVENT } from '../../../lib/workspace-layout-events'
 
@@ -12,19 +12,19 @@ interface EditorTabSurface {
   editorRef: EditorRef
 }
 
-function focusAiChatInput(tabId: string): void {
-  const host = document.querySelector<HTMLElement>(
-    `[data-testid="workspace-ai-panel-host"][data-tab-id="${tabId}"]`
-  )
-  host?.querySelector<HTMLElement>('[data-testid="ai-chat-textarea"]')?.focus()
+const ACTIVE_ASSISTANT_INPUT_SELECTOR =
+  '[data-testid="active-connection-workspace"] [data-testid="ai-chat-textarea"]'
+
+function focusAiChatInput(): void {
+  document.querySelector<HTMLElement>(ACTIVE_ASSISTANT_INPUT_SELECTOR)?.focus()
 }
 
-function useRelayoutOnWorkspaceChanges({ tabId, isActive, editorRef }: EditorTabSurface) {
-  const isPanelOpen = useAiStore((state) => state.tabs[tabId]?.isPanelOpen ?? false)
+function useRelayoutOnWorkspaceChanges({ isActive, editorRef }: EditorTabSurface) {
+  const assistantPane = useAssistantStore((state) => state.pane)
   useEffect(() => {
     if (!isActive) return
     editorRef.current?.layout()
-  }, [isActive, isPanelOpen, editorRef])
+  }, [isActive, assistantPane, editorRef])
 
   useEffect(() => {
     const onWorkspaceResize = () => {
@@ -49,7 +49,7 @@ function useRestoreFocusOnActivation({ tabId, isActive, editorRef }: EditorTabSu
     if (wasActiveRef.current) return
     wasActiveRef.current = true
     if (lastFocusedSurface === 'ai-input') {
-      focusAiChatInput(tabId)
+      focusAiChatInput()
       return
     }
     editorRef.current?.focus()

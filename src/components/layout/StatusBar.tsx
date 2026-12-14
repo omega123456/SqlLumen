@@ -39,6 +39,7 @@ import {
 } from './status-bar/StatusIndicators'
 import { visibleRunTabId, type VisibleRun } from './status-bar/run-progress-model'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+import { AssistantActivityStatusEntry } from '../ai-panel/AssistantActivity'
 
 function ActivityRegion({ activity }: { activity: StatusActivity }) {
   return (
@@ -62,6 +63,7 @@ function ActivityRegion({ activity }: { activity: StatusActivity }) {
 
 interface StatusBarTrailingProps {
   activity: StatusActivity
+  assistantEntry: ReactNode
   runProgress: ReactNode
   updateIndicator: ReactNode
   serverVersion: string
@@ -77,6 +79,7 @@ function StatusBarTrailing(props: StatusBarTrailingProps) {
       {activity.pendingWork && (
         <PendingWorkInfo work={activity.pendingWork} onCancel={props.onCancelPendingWork} />
       )}
+      {props.assistantEntry}
       {activity.tableInfo && <TableDataInfo info={activity.tableInfo} />}
       {activity.queryInfo && (
         <QueryInfo result={activity.queryInfo.result} rowCount={activity.queryInfo.rowCount} />
@@ -136,6 +139,31 @@ function RunProgressSlot({ activeWorkspaceTabId }: { activeWorkspaceTabId: strin
   )
 }
 
+function useAssistantEntry(): ReactNode {
+  const aiEnabled = useSettingsStore(
+    (state) => (state.settings['ai.enabled'] ?? 'false') === 'true'
+  )
+  return aiEnabled ? <AssistantActivityStatusEntry /> : null
+}
+
+interface IdleBarProps {
+  assistantEntry: ReactNode
+  updateIndicator: ReactNode
+}
+
+function IdleBar({ assistantEntry, updateIndicator }: IdleBarProps) {
+  return (
+    <IdleStatusBar
+      updateIndicator={
+        <>
+          {assistantEntry}
+          {updateIndicator}
+        </>
+      }
+    />
+  )
+}
+
 function updateIndicatorFor(updateStatus: string, onOpenUpdates: () => void): ReactNode {
   if (updateStatus !== 'available') return null
   return <UpdateIndicator onOpenUpdates={onOpenUpdates} />
@@ -171,9 +199,10 @@ export function StatusBar() {
   })
 
   const updateIndicator = updateIndicatorFor(updateStatus, () => openSettingsDialog('updates'))
+  const assistantEntry = useAssistantEntry()
 
   if (!activeConnection) {
-    return <IdleStatusBar updateIndicator={updateIndicator} />
+    return <IdleBar assistantEntry={assistantEntry} updateIndicator={updateIndicator} />
   }
 
   return (
@@ -193,6 +222,7 @@ export function StatusBar() {
 
       <StatusBarTrailing
         activity={activity}
+        assistantEntry={assistantEntry}
         runProgress={<RunProgressSlot activeWorkspaceTabId={activeWorkspaceTabId} />}
         updateIndicator={updateIndicator}
         serverVersion={activeConnection.serverVersion}

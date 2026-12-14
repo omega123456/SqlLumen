@@ -32,6 +32,10 @@ declare global {
     __pendingQueryReject__?: ((reason: Error) => void) | null
     __mockAiError__?: unknown
     __mockAiThinking__?: unknown
+    __mockAiDocument__?: unknown
+    __mockAiHoldRead__?: unknown
+    __mockAiStopFails__?: unknown
+    __mockMcpSignInFails__?: unknown
     __processListTestApi__?: ProcessListPlaywrightApi
     __workspaceStore__?: unknown
     __toastStore__?: unknown

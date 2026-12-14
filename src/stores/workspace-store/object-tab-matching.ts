@@ -6,7 +6,7 @@ import type {
   EditableObjectType,
 } from '../../types/schema'
 import { useTableDataStore } from '../table-data-store'
-import { useAiStore } from '../ai-store'
+import { detachTab } from '../ai-store/attachments'
 import {
   isSameObjectIdentity,
   isTableDataTabOfObject,
@@ -26,7 +26,7 @@ import { useWorkspaceStore } from '../workspace-store'
 export function cleanupRemovedTableTabs(tabIds: string[]) {
   for (const tabId of tabIds) {
     useTableDataStore.getState().cleanupTab(tabId)
-    useAiStore.getState().cleanupTab(tabId)
+    detachTab(tabId)
   }
 }
 
@@ -151,5 +151,5 @@ export function findConnectionIdOfTab(state: WorkspaceState, tabId: string): str
 
 export function cleanupRemovedObjectTabs(connectionId: string, removedTabs: WorkspaceTab[]): void {
   removedTabs.forEach((tab) => cleanupTabStore(connectionId, tab))
-  removedTabs.forEach((tab) => useAiStore.getState().cleanupTab(tab.id))
+  removedTabs.forEach((tab) => detachTab(tab.id))
 }

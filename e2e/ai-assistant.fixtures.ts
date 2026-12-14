@@ -1,0 +1,48 @@
+const STREAM_SENTENCE = 'Checking the delivery status and the reason for each failure. '
+const STREAM_BATCH = STREAM_SENTENCE.repeat(40)
+
+export const STREAM_STAGES = {
+  initial: STREAM_BATCH,
+  growing: STREAM_BATCH.repeat(2),
+  paused: STREAM_BATCH.repeat(3),
+  resumed: STREAM_BATCH.repeat(4),
+}
+
+export function streamingAnswer(chatId: string, text: string) {
+  return {
+    liveTurns: {
+      [chatId]: {
+        turnId: 'streaming-answer',
+        question: AI_ASSISTANT_E2E.question,
+        phase: null,
+        entries: [{ kind: 'text', round: 1, text: text }],
+      },
+    },
+  }
+}
+
+export const AI_ASSISTANT_E2E = {
+  question: 'Why are our deliveries failing?',
+  readQuestion: 'Count failures by reason.',
+  headerTitle: 'AI assistant · Commerce',
+  inspectedEvidence: 'Inspected shop.deliveries',
+  answerFragment: 'This query filters for active users',
+  errorFragment: 'Connection refused',
+  awaitingApproval: 'Awaiting approval',
+  boundValue: 'failed',
+  readAnswerFragment: '64% of failures',
+  rejectedEvidence: 'Read data · rejected',
+  schemaOnlySummary: 'No database read',
+  reviewedSummaries: ['Database reads: 1 successful', 'No successful database read (1 attempt)'],
+  runningLabel: '1 running',
+  stopFailedLabel: 'Stop failed',
+  stoppedEvidence: 'Read data · stopped',
+  documentTitle: 'Delivery codes',
+  documentSize: '184 KiB · Temporary file',
+  narrowViewport: { width: 900, height: 800 },
+  draft: 'Keep this draft',
+  serverName: 'Operations handbook',
+  signInError: 'The MCP authorization request was denied.',
+  selectOnLabel: 'SELECT: On · this chat',
+  twoChats: 2,
+}

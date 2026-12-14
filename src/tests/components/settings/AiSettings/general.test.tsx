@@ -52,7 +52,7 @@ describe('AiSettings', () => {
     expect(screen.queryByTestId('settings-ai-model')).not.toBeInTheDocument()
     expect(screen.queryByText('Model name')).not.toBeInTheDocument()
     expect(screen.getByTestId('ai-helper-text')).toHaveTextContent(
-      'Models will be grouped by type: chat for conversation, embedding for schema search'
+      'Models are grouped by type. The chat model must support native tool calling; an embedding model is optional and only enables semantic schema search.'
     )
     expect(screen.getByTestId('ai-model-list-section')).toBeInTheDocument()
   })

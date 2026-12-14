@@ -52,3 +52,10 @@ export interface ResultSlotRequest {
   resultIndex: number
   queryId: string
 }
+
+export interface ChatKeyRequest {
+  session: string
+  chat: string
+}
+
+export type McpServerArgument = { serverId: string }

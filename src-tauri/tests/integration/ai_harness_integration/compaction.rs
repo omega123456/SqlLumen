@@ -1,0 +1,182 @@
+use std::collections::BTreeSet;
+
+use serde_json::json;
+use sqllumen_lib::ai::harness::StartTurnRequest;
+use sqllumen_lib::ai::harness::budget::{BudgetInput, ContextBudgets, estimate_tokens};
+use sqllumen_lib::ai::harness::compaction::{SummaryLimits, validate_summary};
+use sqllumen_lib::ai::harness::events::{AssistantEventPayload, CompactionMode, TurnOutcome};
+use sqllumen_lib::ai::harness::session::ChatKey;
+use sqllumen_lib::ai::provider::{ConversationItem, ProviderError, ProviderErrorKind};
+use sqllumen_lib::ai::tool_results::ResultReference;
+
+use super::{fixture, fixture_text, transcript};
+use crate::common::ai_fixtures::{
+    AssistantHarness, ScriptedRound, TEST_CONTEXT_WINDOW, probe_round, settings_with_window,
+    text_round,
+};
+
+const SMALL_CONTEXT_WINDOW: usize = 4_096;
+const LONG_QUESTION_CHARACTERS: usize = 4_000;
+const OVERSIZED_QUESTION_CHARACTERS: usize = 7_900;
+const SUMMARY_WORD_LIMIT: usize = 40;
+const BUDGET_OUTPUT_TOKENS: usize = 2_048;
+const SHORT_ANSWER: &str = "Answer.";
+const QUESTION_PHRASE: &str = "where are late deliveries ";
+const ONE_EXCHANGE: usize = 1;
+const NO_ROUNDS_LEFT: usize = 0;
+const CONTEXT_FAILURE: &str = "The conversation no longer fits the model's context window.";
+
+fn long_question(characters: usize) -> String {
+    QUESTION_PHRASE.repeat(characters / QUESTION_PHRASE.len())
+}
+
+fn long_turn(key: &ChatKey, characters: usize) -> StartTurnRequest {
+    StartTurnRequest {
+        key: key.clone(),
+        question: long_question(characters),
+        model: settings_with_window(SMALL_CONTEXT_WINDOW),
+    }
+}
+
+fn compaction_modes(harness: &AssistantHarness) -> Vec<CompactionMode> {
+    harness
+        .events
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            AssistantEventPayload::CompactionFinished { mode, .. } => Some(*mode),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn budgets_follow_the_context_window_and_token_estimates() {
+    let budgets = ContextBudgets::derive(&BudgetInput {
+        context_window: TEST_CONTEXT_WINDOW,
+        max_output_tokens: BUDGET_OUTPUT_TOKENS,
+        system_prompt: &fixture_text("budgetSystemPrompt"),
+        definitions: &[],
+    });
+
+    let snapshot = json!({
+        "contextWindow": budgets.context_window,
+        "replyReserve": budgets.reply_reserve,
+        "compactionTrigger": budgets.compaction_trigger,
+        "summaryWordLimit": budgets.summary_word_limit,
+        "fixedOverhead": budgets.fixed_overhead,
+        "perToolResultBytes": budgets.per_tool_result_bytes,
+        "estimates": [estimate_tokens(""), estimate_tokens("seven c"), estimate_tokens("Größe")],
+    });
+    assert_eq!(snapshot, fixture("budgets"));
+}
+
+#[test]
+fn summaries_need_headings_and_lose_unknown_references() {
+    let known: BTreeSet<ResultReference> =
+        [ResultReference::parse(&fixture_text("knownReference")).expect("reference")]
+            .into_iter()
+            .collect();
+    let limits = SummaryLimits {
+        word_limit: SUMMARY_WORD_LIMIT,
+        known_references: &known,
+    };
+
+    let cleaned = validate_summary(&fixture_text("summaryWithReferences"), &limits);
+    let missing_heading = validate_summary(&fixture_text("summaryWithoutHeadings"), &limits);
+    let too_long = validate_summary(
+        &fixture_text("summaryWithReferences").repeat(SUMMARY_WORD_LIMIT),
+        &limits,
+    );
+
+    let repeated_headings = fixture_text("validSummary").repeat(2);
+    assert_eq!(validate_summary(&repeated_headings, &limits), None);
+    assert_eq!(cleaned, Some(fixture_text("cleanedSummary")));
+    assert_eq!((missing_heading, too_long), (None, None));
+}
+
+#[tokio::test]
+async fn long_history_is_summarised_before_the_next_round() {
+    let harness = AssistantHarness::new();
+    let key = harness.open_chat();
+    harness.model.push_all(vec![
+        probe_round(),
+        text_round(SHORT_ANSWER),
+        text_round(&fixture_text("validSummary")),
+        text_round(SHORT_ANSWER),
+    ]);
+
+    harness
+        .ask_with(long_turn(&key, LONG_QUESTION_CHARACTERS))
+        .await;
+    let summary = harness
+        .ask_with(long_turn(&key, LONG_QUESTION_CHARACTERS))
+        .await;
+
+    assert_eq!(summary.outcome, TurnOutcome::Answered);
+    assert_eq!(compaction_modes(&harness), vec![CompactionMode::Summarised]);
+    let snapshot = harness.runtime.snapshot(&key.session).expect("snapshot");
+    assert_eq!(
+        snapshot.chats[0].summary,
+        Some(fixture_text("validSummary"))
+    );
+    let questions = transcript(&harness, &key)["exchanges"]
+        .as_array()
+        .map(Vec::len);
+    assert_eq!(questions, Some(ONE_EXCHANGE));
+}
+
+#[tokio::test]
+async fn provider_overflow_compacts_and_retries_once() {
+    let harness = AssistantHarness::new();
+    let key = harness.open_chat();
+    let overflow = ProviderError::new(ProviderErrorKind::ContextExceeded, "maximum context length");
+    harness.model.push_all(vec![
+        probe_round(),
+        text_round(SHORT_ANSWER),
+        ScriptedRound::Fail(overflow),
+        text_round(&fixture_text("validSummary")),
+        text_round(SHORT_ANSWER),
+    ]);
+
+    let first = fixture_text("quotedQuestion");
+    let second = fixture_text("followUpQuestion");
+    harness.ask(&key, &first).await;
+    let summary = harness.ask(&key, &second).await;
+    let requests = harness.model.requests();
+    let [_, _, _, compaction, _] = requests.as_slice() else {
+        panic!("expected a probe, two questions, a summary and a retry")
+    };
+    assert!(compaction.tools.is_empty());
+    let [
+        ConversationItem::System { .. },
+        ConversationItem::User { text },
+    ] = compaction.conversation.as_slice()
+    else {
+        panic!("expected summary instructions and an escaped transcript")
+    };
+    let transcript: String = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert!(transcript.contains(&first));
+    assert!(!transcript.contains(&second));
+
+    assert_eq!(summary.outcome, TurnOutcome::Answered);
+    assert_eq!(compaction_modes(&harness), vec![CompactionMode::Summarised]);
+    assert_eq!(harness.model.remaining(), NO_ROUNDS_LEFT);
+}
+
+#[tokio::test]
+async fn a_question_that_cannot_fit_fails_with_a_clear_reason() {
+    let harness = AssistantHarness::new();
+    let key = harness.open_chat();
+    harness.model.push(probe_round());
+
+    let summary = harness
+        .ask_with(long_turn(&key, OVERSIZED_QUESTION_CHARACTERS))
+        .await;
+
+    assert_eq!(
+        (summary.outcome, summary.error),
+        (TurnOutcome::Failed, Some(CONTEXT_FAILURE.to_string()))
+    );
+    assert_eq!(compaction_modes(&harness), vec![CompactionMode::Failed]);
+}

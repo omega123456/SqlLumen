@@ -19,6 +19,7 @@ import { PLUGIN_DIALOG_OPEN_COMMAND } from './helpers/test-constants'
 
 const MOCK_UPDATER_BYTES_RID = 201
 const DEFAULT_EXPORTED_LOG_COUNT = 2
+const NEXT_ASSISTANT_SEQUENCE = 2
 
 export type { IpcHandler }
 
@@ -186,10 +187,81 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   update_favorite: () => true,
   delete_favorite: () => true,
 
-  ai_chat: () => null,
-  ai_cancel: () => null,
   list_ai_models: () => ({ models: [] }),
-  ai_query_expand: () => ({ text: '' }),
+  assistant_session_snapshot: () => null,
+  assistant_create_chat: () => ({
+    session: 'session-mock-1',
+    info: { connectionId: 'conn-mock-1', profileId: 'profile-mock-1', label: 'Mock' },
+    lastSequence: 1,
+    chats: [
+      {
+        chat: 'chat-mock-1',
+        title: 'New chat',
+        createdAt: '2026-12-14T10:00:00.000000+00:00',
+        access: {
+          overrides: { allowSelect: 'inherit', requireApproval: 'inherit' },
+          defaults: { allowSelect: false, requireApproval: true },
+          effective: { schemaInspection: true, allowSelect: false, requireApproval: true },
+          revision: { global: 1, chat: 1 },
+        },
+        activeTurn: null,
+        attachment: null,
+        transcript: { exchanges: [] },
+        summary: null,
+        results: [],
+      },
+    ],
+    pendingApprovals: [],
+    operations: [],
+  }),
+  assistant_delete_chat: () => ({
+    session: 'session-mock-1',
+    info: { connectionId: 'conn-mock-1', profileId: 'profile-mock-1', label: 'Mock' },
+    lastSequence: NEXT_ASSISTANT_SEQUENCE,
+    chats: [],
+    pendingApprovals: [],
+    operations: [],
+  }),
+  assistant_send_turn: () => ({
+    turn: 'turn-mock-1',
+    snapshot: {
+      session: 'session-mock-1',
+      info: { connectionId: 'conn-mock-1', profileId: 'profile-mock-1', label: 'Mock' },
+      lastSequence: NEXT_ASSISTANT_SEQUENCE,
+      chats: [],
+      pendingApprovals: [],
+      operations: [],
+    },
+  }),
+  assistant_stop_turn: () => true,
+  assistant_set_chat_access: () => ({
+    overrides: { allowSelect: 'on', requireApproval: 'inherit' },
+    defaults: { allowSelect: false, requireApproval: true },
+    effective: { schemaInspection: true, allowSelect: true, requireApproval: true },
+    revision: { global: 1, chat: NEXT_ASSISTANT_SEQUENCE },
+  }),
+  assistant_decide_approval: () => undefined,
+  assistant_access_defaults: () => ({ allowSelect: false, requireApproval: true }),
+  assistant_set_access_defaults: (args) => {
+    const payload = args?.payload as { allowSelect: boolean; requireApproval: boolean } | undefined
+    return payload ?? { allowSelect: false, requireApproval: true }
+  },
+  assistant_activity: () => ({
+    lastSequence: 0,
+    sessions: [],
+    pendingApprovals: [],
+    operations: [],
+  }),
+  assistant_stop_operation: () => true,
+  assistant_mcp_servers: () => [],
+  assistant_configure_mcp_server: () => [],
+  assistant_remove_mcp_server: () => [],
+  assistant_enable_mcp_server: () => [],
+  assistant_authenticate_mcp_server: () => [],
+  assistant_sign_in_mcp_server: () => [],
+  assistant_sign_out_mcp_server: () => [],
+  assistant_refresh_mcp_server: () => [],
+  assistant_select_mcp_tool: () => [],
 
   build_schema_index: () => null,
   force_rebuild_schema_index: () => null,

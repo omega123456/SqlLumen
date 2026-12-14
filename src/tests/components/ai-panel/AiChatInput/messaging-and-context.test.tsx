@@ -1,14 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiChatInput } from '../../../../components/ai-panel/AiChatInput'
-import { useAiStore } from '../../../../stores/ai-store'
+import { attachSelection } from '../../../../stores/ai-store/attachments'
+import { setDraft, useAssistantStore } from '../../../../stores/ai-store/sessions'
+import { ipc } from '../../../ipc-mock'
+import { makeSessionSnapshot } from '../../../helpers/ai-test-utils'
 import { resetSettingsStore, settingsWith } from '../../../helpers/settings-test-utils'
-import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
+import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import {
-  emptyTabState,
   resetAiChatInputState,
+  seedAnsweringChat,
   SINGLE_ROW_TEXTAREA_HEIGHT,
+  TEST_CHAT_ID,
+  TEST_CONNECTION_LABEL,
   WRAPPED_PLACEHOLDER_SCROLL_HEIGHT_PX,
 } from './test-helpers'
 import {
@@ -17,25 +22,56 @@ import {
   SINGLE_SELECT_ATTACHED_CONTEXT,
 } from './AiChatInput.fixtures'
 
+function renderInput(chatId: string | null = TEST_CHAT_ID) {
+  return render(
+    <AiChatInput
+      connectionId={TEST_CONNECTION_ID}
+      chatId={chatId}
+      connectionLabel={TEST_CONNECTION_LABEL}
+    />
+  )
+}
+
 beforeEach(() => {
   resetAiChatInputState()
+  ipc.override('assistant_send_turn', () => ({
+    turn: 'turn-1',
+    snapshot: makeSessionSnapshot({
+      session: `session-${TEST_CONNECTION_ID}`,
+      info: { connectionId: TEST_CONNECTION_ID, profileId: 'prof-1', label: TEST_CONNECTION_LABEL },
+    }),
+  }))
 })
 
 describe('AiChatInput messaging and context', () => {
-  it('renders with data-testid="ai-chat-input"', () => {
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
-  })
-
-  it('renders an editable textarea', async () => {
+  it('renders an editable textarea, sends on Enter and inserts newline on Shift+Enter', async () => {
     const user = userEvent.setup()
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
+    renderInput()
+
+    expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
+    expect(screen.getByTestId('ai-send-button')).toBeDisabled()
+    expect(screen.queryByTestId('ai-stop-button')).not.toBeInTheDocument()
 
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-    expect(textarea).toBeInTheDocument()
+    await user.type(textarea, 'line 1')
+    await user.keyboard('{Shift>}{Enter}{/Shift}')
+    await user.type(textarea, 'line 2')
 
-    await user.type(textarea, 'Hello world')
-    expect(textarea.value).toBe('Hello world')
+    expect(textarea.value).toBe('line 1\nline 2')
+    expect(screen.getByTestId('ai-send-button')).not.toBeDisabled()
+
+    await user.keyboard('{Enter}')
+    await waitFor(() => {
+      expect(ipc.payloads('assistant_send_turn')).toEqual([
+        {
+          session: `session-${TEST_CONNECTION_ID}`,
+          chat: TEST_CHAT_ID,
+          question: 'line 1\nline 2',
+          attachment: null,
+        },
+      ])
+      expect(textarea.value).toBe('')
+    })
   })
 
   it('keeps the empty textarea at one-row height when the placeholder would wrap', async () => {
@@ -43,17 +79,13 @@ describe('AiChatInput messaging and context', () => {
       HTMLTextAreaElement.prototype,
       'scrollHeight'
     )
-
     Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
       configurable: true,
-      get: () => {
-        return WRAPPED_PLACEHOLDER_SCROLL_HEIGHT_PX
-      },
+      get: () => WRAPPED_PLACEHOLDER_SCROLL_HEIGHT_PX,
     })
 
     try {
-      render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
+      renderInput()
       await waitFor(() => {
         const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
         expect(textarea.style.height).toBe(SINGLE_ROW_TEXTAREA_HEIGHT)
@@ -65,248 +97,102 @@ describe('AiChatInput messaging and context', () => {
     }
   })
 
-  it('shows send button during idle', () => {
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-send-button')).toBeInTheDocument()
-    expect(screen.queryByTestId('ai-stop-button')).not.toBeInTheDocument()
-  })
+  it('shows stop button and locks textarea while the selected chat is answering', async () => {
+    const user = userEvent.setup()
+    seedAnsweringChat()
+    renderInput()
 
-  it('shows stop button during generation', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
-      },
-    })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-stop-button')).toBeInTheDocument()
-    expect(screen.queryByTestId('ai-send-button')).not.toBeInTheDocument()
-  })
-
-  it('textarea is disabled during generation', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
-      },
-    })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
     expect(screen.getByTestId('ai-chat-textarea')).toBeDisabled()
+    expect(screen.queryByTestId('ai-send-button')).not.toBeInTheDocument()
+    await user.click(screen.getByTestId('ai-stop-button'))
+
+    expect(ipc.payloads('assistant_stop_turn')).toEqual([
+      { session: `session-${TEST_CONNECTION_ID}`, chat: TEST_CHAT_ID },
+    ])
   })
 
-  it('Enter sends message, Shift+Enter adds newline', async () => {
+  it('restores draft when sending fails and does not send without an active chat', async () => {
     const user = userEvent.setup()
-    const sendMessageSpy = vi.fn()
-    const originalSendMessage = useAiStore.getState().sendMessage
-    useAiStore.setState({ sendMessage: sendMessageSpy })
+    ipc.override('assistant_send_turn', () => {
+      throw new Error('Provider down')
+    })
 
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
+    const { rerender } = renderInput()
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-
-    await user.type(textarea, 'line 1')
-    await user.keyboard('{Shift>}{Enter}{/Shift}')
-    await user.type(textarea, 'line 2')
-
-    expect(textarea.value).toContain('line 1')
-    expect(textarea.value).toContain('line 2')
-    expect(sendMessageSpy).not.toHaveBeenCalled()
-
-    await user.keyboard('{Enter}')
-
-    expect(sendMessageSpy).toHaveBeenCalledWith(TEST_TAB_ID, {
-      connectionId: TEST_CONNECTION_ID,
-      message: expect.stringContaining('line 1'),
-      settings: {},
-    })
-
-    useAiStore.setState({ sendMessage: originalSendMessage })
-  })
-
-  it('send button is disabled when textarea is empty', () => {
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-send-button')).toBeDisabled()
-  })
-
-  it('send button is enabled when textarea has content', async () => {
-    const user = userEvent.setup()
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-    const textarea = screen.getByTestId('ai-chat-textarea')
-    await user.type(textarea, 'Test query')
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-send-button')).not.toBeDisabled()
-    })
-  })
-
-  it('clicking send invokes store sendMessage', async () => {
-    const user = userEvent.setup()
-    const sendMessageSpy = vi.fn()
-    const originalSendMessage = useAiStore.getState().sendMessage
-    useAiStore.setState({ sendMessage: sendMessageSpy })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-    const textarea = screen.getByTestId('ai-chat-textarea')
     await user.type(textarea, 'SELECT * FROM users')
     await user.click(screen.getByTestId('ai-send-button'))
 
-    expect(sendMessageSpy).toHaveBeenCalledWith(TEST_TAB_ID, {
-      connectionId: TEST_CONNECTION_ID,
-      message: 'SELECT * FROM users',
-      settings: {},
-    })
-
-    useAiStore.setState({ sendMessage: originalSendMessage })
-  })
-
-  it('clicking stop invokes store cancelStream', async () => {
-    const user = userEvent.setup()
-    const cancelStreamSpy = vi.fn()
-    const originalCancelStream = useAiStore.getState().cancelStream
-    useAiStore.setState({ cancelStream: cancelStreamSpy })
-
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({ isGenerating: true, activeStreamId: 'stream-1' }),
-      },
-    })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    await user.click(screen.getByTestId('ai-stop-button'))
-
-    expect(cancelStreamSpy).toHaveBeenCalledWith(TEST_TAB_ID)
-
-    useAiStore.setState({ cancelStream: originalCancelStream })
-  })
-
-  it('shows disabled placeholder when AI is not enabled', () => {
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'false' }))
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-    expect(textarea.placeholder).toContain('AI is disabled')
-  })
-
-  it('shows configure placeholder when endpoint/model missing', () => {
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '', 'ai.model': '' }))
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-    expect(textarea.placeholder).toContain('Configure AI endpoint')
-  })
-
-  it('clears textarea after sending', async () => {
-    const user = userEvent.setup()
-    const sendMessageSpy = vi.fn()
-    const originalSendMessage = useAiStore.getState().sendMessage
-    useAiStore.setState({ sendMessage: sendMessageSpy })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-    await user.type(textarea, 'Test message')
-    await user.click(screen.getByTestId('ai-send-button'))
-
     await waitFor(() => {
-      expect(textarea.value).toBe('')
+      expect(textarea.value).toBe('SELECT * FROM users')
     })
 
-    useAiStore.setState({ sendMessage: originalSendMessage })
-  })
-
-  it('does not send when connectionId is null', async () => {
-    const user = userEvent.setup()
-    const sendMessageSpy = vi.fn()
-    const originalSendMessage = useAiStore.getState().sendMessage
-    useAiStore.setState({ sendMessage: sendMessageSpy })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={null} />)
-
-    const textarea = screen.getByTestId('ai-chat-textarea')
-    await user.type(textarea, 'Test message')
-    await user.keyboard('{Enter}')
-
-    expect(sendMessageSpy).not.toHaveBeenCalled()
-
-    useAiStore.setState({ sendMessage: originalSendMessage })
-  })
-
-  it('shows context chip when attachedContext exists', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          attachedContext: ATTACHED_USERS_CONTEXT,
-        }),
-      },
-    })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-context-chip')).toBeInTheDocument()
-  })
-
-  it('does not show context chip when no attachedContext', () => {
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.queryByTestId('ai-context-chip')).not.toBeInTheDocument()
-  })
-
-  it('truncates long context chip text', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          attachedContext: LONG_ATTACHED_CONTEXT,
-        }),
-      },
-    })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    const chip = screen.getByTestId('ai-context-chip')
-    expect(chip.textContent).toContain('...')
-  })
-
-  it('calls clearAttachedContext when context chip remove is clicked', async () => {
-    const user = userEvent.setup()
-    const clearSpy = vi.fn()
-    const original = useAiStore.getState().clearAttachedContext
-    useAiStore.setState({ clearAttachedContext: clearSpy })
-
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          attachedContext: SINGLE_SELECT_ATTACHED_CONTEXT,
-        }),
-      },
-    })
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    await user.click(screen.getByTestId('ai-context-chip-remove'))
-
-    expect(clearSpy).toHaveBeenCalledWith(TEST_TAB_ID)
-
-    useAiStore.setState({ clearAttachedContext: original })
-  })
-
-  it('fills textarea from suggestionText prop', async () => {
-    const { rerender } = render(
-      <AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />
-    )
-
-    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-    expect(textarea.value).toBe('')
-
-    const onConsumed = vi.fn()
+    setDraft(TEST_CONNECTION_ID, '')
     rerender(
       <AiChatInput
-        tabId={TEST_TAB_ID}
         connectionId={TEST_CONNECTION_ID}
-        suggestionText="Explain this query"
-        onSuggestionConsumed={onConsumed}
+        chatId={null}
+        connectionLabel={TEST_CONNECTION_LABEL}
       />
     )
+    await user.type(textarea, 'Orphan message')
+    await user.keyboard('{Enter}')
+    expect(ipc.payloads('assistant_send_turn')).toEqual([
+      {
+        session: `session-${TEST_CONNECTION_ID}`,
+        chat: TEST_CHAT_ID,
+        question: 'SELECT * FROM users',
+        attachment: null,
+      },
+    ])
+  })
 
-    await waitFor(() => {
-      expect(textarea.value).toBe('Explain this query')
-    })
+  it('shows disabled and unconfigured placeholders accurately', () => {
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'false' }))
+    const { rerender } = renderInput()
+    expect(screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea').placeholder).toContain(
+      'AI is disabled'
+    )
+
+    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '', 'ai.model': '' }))
+    rerender(
+      <AiChatInput
+        connectionId={TEST_CONNECTION_ID}
+        chatId={TEST_CHAT_ID}
+        connectionLabel={TEST_CONNECTION_LABEL}
+      />
+    )
+    expect(screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea').placeholder).toContain(
+      'Configure AI endpoint'
+    )
+  })
+
+  it('shows, truncates and removes the pending attached SQL chip', async () => {
+    const user = userEvent.setup()
+    const { rerender } = renderInput()
+    expect(screen.queryByTestId('ai-context-chip')).not.toBeInTheDocument()
+
+    attachSelection({ connectionId: TEST_CONNECTION_ID, selection: ATTACHED_USERS_CONTEXT })
+    rerender(
+      <AiChatInput
+        connectionId={TEST_CONNECTION_ID}
+        chatId={TEST_CHAT_ID}
+        connectionLabel={TEST_CONNECTION_LABEL}
+      />
+    )
+    expect(screen.getByTestId('ai-context-chip')).toHaveTextContent(ATTACHED_USERS_CONTEXT.sql)
+
+    attachSelection({ connectionId: TEST_CONNECTION_ID, selection: LONG_ATTACHED_CONTEXT })
+    rerender(
+      <AiChatInput
+        connectionId={TEST_CONNECTION_ID}
+        chatId={TEST_CHAT_ID}
+        connectionLabel={TEST_CONNECTION_LABEL}
+      />
+    )
+    expect(screen.getByTestId('ai-context-chip').textContent).toContain('...')
+
+    attachSelection({ connectionId: TEST_CONNECTION_ID, selection: SINGLE_SELECT_ATTACHED_CONTEXT })
+    await user.click(screen.getByTestId('ai-context-chip-remove'))
+    expect(useAssistantStore.getState().pendingAttachments[TEST_CONNECTION_ID]).toBeUndefined()
   })
 })

@@ -3,7 +3,7 @@ import { logFrontend } from '../../lib/app-log-commands'
 import type * as MonacoType from 'monaco-editor'
 import * as monaco from 'monaco-editor'
 import { showErrorToast } from '../../stores/toast-store'
-import { useAiStore } from '../../stores/ai-store'
+import { recordAppliedSuggestion, restoreTabStatus } from '../../stores/ai-store/attachments'
 
 export interface LineChange {
   originalStartLineNumber: number
@@ -182,6 +182,8 @@ export function computeUpdatedRange(originalRange: PlainRange, finalSql: string)
   }
 }
 
+const EDITOR_CHANGED_MESSAGE = 'The editor text changed after the comparison opened.'
+
 export interface DiffApplication {
   editor: MonacoType.editor.IStandaloneCodeEditor | null
   state: DiffOverlayState
@@ -205,21 +207,29 @@ export function applyDiff({ editor, state, finalSql, tabId }: DiffApplication): 
     originalRange.endColumn
   )
 
+  const editorChanged = model.getValueInRange(monacoRange) !== state.originalSql
+  if (editorChanged) {
+    showErrorToast('Could not apply changes', EDITOR_CHANGED_MESSAGE)
+    return false
+  }
+
   model.pushEditOperations([], [{ range: monacoRange, text: finalSql }], () => null)
 
   if (tabId) {
-    const existingContext = useAiStore.getState().tabs[tabId]?.attachedContext
-    if (existingContext) {
-      useAiStore.getState().setAttachedContext(tabId, {
+    recordAppliedSuggestion({
+      tabId: tabId,
+      previousRange: originalRange,
+      replacement: {
+        tabId: tabId,
         sql: finalSql,
         range: computeUpdatedRange(originalRange, finalSql),
-      })
-    }
+      },
+    })
   }
 
   return true
 }
 
 export function restoreTabAfterDiff(tabId: string): void {
-  useAiStore.getState().restoreTabStatus(tabId)
+  restoreTabStatus(tabId)
 }

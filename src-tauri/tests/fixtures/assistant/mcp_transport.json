@@ -1,0 +1,17 @@
+{
+  "name":"Handbook",
+  "secret":"fixture-secret-token",
+  "initialize":{"protocolVersion":"2025-11-25","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"fixture","version":"1"}},
+  "call":{"content":[{"type":"text","text":"found"}]},
+  "error":{"content":[{"type":"text","text":"fixture-secret-token"}],"isError":true},
+  "echo":{"content":[{"type":"text","text":"fixture-secret-token"}]},
+  "sequence":["initialize","notifications/initialized","tools/list",{"_meta":{"progressToken":1},"name":"lookup","arguments":{"term":"parcel"}},"initialize","notifications/initialized","tools/list"],
+  "cancel":["initialize","notifications/initialized","tools/list",{"_meta":{"progressToken":1},"name":"lookup","arguments":{"term":"parcel"}},"notifications/cancelled"],
+  "resumed":["checkpoint"],
+  "found":"found",
+  "invalid":"The MCP tool or its permissions changed. Search again.",
+  "expired":"The MCP session expired. Delivery is unconfirmed. Do not repeat this call.",
+  "lost":"MCP delivery is unconfirmed. Do not repeat this call.",
+  "failed":"The MCP server reported a tool error.",
+  "cancelled":"MCP request stopped locally. Remote cancellation is best effort."
+}

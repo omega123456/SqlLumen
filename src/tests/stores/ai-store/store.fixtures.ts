@@ -1,255 +1,228 @@
-import { TEST_CONNECTION_ID, TEST_DATABASE } from '../../helpers/test-constants'
+import type {
+  AccessDefaults,
+  ActivitySnapshot,
+  ApprovalSnapshot,
+  AssistantEvent,
+  ChatAccessSnapshot,
+  ChatSnapshot,
+  OperationSnapshot,
+  RecordedResult,
+  SessionSnapshot,
+} from '../../../lib/ai-commands'
+import type { AttachedSelection } from '../../../stores/ai-store/sessions'
 
-export const AI_ENDPOINT_KEY = 'ai.endpoint'
-export const AI_MODEL_KEY = 'ai.model'
-export const AI_TEMPERATURE_KEY = 'ai.temperature'
-export const AI_MAX_TOKENS_KEY = 'ai.maxTokens'
-export const AI_ENABLE_REASONING_KEY = 'ai.enableReasoning'
-export const AI_PREFER_RESPONSES_API_KEY = 'ai.preferResponsesApi'
-export const AI_EMBEDDING_MODEL_KEY = 'ai.embeddingModel'
-export const AI_HYDE_ENABLED_KEY = 'ai.retrieval.hydeEnabled'
-export const AI_EXPANSION_MAX_QUERIES_KEY = 'ai.retrieval.expansionMaxQueries'
+export const CONN_A = 'conn-a'
+export const CONN_B = 'conn-b'
+export const SESSION_A = 'session-a'
+export const SESSION_B = 'session-b'
+export const CHAT_1 = 'chat-1'
+export const CHAT_2 = 'chat-2'
+export const CHAT_B1 = 'chat-b1'
+export const TURN_1 = 'turn-1'
+export const CALL_1 = 'call-1'
+export const OP_1 = 'op-1'
+export const OP_2 = 'op-2'
+export const APPROVAL_1 = 'approval-1'
+export const APPROVAL_2 = 'approval-2'
+export const TAB_1 = 'tab-1'
+export const TAB_2 = 'tab-2'
+export const CUSTOM_PANE_WIDTH = 512
+export const RESTORED_PANE_WIDTH = 460
+export const TWO_PENDING = 2
+export const DEBOUNCE_MS = 600
+export const SEQUENCE_FIVE = 5
+export const SEQUENCE_SIX = 6
+export const SEQUENCE_TEN = 10
 
-export const DEFAULT_AI_ENDPOINT = 'http://localhost:11434/v1'
-export const ALT_AI_ENDPOINT = 'http://localhost:8080/v1'
-export const PENDING_AI_ENDPOINT = 'http://pending.example/v1'
-export const DEFAULT_AI_MODEL = 'llama3'
-export const DEFAULT_TEMPERATURE = 0.3
-export const DEFAULT_MAX_TOKENS = 2048
-export const OVERRIDE_TEMPERATURE = 0.7
-export const OVERRIDE_MAX_TOKENS = 4096
-export const DEFAULT_SCHEMA_TOKEN_BUDGET = 30000
-export const SLOW_SEARCH_DELAY_MS = 50
-export const CANCEL_SETTLE_DELAY_MS = 100
-export const INDEX_READY_DELAY_MS = 600
-export const FIRE_AND_FORGET_DELAY_MS = 10
-export const MEDIUM_DDL_LENGTH = 400
-export const LARGE_DDL_LENGTH = 50000
-
-export const DEFAULT_AI_SETTINGS: Record<string, string> = {
-  [AI_ENDPOINT_KEY]: DEFAULT_AI_ENDPOINT,
-  [AI_MODEL_KEY]: DEFAULT_AI_MODEL,
-  [AI_TEMPERATURE_KEY]: String(DEFAULT_TEMPERATURE),
-  [AI_MAX_TOKENS_KEY]: String(DEFAULT_MAX_TOKENS),
-  [AI_ENABLE_REASONING_KEY]: 'true',
-  [AI_PREFER_RESPONSES_API_KEY]: 'false',
-  [AI_EMBEDDING_MODEL_KEY]: '',
-  [AI_HYDE_ENABLED_KEY]: 'true',
-  [AI_EXPANSION_MAX_QUERIES_KEY]: '8',
+export const DEFAULT_DEFAULTS: AccessDefaults = {
+  allowSelect: false,
+  requireApproval: true,
 }
 
-export const DEFAULT_QUERY_EXPANSION = {
-  text: '{"queries":["search query 1","search query 2","search query 3"],"hypotheticalSql":"SELECT * FROM users","entities":["users","orders"],"joins":["users → orders"],"metrics":["count"]}',
+export const SELECT_ON_DEFAULTS: AccessDefaults = {
+  allowSelect: true,
+  requireApproval: true,
 }
 
-export const EXPECTED_DEFAULT_EXPANDED_QUERIES = [
-  'Show me all users',
-  'search query 1',
-  'search query 2',
-  'search query 3',
-  'SELECT * FROM users',
-  'users orders',
-  'users → orders',
-  'count',
-]
-
-export const DEFAULT_SEMANTIC_CHUNKS = [
-  {
-    chunkId: 1,
-    chunkKey: 'testdb.users:table',
-    dbName: TEST_DATABASE,
-    tableName: 'users',
-    chunkType: 'table',
-    ddlText: 'CREATE TABLE `testdb`.`users` (`id` INT, `name` VARCHAR(255));',
-    refDbName: null,
-    refTableName: null,
-    score: 0.9,
-  },
-]
-
-export const ORDERS_SEMANTIC_CHUNK = {
-  chunkId: 2,
-  chunkKey: 'testdb.orders:table',
-  dbName: TEST_DATABASE,
-  tableName: 'orders',
-  chunkType: 'table',
-  ddlText: 'CREATE TABLE `testdb`.`orders` (`id` INT, `user_id` INT);',
-  refDbName: null,
-  refTableName: null,
-  score: 0.91,
+export const INHERITED_ACCESS: ChatAccessSnapshot = {
+  overrides: { allowSelect: 'inherit', requireApproval: 'inherit' },
+  defaults: DEFAULT_DEFAULTS,
+  effective: { schemaInspection: true, allowSelect: false, requireApproval: true },
+  revision: { global: 1, chat: 1 },
 }
 
-export const READY_FIXED_INDEX_STATUS = {
-  status: 'ready' as const,
-  tablesDone: 1,
-  tablesTotal: 1,
-  lastBuildTimestamp: 1234,
+export const SELECT_ON_ACCESS: ChatAccessSnapshot = {
+  overrides: { allowSelect: 'on', requireApproval: 'inherit' },
+  defaults: DEFAULT_DEFAULTS,
+  effective: { schemaInspection: true, allowSelect: true, requireApproval: true },
+  revision: { global: 1, chat: 2 },
 }
 
-export const HEADER_TEST_SEMANTIC_CHUNKS = [
-  {
-    chunkId: 1,
-    chunkKey: 'testdb.users:table',
-    dbName: TEST_DATABASE,
-    tableName: 'users',
-    chunkType: 'table',
-    ddlText: 'CREATE TABLE `testdb`.`users` (id INT);',
-    refDbName: null,
-    refTableName: null,
-    score: 0.91,
-  },
-  {
-    chunkId: 2,
-    chunkKey: 'testdb.orders_view:view',
-    dbName: TEST_DATABASE,
-    tableName: 'orders_view',
-    chunkType: 'view',
-    ddlText: 'CREATE VIEW orders_view AS SELECT 1;',
-    refDbName: null,
-    refTableName: null,
-    score: 0.72,
-  },
-]
-
-export const SORT_ORDER_SEMANTIC_CHUNKS = [
-  {
-    chunkId: 3,
-    chunkKey: 'db.proc1:procedure',
-    dbName: 'db',
-    tableName: 'proc1',
-    chunkType: 'procedure',
-    ddlText: 'PROCEDURE proc1',
-    refDbName: null,
-    refTableName: null,
-    score: 0.95,
-  },
-  {
-    chunkId: 1,
-    chunkKey: 'db.users:table',
-    dbName: 'db',
-    tableName: 'users',
-    chunkType: 'table',
-    ddlText: 'TABLE users',
-    refDbName: null,
-    refTableName: null,
-    score: 0.7,
-  },
-  {
-    chunkId: 2,
-    chunkKey: 'db.vw:view',
-    dbName: 'db',
-    tableName: 'vw',
-    chunkType: 'view',
-    ddlText: 'VIEW vw',
-    refDbName: null,
-    refTableName: null,
-    score: 0.99,
-  },
-]
-
-export const DEDUP_MEMORIES = [
-  {
-    id: 1,
-    scope: 'connection',
-    connectionId: TEST_CONNECTION_ID,
-    groupId: null,
-    content: 'Note 1',
-    createdAt: 1000,
-    source: 'manual',
-  },
-  {
-    id: 2,
-    scope: 'connection',
-    connectionId: TEST_CONNECTION_ID,
-    groupId: null,
-    content: 'Note 2',
-    createdAt: 2000,
-    source: 'manual',
-  },
-  {
-    id: 3,
-    scope: 'connection',
-    connectionId: TEST_CONNECTION_ID,
-    groupId: null,
-    content: 'Note 3',
-    createdAt: 3000,
-    source: 'manual',
-  },
-]
-
-export const NOVEL_DEDUP_MEMORY = {
-  id: 4,
-  scope: 'connection',
-  connectionId: TEST_CONNECTION_ID,
-  groupId: null,
-  content: 'Note 4',
-  createdAt: 4000,
-  source: 'manual',
+export const CHAT_1_SNAPSHOT: ChatSnapshot = {
+  chat: CHAT_1,
+  title: 'Failed deliveries',
+  createdAt: '2026-12-14T10:00:00.000000+00:00',
+  access: INHERITED_ACCESS,
+  activeTurn: null,
+  attachment: null,
+  transcript: { exchanges: [] },
+  summary: null,
+  results: [],
 }
 
-export const MULTI_SCOPE_MEMORIES = [
-  {
-    id: 1,
-    scope: 'connection',
-    connectionId: TEST_CONNECTION_ID,
-    groupId: null,
-    content: 'Connection note',
-    createdAt: 1000,
-    source: 'manual',
-  },
-  {
-    id: 2,
-    scope: 'global',
-    connectionId: null,
-    groupId: null,
-    content: 'Global note',
-    createdAt: 2000,
-    source: 'manual',
-  },
-  {
-    id: 3,
-    scope: 'group',
-    connectionId: null,
-    groupId: 'grp-1',
-    content: 'Group note',
-    createdAt: 3000,
-    source: 'manual',
-  },
-]
-
-export const COMPOSITE_DEDUP_MEMORIES = [
-  {
-    id: 1,
-    scope: 'global',
-    connectionId: null,
-    groupId: null,
-    content: 'Global one',
-    createdAt: 1000,
-    source: 'manual',
-  },
-  {
-    id: 1,
-    scope: 'connection',
-    connectionId: TEST_CONNECTION_ID,
-    groupId: null,
-    content: 'Connection one',
-    createdAt: 2000,
-    source: 'manual',
-  },
-]
-
-export const MEMORY_SEARCH_LIMIT = 5
-export const DEDUP_MEMORY_IDS = ['connection-1', 'connection-2', 'connection-3']
-export const NOVEL_DEDUP_MEMORY_IDS = ['connection-4']
-
-export const ATTACHED_USERS_RANGE = {
-  startLineNumber: 1,
-  endLineNumber: 1,
-  startColumn: 1,
-  endColumn: 20,
+export const CHAT_2_SNAPSHOT: ChatSnapshot = {
+  ...CHAT_1_SNAPSHOT,
+  chat: CHAT_2,
+  title: 'Order volume',
 }
 
-export const ATTACHED_USERS_CONTEXT = {
+export const CHAT_B1_SNAPSHOT: ChatSnapshot = {
+  ...CHAT_1_SNAPSHOT,
+  chat: CHAT_B1,
+  title: 'Billing latency',
+}
+
+export const APPROVAL_1_SNAPSHOT: ApprovalSnapshot = {
+  approvalId: APPROVAL_1,
+  fingerprint: 'fp-1',
+  request: {
+    identity: {
+      session: SESSION_A,
+      connectionId: CONN_A,
+      chat: CHAT_1,
+      turn: TURN_1,
+      call: CALL_1,
+      poolGeneration: 1,
+    },
+    target: '`shop`.`deliveries`',
+    statement: 'SELECT `id` FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
+    boundValues: [{ typeName: 'string', value: 'failed' }],
+    limits: '100 rows · 64 KiB · 30 s',
+  },
+}
+
+export const APPROVAL_B_SNAPSHOT: ApprovalSnapshot = {
+  approvalId: APPROVAL_2,
+  fingerprint: 'fp-2',
+  request: {
+    identity: {
+      session: SESSION_B,
+      connectionId: CONN_B,
+      chat: CHAT_B1,
+      turn: 'turn-b1',
+      call: 'call-b1',
+      poolGeneration: 1,
+    },
+    target: '`billing`.`invoices`',
+    statement: 'SELECT `id` FROM `billing`.`invoices` LIMIT 100',
+    boundValues: [],
+    limits: '100 rows · 64 KiB · 30 s',
+  },
+}
+
+export const OPERATION_1_SNAPSHOT: OperationSnapshot = {
+  operationId: OP_1,
+  identity: APPROVAL_1_SNAPSHOT.request.identity,
+  details: {
+    label: 'Read deliveries',
+    target: '`shop`.`deliveries`',
+    statement: APPROVAL_1_SNAPSHOT.request.statement,
+    boundValues: APPROVAL_1_SNAPSHOT.request.boundValues,
+  },
+  state: { state: 'running' },
+}
+
+export const OPERATION_B_SNAPSHOT: OperationSnapshot = {
+  operationId: OP_2,
+  identity: {
+    session: SESSION_B,
+    connectionId: CONN_B,
+    chat: CHAT_B1,
+    turn: 'turn-b1',
+    call: 'call-b2',
+    poolGeneration: 1,
+  },
+  details: {
+    label: 'Read invoices',
+    target: '`billing`.`invoices`',
+    statement: 'SELECT `id` FROM `billing`.`invoices` LIMIT 100',
+    boundValues: [],
+  },
+  state: { state: 'queued', position: 2 },
+}
+
+export const SESSION_A_SNAPSHOT: SessionSnapshot = {
+  session: SESSION_A,
+  info: { connectionId: CONN_A, profileId: 'prof-a', label: 'Commerce' },
+  lastSequence: 4,
+  chats: [CHAT_1_SNAPSHOT, CHAT_2_SNAPSHOT],
+  pendingApprovals: [APPROVAL_1_SNAPSHOT],
+  operations: [OPERATION_1_SNAPSHOT],
+}
+
+export const SESSION_B_SNAPSHOT: SessionSnapshot = {
+  session: SESSION_B,
+  info: { connectionId: CONN_B, profileId: 'prof-b', label: 'Billing' },
+  lastSequence: 4,
+  chats: [CHAT_B1_SNAPSHOT],
+  pendingApprovals: [APPROVAL_B_SNAPSHOT],
+  operations: [OPERATION_B_SNAPSHOT],
+}
+
+export const RECORDED_RESULT_FIXTURE: RecordedResult = {
+  source: { tool: 'handbook_read_document', label: 'Delivery codes' },
+  form: 'stored',
+  reference: 'res_00000000000000000000000000000001',
+  inlineText: null,
+  excerpt: 'D17 Postal code not verified',
+  observedBytes: 188416,
+  retainedBytes: 188416,
+  completeness: 'complete',
+  truncated: false,
+  message: null,
+}
+
+export const ACTIVITY_SNAPSHOT_FIXTURE: ActivitySnapshot = {
+  lastSequence: 6,
+  sessions: [
+    {
+      session: SESSION_A,
+      info: SESSION_A_SNAPSHOT.info,
+      chats: [{ chat: CHAT_1, title: 'Failed deliveries', activeTurn: TURN_1 }],
+    },
+    {
+      session: SESSION_B,
+      info: SESSION_B_SNAPSHOT.info,
+      chats: [{ chat: CHAT_B1, title: 'Billing latency', activeTurn: null }],
+    },
+  ],
+  pendingApprovals: [APPROVAL_1_SNAPSHOT, APPROVAL_B_SNAPSHOT],
+  operations: [OPERATION_1_SNAPSHOT, OPERATION_B_SNAPSHOT],
+}
+
+export const ATTACHED_SELECTION_FIXTURE: AttachedSelection = {
+  tabId: TAB_1,
   sql: 'SELECT * FROM users',
-  range: ATTACHED_USERS_RANGE,
+  range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 20 },
+}
+
+export const UPDATED_SELECTION_FIXTURE: AttachedSelection = {
+  tabId: TAB_1,
+  sql: 'SELECT id, email FROM users',
+  range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 28 },
+}
+
+export function assistantEvent(
+  sequence: number,
+  payload: AssistantEvent['payload'],
+  overrides?: Partial<Omit<AssistantEvent, 'sequence' | 'payload'>>
+): AssistantEvent {
+  return {
+    sequence: sequence,
+    session: SESSION_A,
+    chat: CHAT_1,
+    turn: TURN_1,
+    payload: payload,
+    ...overrides,
+  }
 }

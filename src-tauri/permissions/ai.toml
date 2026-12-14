@@ -1,23 +1,125 @@
 [[permission]]
-identifier = "allow-ai-chat"
-description = "Allow invoking the ai_chat command"
-commands.allow = ["ai_chat"]
-commands.deny = []
-
-[[permission]]
-identifier = "allow-ai-cancel"
-description = "Allow invoking the ai_cancel command"
-commands.allow = ["ai_cancel"]
-commands.deny = []
-
-[[permission]]
 identifier = "allow-list-ai-models"
 description = "Allow invoking the list_ai_models command"
 commands.allow = ["list_ai_models"]
 commands.deny = []
 
 [[permission]]
-identifier = "allow-ai-query-expand"
-description = "Allow invoking the ai_query_expand command"
-commands.allow = ["ai_query_expand"]
+identifier = "allow-assistant-session-snapshot"
+description = "Allow invoking the assistant_session_snapshot command"
+commands.allow = ["assistant_session_snapshot"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-create-chat"
+description = "Allow invoking the assistant_create_chat command"
+commands.allow = ["assistant_create_chat"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-delete-chat"
+description = "Allow invoking the assistant_delete_chat command"
+commands.allow = ["assistant_delete_chat"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-send-turn"
+description = "Allow invoking the assistant_send_turn command"
+commands.allow = ["assistant_send_turn"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-stop-turn"
+description = "Allow invoking the assistant_stop_turn command"
+commands.allow = ["assistant_stop_turn"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-set-chat-access"
+description = "Allow invoking the assistant_set_chat_access command"
+commands.allow = ["assistant_set_chat_access"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-decide-approval"
+description = "Allow invoking the assistant_decide_approval command"
+commands.allow = ["assistant_decide_approval"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-access-defaults"
+description = "Allow invoking the assistant_access_defaults command"
+commands.allow = ["assistant_access_defaults"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-set-access-defaults"
+description = "Allow invoking the assistant_set_access_defaults command"
+commands.allow = ["assistant_set_access_defaults"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-activity"
+description = "Allow invoking the assistant_activity command"
+commands.allow = ["assistant_activity"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-stop-operation"
+description = "Allow invoking the assistant_stop_operation command"
+commands.allow = ["assistant_stop_operation"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-mcp-servers"
+description = "Allow invoking the assistant_mcp_servers command"
+commands.allow = ["assistant_mcp_servers"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-configure-mcp-server"
+description = "Allow invoking the assistant_configure_mcp_server command"
+commands.allow = ["assistant_configure_mcp_server"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-remove-mcp-server"
+description = "Allow invoking the assistant_remove_mcp_server command"
+commands.allow = ["assistant_remove_mcp_server"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-enable-mcp-server"
+description = "Allow invoking the assistant_enable_mcp_server command"
+commands.allow = ["assistant_enable_mcp_server"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-authenticate-mcp-server"
+description = "Allow invoking the assistant_authenticate_mcp_server command"
+commands.allow = ["assistant_authenticate_mcp_server"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-sign-in-mcp-server"
+description = "Allow invoking the assistant_sign_in_mcp_server command"
+commands.allow = ["assistant_sign_in_mcp_server"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-sign-out-mcp-server"
+description = "Allow invoking the assistant_sign_out_mcp_server command"
+commands.allow = ["assistant_sign_out_mcp_server"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-refresh-mcp-server"
+description = "Allow invoking the assistant_refresh_mcp_server command"
+commands.allow = ["assistant_refresh_mcp_server"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-assistant-select-mcp-tool"
+description = "Allow invoking the assistant_select_mcp_tool command"
+commands.allow = ["assistant_select_mcp_tool"]
 commands.deny = []

@@ -1,8 +1,11 @@
 use super::pool::{BackgroundPool, ConnectionParams, SslSettings};
+use crate::ai::harness::AssistantRuntime;
+use crate::ai::harness::session::{ExecutionPoolGeneration, PoolGenerationSource};
 use crate::db::connections::ConnectionRecord;
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock, Weak};
 use tokio_util::sync::CancellationToken;
 
 pub const DEFAULT_CONNECT_TIMEOUT_SECS: i64 = 10;
@@ -125,25 +128,155 @@ impl RegistryEntry {
     }
 }
 
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+struct RegistrySlot {
+    entry: RegistryEntry,
+    generation: ExecutionPoolGeneration,
+    retired: CancellationToken,
+    closed: CancellationToken,
+}
+
+impl RegistrySlot {
+    fn new(entry: RegistryEntry) -> Self {
+        Self {
+            entry,
+            generation: ExecutionPoolGeneration(NEXT_GENERATION.fetch_add(1, Ordering::Relaxed)),
+            retired: CancellationToken::new(),
+            closed: CancellationToken::new(),
+        }
+    }
+
+    fn set_status(&mut self, status: ConnectionStatus) {
+        let disconnected =
+            self.status == ConnectionStatus::Connected && status != ConnectionStatus::Connected;
+        if disconnected {
+            self.retired.cancel();
+        }
+        let resumed = self.retired.is_cancelled() && status == ConnectionStatus::Connected;
+        if resumed {
+            self.rotate();
+        }
+        self.status = status;
+    }
+
+    fn rotate(&mut self) {
+        self.retired.cancel();
+        self.retired = CancellationToken::new();
+        self.generation = ExecutionPoolGeneration(NEXT_GENERATION.fetch_add(1, Ordering::Relaxed));
+    }
+
+    fn close(self) -> RegistryEntry {
+        self.retired.cancel();
+        self.closed.cancel();
+        self.entry.cancellation_token.cancel();
+        self.entry
+    }
+}
+
+impl std::ops::Deref for RegistrySlot {
+    type Target = RegistryEntry;
+    fn deref(&self) -> &Self::Target {
+        &self.entry
+    }
+}
+
+impl std::ops::DerefMut for RegistrySlot {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.entry
+    }
+}
+
+#[derive(Clone)]
+pub struct PoolLease {
+    pub connection_id: String,
+    pub generation: ExecutionPoolGeneration,
+    pub pool: BackgroundPool,
+    pub params: StoredConnectionParams,
+    pub retired: CancellationToken,
+    pub closed: CancellationToken,
+}
+
+#[derive(Clone)]
 pub struct ConnectionRegistry {
-    entries: RwLock<HashMap<String, RegistryEntry>>,
+    entries: Arc<RwLock<HashMap<String, RegistrySlot>>>,
+    assistant: Arc<RwLock<Weak<AssistantRuntime>>>,
+}
+
+impl PoolGenerationSource for ConnectionRegistry {
+    fn current_generation(&self, connection_id: &str) -> Option<ExecutionPoolGeneration> {
+        let entries = self.entries.read().ok()?;
+        let slot = entries.get(connection_id)?;
+        (slot.status == ConnectionStatus::Connected).then_some(slot.generation)
+    }
 }
 
 impl ConnectionRegistry {
     pub fn new() -> Self {
         Self {
-            entries: RwLock::new(HashMap::new()),
+            entries: Arc::default(),
+            assistant: Arc::default(),
         }
     }
 
     pub fn insert(&self, id: String, entry: RegistryEntry) -> Option<RegistryEntry> {
         let mut map = self.entries.write().expect("registry lock poisoned");
-        let old_entry = map.remove(&id);
-        if let Some(ref old) = old_entry {
-            old.cancellation_token.cancel();
+        let previous = map.insert(id.clone(), RegistrySlot::new(entry))?;
+        let old_entry = previous.close();
+        drop(map);
+        self.close_chats(&id);
+        Some(old_entry)
+    }
+
+    pub fn bind_assistant(&self, runtime: &Arc<AssistantRuntime>) {
+        *self.assistant.write().expect("assistant lock poisoned") = Arc::downgrade(runtime);
+    }
+
+    fn close_chats(&self, id: &str) {
+        let runtime = self
+            .assistant
+            .read()
+            .expect("assistant lock poisoned")
+            .upgrade();
+        if let Some(runtime) = runtime {
+            runtime.close_sessions_for_connection(id);
         }
-        map.insert(id, entry);
-        old_entry
+    }
+
+    pub fn lease(&self, id: &str) -> Option<PoolLease> {
+        let entries = self.entries.read().ok()?;
+        let slot = entries.get(id)?;
+        Some(PoolLease {
+            connection_id: id.to_owned(),
+            generation: slot.generation,
+            pool: slot.pool.clone(),
+            params: slot.connection_params.clone(),
+            retired: slot.retired.clone(),
+            closed: slot.closed.clone(),
+        })
+    }
+
+    pub fn dispatch<T>(&self, lease: &PoolLease, authorize: impl FnOnce() -> T) -> Option<T> {
+        let entries = self.entries.read().ok()?;
+        let slot = entries.get(&lease.connection_id)?;
+        let live =
+            slot.generation == lease.generation && slot.status == ConnectionStatus::Connected;
+        live.then(authorize)
+    }
+
+    pub fn install_pool(&self, lease: &PoolLease, pool: BackgroundPool) -> Result<(), String> {
+        let mut entries = self.entries.write().expect("registry lock poisoned");
+        let slot = entries
+            .get_mut(&lease.connection_id)
+            .filter(|slot| slot.generation == lease.generation)
+            .ok_or("Connection changed while opening the database")?;
+        slot.rotate();
+        slot.pool = pool;
+        slot.connection_params
+            .default_database
+            .clone_from(&lease.params.default_database);
+        slot.status = ConnectionStatus::Connected;
+        Ok(())
     }
 
     pub fn get_pool(&self, id: &str) -> Option<BackgroundPool> {
@@ -156,16 +289,30 @@ impl ConnectionRegistry {
         map.get(id).map(|entry| entry.status.clone())
     }
 
+    pub fn update_lease_status(&self, lease: &PoolLease, status: ConnectionStatus) -> bool {
+        let mut entries = self.entries.write().expect("registry lock poisoned");
+        let current = entries
+            .get_mut(&lease.connection_id)
+            .filter(|slot| slot.generation == lease.generation);
+        let Some(slot) = current else {
+            return false;
+        };
+        slot.set_status(status);
+        true
+    }
+
     pub fn update_status(&self, id: &str, status: ConnectionStatus) {
         let mut map = self.entries.write().expect("registry lock poisoned");
-        if let Some(entry) = map.get_mut(id) {
-            entry.status = status;
-        }
+        let Some(entry) = map.get_mut(id) else {
+            return;
+        };
+        entry.set_status(status);
     }
 
     pub fn replace_pool(&self, id: &str, new_pool: BackgroundPool) {
         let mut map = self.entries.write().expect("registry lock poisoned");
         if let Some(entry) = map.get_mut(id) {
+            entry.rotate();
             entry.pool = new_pool;
         }
     }
@@ -183,17 +330,17 @@ impl ConnectionRegistry {
     pub fn set_default_database(&self, id: &str, default_database: Option<String>) {
         let mut map = self.entries.write().expect("registry lock poisoned");
         if let Some(entry) = map.get_mut(id) {
+            entry.rotate();
             entry.connection_params.default_database = default_database;
         }
     }
 
     pub fn remove(&self, id: &str) -> Option<RegistryEntry> {
         let mut map = self.entries.write().expect("registry lock poisoned");
-        let entry = map.remove(id);
-        if let Some(ref removed) = entry {
-            removed.cancellation_token.cancel();
-        }
-        entry
+        let entry = map.remove(id)?.close();
+        drop(map);
+        self.close_chats(id);
+        Some(entry)
     }
 
     pub fn contains(&self, id: &str) -> bool {

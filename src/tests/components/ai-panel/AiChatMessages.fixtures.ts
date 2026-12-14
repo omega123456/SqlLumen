@@ -1,64 +1,164 @@
-import type { AiMessage } from '../../../stores/ai-store'
+import type { ChatSnapshot } from '../../../lib/ai-commands'
+import type { LiveTurn } from '../../../stores/ai-store/sessions'
+import { makeChatSnapshot, makeOperationSnapshot } from '../../helpers/ai-test-utils'
+import {
+  APPROVAL_1_SNAPSHOT,
+  CHAT_1,
+  TURN_1,
+  assistantEvent,
+} from '../../stores/ai-store/store.fixtures'
 
-export const PROMPT_ONLY_TRANSCRIPT_MESSAGES: AiMessage[] = [
-  {
-    id: 'm1',
-    role: 'system',
-    content: 'Base system prompt',
-    timestamp: 1,
-  },
-  {
-    id: 'm2',
-    role: 'user',
-    kind: 'schema-context',
-    content: 'Database schema:\nCREATE TABLE ...',
-    timestamp: 2,
-  },
-  {
-    id: 'm2b',
-    role: 'user',
-    kind: 'attached-context',
-    content: 'Attached SQL snippet',
-    timestamp: 2.5,
-  },
-  {
-    id: 'm3',
-    role: 'user',
-    content: 'Hello AI',
-    timestamp: 3,
-  },
-]
+export const EMPTY_CHAT: ChatSnapshot = makeChatSnapshot({
+  chat: 'chat-empty',
+  title: 'New chat',
+})
 
-export const ORDERED_CONVERSATION_MESSAGES: AiMessage[] = [
-  { id: 'm1', role: 'user', content: 'Question 1', timestamp: 1 },
-  { id: 'm2', role: 'assistant', content: 'Answer 1', timestamp: 2 },
-  { id: 'm3', role: 'user', content: 'Question 2', timestamp: 3 },
-]
+export const COMMITTED_CHAT: ChatSnapshot = makeChatSnapshot({
+  chat: 'chat-committed',
+  title: 'Failed deliveries',
+  transcript: {
+    exchanges: [
+      {
+        question: 'Why are deliveries failing?',
+        turns: [
+          {
+            kind: 'toolRound',
+            interimText: 'Checking deliveries metadata.',
+            calls: [
+              {
+                callId: 'call-1',
+                tool: 'inspect_table',
+                arguments: { database: 'shop', table: 'deliveries' },
+                canonicalKey: 'inspect_table:shop.deliveries',
+              },
+            ],
+            results: [
+              {
+                callId: 'call-1',
+                tool: 'inspect_table',
+                canonicalKey: 'inspect_table:shop.deliveries',
+                status: 'completed',
+                content: '{"columns":["id","status","reason"]}',
+                reference: null,
+                completeness: 'complete',
+                intact: true,
+              },
+            ],
+          },
+          { kind: 'userNotice', text: 'Repeat skipped' },
+          { kind: 'assistantText', text: 'Postal code checks account for most failures.' },
+        ],
+      },
+    ],
+  },
+})
 
-export const MEMORY_CONTEXT_TRANSCRIPT_MESSAGES: AiMessage[] = [
-  {
-    id: 'm1',
-    role: 'system',
-    content: 'Base system prompt',
-    timestamp: 1,
-  },
-  {
-    id: 'm2',
-    role: 'user',
-    kind: 'memory-context',
-    content: '## User Notes (from memory)\n- Secret memory content',
-    timestamp: 2,
-    memoryIds: ['connection-1'],
-  },
-  {
-    id: 'm3',
-    role: 'user',
-    content: 'Hello AI',
-    timestamp: 3,
-  },
-]
+export const STREAMING_CHAT: ChatSnapshot = makeChatSnapshot({
+  chat: CHAT_1,
+  title: 'Live question',
+  activeTurn: TURN_1,
+})
 
-export const STREAMING_CONVERSATION_MESSAGES: AiMessage[] = [
-  { id: 'm1', role: 'user', content: 'Hello', timestamp: 1 },
-  { id: 'm2', role: 'assistant', content: 'Thinking...', timestamp: 2 },
+export const PENDING_REVIEW = APPROVAL_1_SNAPSHOT
+export const REVIEW_OPERATION = makeOperationSnapshot({
+  identity: PENDING_REVIEW.request.identity,
+  state: { state: 'awaitingApproval' },
+})
+export const EARLIER_OPERATION = makeOperationSnapshot({
+  operationId: 'op-done',
+  identity: { ...REVIEW_OPERATION.identity, call: 'call-done' },
+})
+const READ_CALL = {
+  tool: 'read_data',
+  input: null,
+  target: null,
+  message: null,
+  result: null,
+}
+export const LIVE_STREAMING_TURN: LiveTurn = {
+  turnId: TURN_1,
+  question: 'Count failures',
+  phase: null,
+  entries: [
+    { kind: 'thinking', round: 1, text: 'Inspecting deliveries...' },
+    { kind: 'text', round: 1, text: 'Drafting query' },
+    {
+      kind: 'tool',
+      call: { ...READ_CALL, callId: EARLIER_OPERATION.identity.call, state: 'completed' },
+    },
+    { kind: 'notice', text: 'Hook check passed' },
+    {
+      kind: 'tool',
+      call: { ...READ_CALL, callId: REVIEW_OPERATION.identity.call, state: 'running' },
+    },
+  ],
+}
+
+export const REVIEW_RESOLVED = assistantEvent(1, {
+  kind: 'approvalResolved',
+  approvalId: PENDING_REVIEW.approvalId,
+  resolution: 'approved',
+})
+export const REVIEW_FINISHED = assistantEvent(2, {
+  kind: 'operationFinished',
+  operationId: REVIEW_OPERATION.operationId,
+  identity: REVIEW_OPERATION.identity,
+  terminal: { terminal: 'completed' },
+})
+export const NEXT_ROUND = assistantEvent(3, {
+  kind: 'modelWaiting',
+  round: 2,
+  phase: 'investigating',
+})
+export const NEXT_THOUGHT = assistantEvent(4, {
+  kind: 'thinkingDelta',
+  round: 2,
+  text: 'Checking totals',
+})
+export const ANSWER_TEXT = 'The total is 42.'
+export const NEXT_ANSWER = assistantEvent(5, { kind: 'textDelta', round: 2, text: ANSWER_TEXT })
+export const REVIEW_STATES = ['Completed', 'Awaiting approval']
+
+const MIXED_READS = { successful: 2, limited: 1, unsuccessful: 1 }
+export const MIXED_LABEL = 'Database reads: 2 successful (1 limited) · 1 unsuccessful'
+export const FINISHED_ANSWER = assistantEvent(6, {
+  kind: 'turnFinished',
+  outcome: 'answered',
+  finalRound: 2,
+  error: null,
+  readSummary: MIXED_READS,
+})
+
+export const COMPACTED_CHAT = makeChatSnapshot({
+  summary: 'Earlier deliveries discussion',
+  transcript: {
+    exchanges: [
+      {
+        question: 'Explain the filter',
+        turns: [{ kind: 'assistantText', text: 'It excludes pending deliveries.' }],
+        readSummary: { successful: 0, limited: 0, unsuccessful: 0 },
+      },
+      {
+        question: 'Count failures',
+        turns: [{ kind: 'assistantText', text: 'Neither request returned data.' }],
+        readSummary: { successful: 0, limited: 0, unsuccessful: 2 },
+      },
+      {
+        question: 'Check the total',
+        turns: [{ kind: 'assistantText', text: ANSWER_TEXT }],
+        readSummary: MIXED_READS,
+      },
+      {
+        question: 'List the reasons',
+        turns: [{ kind: 'assistantText', text: 'Only the first page is available.' }],
+        readSummary: { successful: 1, limited: 1, unsuccessful: 0 },
+      },
+    ],
+  },
+})
+export const COMPACTED_LABELS = [
+  'No database read',
+  'No successful database read (2 attempts)',
+  MIXED_LABEL,
+  'Database reads: 1 successful (1 limited)',
 ]

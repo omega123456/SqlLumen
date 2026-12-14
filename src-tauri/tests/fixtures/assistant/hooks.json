@@ -1,0 +1,505 @@
+{
+  "safetyCases": [
+    {
+      "name": "update with assignments",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "update",
+        "table": "orders",
+        "set": {
+          "status": "x"
+        }
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "write"
+      }
+    },
+    {
+      "name": "insert operation",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "insert",
+        "table": "orders"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "write"
+      }
+    },
+    {
+      "name": "lock tables operation",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "LOCK TABLES",
+        "tables": [
+          "orders"
+        ]
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "tableLock"
+      }
+    },
+    {
+      "name": "lock tables field",
+      "kind": "databaseRead",
+      "arguments": {
+        "lock_tables": [
+          "orders"
+        ]
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "tableLock"
+      }
+    },
+    {
+      "name": "advisory lock",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "get_lock",
+        "name": "x"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "advisoryLock"
+      }
+    },
+    {
+      "name": "locking read field",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "read",
+        "table": "orders",
+        "lock": "for update"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "lockingRead"
+      }
+    },
+    {
+      "name": "for update flag",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "select",
+        "for_update": true
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "lockingRead"
+      }
+    },
+    {
+      "name": "nested share lock",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "read",
+        "joins": [
+          {
+            "table": "customers",
+            "lock_mode": "share"
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "lockingRead"
+      }
+    },
+    {
+      "name": "select for update operation",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "SELECT FOR UPDATE"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "lockingRead"
+      }
+    },
+    {
+      "name": "begin",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "BEGIN"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "transactionStart"
+      }
+    },
+    {
+      "name": "start transaction",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "START TRANSACTION"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "transactionStart"
+      }
+    },
+    {
+      "name": "start transaction read only",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "start transaction read only"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "transactionStart"
+      }
+    },
+    {
+      "name": "read only transaction field",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "read",
+        "transaction": "read only"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "transactionStart"
+      }
+    },
+    {
+      "name": "savepoint",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "SAVEPOINT"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "savepoint"
+      }
+    },
+    {
+      "name": "release savepoint",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "release savepoint"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "savepoint"
+      }
+    },
+    {
+      "name": "commit operation",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "commit"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "commit"
+      }
+    },
+    {
+      "name": "commit field",
+      "kind": "databaseRead",
+      "arguments": {
+        "table": "orders",
+        "commit": true
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "commit"
+      }
+    },
+    {
+      "name": "rollback operation",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "ROLLBACK"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "rollback"
+      }
+    },
+    {
+      "name": "autocommit operation",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "SET autocommit"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "autocommit"
+      }
+    },
+    {
+      "name": "autocommit field",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "read",
+        "autocommit": 0
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "autocommit"
+      }
+    },
+    {
+      "name": "raw sql field",
+      "kind": "databaseRead",
+      "arguments": {
+        "sql": "SELECT * FROM orders"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "rawSql"
+      }
+    },
+    {
+      "name": "statement field on metadata",
+      "kind": "schemaMetadata",
+      "arguments": {
+        "statement": "SHOW TABLES"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "rawSql"
+      }
+    },
+    {
+      "name": "isolation change",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "read",
+        "isolation_level": "SERIALIZABLE"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "sessionChange"
+      }
+    },
+    {
+      "name": "use database",
+      "kind": "schemaMetadata",
+      "arguments": {
+        "operation": "use",
+        "database": "shop"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "sessionChange"
+      }
+    },
+    {
+      "name": "procedure call",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "call",
+        "procedure": "refresh"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "procedure"
+      }
+    },
+    {
+      "name": "schema change",
+      "kind": "schemaMetadata",
+      "arguments": {
+        "operation": "alter",
+        "table": "orders"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "schemaChange"
+      }
+    },
+    {
+      "name": "unknown operation",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "vacuum"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "unknownOperation"
+      }
+    },
+    {
+      "name": "non-object arguments",
+      "kind": "databaseRead",
+      "arguments": "SELECT 1",
+      "expected": {
+        "verdict": "denied",
+        "operation": "malformedRequest"
+      }
+    },
+    {
+      "name": "non-text operation",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": 5
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "malformedRequest"
+      }
+    },
+    {
+      "name": "read on a metadata tool",
+      "kind": "schemaMetadata",
+      "arguments": {
+        "operation": "read",
+        "table": "orders"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "ambiguousOperation"
+      }
+    },
+    {
+      "name": "unknown tool",
+      "kind": null,
+      "arguments": {
+        "table": "orders"
+      },
+      "expected": {
+        "verdict": "denied",
+        "operation": "unknownTool"
+      }
+    },
+    {
+      "name": "literal values that mention control words",
+      "kind": "databaseRead",
+      "arguments": {
+        "operation": "read",
+        "table": "orders",
+        "filters": [
+          {
+            "column": "note",
+            "equals": "COMMIT; BEGIN; LOCK TABLES orders WRITE"
+          },
+          {
+            "column": "status",
+            "equals": "START TRANSACTION READ ONLY"
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "allowed",
+        "operation": "structuredRead"
+      }
+    },
+    {
+      "name": "read without an operation field",
+      "kind": "databaseRead",
+      "arguments": {
+        "table": "orders",
+        "columns": [
+          "id",
+          "status"
+        ]
+      },
+      "expected": {
+        "verdict": "allowed",
+        "operation": "structuredRead"
+      }
+    },
+    {
+      "name": "describe table",
+      "kind": "schemaMetadata",
+      "arguments": {
+        "operation": "describe table",
+        "table": "orders"
+      },
+      "expected": {
+        "verdict": "allowed",
+        "operation": "metadata"
+      }
+    },
+    {
+      "name": "schema search with control words",
+      "kind": "schemaSearch",
+      "arguments": {
+        "query": "rollback savepoint lock"
+      },
+      "expected": {
+        "verdict": "allowed",
+        "operation": "metadata"
+      }
+    },
+    {
+      "name": "memory search with control words",
+      "kind": "memorySearch",
+      "arguments": {
+        "query": "begin transaction"
+      },
+      "expected": {
+        "verdict": "allowed",
+        "operation": "notDatabase"
+      }
+    },
+    {
+      "name": "remote tool with its own sql field",
+      "kind": "remote",
+      "arguments": {
+        "sql": "DROP TABLE x"
+      },
+      "expected": {
+        "verdict": "allowed",
+        "operation": "notDatabase"
+      }
+    },
+    {
+      "name": "result inspection",
+      "kind": "resultInspection",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001"
+      },
+      "expected": {
+        "verdict": "allowed",
+        "operation": "notDatabase"
+      }
+    }
+  ],
+  "forbiddenRequests": [
+    {
+      "operation": "commit"
+    },
+    {
+      "operation": "START TRANSACTION READ ONLY"
+    },
+    {
+      "lock_tables": [
+        "orders"
+      ]
+    },
+    {
+      "operation": "read",
+      "table": "orders",
+      "for_update": true
+    },
+    {
+      "operation": "set autocommit"
+    }
+  ],
+  "sqlDraftAnswer": "You could run this yourself:\n\nBEGIN;\nUPDATE orders SET status = 'late' WHERE id = 7;\nCOMMIT;",
+  "deniedRoundStatuses": [
+    "denied",
+    "denied",
+    "denied",
+    "denied",
+    "denied"
+  ],
+  "commitDenial": "The database safety policy refused this request because committing a transaction is not allowed. The assistant can only inspect metadata and run structured, non-locking reads that SqlLumen builds. This request will not be retried.",
+  "callCapDenial": "Too many tool calls at once. Call at most 5 tools per round.",
+  "repeatInRoundDenial": "You already called schema_search with this input in this round. Use that call's result.",
+  "repeatEarlierDenial": "You already called schema_search with this input. Its result is earlier in the conversation.",
+  "refusedRepeatDenial": "The same schema_search request was already rejected, denied or cancelled. It will not be repeated; continue without it or explain the limitation.",
+  "operatorDenial": "This search matches literal text, so OR, AND and NOT would be searched as text. Search one name part per call.",
+  "wildcardDenial": "This search matches literal text, not SQL LIKE or glob patterns. Remove the wildcard characters.",
+  "emptyDenial": "The search query is empty. Search for a key name part or concept.",
+  "sizeDenial": "This literal search has too many words, so it is unlikely to match. Use one to three words.",
+  "lengthDenial": "This search is longer than 200 characters. Describe the concept more briefly.",
+  "narrowingDenial": "The search \"late deliveries\" found nothing, and this search can only match a subset of it. Use a different or shorter name part, or tell the user nothing matched.",
+  "retryNotice": "schema_search failed twice in a row. Do not try it again the same way. Use another tool, or tell the user what went wrong."
+}

@@ -8,7 +8,7 @@ import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { useSettingsStore } from '../../../stores/settings-store'
-import { useAiStore } from '../../../stores/ai-store'
+import { resetAssistantStore } from '../../../stores/ai-store/sessions'
 import {
   makeActiveConnection,
   makeSavedConnection,
@@ -32,7 +32,7 @@ beforeEach(() => {
   useQueryStore.setState({ tabs: {} })
   resetWorkspaceStore()
   resetConnectionStore()
-  useAiStore.setState({ tabs: {} })
+  resetAssistantStore()
   useSettingsStore.setState({
     settings: { ...useSettingsStore.getState().settings, [AI_ENABLED_SETTING_KEY]: 'false' },
   })

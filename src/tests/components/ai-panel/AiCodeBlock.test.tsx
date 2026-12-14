@@ -3,7 +3,6 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiCodeBlock } from '../../../components/ai-panel/AiCodeBlock'
 import { silenceConsole } from '../../helpers/console-test-utils'
-import { stubClipboard } from '../../helpers/dom-test-utils'
 
 beforeEach(() => {
   silenceConsole('error')
@@ -247,62 +246,5 @@ describe('AiCodeBlock', () => {
       </AiCodeBlock>
     )
     expect(screen.queryByTestId('ai-code-diff-button')).not.toBeInTheDocument()
-  })
-
-  it('does not call onSqlAccepted when SQL code is copied (feedback on diff/run only)', async () => {
-    const user = userEvent.setup()
-    const onSqlAccepted = vi.fn()
-    const { writeText } = stubClipboard()
-
-    render(
-      <AiCodeBlock language="sql" onSqlAccepted={onSqlAccepted}>
-        SELECT * FROM orders
-      </AiCodeBlock>
-    )
-
-    await user.click(screen.getByTestId('ai-code-copy-button'))
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalled()
-    })
-    expect(onSqlAccepted).not.toHaveBeenCalled()
-  })
-
-  it('calls onSqlAccepted when diff is triggered for SQL', async () => {
-    const user = userEvent.setup()
-    const onSqlAccepted = vi.fn()
-    const onTriggerDiff = vi.fn()
-
-    render(
-      <AiCodeBlock
-        language="sql"
-        showDiffButton={true}
-        onTriggerDiff={onTriggerDiff}
-        onSqlAccepted={onSqlAccepted}
-      >
-        SELECT * FROM orders
-      </AiCodeBlock>
-    )
-
-    await user.click(screen.getByTestId('ai-code-diff-button'))
-    expect(onSqlAccepted).toHaveBeenCalledWith('SELECT * FROM orders')
-    expect(onTriggerDiff).toHaveBeenCalled()
-  })
-
-  it('does not call onSqlAccepted for non-SQL code', async () => {
-    const user = userEvent.setup()
-    const onSqlAccepted = vi.fn()
-    const { writeText } = stubClipboard()
-
-    render(
-      <AiCodeBlock language="javascript" onSqlAccepted={onSqlAccepted}>
-        console.log('hello')
-      </AiCodeBlock>
-    )
-
-    await user.click(screen.getByTestId('ai-code-copy-button'))
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalled()
-    })
-    expect(onSqlAccepted).not.toHaveBeenCalled()
   })
 })

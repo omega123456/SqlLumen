@@ -3,13 +3,12 @@ import { render, act } from '@testing-library/react'
 import { requireDefined } from '../../../helpers/assertion-utils'
 import { MonacoEditorWrapper } from '../../../../components/query-editor/MonacoEditorWrapper'
 import { useQueryStore } from '../../../../stores/query-store'
-import { useAiStore } from '../../../../stores/ai-store'
+import { useAssistantStore } from '../../../../stores/ai-store/sessions'
+import { attachmentDiffStatus } from '../../../../stores/ai-store/attachments'
 import { useFavoritesStore } from '../../../../stores/favorites-store'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
 import {
   OLD_CONTEXT_END_COLUMN,
-  SELECT_ONE_END_COLUMN,
-  SHORT_OLD_END_COLUMN,
   SELECT_WORD_END_COLUMN,
   SELECT_42_END_COLUMN,
   editorFakeState,
@@ -41,8 +40,9 @@ describe('MonacoEditorWrapper', () => {
       expect(useQueryStore.getState().tabs[TEST_TAB_ID]).toBe(beforeTabState)
     })
 
-    it('updates AI attached context when content changes and context exists', () => {
-      useAiStore.getState().setAttachedContext(TEST_TAB_ID, {
+    it('preserves origin-bound chat attachments unmodified so stale Diff is withheld after edits', () => {
+      const original = {
+        tabId: TEST_TAB_ID,
         sql: 'old content',
         range: {
           startLineNumber: 1,
@@ -50,56 +50,24 @@ describe('MonacoEditorWrapper', () => {
           endLineNumber: 1,
           endColumn: OLD_CONTEXT_END_COLUMN,
         },
-      })
+      }
+      useAssistantStore.setState({ chatAttachments: { 'chat-1': original } })
 
       render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
 
-      requireDefined(editorFakeState.contentChangeHandler, 'contentChangeHandler')()
-
-      const attachedContext = requireDefined(
-        useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext,
-        'attachedContext'
-      )
-      expect(attachedContext.sql).toBe('SELECT 1')
-      expect(attachedContext.range).toEqual({
-        startLineNumber: 1,
-        startColumn: 1,
-        endLineNumber: 1,
-        endColumn: SELECT_ONE_END_COLUMN,
-      })
-    })
-
-    it('does not update AI context when no attached context exists', () => {
-      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-      requireDefined(editorFakeState.contentChangeHandler, 'contentChangeHandler')()
-
-      const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
-      expect(attachedContext).toBeFalsy()
-    })
-
-    it('handles null model gracefully during AI context update', () => {
-      useAiStore.getState().setAttachedContext(TEST_TAB_ID, {
-        sql: 'old',
-        range: {
-          startLineNumber: 1,
-          startColumn: 1,
-          endLineNumber: 1,
-          endColumn: SHORT_OLD_END_COLUMN,
-        },
+      act(() => {
+        requireDefined(editorFakeState.contentChangeHandler, 'contentChangeHandler')()
       })
 
-      render(<MonacoEditorWrapper tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-      mockEditorInstance.getModel.mockReturnValue(null)
-
-      requireDefined(editorFakeState.contentChangeHandler, 'contentChangeHandler')()
-
-      const attachedContext = requireDefined(
-        useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext,
-        'attachedContext'
-      )
-      expect(attachedContext.sql).toBe('old')
+      const stored = useAssistantStore.getState().chatAttachments['chat-1']
+      expect(stored).toEqual(original)
+      expect(
+        attachmentDiffStatus({
+          attachment: stored,
+          editorContent: 'SELECT 1',
+          activeTabId: TEST_TAB_ID,
+        })
+      ).toBe('changed')
     })
   })
 

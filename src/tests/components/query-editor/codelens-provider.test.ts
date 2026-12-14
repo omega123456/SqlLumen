@@ -9,11 +9,11 @@ import {
   onDidChangeEmitter,
 } from '../../../components/query-editor/codelens-provider'
 import { useQueryStore } from '../../../stores/query-store'
-import { useAiStore } from '../../../stores/ai-store'
+import { resetAssistantStore, useAssistantStore } from '../../../stores/ai-store/sessions'
+import { isPaneOpen, setPaneOpen } from '../../../stores/ai-store/activity'
 import { useSettingsStore } from '../../../stores/settings-store'
 import * as CompletionServiceModule from '../../../components/query-editor/completion-service'
 import type { CancellationToken, editor } from 'monaco-editor'
-import { makeAiTabState } from '../../helpers/ai-test-utils'
 import { silenceConsole } from '../../helpers/console-test-utils'
 import { makeMonacoTextModel } from '../../helpers/monaco-fakes'
 import { overrideQueryResultCommands } from '../../helpers/query-store-fixtures'
@@ -52,7 +52,7 @@ beforeEach(() => {
   })
 
   useQueryStore.setState({ tabs: {} })
-  useAiStore.setState({ tabs: {} })
+  resetAssistantStore()
 
   vi.spyOn(CompletionServiceModule, 'getModelContext').mockReturnValue(undefined)
 })
@@ -112,13 +112,7 @@ describe('handleRunStatement', () => {
 })
 
 describe('handleAskAi', () => {
-  it('opens the AI panel if not already open', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: makeAiTabState(),
-      },
-    })
-
+  it('opens the connection AI pane and records the origin-bound attachment', () => {
     handleAskAi({
       connectionId: TEST_CONNECTION_ID,
       tabId: TEST_TAB_ID,
@@ -126,7 +120,17 @@ describe('handleAskAi', () => {
       fullText: SELECT_ONE_SQL,
     })
 
-    expect(useAiStore.getState().tabs[TEST_TAB_ID]?.isPanelOpen).toBe(true)
+    expect(isPaneOpen(useAssistantStore.getState(), TEST_CONNECTION_ID)).toBe(true)
+    expect(useAssistantStore.getState().pendingAttachments[TEST_CONNECTION_ID]).toEqual({
+      tabId: TEST_TAB_ID,
+      sql: SELECT_ONE_SQL,
+      range: {
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 1,
+        endColumn: SELECT_ONE_SQL.length + 1,
+      },
+    })
   })
 
   it('computes range correctly for multi-line statement with delimiter', () => {
@@ -140,34 +144,35 @@ describe('handleAskAi', () => {
       fullText: text,
     })
 
-    const attachedContext = useAiStore.getState().tabs[TEST_TAB_ID]?.attachedContext
-    expect(attachedContext).not.toBeNull()
-    expect(attachedContext?.range).toEqual({
-      startLineNumber: 1,
-      startColumn: 1,
-      endLineNumber: MULTILINE_END_LINE,
-      endColumn: MULTILINE_END_COLUMN,
+    const attachedContext = useAssistantStore.getState().pendingAttachments[TEST_CONNECTION_ID]
+    expect(attachedContext).toEqual({
+      tabId: TEST_TAB_ID,
+      sql: 'SELECT *\nFROM users',
+      range: {
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: MULTILINE_END_LINE,
+        endColumn: MULTILINE_END_COLUMN,
+      },
     })
   })
 })
 
 describe('provideCodeLenses', () => {
-  it('does not re-open panel if already open', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: makeAiTabState({ isPanelOpen: true }),
-      },
-    })
+  it('keeps the pane open and refreshes the pending attachment when already open', () => {
+    setPaneOpen(TEST_CONNECTION_ID, true)
 
-    const openPanelSpy = vi.spyOn(useAiStore.getState(), 'openPanel')
     handleAskAi({
       connectionId: TEST_CONNECTION_ID,
       tabId: TEST_TAB_ID,
       statement: { sql: SELECT_ONE_SQL, start: 0, end: SELECT_ONE_SQL.length },
       fullText: SELECT_ONE_SQL,
     })
-    expect(openPanelSpy).not.toHaveBeenCalled()
-    openPanelSpy.mockRestore()
+
+    expect(isPaneOpen(useAssistantStore.getState(), TEST_CONNECTION_ID)).toBe(true)
+    expect(useAssistantStore.getState().pendingAttachments[TEST_CONNECTION_ID]?.sql).toBe(
+      SELECT_ONE_SQL
+    )
   })
 
   it('returns empty lenses when tabType is not query-editor', () => {

@@ -11,7 +11,7 @@ const NON_ROUTABLE_ENDPOINT: &str = "http://192.0.2.1:1";
 const REFUSED_ENDPOINT: &str = "http://localhost:1";
 const SHORT_TIMEOUT_MS: u64 = 100;
 const LONG_DDL_LENGTH: usize = 500;
-const UNKNOWN_CHUNK_ID: i64 = 999;
+const RANKING_DATA: &str = include_str!("../fixtures/assistant/ranking.json");
 
 fn chunk_ids(results: &[SearchResult]) -> Vec<i64> {
     results.iter().map(|result| result.chunk_id).collect()
@@ -122,7 +122,10 @@ async fn test_rerank_disables_reasoning_on_request() {
         .await;
 
     let client = sqllumen_lib::http_client();
-    let candidates = vec![make_result(1, "users", 0.9), make_result(2, "orders", 0.8)];
+    let fixture: serde_json::Value = serde_json::from_str(RANKING_DATA).unwrap();
+    let mut orders = make_result(2, "orders", 0.8);
+    orders.ddl_text = fixture["metadata"].to_string();
+    let candidates = vec![make_result(1, "users", 0.9), orders];
 
     let results = sqllumen_lib::schema_index::rerank::rerank_with_llm(
         &client,
@@ -132,7 +135,7 @@ async fn test_rerank_disables_reasoning_on_request() {
         },
         sqllumen_lib::schema_index::rerank::RerankInput {
             candidates,
-            question: "find orders",
+            question: fixture["question"].as_str().unwrap(),
         },
     )
     .await;
@@ -140,23 +143,16 @@ async fn test_rerank_disables_reasoning_on_request() {
     assert_eq!(chunk_ids(&results), vec![2, 1]);
 
     let requests = server.received_requests().await.unwrap();
-    let user_suffixes: Vec<bool> = requests
-        .iter()
-        .map(|request| {
-            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-            let messages = body["messages"].as_array().unwrap();
-            let last_user = messages
-                .iter()
-                .rev()
-                .find(|message| message["role"] == "user")
-                .unwrap();
-            last_user["content"]
-                .as_str()
-                .unwrap()
-                .ends_with("/no_think")
-        })
-        .collect();
-    assert_eq!(user_suffixes, vec![true]);
+    let [request] = requests.as_slice() else {
+        panic!("expected one rank request")
+    };
+    let body: serde_json::Value = request.body_json().unwrap();
+    let prompt = body["messages"][1]["content"].as_str().unwrap();
+    let (question, candidates) = prompt.split_once("\nCandidates: ").unwrap();
+    assert_eq!(question, format!("Question: {}", fixture["question"]));
+    let candidates = candidates.strip_suffix("\n\n/no_think").unwrap();
+    let sent: serde_json::Value = serde_json::from_str(candidates).unwrap();
+    assert_eq!(sent[1]["fields"], fixture["fields"]);
 }
 
 #[test]
@@ -189,7 +185,7 @@ fn parse_response_openai_chat_completion() {
 }
 
 #[test]
-fn parse_response_json_embedded_in_text() {
+fn reject_json_embedded_in_text() {
     let body = r#"{
         "choices": [{
             "message": {
@@ -197,8 +193,7 @@ fn parse_response_json_embedded_in_text() {
             }
         }]
     }"#;
-    let ids = parse_rerank_response(body).unwrap();
-    assert_eq!(ids, vec![7, 2, 4]);
+    assert!(parse_rerank_response(body).is_none());
 }
 
 #[test]
@@ -243,10 +238,15 @@ fn reorder_partial_ids_appends_remainder() {
 }
 
 #[test]
-fn reorder_unknown_ids_ignored() {
-    let candidates = vec![make_result(1, "users", 0.9)];
-    let reordered = reorder_by_ids(candidates, &[UNKNOWN_CHUNK_ID, 1]);
-    assert_eq!(chunk_ids(&reordered), vec![1]);
+fn invalid_rankings_preserve_the_entire_original_order() {
+    let fixture: serde_json::Value = serde_json::from_str(RANKING_DATA).unwrap();
+    let candidates = vec![make_result(1, "users", 0.9), make_result(2, "orders", 0.9)];
+    let invalid: Vec<Vec<i64>> =
+        serde_json::from_value(fixture["invalidRankings"].clone()).unwrap();
+    for ids in invalid {
+        let reordered = reorder_by_ids(candidates.clone(), &ids);
+        assert_eq!(chunk_ids(&reordered), chunk_ids(&candidates));
+    }
 }
 
 #[test]
@@ -256,10 +256,10 @@ fn reorder_empty_candidates() {
 }
 
 #[test]
-fn reorder_empty_ids_preserves_score_order() {
+fn reorder_empty_ids_preserves_original_order() {
     let candidates = vec![make_result(1, "users", 0.5), make_result(2, "orders", 0.9)];
-    let reordered = reorder_by_ids(candidates, &[]);
-    assert_eq!(chunk_ids(&reordered), vec![2, 1]);
+    let reordered = reorder_by_ids(candidates.clone(), &[]);
+    assert_eq!(chunk_ids(&reordered), chunk_ids(&candidates));
 }
 
 #[tokio::test]

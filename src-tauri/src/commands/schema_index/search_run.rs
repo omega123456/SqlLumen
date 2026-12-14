@@ -342,6 +342,55 @@ pub async fn semantic_search_impl(
     Ok(results)
 }
 
+#[cfg(not(coverage))]
+pub(crate) async fn assistant_search(
+    state: &AppState,
+    lease: &crate::mysql::registry::PoolLease,
+    query: &str,
+) -> Result<Vec<SearchResult>, String> {
+    use crate::ai::tools::database::semantic_search::{order_by_relevance, visible};
+    const CANDIDATES: usize = 30;
+    let profile_id = &lease.params.profile_id;
+    let endpoints = read_search_endpoints(state, profile_id)?;
+    let queries = [query.to_owned()];
+    let request = QueryEmbeddingRequest {
+        profile_id,
+        queries: &queries,
+        model: &endpoints.embedding_model,
+        endpoint: &endpoints.embedding_endpoint,
+    };
+    let vectors = embed_search_queries(state, &request).await?;
+    let mut retrieval = read_retrieval_settings(state);
+    retrieval.top_k = retrieval.top_k.min(CANDIDATES);
+    retrieval.top_n = retrieval.top_n.min(CANDIDATES);
+    retrieval.foreign_key_fanout_cap = retrieval.foreign_key_fanout_cap.min(CANDIDATES);
+    let run = SearchRun {
+        state,
+        profile_id,
+        queries: &queries,
+        retrieval: &retrieval,
+    };
+    let mut candidates = run.base_results(&vectors, None)?;
+    order_by_relevance(lease, &mut candidates);
+    let current = visible(lease, candidates.clone()).await?;
+    if lease.retired.is_cancelled() {
+        return Err("Connection changed".into());
+    }
+    let ranked = run.reranked(current, &endpoints.chat_endpoint).await;
+    let mut originals: std::collections::HashMap<_, _> = candidates
+        .into_iter()
+        .map(|candidate| (candidate.chunk_id, candidate))
+        .collect();
+    let seed_count = ranked.len();
+    let seeds = ranked
+        .into_iter()
+        .filter_map(|result| originals.remove(&result.chunk_id))
+        .collect();
+    let mut expanded = run.graph_expanded(seeds)?;
+    order_by_relevance(lease, &mut expanded[seed_count..]);
+    visible(lease, expanded).await
+}
+
 #[cfg(coverage)]
 pub async fn semantic_search_impl(
     state: &AppState,

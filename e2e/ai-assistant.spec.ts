@@ -1,39 +1,39 @@
 import { test, expect, type Page } from '@playwright/test'
 import {
   APP_READY_MS,
-  deleteWindowGlobal,
+  callWindowStore,
+  connectToSample,
   enableAiViaStore,
   readWindowStore,
   setWindowGlobal,
+  setWindowStoreState,
   waitForApp,
 } from './helpers'
-import { openQueryEditorTab } from './query-editor-helpers'
-
-const EXPECTED_SUGGESTION_CHIPS = [
-  'Explain query',
-  'Optimize for speed',
-  'Generate a JOIN',
-  'Find potential issues',
-]
-
-async function openAiPanel(page: Page) {
-  await enableAiViaStore(page)
-  await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
-  await page.getByTestId('ai-sidebar-expand').click()
-  await expect(aiPanel(page)).toBeVisible({ timeout: APP_READY_MS })
-}
-
-async function readFirstAiTabPanelOpen(page: Page): Promise<boolean | undefined> {
-  const aiState = await readWindowStore<{ tabs: Record<string, { isPanelOpen: boolean }> }>(
-    page,
-    '__aiStore__'
-  )
-  const tabIds = Object.keys(aiState.tabs)
-  return tabIds.length > 0 ? aiState.tabs[tabIds[0]].isPanelOpen : undefined
-}
+import { AI_ASSISTANT_E2E, STREAM_STAGES, streamingAnswer } from './ai-assistant.fixtures'
 
 function aiPanel(page: Page) {
   return page.getByTestId('ai-panel')
+}
+
+async function openAssistant(page: Page) {
+  await connectToSample(page)
+  await enableAiViaStore(page)
+  await page.getByTestId('ai-sidebar-expand').click()
+  await expect(aiPanel(page)).toBeVisible({ timeout: APP_READY_MS })
+  await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toContainText('New chat')
+}
+
+async function ask(page: Page, question: string) {
+  await aiPanel(page).getByTestId('ai-chat-textarea').fill(question)
+  await aiPanel(page).getByTestId('ai-send-button').click()
+}
+
+async function allowReads(page: Page) {
+  await aiPanel(page).getByTestId('ai-access-allowSelect').click()
+  await page.getByRole('option', { name: 'On', exact: true }).click()
+  await expect(aiPanel(page).getByTestId('ai-access-allowSelect')).toContainText(
+    AI_ASSISTANT_E2E.selectOnLabel
+  )
 }
 
 test.describe('AI Assistant', () => {
@@ -41,203 +41,184 @@ test.describe('AI Assistant', () => {
     await waitForApp(page)
   })
 
-  test('AI panel toggle — enabling AI shows workspace rail, clicking opens panel', async ({
-    page,
-  }) => {
-    await openQueryEditorTab(page)
-
-    await expect(page.getByTestId('ai-sidebar-expand')).toBeHidden()
-
-    await enableAiViaStore(page)
-
-    await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
-
-    await page.getByTestId('ai-sidebar-expand').click()
-    await expect(aiPanel(page)).toBeVisible({ timeout: APP_READY_MS })
-    await expect(aiPanel(page).getByTestId('ai-panel-header')).toBeVisible()
-    await expect(aiPanel(page).getByTestId('ai-chat-messages')).toBeVisible()
-    await expect(aiPanel(page).getByTestId('ai-chat-input')).toBeVisible()
-  })
-
-  test('Welcome state — shows welcome message and suggestion chips', async ({ page }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
-
-    await expect(aiPanel(page).getByTestId('ai-welcome-state')).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-    await expect(page.getByText('Ask AI about your SQL')).toBeVisible()
-    await expect(page.getByText('Get help writing, explaining,')).toBeVisible()
-
-    const chips = aiPanel(page).getByTestId('ai-suggestion-chip')
-    await expect(chips).toHaveText(EXPECTED_SUGGESTION_CHIPS)
-  })
-
-  test('Sending a message — AI responds with mock streaming', async ({ page }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
-
-    const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
-    await textarea.fill('How do I select active users?')
-    await aiPanel(page).getByTestId('ai-send-button').click()
-
-    await expect(aiPanel(page).getByTestId('ai-message-user')).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-    await expect(aiPanel(page).getByTestId('ai-message-user')).toContainText(
-      'How do I select active users?'
+  test('the connection pane answers from schema evidence on a non-query tab', async ({ page }) => {
+    await openAssistant(page)
+    await expect(aiPanel(page).getByTestId('ai-panel-header')).toHaveText(
+      AI_ASSISTANT_E2E.headerTitle
     )
 
-    await expect(aiPanel(page).getByTestId('ai-message-assistant')).toBeVisible({
-      timeout: APP_READY_MS,
-    })
+    await ask(page, AI_ASSISTANT_E2E.question)
+
+    await expect(aiPanel(page).getByTestId('ai-message-user')).toHaveText(AI_ASSISTANT_E2E.question)
+    await expect(aiPanel(page).getByTestId('ai-tool-evidence')).toHaveText(
+      AI_ASSISTANT_E2E.inspectedEvidence
+    )
     await expect(aiPanel(page).getByTestId('ai-message-assistant')).toContainText(
-      'This query filters for active users',
-      { timeout: APP_READY_MS }
+      AI_ASSISTANT_E2E.answerFragment
     )
-
-    await expect(aiPanel(page).getByTestId('ai-welcome-state')).toBeHidden()
-  })
-
-  test('Suggestion chips — clicking fills textarea', async ({ page }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
-
-    const firstChip = aiPanel(page).getByTestId('ai-suggestion-chip').first()
-    await firstChip.click()
-
-    const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
-    await expect(textarea).toHaveValue('Explain this query step by step', {
-      timeout: APP_READY_MS,
-    })
-  })
-
-  test('Panel close — clicking X closes the AI panel', async ({ page }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
-
-    await expect(aiPanel(page)).toBeVisible()
-
-    await aiPanel(page).getByTestId('ai-close-button').click()
-
-    await expect.poll(() => readFirstAiTabPanelOpen(page), { timeout: APP_READY_MS }).toBe(false)
-  })
-
-  test('Clear conversation — resets to welcome state', async ({ page }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
-
-    const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
-    await textarea.fill('Hello AI')
-    await aiPanel(page).getByTestId('ai-send-button').click()
-
-    await expect(aiPanel(page).getByTestId('ai-message-assistant')).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-    await expect(aiPanel(page).getByTestId('ai-message-assistant')).toContainText(
-      'This query filters for active users',
-      { timeout: APP_READY_MS }
+    await expect(aiPanel(page).getByTestId('ai-read-summary')).toHaveText(
+      AI_ASSISTANT_E2E.schemaOnlySummary
     )
-
-    await aiPanel(page).getByTestId('ai-clear-button').click()
-
-    await expect(aiPanel(page).getByTestId('ai-welcome-state')).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-    await expect(aiPanel(page).getByTestId('ai-message-user')).toBeHidden()
-    await expect(aiPanel(page).getByTestId('ai-message-assistant')).toBeHidden()
+    await expect(aiPanel(page).getByTestId('ai-code-copy-button')).toBeVisible()
+    await expect(aiPanel(page).getByTestId('ai-code-diff-button')).toBeHidden()
+    await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toContainText(
+      AI_ASSISTANT_E2E.question
+    )
   })
 
-  test('Error state — shows error banner when AI endpoint is unreachable', async ({ page }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
+  test('follows a growing answer unless the reader scrolls up', async ({ page }) => {
+    await openAssistant(page)
+    const store = await readWindowStore<{
+      connections: Record<string, { selectedChatId: string }>
+    }>(page, '__aiStore__')
+    const { selectedChatId } = Object.values(store.connections)[0]
+    const log = aiPanel(page).getByRole('log')
+    const cursor = log.getByTestId('ai-streaming-cursor')
+    const stream = async (text: string) => {
+      await setWindowStoreState(page, '__aiStore__', streamingAnswer(selectedChatId, text))
+      await expect(log.getByTestId('ai-message-assistant')).toHaveText(text)
+    }
 
+    await stream(STREAM_STAGES.initial)
+    await expect(cursor).toBeInViewport({ ratio: 1 })
+    await stream(STREAM_STAGES.growing)
+    await expect(cursor).toBeInViewport({ ratio: 1 })
+
+    await log.evaluate((element) => {
+      element.scrollTop = 0
+    })
+    await expect(cursor).not.toBeInViewport()
+    await stream(STREAM_STAGES.paused)
+    await expect(log).toHaveJSProperty('scrollTop', 0)
+
+    await log.evaluate((element) => {
+      element.scrollTop = element.scrollHeight
+    })
+    await expect(cursor).toBeInViewport({ ratio: 1 })
+    await stream(STREAM_STAGES.resumed)
+    await expect(cursor).toBeInViewport({ ratio: 1 })
+  })
+
+  test('a failed turn keeps an InfoBar with a fresh retry', async ({ page }) => {
+    await openAssistant(page)
     await setWindowGlobal(page, '__mockAiError__', true)
 
-    const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
-    await textarea.fill('Test error handling')
-    await aiPanel(page).getByTestId('ai-send-button').click()
+    await ask(page, AI_ASSISTANT_E2E.question)
 
-    await expect(aiPanel(page).getByTestId('ai-error-banner')).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-    await expect(aiPanel(page).getByTestId('ai-error-banner')).toContainText('Connection refused')
-
-    await deleteWindowGlobal(page, '__mockAiError__')
+    const outcome = aiPanel(page).getByTestId('ai-turn-outcome')
+    await expect(outcome).toContainText(AI_ASSISTANT_E2E.errorFragment)
+    await expect(outcome.getByTestId('ai-error-retry-button')).toBeVisible()
   })
 
-  test('Thinking block — AI response with reasoning shows ThinkingBlock', async ({ page }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
+  test('a reviewed read runs once after approval and not at all after rejection', async ({
+    page,
+  }) => {
+    await openAssistant(page)
+    await allowReads(page)
 
-    await setWindowGlobal(page, '__mockAiThinking__', true)
-
-    const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
-    await textarea.fill('Explain the users table')
-    await aiPanel(page).getByTestId('ai-send-button').click()
-
-    await expect(aiPanel(page).getByTestId('thinking-block')).toBeVisible({ timeout: APP_READY_MS })
-
+    await ask(page, AI_ASSISTANT_E2E.readQuestion)
+    const review = aiPanel(page).getByTestId('ai-query-review')
+    await expect(review).toContainText(AI_ASSISTANT_E2E.awaitingApproval)
+    await expect(review.getByRole('list', { name: 'Bound values in order' })).toContainText(
+      AI_ASSISTANT_E2E.boundValue
+    )
+    await review.getByTestId('ai-approve-once').click()
     await expect(aiPanel(page).getByTestId('ai-message-assistant')).toContainText(
-      'This query filters for active users',
-      { timeout: APP_READY_MS }
+      AI_ASSISTANT_E2E.readAnswerFragment
     )
 
-    await expect(aiPanel(page).getByTestId('thinking-block-header')).toContainText('Reasoning')
-
-    await deleteWindowGlobal(page, '__mockAiThinking__')
+    await ask(page, AI_ASSISTANT_E2E.readQuestion)
+    await aiPanel(page).getByTestId('ai-reject').click()
+    await expect(aiPanel(page).getByTestId('ai-tool-evidence').last()).toHaveText(
+      AI_ASSISTANT_E2E.rejectedEvidence
+    )
+    await expect(aiPanel(page).getByTestId('ai-read-summary')).toHaveText(
+      AI_ASSISTANT_E2E.reviewedSummaries
+    )
   })
 
-  test('Schema retrieval — a message that triggers semantic search is answered without error', async ({
+  test('activity shows a running read, a failed stop stays visible, and stop retries', async ({
     page,
   }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
+    await openAssistant(page)
+    await allowReads(page)
+    await setWindowGlobal(page, '__mockAiHoldRead__', true)
+    await setWindowGlobal(page, '__mockAiStopFails__', true)
+    await ask(page, AI_ASSISTANT_E2E.readQuestion)
+    await aiPanel(page).getByTestId('ai-approve-once').click()
 
-    const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
-    await textarea.fill('Show me all users')
-    await aiPanel(page).getByTestId('ai-send-button').click()
+    const entry = page.getByTestId('status-bar-assistant-activity')
+    await expect(entry).toContainText(AI_ASSISTANT_E2E.runningLabel)
+    await entry.click()
+    const activity = page.getByTestId('ai-activity-panel')
+    await activity.getByTestId('ai-stop-operation').click()
+    await expect(activity.getByTestId('ai-query-review')).toContainText(
+      AI_ASSISTANT_E2E.stopFailedLabel
+    )
 
-    await expect(aiPanel(page).getByTestId('ai-message-assistant')).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-
-    await expect(aiPanel(page).getByTestId('ai-message-user')).toContainText('Show me all users')
-    await expect(aiPanel(page).getByTestId('ai-error-banner')).toBeHidden()
+    await setWindowGlobal(page, '__mockAiStopFails__', false)
+    await activity.getByTestId('ai-stop-operation').click()
+    await expect(activity.getByTestId('ai-activity-item')).toBeHidden()
+    await page.keyboard.press('Escape')
+    await expect(activity).toBeHidden()
+    await expect(aiPanel(page).getByTestId('ai-tool-evidence').last()).toHaveText(
+      AI_ASSISTANT_E2E.stoppedEvidence
+    )
   })
 
-  test('Multi-turn conversation — second turn retrieves context from prior turn', async ({
-    page,
-  }) => {
-    await openQueryEditorTab(page)
-    await openAiPanel(page)
+  test('large results show a sized excerpt instead of a file browser', async ({ page }) => {
+    await openAssistant(page)
+    await setWindowGlobal(page, '__mockAiDocument__', true)
 
-    const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
-    await textarea.fill('Show me all orders')
-    await aiPanel(page).getByTestId('ai-send-button').click()
+    await ask(page, AI_ASSISTANT_E2E.question)
 
-    await expect(aiPanel(page).getByTestId('ai-message-assistant').first()).toBeVisible({
-      timeout: APP_READY_MS,
+    const excerpt = aiPanel(page).getByTestId('ai-result-excerpt')
+    await expect(excerpt).toContainText(AI_ASSISTANT_E2E.documentTitle)
+    await expect(excerpt).toContainText(AI_ASSISTANT_E2E.documentSize)
+  })
+
+  test('deleting a chat returns focus to the chat selector', async ({ page }) => {
+    await openAssistant(page)
+    await aiPanel(page).getByTestId('ai-new-chat').click()
+    await aiPanel(page).getByTestId('ai-chat-selector-trigger').click()
+    await expect(aiPanel(page).getByTestId('ai-chat-option')).toHaveCount(AI_ASSISTANT_E2E.twoChats)
+
+    await aiPanel(page).getByTestId('ai-chat-delete').last().click()
+
+    await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toBeFocused()
+    await aiPanel(page).getByTestId('ai-chat-selector-trigger').click()
+    await expect(aiPanel(page).getByTestId('ai-chat-option')).toHaveCount(1)
+  })
+
+  test('the narrow drawer keeps the draft and restores focus to the rail', async ({ page }) => {
+    await page.setViewportSize(AI_ASSISTANT_E2E.narrowViewport)
+    await openAssistant(page)
+    await expect(page.getByTestId('ai-assistant-drawer')).toBeVisible()
+    await aiPanel(page).getByTestId('ai-chat-textarea').fill(AI_ASSISTANT_E2E.draft)
+
+    await page.keyboard.press('Escape')
+
+    await expect(page.getByTestId('ai-assistant-drawer')).toBeHidden()
+    await expect(page.getByTestId('ai-sidebar-expand')).toBeFocused()
+    await page.getByTestId('ai-sidebar-expand').click()
+    await expect(aiPanel(page).getByTestId('ai-chat-textarea')).toHaveValue(AI_ASSISTANT_E2E.draft)
+  })
+
+  test('a failed MCP sign-in leaves the server disconnected', async ({ page }) => {
+    await connectToSample(page)
+    await enableAiViaStore(page)
+    await setWindowGlobal(page, '__mockMcpSignInFails__', true)
+    await callWindowStore(page, {
+      storeName: '__settingsStore__',
+      action: 'openDialog',
+      args: ['ai'],
     })
-    await expect(aiPanel(page).getByTestId('ai-message-assistant').first()).toContainText(
-      'This query filters for active users',
-      { timeout: APP_READY_MS }
-    )
+    await page.getByTestId('settings-ai-enabled').getByRole('switch').click()
+    const card = page.getByTestId('mcp-server-card')
+    await card.getByRole('button', { name: 'Sign out' }).click()
+    await card.getByRole('button', { name: 'Sign in with browser' }).click()
 
-    await textarea.fill('Add the customer name to that query')
-    await aiPanel(page).getByTestId('ai-send-button').click()
-
-    await expect(aiPanel(page).getByTestId('ai-message-assistant').nth(1)).toBeVisible({
-      timeout: APP_READY_MS,
-    })
-    await expect(aiPanel(page).getByTestId('ai-message-assistant').nth(1)).toContainText(
-      'This query filters for active users',
-      { timeout: APP_READY_MS }
-    )
-
-    await expect(aiPanel(page).getByTestId('ai-error-banner')).toBeHidden()
-
-    const userMessages = aiPanel(page).getByTestId('ai-message-user')
-    await expect(userMessages).toContainText(['Show me all orders', 'Add the customer name'])
+    await expect(page.getByTestId('mcp-error')).toContainText(AI_ASSISTANT_E2E.signInError)
+    await expect(card.getByRole('button', { name: 'Sign in with browser' })).toBeVisible()
   })
 })

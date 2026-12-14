@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
+
+vi.unmock('react-markdown')
+vi.unmock('remark-gfm')
+vi.unmock('rehype-highlight')
 import { AiMessageBubble } from '../../../components/ai-panel/AiMessageBubble'
-import type { AiMessage } from '../../../stores/ai-store'
 import { silenceConsole } from '../../helpers/console-test-utils'
 
 beforeEach(() => {
@@ -11,152 +14,50 @@ beforeEach(() => {
 
 const LONG_MESSAGE_WORD_COUNT = 100
 
-const makeMessage = (overrides: Partial<AiMessage> = {}): AiMessage => ({
-  id: 'msg-1',
-  role: 'user',
-  content: 'Hello AI',
-  timestamp: Date.now(),
-  ...overrides,
-})
-
 describe('AiMessageBubble', () => {
-  it('renders user message as right-aligned bubble', () => {
-    render(<AiMessageBubble message={makeMessage({ role: 'user', content: 'Hello AI' })} />)
+  it('renders user messages without a streaming cursor and supports long text', () => {
+    const longText = 'word '.repeat(LONG_MESSAGE_WORD_COUNT).trim()
+    render(<AiMessageBubble role="user" content={longText} isStreaming={true} />)
+
     const bubble = screen.getByTestId('ai-message-user')
-    expect(bubble).toBeInTheDocument()
-    expect(bubble).toHaveTextContent('Hello AI')
+    expect(bubble).toHaveTextContent(longText)
+    expect(bubble.querySelector('[aria-hidden="true"]')).not.toBeInTheDocument()
   })
 
-  it('renders assistant message with markdown renderer', () => {
-    render(<AiMessageBubble message={makeMessage({ role: 'assistant', content: 'I can help!' })} />)
-    const bubble = screen.getByTestId('ai-message-assistant')
-    expect(bubble).toBeInTheDocument()
-    expect(screen.getByTestId('markdown-renderer')).toBeInTheDocument()
-  })
-
-  it('renders system message as centered info text', () => {
-    render(
-      <AiMessageBubble
-        message={makeMessage({ role: 'system', content: 'Database schema:\nCREATE TABLE...' })}
-      />
-    )
-    const bubble = screen.getByTestId('ai-message-system')
-    expect(bubble).toBeInTheDocument()
-    expect(bubble).toHaveTextContent('Schema context loaded')
-  })
-
-  it('renders prompt-only system context messages the same way', () => {
-    render(
-      <AiMessageBubble
-        message={makeMessage({
-          role: 'system',
-          kind: 'attached-context',
-          content: 'The following SQL statement is the context:\n\n```sql\nSELECT 1\n```',
-        })}
-      />
-    )
-
-    expect(screen.getByTestId('ai-message-system')).toHaveTextContent('Schema context loaded')
-  })
-
-  it('shows streaming cursor when isStreaming is true on assistant message', () => {
-    render(
-      <AiMessageBubble
-        message={makeMessage({ role: 'assistant', content: 'Thinking...' })}
-        isStreaming={true}
-      />
-    )
-    const bubble = screen.getByTestId('ai-message-assistant')
-    const cursor = bubble.querySelector('[aria-hidden="true"]')
-    expect(cursor).toBeInTheDocument()
-  })
-
-  it('does not show streaming cursor when isStreaming is false', () => {
-    render(
-      <AiMessageBubble
-        message={makeMessage({ role: 'assistant', content: 'Done!' })}
-        isStreaming={false}
-      />
-    )
-    const bubble = screen.getByTestId('ai-message-assistant')
-    const cursor = bubble.querySelector('[aria-hidden="true"]')
-    expect(cursor).not.toBeInTheDocument()
-  })
-
-  it('does not show streaming cursor on user messages', () => {
-    render(
-      <AiMessageBubble
-        message={makeMessage({ role: 'user', content: 'Test' })}
-        isStreaming={true}
-      />
-    )
-    const bubble = screen.getByTestId('ai-message-user')
-    const cursor = bubble.querySelector('[aria-hidden="true"]')
-    expect(cursor).not.toBeInTheDocument()
-  })
-
-  it('passes onTriggerDiff to markdown renderer for assistant messages', () => {
+  it('renders assistant markdown with optional streaming cursor and Diff trigger', () => {
     const onTriggerDiff = vi.fn()
-    render(
+    const { rerender } = render(
       <AiMessageBubble
-        message={makeMessage({ role: 'assistant', content: 'Some SQL' })}
+        role="assistant"
+        content={'```sql\nSELECT 1\n```'}
+        isStreaming={true}
         onTriggerDiff={onTriggerDiff}
       />
     )
+
+    const bubble = screen.getByTestId('ai-message-assistant')
     expect(screen.getByTestId('markdown-renderer')).toBeInTheDocument()
-  })
+    expect(bubble.querySelector('[aria-hidden="true"]')).toBeInTheDocument()
+    expect(screen.getByTestId('ai-code-diff-button')).toBeInTheDocument()
 
-  it('renders long user messages with word wrap', () => {
-    const longText = 'word '.repeat(LONG_MESSAGE_WORD_COUNT).trim()
-    render(<AiMessageBubble message={makeMessage({ role: 'user', content: longText })} />)
-    expect(screen.getByTestId('ai-message-user')).toHaveTextContent(longText)
-  })
-
-  it('renders ThinkingBlock when assistant message has thinkingContent', () => {
-    render(
-      <AiMessageBubble
-        message={makeMessage({
-          role: 'assistant',
-          content: 'The answer is 42.',
-          thinkingContent: 'Let me reason about this...',
-        })}
-      />
-    )
-    expect(screen.getByTestId('thinking-block')).toBeInTheDocument()
-  })
-
-  it('does NOT render ThinkingBlock when assistant message has no thinkingContent', () => {
-    render(
-      <AiMessageBubble message={makeMessage({ role: 'assistant', content: 'Simple answer.' })} />
-    )
+    rerender(<AiMessageBubble role="assistant" content="Done!" isStreaming={false} />)
+    expect(
+      screen.getByTestId('ai-message-assistant').querySelector('[aria-hidden="true"]')
+    ).not.toBeInTheDocument()
     expect(screen.queryByTestId('thinking-block')).not.toBeInTheDocument()
   })
 
-  it('passes isStreaming=true to ThinkingBlock when streaming and no content yet', () => {
+  it('renders ThinkingBlock when assistant thinking text is provided', () => {
     render(
       <AiMessageBubble
-        message={makeMessage({
-          role: 'assistant',
-          content: '',
-          thinkingContent: 'Thinking...',
-        })}
+        role="assistant"
+        content="The answer is 42."
+        thinking="Let me reason about this..."
         isStreaming={true}
       />
     )
-    expect(screen.getByTestId('thinking-block-header')).toHaveTextContent('Thinking…')
-  })
 
-  it('passes isStreaming=true to ThinkingBlock even when content has started arriving', () => {
-    render(
-      <AiMessageBubble
-        message={makeMessage({
-          role: 'assistant',
-          content: 'The answer is',
-          thinkingContent: 'Thinking...',
-        })}
-        isStreaming={true}
-      />
-    )
+    expect(screen.getByTestId('thinking-block')).toBeInTheDocument()
     expect(screen.getByTestId('thinking-block-header')).toHaveTextContent('Thinking…')
   })
 })

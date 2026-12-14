@@ -1,7 +1,16 @@
+import type { AssistantEventPayload } from '../../../lib/ai-commands'
 import type { CopyProgress } from '../../../lib/copy-to-host-commands'
 import type { ResultExportProgress } from '../../../lib/export-commands'
 import type { HistoryPage, SchemaMetadataFull, SchemaMetadataResponse } from '../../../types/schema'
 import { COPY_TO_HOST_PROGRESS_COMPLETED } from '../../playwright-fixtures/copy-to-host'
+
+export const FAILED_TURN: AssistantEventPayload = {
+  kind: 'turnFinished',
+  outcome: 'failed',
+  finalRound: 0,
+  readSummary: { successful: 0, limited: 0, unsuccessful: 0 },
+  error: 'Connection refused: unable to reach AI endpoint',
+}
 
 export const SCHEMA_METADATA_OVERRIDE: SchemaMetadataResponse = {
   databases: ['valid_db'],
@@ -55,14 +64,7 @@ export const CUSTOM_RESULT_EXPORT_FAILED_PROGRESS: ResultExportProgress = {
 
 export const REMOVED_ROW_BASE_INDICES = [1, 3]
 
-export const AI_CHAT_REQUEST_FIXTURE = {
-  messages: [{ role: 'user', content: 'Show me all users' }],
-  endpoint: 'http://localhost:11434/v1/chat/completions',
-  model: 'llama3',
-  temperature: 0.3,
-  maxTokens: 2048,
-  streamId: 'mock-stream-1',
-}
+export const ASSISTANT_EVENT_HANDLER_ID = 901
 
 export const SCHEMA_METADATA_FULL_OVERRIDE: SchemaMetadataFull = {
   databases: ['fixture_db'],
@@ -100,8 +102,8 @@ export const OVERRIDDEN_HISTORY_PAGE: HistoryPage = {
   pageSize: 50,
 }
 
-export const STREAM_EVENT_HANDLERS = {
-  'ai-stream-chunk': 901,
-  'ai-stream-done': 902,
-  'ai-stream-error': 903,
-} as const
+export const MCP_DESTINATION_FIXTURE = {
+  name: 'Runbooks',
+  endpoint: 'https://runbooks.example.org/mcp',
+  authentication: { kind: 'bearer' as const },
+}

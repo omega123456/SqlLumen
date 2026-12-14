@@ -1,0 +1,799 @@
+{
+  "chatToolCallChunks": [
+    {
+      "choices": [
+        {
+          "delta": {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "index": 0,
+                "id": "call_a",
+                "type": "function",
+                "function": {
+                  "name": "schema_search",
+                  "arguments": ""
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "function": {
+                  "arguments": "{\"query\":"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "function": {
+                  "arguments": "\"shipment status\"}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 1,
+                "id": "call_b",
+                "type": "function",
+                "function": {
+                  "name": "result_metadata",
+                  "arguments": "{\"reference\":\"res_00000000000000000000000000000001\"}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {},
+          "finish_reason": "tool_calls"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 321
+      }
+    }
+  ],
+  "expectedChatToolOutput": {
+    "text": "",
+    "toolCalls": [
+      {
+        "id": "call_a",
+        "name": "schema_search",
+        "arguments": {
+          "query": "shipment status"
+        }
+      },
+      {
+        "id": "call_b",
+        "name": "result_metadata",
+        "arguments": {
+          "reference": "res_00000000000000000000000000000001"
+        }
+      }
+    ],
+    "promptTokens": 321
+  },
+  "chatTextChunks": [
+    {
+      "choices": [
+        {
+          "delta": {
+            "reasoning_content": "Thinking about it"
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "content": "Orders are "
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "content": "late because of postal codes."
+          },
+          "finish_reason": "stop"
+        }
+      ]
+    }
+  ],
+  "expectedChatTextDeltas": [
+    "Orders are ",
+    "late because of postal codes."
+  ],
+  "expectedChatText": "Orders are late because of postal codes.",
+  "expectedReasoningDeltas": [
+    "Thinking about it"
+  ],
+  "toolCallLookalikeText": "<tool_call>{\"name\":\"read_rows\",\"arguments\":{\"operation\":\"commit\"}}</tool_call> SELECT * FROM orders FOR UPDATE",
+  "malformedChatStreams": [
+    {
+      "name": "incomplete arguments",
+      "chunks": [
+        {
+          "choices": [
+            {
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_x",
+                    "function": {
+                      "name": "schema_search",
+                      "arguments": "{\"query\":"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "tool_calls"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "missing identity",
+      "chunks": [
+        {
+          "choices": [
+            {
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "name": "schema_search",
+                      "arguments": "{}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "tool_calls"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "duplicate identity",
+      "chunks": [
+        {
+          "choices": [
+            {
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_same",
+                    "function": {
+                      "name": "schema_search",
+                      "arguments": "{}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_same",
+                    "function": {
+                      "name": "result_metadata",
+                      "arguments": "{}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "tool_calls"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arguments are not an object",
+      "chunks": [
+        {
+          "choices": [
+            {
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_y",
+                    "function": {
+                      "name": "schema_search",
+                      "arguments": "[1,2]"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "tool_calls"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "invalid tool name",
+      "chunks": [
+        {
+          "choices": [
+            {
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_z",
+                    "function": {
+                      "name": "drop table",
+                      "arguments": "{}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "tool_calls"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "httpFailures": [
+    {
+      "status": 401,
+      "body": "invalid api key",
+      "kind": "authentication"
+    },
+    {
+      "status": 429,
+      "body": "slow down",
+      "kind": "rateLimited"
+    },
+    {
+      "status": 503,
+      "body": "overloaded",
+      "kind": "server"
+    },
+    {
+      "status": 400,
+      "body": "This model does not support tools",
+      "kind": "toolsUnsupported"
+    },
+    {
+      "status": 400,
+      "body": "maximum context length is 4096 tokens",
+      "kind": "contextExceeded"
+    },
+    {
+      "status": 400,
+      "body": "temperature must be positive",
+      "kind": "invalidResponse"
+    }
+  ],
+  "expectedChatMessages": [
+    {
+      "role": "system",
+      "content": "You are helpful."
+    },
+    {
+      "role": "user",
+      "content": "Where is shipment status stored?"
+    },
+    {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+        {
+          "id": "call_a",
+          "type": "function",
+          "function": {
+            "name": "schema_search",
+            "arguments": "{\"query\":\"shipment\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_a",
+      "content": "shop.deliveries.status"
+    }
+  ],
+  "expectedResponsesInput": [
+    {
+      "role": "system",
+      "content": "You are helpful."
+    },
+    {
+      "role": "user",
+      "content": "Where is shipment status stored?"
+    },
+    {
+      "role": "assistant",
+      "content": "Searching."
+    },
+    {
+      "type": "function_call",
+      "call_id": "call_a",
+      "name": "schema_search",
+      "arguments": "{\"query\":\"shipment\"}"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_a",
+      "output": "shop.deliveries.status"
+    }
+  ],
+  "responsesToolEvents": [
+    {
+      "event": "response.created",
+      "data": {
+        "type": "response.created",
+        "response": {
+          "id": "resp_1"
+        }
+      }
+    },
+    {
+      "event": "response.output_item.added",
+      "data": {
+        "type": "response.output_item.added",
+        "item": {
+          "type": "function_call",
+          "id": "fc_1",
+          "call_id": "call_r1",
+          "name": "schema_search",
+          "arguments": ""
+        }
+      }
+    },
+    {
+      "event": "response.function_call_arguments.delta",
+      "data": {
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_1",
+        "delta": "{\"query\":\"late"
+      }
+    },
+    {
+      "event": "response.function_call_arguments.delta",
+      "data": {
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_1",
+        "delta": "\"}"
+      }
+    },
+    {
+      "event": "response.output_text.delta",
+      "data": {
+        "type": "response.output_text.delta",
+        "delta": "Checking"
+      }
+    },
+    {
+      "event": "response.output_item.done",
+      "data": {
+        "type": "response.output_item.done",
+        "item": {
+          "type": "function_call",
+          "id": "fc_1",
+          "call_id": "call_r1",
+          "name": "schema_search",
+          "arguments": "{\"query\":\"late\"}"
+        }
+      }
+    },
+    {
+      "event": "response.completed",
+      "data": {
+        "type": "response.completed",
+        "response": {
+          "id": "resp_1",
+          "usage": {
+            "input_tokens": 55
+          },
+          "output": []
+        }
+      }
+    }
+  ],
+  "expectedResponsesToolOutput": {
+    "text": "Checking",
+    "toolCalls": [
+      {
+        "id": "call_r1",
+        "name": "schema_search",
+        "arguments": {
+          "query": "late"
+        }
+      }
+    ],
+    "promptTokens": 55
+  },
+  "responsesCompletedOnlyEvents": [
+    {
+      "event": "response.in_progress",
+      "data": {
+        "type": "response.in_progress",
+        "id": "resp_2"
+      }
+    },
+    {
+      "event": "response.completed",
+      "data": {
+        "type": "response.completed",
+        "response": {
+          "id": "resp_2",
+          "output": [
+            {
+              "type": "message",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "Final text from output."
+                }
+              ]
+            },
+            {
+              "type": "function_call",
+              "id": "fc_9",
+              "call_id": "call_r9",
+              "name": "result_metadata",
+              "arguments": "{\"reference\":\"res_00000000000000000000000000000002\"}"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expectedResponsesCompletedOnlyOutput": {
+    "text": "Final text from output.",
+    "toolCalls": [
+      {
+        "id": "call_r9",
+        "name": "result_metadata",
+        "arguments": {
+          "reference": "res_00000000000000000000000000000002"
+        }
+      }
+    ],
+    "promptTokens": null
+  },
+  "responsesInterruptedEvents": [
+    {
+      "event": "response.created",
+      "data": {
+        "type": "response.created",
+        "response": {
+          "id": "resp_3"
+        }
+      }
+    },
+    {
+      "event": "response.output_text.delta",
+      "data": {
+        "type": "response.output_text.delta",
+        "delta": "Partial"
+      }
+    }
+  ],
+  "responsesFailureEvents": [
+    {
+      "event": "response.failed",
+      "data": {
+        "type": "response.failed",
+        "response": {
+          "error": {
+            "message": "model overloaded"
+          }
+        }
+      }
+    }
+  ],
+  "chatStylePayload": {
+    "choices": [
+      {
+        "delta": {
+          "content": "wrong shape"
+        }
+      }
+    ]
+  },
+  "fallbackChunks": [
+    {
+      "choices": [
+        {
+          "delta": {
+            "content": "From chat."
+          },
+          "finish_reason": "stop"
+        }
+      ]
+    }
+  ],
+  "fallbackStatuses": [
+    {
+      "status": 404,
+      "body": "",
+      "fallback": true
+    },
+    {
+      "status": 400,
+      "body": "Unknown parameter: 'reasoning.summary'",
+      "fallback": true
+    },
+    {
+      "status": 400,
+      "body": "temperature must be positive",
+      "fallback": false
+    },
+    {
+      "status": 500,
+      "body": "unrecognized",
+      "fallback": false
+    }
+  ],
+  "reasoningRetryStatuses": [
+    {
+      "status": 400,
+      "body": "unknown parameter: reasoning_effort",
+      "retry": true
+    },
+    {
+      "status": 422,
+      "body": "Invalid value for 'reasoning_effort'",
+      "retry": true
+    },
+    {
+      "status": 400,
+      "body": "bad request",
+      "retry": false
+    },
+    {
+      "status": 500,
+      "body": "reasoning_effort",
+      "retry": false
+    }
+  ],
+  "expectedProbeRequest": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "1. Make exactly one native call to sqllumen_capability_probe with {\"token\":\"ready\"}.\n2. Stop after the call. Return no text."
+      },
+      {
+        "role": "user",
+        "content": "Run the capability check now.\n\n/no_think"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "sqllumen_capability_probe",
+          "description": "Check native calls once with token set to \"ready\". This test has no side effects.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              }
+            },
+            "required": [
+              "token"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
+  },
+  "probeChunks": [
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "id": "probe_1",
+                "function": {
+                  "name": "sqllumen_capability_probe",
+                  "arguments": "{\"token\":\"ready\"}"
+                }
+              }
+            ]
+          },
+          "finish_reason": "tool_calls"
+        }
+      ]
+    }
+  ],
+  "unindexedChatToolChunks": [
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "id": "call_u1",
+                "function": {
+                  "name": "schema_search",
+                  "arguments": "{\"query\":"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "\"orders\"}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "id": "call_u2",
+                "function": {
+                  "name": "result_metadata",
+                  "arguments": "{}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "id": "call_u1",
+                "function": {
+                  "name": "schema_search"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {},
+          "finish_reason": "tool_calls"
+        }
+      ]
+    }
+  ],
+  "expectedUnindexedToolOutput": {
+    "text": "",
+    "toolCalls": [
+      {
+        "id": "call_u1",
+        "name": "schema_search",
+        "arguments": {
+          "query": "orders"
+        }
+      },
+      {
+        "id": "call_u2",
+        "name": "result_metadata",
+        "arguments": {}
+      }
+    ],
+    "promptTokens": null
+  },
+  "responsesFailureCases": [
+    {
+      "data": {
+        "type": "error",
+        "error": "plain failure"
+      },
+      "message": "plain failure"
+    },
+    {
+      "data": {
+        "type": "error",
+        "message": "top-level failure"
+      },
+      "message": "top-level failure"
+    },
+    {
+      "data": {
+        "type": "error"
+      },
+      "message": "The Responses API reported a failure"
+    }
+  ]
+}

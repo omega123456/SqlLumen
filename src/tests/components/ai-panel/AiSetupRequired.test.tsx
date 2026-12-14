@@ -13,54 +13,24 @@ beforeEach(() => {
 })
 
 describe('AiSetupRequired', () => {
-  it('renders with data-testid="ai-setup-required"', () => {
+  it('explains native tool-calling model requirements and opens AI settings', async () => {
+    const user = userEvent.setup()
     render(<AiSetupRequired />)
+
     expect(screen.getByTestId('ai-setup-required')).toBeInTheDocument()
-  })
-
-  it('displays the gear icon', () => {
-    render(<AiSetupRequired />)
-    const container = screen.getByTestId('ai-setup-required')
-    expect(container.querySelector('svg')).toBeInTheDocument()
-  })
-
-  it('displays the headline text', () => {
-    render(<AiSetupRequired />)
-    expect(screen.getByText('Set up your embedding model')).toBeInTheDocument()
-  })
-
-  it('displays the subtext description', () => {
-    render(<AiSetupRequired />)
+    expect(screen.getByText('Choose a chat model')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'An embedding model is required for AI-powered schema search. Select one in AI Settings to get started.'
+        'The assistant needs an OpenAI-compatible endpoint and a chat model with native tool calling. Embeddings are optional.'
       )
     ).toBeInTheDocument()
-  })
-
-  it('displays the "Open AI Settings" button', () => {
-    render(<AiSetupRequired />)
-    const button = screen.getByRole('button', { name: 'Open AI Settings' })
-    expect(button).toBeInTheDocument()
-  })
-
-  it('button calls settingsStore.openDialog("ai") when clicked', async () => {
-    const user = userEvent.setup()
-    render(<AiSetupRequired />)
-
-    const button = screen.getByRole('button', { name: 'Open AI Settings' })
-    await user.click(button)
-
-    expect(useSettingsStore.getState().isDialogOpen).toBe(true)
-    expect(useSettingsStore.getState().dialogSection).toBe('ai')
-  })
-
-  it('button is focusable via keyboard', async () => {
-    const user = userEvent.setup()
-    render(<AiSetupRequired />)
 
     const button = screen.getByRole('button', { name: 'Open AI Settings' })
     await user.tab()
     expect(button).toHaveFocus()
+
+    await user.click(button)
+    expect(useSettingsStore.getState().isDialogOpen).toBe(true)
+    expect(useSettingsStore.getState().dialogSection).toBe('ai')
   })
 })

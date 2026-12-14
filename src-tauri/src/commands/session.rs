@@ -31,12 +31,13 @@ pub async fn select_database_impl(
 ) -> Result<(), String> {
     let connection_id = request.connection_id.as_str();
     let database_name = request.database_name.as_str();
-    let mut stored_params = state
+    let mut lease = state
         .registry
-        .get_connection_params(connection_id)
+        .lease(connection_id)
         .ok_or_else(|| format!("Connection '{connection_id}' not found"))?;
 
     let _ = safe_identifier(database_name)?;
+    let stored_params = &mut lease.params;
     stored_params.default_database = Some(database_name.to_string());
 
     let password = stored_params.resolve_password()?;
@@ -61,11 +62,7 @@ pub async fn select_database_impl(
 
     crate::mysql::session::use_database(state, connection_id, database_name).await?;
 
-    state.registry.replace_pool(connection_id, new_pool);
-    state
-        .registry
-        .set_default_database(connection_id, Some(database_name.to_string()));
-    Ok(())
+    state.registry.install_pool(&lease, new_pool)
 }
 
 #[cfg(not(coverage))]

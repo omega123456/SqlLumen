@@ -55,6 +55,8 @@ hex = "~0.4.3"
 moka = { version = "~0.12.16", features = ["sync"] }
 sysinfo = "~0.39.6"
 rmp-serde = "~1.3.1"
+rmcp = { version = "~3.13.0", default-features = false, features = ["client", "auth", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider"] }
+tempfile = "~3.27.0"
 
 # keyring 4 moved to keyring-core + per-platform store crates; stay on v3 until existing
 # keychain entries are verified readable through the new stores.
@@ -66,12 +68,16 @@ tauri-plugin-prevent-default = { version = "~6.0.1", features = ["platform-windo
 nu-ansi-term = "~0.50.3"
 # Window chrome: reads the Windows build number to decide on Mica.
 windows-version = "~0.1.7"
+# Creates and verifies the assistant's private temporary result directories with an owner-only DACL.
+windows-sys = { version = "~0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_SystemServices", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "~0.2.191"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "~3.6.3", features = ["apple-native"] }
 # Used to read Mach VM statistics directly; sysinfo's available_memory()
 # undercounts reclaimable (inactive) pages on macOS.
-libc = "~0.2.191"
 mach2 = "~0.7.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -84,7 +90,6 @@ keyring = { version = "~3.6.3", features = [
 [dev-dependencies]
 tokio = { version = "~1.54.0", features = ["rt", "macros", "time", "test-util"] }
 tauri = { version = "~2.12.4", features = ["test"] }
-tempfile = "~3.27.0"
 rmp-serde = "~1.3.1"
 async-trait = "~0.1.92"
 opensrv-mysql = "~0.7.0"

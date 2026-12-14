@@ -4,7 +4,6 @@ import { useQueryStore } from '../../../stores/query-store'
 import {
   bindQueryStoreEditorEvents,
   restoreCursorPosition,
-  syncAttachedContextToEditor,
   type StandaloneEditor,
 } from './editor-store-bindings'
 import { bindCaretOccurrenceHighlight } from './caret-occurrence-highlight'
@@ -56,7 +55,6 @@ function bindEditorEvents(
       })
   const contentChangeDisposable = editor.onDidChangeModelContent(() => {
     syncSelectedText()
-    syncAttachedContextToEditor(editor, tabId)
   })
   const findReplaceActionDisposable = addFindReplaceAction(editor, monacoInstance)
   return [

@@ -1,20 +1,107 @@
-import type { AiQueryExpandResponse } from '../../lib/ai-commands'
+import type {
+  AccessDefaults,
+  ApprovalRequest,
+  McpServerSnapshot,
+  RecordedResult,
+} from '../../lib/ai-commands'
+
+export interface PlaywrightAssistantToolStep {
+  callId: string
+  tool: string
+  input: Record<string, unknown>
+  target: string | null
+  result: RecordedResult | null
+  resultContent: string
+}
 
 export interface PlaywrightAiChatFixture {
-  fallbackStreamId: string
+  connectionLabel: string
   responseText: string
   thinkingText: string
   errorMessage: string
+  defaults: AccessDefaults
+  schemaStep: PlaywrightAssistantToolStep
+  readStep: PlaywrightAssistantToolStep
+  documentStep: PlaywrightAssistantToolStep
+  approval: Omit<ApprovalRequest, 'identity'>
+  readAnswer: string
+  rejectedAnswer: string
+  signInError: string
+  mcpServers: McpServerSnapshot[]
 }
+
+const HANDBOOK_EXCERPT =
+  'Delivery service reference\nEdition 4 · Carrier exceptions\nA01  Missing label\nA02  Unreadable barcode'
 
 export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
-  fallbackStreamId: 'mock-stream-id',
+  connectionLabel: 'Commerce',
   responseText:
     "Here's a query to help you:\n\n```sql\nSELECT * FROM users WHERE active = 1;\n```\n\nThis query filters for active users.",
-  thinkingText: 'Let me analyze the database schema and find the best approach...',
+  thinkingText: 'Checking which tables describe deliveries...',
   errorMessage: 'Connection refused: unable to reach AI endpoint',
-}
-
-export const AI_QUERY_EXPANSION: AiQueryExpandResponse = {
-  text: '{"queries":["SELECT users","JOIN orders","user_id foreign key"],"hypotheticalSql":"SELECT u.* FROM `ecommerce_db`.`users` u JOIN `ecommerce_db`.`orders` o ON u.id = o.user_id","entities":["users","orders"],"joins":["users → orders"],"metrics":["count"]}',
+  defaults: { allowSelect: false, requireApproval: true },
+  schemaStep: {
+    callId: 'call-inspect',
+    tool: 'inspect_table',
+    input: { database: 'shop', table: 'deliveries' },
+    target: 'shop.deliveries',
+    result: null,
+    resultContent: '{"columns":["id","status","reason"]}',
+  },
+  readStep: {
+    callId: 'call-read',
+    tool: 'read_data',
+    input: { sources: [{ database: 'shop', table: 'deliveries' }] },
+    target: '`shop`.`deliveries`',
+    result: null,
+    resultContent: '{"rows":[["Postal code",96],["Barcode",39],["Label",15]]}',
+  },
+  documentStep: {
+    callId: 'call-document',
+    tool: 'handbook_read_document',
+    input: { document: 'delivery-codes' },
+    target: null,
+    result: {
+      source: { tool: 'handbook_read_document', label: 'Delivery codes' },
+      form: 'stored',
+      reference: 'res_00000000000000000000000000000001',
+      inlineText: null,
+      excerpt: HANDBOOK_EXCERPT,
+      observedBytes: 188416,
+      retainedBytes: 188416,
+      completeness: 'complete',
+      truncated: false,
+      message: null,
+    },
+    resultContent: HANDBOOK_EXCERPT,
+  },
+  approval: {
+    target: '`shop`.`deliveries`',
+    statement:
+      'SELECT s0.`reason` AS `reason`, COUNT(*) AS `failures`\nFROM `shop`.`deliveries` AS s0\nWHERE s0.`status` = ?\nGROUP BY s0.`reason`\nORDER BY `failures` DESC\nLIMIT 100',
+    boundValues: [{ typeName: 'string', value: 'failed' }],
+    limits: '100 rows · 64 KiB · 30 s',
+  },
+  readAnswer: 'Postal code checks account for **64% of failures**. The carrier rejected 96 of 150.',
+  rejectedAnswer: 'I did not read any rows because the query was rejected.',
+  signInError: 'The MCP authorization request was denied.',
+  mcpServers: [
+    {
+      id: '00000000-0000-4000-8000-000000000001',
+      destination: {
+        name: 'Operations handbook',
+        endpoint: 'https://docs.example.org/mcp',
+        authentication: { kind: 'oAuth', issuer: null, clientId: null },
+      },
+      enabled: true,
+      hasCredential: true,
+      connected: true,
+      tools: [
+        { name: 'search_documents', description: 'Find matching handbook entries', enabled: true },
+        { name: 'read_document', description: 'Retrieve a full document', enabled: true },
+        { name: 'create_note', description: 'Add a note to the handbook', enabled: false },
+      ],
+      error: null,
+    },
+  ],
 }

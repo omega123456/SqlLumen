@@ -1,6 +1,6 @@
 import { useCallback, useState, type RefObject } from 'react'
 import type * as MonacoType from 'monaco-editor'
-import { useAiStore } from '../../../stores/ai-store'
+import { markReviewing } from '../../../stores/ai-store/attachments'
 import { useRegisterAiDiffHandler } from '../ai-diff-bridge-context'
 import {
   buildDiffState,
@@ -20,7 +20,7 @@ export function useAiDiffOverlay(tabId: string, editorRef: EditorRef) {
       const result = buildDiffState(editorRef.current, proposedSql, range)
       if (!result) return
       setDiffOverlayState(result)
-      useAiStore.getState().setAiReviewing(tabId)
+      markReviewing(tabId)
     },
     [tabId, editorRef]
   )

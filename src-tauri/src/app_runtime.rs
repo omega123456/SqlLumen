@@ -1,3 +1,11 @@
+use crate::ai::harness::budget::HarnessLimits;
+use crate::ai::harness::events::TauriEventSink;
+use crate::ai::harness::session::SystemClock;
+use crate::ai::harness::{AssistantRuntime, AssistantRuntimeParts};
+use crate::ai::mcp::Mcp;
+use crate::ai::provider::HttpModelProviderFactory;
+use crate::ai::tools::CapabilityProvider;
+use crate::ai::tools::database::DatabaseProvider;
 use crate::logging::LoggingInit;
 use crate::mysql::registry::ConnectionRegistry;
 use crate::mysql::result_cache::{ResultCache, SysinfoMemorySnapshot};
@@ -99,6 +107,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     };
     app.manage(build_app_state(app.handle(), parts, logging_init));
     spawn_database_maintenance(app.state::<AppState>().inner());
+    spawn_assistant_storage_cleanup(app.state::<AppState>().inner());
     Ok(())
 }
 
@@ -170,15 +179,78 @@ fn build_http_client() -> reqwest::Client {
         .expect("failed to build shared HTTP client")
 }
 
+struct AssistantWiring<'a> {
+    app: &'a tauri::AppHandle,
+    registry: &'a ConnectionRegistry,
+    database: &'a SharedConnection,
+}
+
+struct AssistantServices {
+    runtime: Arc<AssistantRuntime>,
+    mcp: Option<Mcp>,
+}
+
+fn build_assistant_services(wiring: AssistantWiring<'_>) -> AssistantServices {
+    let models = HttpModelProviderFactory::new().expect("failed to build assistant HTTP client");
+    let runtime = AssistantRuntime::new(AssistantRuntimeParts {
+        events: Arc::new(TauriEventSink::new(wiring.app.clone())),
+        models: Arc::new(models),
+        clock: Arc::new(SystemClock),
+        pool_generations: Arc::new(wiring.registry.clone()),
+        results_base: std::env::temp_dir(),
+        limits: HarnessLimits::default(),
+    });
+    wiring.registry.bind_assistant(&runtime);
+    let database_tools = Arc::new(DatabaseProvider::desktop(wiring.app.clone()));
+    runtime.register_provider(Arc::clone(&database_tools) as Arc<dyn CapabilityProvider>);
+    runtime.set_clock_source(database_tools);
+    let mcp = open_mcp(wiring.database);
+    if let Some(remote) = &mcp {
+        runtime.register_provider(Arc::new(remote.clone()) as Arc<dyn CapabilityProvider>);
+    }
+    commands::ai::sessions::restore_access_defaults(&runtime, wiring.database);
+    AssistantServices { runtime, mcp }
+}
+
+fn open_mcp(database: &SharedConnection) -> Option<Mcp> {
+    match Mcp::new(Arc::clone(database)) {
+        Ok(mcp) => Some(mcp),
+        Err(error) => {
+            tracing::warn!(reason = ?error, "remote MCP tools are unavailable");
+            None
+        }
+    }
+}
+
+fn spawn_assistant_storage_cleanup(state: &AppState) {
+    let assistant = Arc::clone(&state.assistant);
+    tauri::async_runtime::spawn_blocking(move || match assistant.initialize_storage() {
+        Ok(report) => tracing::info!(
+            removed = report.removed,
+            live = report.live,
+            unverified = report.unverified,
+            "assistant result storage ready"
+        ),
+        Err(error) => tracing::warn!(error = %error, "assistant result storage is unavailable"),
+    });
+}
+
 fn build_app_state(
     app_handle: &tauri::AppHandle,
     parts: AppStateParts,
     logging_init: LoggingInit,
 ) -> AppState {
+    let main_database = Arc::new(Mutex::new(parts.conn));
+    let connection_registry = ConnectionRegistry::new();
+    let assistant = build_assistant_services(AssistantWiring {
+        app: app_handle,
+        registry: &connection_registry,
+        database: &main_database,
+    });
     AppState {
-        db: Arc::new(Mutex::new(parts.conn)),
+        db: main_database,
         logs_db: Arc::new(Mutex::new(parts.logs_conn)),
-        registry: ConnectionRegistry::new(),
+        registry: connection_registry,
         app_handle: Some(app_handle.clone()),
         result_cache: parts.caches.result_cache,
         metadata_cache: crate::mysql::metadata_cache::MetadataCache::new(),
@@ -189,7 +261,8 @@ fn build_app_state(
         import_jobs: Arc::new(RwLock::new(HashMap::new())),
         result_export_jobs: Arc::new(RwLock::new(HashMap::new())),
         copy_jobs: Arc::new(RwLock::new(HashMap::new())),
-        ai_requests: Arc::new(Mutex::new(HashMap::new())),
+        assistant: assistant.runtime,
+        mcp: assistant.mcp,
         index_build_tokens: Arc::new(Mutex::new(HashMap::new())),
         session_profile_map: Arc::new(Mutex::new(HashMap::new())),
         session_ref_counts: Arc::new(Mutex::new(HashMap::new())),

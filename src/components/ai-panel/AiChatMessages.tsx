@@ -1,147 +1,167 @@
-import { useRef, useEffect, useCallback, useState } from 'react'
-import { useAiStore } from '../../stores/ai-store'
-import { useSettingsStore } from '../../stores/settings-store'
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import type { ChatSnapshot, ModelPhase, ReadSummary } from '../../lib/ai-commands'
+import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
+import { ASSISTANT_SUBTLE_TEXT } from '../../lib/class-names-assistant'
+import { useAssistantStore } from '../../stores/ai-store/sessions'
 import { AiMessageBubble } from './AiMessageBubble'
 import { AiWelcomeState } from './AiWelcomeState'
-import { AiErrorBanner } from './AiErrorBanner'
-import type { AiMessage, TabAiState } from '../../stores/ai-store'
-import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
+import { QueryReview } from './QueryReview'
+import { HookNotice, ToolEvidence } from './ToolEvidence'
+import { StreamingCursor } from './StreamingCursor'
+import { committedEntries, liveEntries, type TimelineEntry } from './chat-timeline'
+
+const PHASE_LABELS: Record<ModelPhase, string> = {
+  investigating: 'Investigating…',
+  finalAnswer: 'Writing the answer…',
+}
+
+const WAITING_LABEL = 'Thinking…'
+
+function readSummaryLabel({ successful, limited, unsuccessful }: ReadSummary): string {
+  const noReads = successful === 0 && unsuccessful === 0
+  if (noReads) return 'No database read'
+  if (successful === 0) {
+    const attempts = unsuccessful === 1 ? 'attempt' : 'attempts'
+    return `No successful database read (${unsuccessful} ${attempts})`
+  }
+  const parts = [`Database reads: ${successful} successful`]
+  if (limited > 0) parts.push(`(${limited} limited)`)
+  if (unsuccessful > 0) parts.push(`· ${unsuccessful} unsuccessful`)
+  return parts.join(' ')
+}
 
 export interface AiChatMessagesProps {
-  tabId: string
-  connectionId?: string | null
+  chat: ChatSnapshot
   onTriggerDiff?: (sql: string) => void
-  onSuggestionFill?: (text: string) => void
-  onSqlAccepted?: (sql: string) => void
+  onSuggestionFill: (text: string) => void
 }
 
-const EMPTY_MESSAGES: AiMessage[] = []
-const HIDDEN_PROMPT_ONLY_KINDS = new Set<NonNullable<AiMessage['kind']>>([
-  'schema-context',
-  'memory-context',
-  'attached-context',
-])
+type EntryRenderer = (entry: TimelineEntry, onTriggerDiff?: (sql: string) => void) => ReactNode
 
-function hasAttachedContextIn(tab: TabAiState | undefined): boolean {
-  return tab?.attachedContext != null
+const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
+  user: (entry) =>
+    entry.kind === 'user' ? <AiMessageBubble role="user" content={entry.text} /> : null,
+  assistant: (entry, onTriggerDiff) =>
+    entry.kind === 'assistant' ? (
+      <AiMessageBubble
+        role="assistant"
+        content={entry.text}
+        thinking={entry.thinking}
+        isStreaming={entry.streaming}
+        onTriggerDiff={entry.streaming ? undefined : onTriggerDiff}
+      />
+    ) : null,
+  evidence: (entry) => (entry.kind === 'evidence' ? <ToolEvidence item={entry.item} /> : null),
+  readSummary: (entry) =>
+    entry.kind === 'readSummary' ? (
+      <p className={ASSISTANT_SUBTLE_TEXT} data-testid="ai-read-summary">
+        {readSummaryLabel(entry.summary)}
+      </p>
+    ) : null,
+  notice: (entry) => (entry.kind === 'notice' ? <HookNotice text={entry.text} /> : null),
+  review: (entry) =>
+    entry.kind === 'review' ? (
+      <QueryReview
+        approval={entry.approval}
+        operation={entry.operation}
+        finished={entry.finished}
+        stateSince={entry.stateSince}
+      />
+    ) : null,
+  waiting: (entry) =>
+    entry.kind === 'waiting' ? (
+      <p className={ASSISTANT_SUBTLE_TEXT} data-testid="ai-turn-waiting">
+        {entry.phase ? PHASE_LABELS[entry.phase] : WAITING_LABEL}
+        <StreamingCursor />
+      </p>
+    ) : null,
 }
 
-function lastAssistantIndexOf(visibleMessages: AiMessage[]): number {
-  for (let index = visibleMessages.length - 1; index >= 0; index--) {
-    const message = visibleMessages[index]
-    if (message.role === 'assistant') return index
-  }
-  return -1
+function useTimeline(chat: ChatSnapshot): TimelineEntry[] {
+  const slices = useAssistantStore(
+    useShallow((state) => ({
+      evidence: state.evidence,
+      liveTurns: state.liveTurns,
+      approvals: state.approvals,
+      operations: state.operations,
+      operationsSince: state.operationsSince,
+      finishedOperations: state.finishedOperations,
+    }))
+  )
+  return useMemo(
+    () => [...committedEntries(chat, slices.evidence), ...liveEntries(slices, chat.chat)],
+    [chat, slices]
+  )
 }
 
-function useScrollAnchor(visibleMessages: AiMessage[]) {
-  const scrollAnchorRef = useRef<HTMLDivElement>(null)
+const BOTTOM_TOLERANCE_PX = 2
 
-  useEffect(() => {
-    const element = scrollAnchorRef.current
-    if (typeof element?.scrollIntoView === 'function') {
-      element.scrollIntoView({ behavior: 'smooth' })
+function useScrollToLatest({ chat, activeTurn }: ChatSnapshot) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const following = useRef(true)
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const content = contentRef.current
+    const missingElements = !viewport || !content
+    if (missingElements) return
+
+    following.current = true
+    viewport.scrollTop = viewport.scrollHeight
+    const trackScroll = () => {
+      const remaining = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop
+      following.current = remaining <= BOTTOM_TOLERANCE_PX
     }
-  }, [visibleMessages])
 
-  return scrollAnchorRef
+    const observer = new ResizeObserver(() => {
+      if (following.current) viewport.scrollTop = viewport.scrollHeight
+    })
+    viewport.addEventListener('scroll', trackScroll)
+    observer.observe(viewport)
+    observer.observe(content)
+    return () => {
+      viewport.removeEventListener('scroll', trackScroll)
+      observer.disconnect()
+    }
+  }, [chat])
+
+  useLayoutEffect(() => {
+    if (activeTurn === null) return
+    following.current = true
+    const viewport = viewportRef.current
+    if (viewport) viewport.scrollTop = viewport.scrollHeight
+  }, [activeTurn])
+
+  return { viewportRef, contentRef }
 }
 
-function useRetryLastMessage(tabId: string, connectionId: string | null | undefined) {
-  return useCallback(() => {
-    if (!connectionId) return
-    const settings = useSettingsStore.getState()
-    const temperature = parseFloat(
-      settings.pendingChanges['ai.temperature'] ?? settings.settings['ai.temperature'] ?? '0.3'
-    )
-    const maxTokens = parseInt(
-      settings.pendingChanges['ai.maxTokens'] ?? settings.settings['ai.maxTokens'] ?? '2048',
-      10
-    )
-    const model = settings.pendingChanges['ai.model'] ?? settings.settings['ai.model'] ?? ''
-    useAiStore.getState().retryLastMessage(tabId, connectionId, { temperature, maxTokens, model })
-  }, [tabId, connectionId])
-}
-
-function useSuggestionFill(onSuggestionFill: AiChatMessagesProps['onSuggestionFill']) {
-  const [internalSuggestion, setInternalSuggestion] = useState('')
-
-  const handleSuggestionClick = useCallback(
-    (text: string) => {
-      if (onSuggestionFill) {
-        onSuggestionFill(text)
-        return
-      }
-      setInternalSuggestion(text)
-    },
-    [onSuggestionFill]
-  )
-
-  return { internalSuggestion, handleSuggestionClick }
-}
-
-export function AiChatMessages({
-  tabId,
-  connectionId,
-  onTriggerDiff,
-  onSuggestionFill,
-  onSqlAccepted,
-}: AiChatMessagesProps) {
-  const messages = useAiStore((state) => state.tabs[tabId]?.messages ?? EMPTY_MESSAGES)
-  const error = useAiStore((state) => state.tabs[tabId]?.error ?? null)
-  const isGenerating = useAiStore((state) => state.tabs[tabId]?.isGenerating ?? false)
-
-  const hasAttachedContext = useAiStore((state) => hasAttachedContextIn(state.tabs[tabId]))
-  const visibleMessages = messages.filter(
-    (message) => !(message.kind && HIDDEN_PROMPT_ONLY_KINDS.has(message.kind))
-  )
-
-  const scrollAnchorRef = useScrollAnchor(visibleMessages)
-  const handleRetry = useRetryLastMessage(tabId, connectionId)
-
-  const { internalSuggestion, handleSuggestionClick } = useSuggestionFill(onSuggestionFill)
-  const lastAssistantIndex = lastAssistantIndexOf(visibleMessages)
-
-  const showWelcome = visibleMessages.length === 0 && !error
-
+export function AiChatMessages({ chat, onTriggerDiff, onSuggestionFill }: AiChatMessagesProps) {
+  const timeline = useTimeline(chat)
+  const { viewportRef, contentRef } = useScrollToLatest(chat)
+  const isAnswering = chat.activeTurn !== null
   return (
     <div
+      ref={viewportRef}
       className={joinClassNames([
-        'flex flex-1 flex-col gap-3.5 overflow-y-auto p-3.5 select-text',
+        'flex flex-1 flex-col overflow-y-auto p-3.5 select-text',
         SCROLLBAR,
       ])}
       role="log"
       aria-live="polite"
-      aria-busy={isGenerating}
+      aria-busy={isAnswering}
+      aria-label={`Conversation: ${chat.title}`}
       data-testid="ai-chat-messages"
     >
-      {showWelcome && <AiWelcomeState onSuggestionClick={handleSuggestionClick} />}
-
-      {error && <AiErrorBanner error={error} onRetry={connectionId ? handleRetry : undefined} />}
-
-      {visibleMessages.map((message, index) => {
-        const isLastAssistant = index === lastAssistantIndex
-        const isStreamingMessage = isLastAssistant && isGenerating
-
-        return (
-          <div key={message.id} className="flex flex-col">
-            <AiMessageBubble
-              message={message}
-              isStreaming={isStreamingMessage}
-              onTriggerDiff={hasAttachedContext ? onTriggerDiff : undefined}
-              onSqlAccepted={onSqlAccepted}
-            />
+      {timeline.length === 0 && <AiWelcomeState onSuggestionClick={onSuggestionFill} />}
+      <div ref={contentRef} className="flex shrink-0 flex-col gap-3.5">
+        {timeline.map((entry) => (
+          <div key={entry.key} className="flex flex-col">
+            {ENTRY_RENDERERS[entry.kind](entry, onTriggerDiff)}
           </div>
-        )
-      })}
-
-      <div ref={scrollAnchorRef} className="-mt-3.5 h-0 shrink-0" />
-
-      {internalSuggestion && (
-        <span data-testid="ai-internal-suggestion" className="hidden">
-          {internalSuggestion}
-        </span>
-      )}
+        ))}
+      </div>
     </div>
   )
 }

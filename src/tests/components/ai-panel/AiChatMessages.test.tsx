@@ -1,284 +1,135 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiChatMessages } from '../../../components/ai-panel/AiChatMessages'
-import { useAiStore } from '../../../stores/ai-store'
-import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { resetAssistantStore, useAssistantStore } from '../../../stores/ai-store/sessions'
+import { applyAssistantEvent } from '../../../stores/ai-store/events'
 import { silenceConsole } from '../../helpers/console-test-utils'
-import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
-import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import {
-  MEMORY_CONTEXT_TRANSCRIPT_MESSAGES,
-  ORDERED_CONVERSATION_MESSAGES,
-  PROMPT_ONLY_TRANSCRIPT_MESSAGES,
-  STREAMING_CONVERSATION_MESSAGES,
+  ANSWER_TEXT,
+  COMMITTED_CHAT,
+  COMPACTED_CHAT,
+  COMPACTED_LABELS,
+  FINISHED_ANSWER,
+  MIXED_LABEL,
+  EMPTY_CHAT,
+  LIVE_STREAMING_TURN,
+  STREAMING_CHAT,
+  PENDING_REVIEW,
+  EARLIER_OPERATION,
+  REVIEW_OPERATION,
+  REVIEW_STATES,
+  REVIEW_RESOLVED,
+  REVIEW_FINISHED,
+  NEXT_ROUND,
+  NEXT_THOUGHT,
+  NEXT_ANSWER,
 } from './AiChatMessages.fixtures'
-
-function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
-  return makeAiTabState({ isPanelOpen: true, ...overrides })
-}
 
 beforeEach(() => {
   silenceConsole()
   vi.clearAllMocks()
-
-  resetSettingsStore(
-    settingsWith({
-      'ai.enabled': 'true',
-      'ai.endpoint': 'http://localhost:11434',
-      'ai.model': 'llama3',
-    })
-  )
-
-  useAiStore.setState({ tabs: { [TEST_TAB_ID]: emptyTabState() } })
+  resetAssistantStore()
 })
 
 describe('AiChatMessages', () => {
-  it('renders with role="log" and aria-live="polite"', () => {
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    const container = screen.getByTestId('ai-chat-messages')
-    expect(container).toHaveAttribute('role', 'log')
-    expect(container).toHaveAttribute('aria-live', 'polite')
-  })
-
-  it('shows welcome state when no messages', () => {
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-welcome-state')).toBeInTheDocument()
-  })
-
-  it('renders user messages when present', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          messages: [{ id: 'm1', role: 'user', content: 'Hello AI', timestamp: Date.now() }],
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-message-user')).toBeInTheDocument()
-    expect(screen.getByText('Hello AI')).toBeInTheDocument()
-  })
-
-  it('renders assistant messages when present', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          messages: [
-            { id: 'm1', role: 'assistant', content: 'I can help!', timestamp: Date.now() },
-          ],
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-message-assistant')).toBeInTheDocument()
-  })
-
-  it('renders system messages when present', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          messages: [
-            {
-              id: 'm1',
-              role: 'system',
-              content: 'Database schema:\nCREATE TABLE ...',
-              timestamp: Date.now(),
-            },
-          ],
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-message-system')).toBeInTheDocument()
-    expect(screen.getByText('Schema context loaded')).toBeInTheDocument()
-  })
-
-  it('hides prompt-only context messages from the visible transcript regardless of role', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          messages: PROMPT_ONLY_TRANSCRIPT_MESSAGES,
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(
-      screen.getAllByTestId('ai-message-system').map((element) => element.textContent)
-    ).toEqual(['Schema context loaded'])
-    expect(screen.getByTestId('ai-message-user')).toBeInTheDocument()
-    expect(screen.queryByText('Database schema:\nCREATE TABLE ...')).not.toBeInTheDocument()
-    expect(screen.queryByText('Attached SQL snippet')).not.toBeInTheDocument()
-  })
-
-  it('does not show welcome state when messages exist', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          messages: [{ id: 'm1', role: 'user', content: 'Test', timestamp: Date.now() }],
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.queryByTestId('ai-welcome-state')).not.toBeInTheDocument()
-  })
-
-  it('renders error banner when error exists', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          error: 'Connection failed',
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-error-banner')).toBeInTheDocument()
-    expect(screen.getByText('Connection failed')).toBeInTheDocument()
-  })
-
-  it('renders multiple messages in order', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          messages: ORDERED_CONVERSATION_MESSAGES,
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    const userMessages = screen.getAllByTestId('ai-message-user')
-    const assistantMessages = screen.getAllByTestId('ai-message-assistant')
-    expect(userMessages.map((element) => element.textContent)).toEqual(['Question 1', 'Question 2'])
-    expect(assistantMessages.map((element) => element.textContent)).toEqual(['Answer 1'])
-  })
-
-  it('sets aria-busy=true during generation', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({ isGenerating: true }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-chat-messages')).toHaveAttribute('aria-busy', 'true')
-  })
-
-  it('sets aria-busy=false when not generating', () => {
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-chat-messages')).toHaveAttribute('aria-busy', 'false')
-  })
-
-  it('does not show welcome state when error exists', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          error: 'Some error',
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.queryByTestId('ai-welcome-state')).not.toBeInTheDocument()
-  })
-
-  it('shows error banner with retry button when connectionId is provided', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          error: 'Connection failed',
-          messages: [{ id: 'm1', role: 'user', content: 'Test', timestamp: 1 }],
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    expect(screen.getByTestId('ai-error-retry-button')).toBeInTheDocument()
-  })
-
-  it('calls retryLastMessage when retry button is clicked', async () => {
-    const user = userEvent.setup()
-    const retrySpy = vi.fn()
-    const original = useAiStore.getState().retryLastMessage
-    useAiStore.setState({ retryLastMessage: retrySpy })
-
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          error: 'Connection failed',
-          messages: [{ id: 'm1', role: 'user', content: 'Test', timestamp: 1 }],
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-    await user.click(screen.getByTestId('ai-error-retry-button'))
-
-    expect(retrySpy).toHaveBeenCalled()
-
-    useAiStore.setState({ retryLastMessage: original })
-  })
-
-  it('does not show retry button when connectionId is not provided', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          error: 'Connection failed',
-        }),
-      },
-    })
-
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-error-banner')).toBeInTheDocument()
-    expect(screen.queryByTestId('ai-error-retry-button')).not.toBeInTheDocument()
-  })
-
-  it('calls onSuggestionFill when suggestion chip is clicked', async () => {
+  it('renders welcome state with role=log when empty and forwards suggestion clicks', async () => {
     const user = userEvent.setup()
     const onSuggestionFill = vi.fn()
 
-    render(<AiChatMessages tabId={TEST_TAB_ID} onSuggestionFill={onSuggestionFill} />)
+    render(<AiChatMessages chat={EMPTY_CHAT} onSuggestionFill={onSuggestionFill} />)
 
-    const chips = screen.getAllByTestId('ai-suggestion-chip')
-    await user.click(chips[0])
+    const container = screen.getByTestId('ai-chat-messages')
+    expect(container).toHaveAttribute('role', 'log')
+    expect(container).toHaveAttribute('aria-live', 'polite')
+    expect(container).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByTestId('ai-welcome-state')).toBeInTheDocument()
 
+    await user.click(screen.getAllByTestId('ai-suggestion-chip')[0])
     expect(onSuggestionFill).toHaveBeenCalledWith('Explain this query step by step')
   })
 
-  it('hides memory-context messages from the visible transcript', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          messages: MEMORY_CONTEXT_TRANSCRIPT_MESSAGES,
-        }),
-      },
-    })
+  it('renders committed user questions, interim text, tool evidence, hook notices and answers', () => {
+    render(<AiChatMessages chat={COMMITTED_CHAT} onSuggestionFill={vi.fn()} />)
 
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    expect(
-      screen.getAllByTestId('ai-message-system').map((element) => element.textContent)
-    ).toEqual(['Schema context loaded'])
-    expect(screen.queryByText('Secret memory content')).not.toBeInTheDocument()
-    expect(screen.getByTestId('ai-message-user')).toBeInTheDocument()
+    expect(screen.queryByTestId('ai-welcome-state')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('ai-read-summary')).not.toBeInTheDocument()
+    expect(screen.getByTestId('ai-message-user')).toHaveTextContent('Why are deliveries failing?')
+    expect(screen.getByTestId('ai-tool-evidence')).toHaveTextContent('Inspected shop.deliveries')
+    expect(screen.getByTestId('ai-hook-notice')).toHaveTextContent('Repeat skipped')
+    expect(screen.getAllByTestId('ai-message-assistant').map((el) => el.textContent)).toEqual([
+      'Checking deliveries metadata.',
+      'Postal code checks account for most failures.',
+    ])
   })
 
-  it('shows streaming cursor on last assistant message during generation', () => {
-    useAiStore.setState({
-      tabs: {
-        [TEST_TAB_ID]: emptyTabState({
-          isGenerating: true,
-          messages: STREAMING_CONVERSATION_MESSAGES,
-        }),
+  it('restores read summaries when the snapshot no longer has tool rounds', async () => {
+    render(<AiChatMessages chat={COMPACTED_CHAT} onSuggestionFill={vi.fn()} />)
+
+    const summaries = await screen.findAllByTestId('ai-read-summary')
+    expect(summaries.map((summary) => summary.textContent)).toEqual(COMPACTED_LABELS)
+  })
+
+  it('keeps reviews in call order and moves a single cursor to the latest model output', () => {
+    useAssistantStore.setState({
+      liveTurns: { [STREAMING_CHAT.chat]: LIVE_STREAMING_TURN },
+      approvals: { [PENDING_REVIEW.approvalId]: PENDING_REVIEW },
+      operations: { [REVIEW_OPERATION.operationId]: REVIEW_OPERATION },
+      finishedOperations: {
+        [EARLIER_OPERATION.operationId]: {
+          operation: EARLIER_OPERATION,
+          terminal: { terminal: 'completed' },
+        },
       },
     })
 
-    render(<AiChatMessages tabId={TEST_TAB_ID} />)
-    const assistantMsg = screen.getByTestId('ai-message-assistant')
-    const cursor = assistantMsg.querySelector('[aria-hidden="true"]')
-    expect(cursor).toBeInTheDocument()
+    render(<AiChatMessages chat={STREAMING_CHAT} onSuggestionFill={vi.fn()} />)
+
+    expect(screen.getByTestId('ai-chat-messages')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByTestId('ai-message-user')).toHaveTextContent('Count failures')
+    expect(screen.getByTestId('thinking-block-header')).toHaveTextContent('Reasoning')
+    expect(screen.queryByTestId('ai-streaming-cursor')).not.toBeInTheDocument()
+    const reviews = screen.getAllByTestId('ai-query-review')
+    expect(reviews.map((review) => within(review).getByRole('status').textContent)).toEqual(
+      REVIEW_STATES
+    )
+    const [completed, pending] = reviews
+    const notice = screen.getByTestId('ai-hook-notice')
+    expect(completed).toAppearBefore(notice)
+    expect(notice).toAppearBefore(pending)
+
+    act(() => {
+      applyAssistantEvent(REVIEW_RESOLVED)
+      applyAssistantEvent(REVIEW_FINISHED)
+      applyAssistantEvent(NEXT_ROUND)
+    })
+    expect(pending).toHaveTextContent('Completed')
+    expect(screen.getByTestId('ai-turn-waiting')).toHaveTextContent('Investigating…')
+    expect(pending).toAppearBefore(screen.getByTestId('ai-streaming-cursor'))
+
+    act(() => applyAssistantEvent(NEXT_THOUGHT))
+    expect(screen.getByTestId('thinking-block-content')).toContainElement(
+      screen.getByTestId('ai-streaming-cursor')
+    )
+    act(() => applyAssistantEvent(NEXT_ANSWER))
+    const answer = screen
+      .getByTestId('ai-streaming-cursor')
+      .closest('[data-testid="ai-message-assistant"]')
+    expect(answer).toHaveTextContent(ANSWER_TEXT)
+    expect(pending).toAppearBefore(screen.getByTestId('ai-streaming-cursor'))
+
+    act(() => {
+      useAssistantStore.setState({ liveTurns: {} })
+      applyAssistantEvent(NEXT_ANSWER)
+    })
+    const restored = screen.getAllByTestId('ai-query-review')
+    for (const review of restored)
+      expect(review).toAppearBefore(screen.getByTestId('ai-message-assistant'))
+
+    act(() => applyAssistantEvent(FINISHED_ANSWER))
+    expect(screen.queryByTestId('ai-streaming-cursor')).not.toBeInTheDocument()
+    const summary = screen.getByTestId('ai-read-summary')
+    expect(summary.textContent).toBe(MIXED_LABEL)
+    expect(screen.getByTestId('ai-message-assistant')).toAppearBefore(summary)
   })
 })

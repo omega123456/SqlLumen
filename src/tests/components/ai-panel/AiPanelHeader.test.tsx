@@ -1,68 +1,37 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Sparkle } from '@phosphor-icons/react'
 import { AiPanelHeader } from '../../../components/ai-panel/AiPanelHeader'
-import { useAiStore } from '../../../stores/ai-store'
-import { makeAiTabState } from '../../helpers/ai-test-utils'
-import { silenceConsole } from '../../helpers/console-test-utils'
-import { TEST_TAB_ID } from '../../helpers/test-constants'
-
-function emptyTabState(overrides?: Parameters<typeof makeAiTabState>[0]) {
-  return makeAiTabState({ isPanelOpen: true, ...overrides })
-}
+import { useSettingsStore } from '../../../stores/settings-store'
+import { resetSettingsStore } from '../../helpers/settings-test-utils'
 
 beforeEach(() => {
-  silenceConsole()
   vi.clearAllMocks()
-  useAiStore.setState({ tabs: { [TEST_TAB_ID]: emptyTabState() } })
+  resetSettingsStore({})
 })
 
 describe('AiPanelHeader', () => {
-  it('renders with data-testid="ai-panel-header"', () => {
-    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-panel-header')).toBeInTheDocument()
-  })
-
-  it('shows AI Assistant title', () => {
-    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
-    expect(screen.getByText('AI assistant')).toBeInTheDocument()
-  })
-
-  it('renders clear conversation button', () => {
-    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-clear-button')).toBeInTheDocument()
-    expect(screen.getByLabelText('Clear conversation')).toBeInTheDocument()
-  })
-
-  it('renders close panel button', () => {
-    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
-    expect(screen.getByTestId('ai-close-button')).toBeInTheDocument()
-    expect(screen.getByLabelText('Close AI panel')).toBeInTheDocument()
-  })
-
-  it('clear button calls clearConversation on the store', async () => {
+  it('renders the title, settings button and close button and invokes callbacks', async () => {
     const user = userEvent.setup()
-    const clearSpy = vi.fn()
-    const original = useAiStore.getState().clearConversation
-    useAiStore.setState({ clearConversation: clearSpy })
+    const onClose = vi.fn()
 
-    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
-    await user.click(screen.getByTestId('ai-clear-button'))
+    render(
+      <AiPanelHeader
+        icon={<Sparkle size={16} />}
+        title="AI assistant · Commerce"
+        closeLabel="Close AI assistant"
+        onClose={onClose}
+      />
+    )
 
-    expect(clearSpy).toHaveBeenCalledWith(TEST_TAB_ID)
-    useAiStore.setState({ clearConversation: original })
-  })
+    expect(screen.getByTestId('ai-panel-header')).toHaveTextContent('AI assistant · Commerce')
 
-  it('close button calls closePanel on the store', async () => {
-    const user = userEvent.setup()
-    const closeSpy = vi.fn()
-    const original = useAiStore.getState().closePanel
-    useAiStore.setState({ closePanel: closeSpy })
+    await user.click(screen.getByTestId('ai-settings-button'))
+    expect(useSettingsStore.getState().isDialogOpen).toBe(true)
+    expect(useSettingsStore.getState().dialogSection).toBe('ai')
 
-    render(<AiPanelHeader tabId={TEST_TAB_ID} />)
     await user.click(screen.getByTestId('ai-close-button'))
-
-    expect(closeSpy).toHaveBeenCalledWith(TEST_TAB_ID)
-    useAiStore.setState({ closePanel: original })
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(expect.anything())
   })
 })

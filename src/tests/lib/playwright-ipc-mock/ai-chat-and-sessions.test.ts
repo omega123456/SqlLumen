@@ -3,7 +3,12 @@ import {
   playwrightIpcMockHandler,
   resetPlaywrightSessionAllocator,
 } from '../../../lib/playwright-ipc-mock'
-import { STREAM_EVENT_HANDLERS } from './playwright-ipc-mock.fixtures'
+import {
+  ASSISTANT_EVENT_NAME,
+  type AssistantEvent,
+  type SessionSnapshot,
+} from '../../../lib/ai-commands'
+import { ASSISTANT_EVENT_HANDLER_ID, FAILED_TURN } from './playwright-ipc-mock.fixtures'
 import {
   FIRST_PLAYWRIGHT_SESSION_ID,
   SECOND_PLAYWRIGHT_SESSION_ID,
@@ -19,100 +24,166 @@ describe('playwrightIpcMockHandler', () => {
     clearPlaywrightMockState()
   })
 
-  describe('ai_chat streaming simulation', () => {
-    interface EmittedAiEvent {
+  describe('assistant session and turn simulation', () => {
+    interface EmittedAssistantEvent {
       event: string
-      payload: { kind: string; content: string }
+      payload: AssistantEvent
     }
 
     type MockAiWindow = typeof window & {
       __mockAiThinking__?: boolean
       __mockAiError__?: boolean
-      __TAURI_INTERNALS__: { runCallback: (id: number, data: EmittedAiEvent) => void }
+      __mockAiDocument__?: boolean
+      __mockAiHoldRead__?: boolean
+      __mockAiStopFails__?: boolean
+      __TAURI_INTERNALS__: { runCallback: (id: number, data: EmittedAssistantEvent) => void }
     }
 
-    type RunCallbackMock = Mock<(id: number, data: EmittedAiEvent) => void>
+    type RunCallbackMock = Mock<(id: number, data: EmittedAssistantEvent) => void>
 
     function mockAiWindow(): MockAiWindow {
       return window as MockAiWindow
     }
 
-    function lastOf(events: string[]): string | undefined {
-      return events[events.length - 1]
+    function emittedKinds(runCallback: RunCallbackMock): string[] {
+      return runCallback.mock.calls.map(([, data]) => data.payload.payload.kind)
     }
 
-    function listenToStreamEvents(): void {
-      for (const [eventName, handlerId] of Object.entries(STREAM_EVENT_HANDLERS)) {
-        playwrightIpcMockHandler(PLUGIN_EVENT_LISTEN_COMMAND, {
-          event: eventName,
-          handler: handlerId,
-        })
-      }
-    }
-
-    function unlistenStreamEvents(): void {
-      for (const [eventName, handlerId] of Object.entries(STREAM_EVENT_HANDLERS)) {
-        playwrightIpcMockHandler(PLUGIN_EVENT_UNLISTEN_COMMAND, {
-          event: eventName,
-          eventId: handlerId,
-        })
-      }
-    }
-
-    function emittedEvents(runCallback: RunCallbackMock): string[] {
-      return runCallback.mock.calls.map(([, data]) => data.event)
+    function startSessionChat(): { session: string; chat: string } {
+      const initial = invokeMock<SessionSnapshot>('assistant_session_snapshot', {
+        connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
+      })
+      const created = invokeMock<SessionSnapshot>('assistant_create_chat', {
+        payload: { session: initial.session, title: null },
+      })
+      return { session: created.session, chat: created.chats[0].chat }
     }
 
     let runCallback: RunCallbackMock
 
     beforeEach(() => {
       vi.useFakeTimers()
-      runCallback = vi.fn<(id: number, data: EmittedAiEvent) => void>()
+      runCallback = vi.fn<(id: number, data: EmittedAssistantEvent) => void>()
       vi.spyOn(mockAiWindow().__TAURI_INTERNALS__, 'runCallback').mockImplementation(runCallback)
-      listenToStreamEvents()
+      playwrightIpcMockHandler(PLUGIN_EVENT_LISTEN_COMMAND, {
+        event: ASSISTANT_EVENT_NAME,
+        handler: ASSISTANT_EVENT_HANDLER_ID,
+      })
     })
 
     afterEach(() => {
-      unlistenStreamEvents()
+      playwrightIpcMockHandler(PLUGIN_EVENT_UNLISTEN_COMMAND, {
+        event: ASSISTANT_EVENT_NAME,
+        eventId: ASSISTANT_EVENT_HANDLER_ID,
+      })
       delete mockAiWindow().__mockAiThinking__
       delete mockAiWindow().__mockAiError__
+      delete mockAiWindow().__mockAiDocument__
+      delete mockAiWindow().__mockAiHoldRead__
+      delete mockAiWindow().__mockAiStopFails__
       vi.restoreAllMocks()
       vi.useRealTimers()
     })
 
-    it('streams content chunks and then a done event', () => {
-      playwrightIpcMockHandler('ai_chat', { request: { streamId: 'stream-content' } })
-      vi.runAllTimers()
+    it('streams tool evidence, text deltas and turnFinished for schema-only turns', () => {
+      const { session, chat } = startSessionChat()
 
-      const events = emittedEvents(runCallback)
-      expect(events[0]).toBe('ai-stream-chunk')
-      expect(lastOf(events)).toBe('ai-stream-done')
-    })
-
-    it('streams a thinking chunk before the content when thinking is simulated', () => {
-      mockAiWindow().__mockAiThinking__ = true
-
-      playwrightIpcMockHandler('ai_chat', { request: { streamId: 'stream-thinking' } })
-      vi.runAllTimers()
-
-      const firstPayload = runCallback.mock.calls[0][1]
-      expect(firstPayload.payload.kind).toBe('thinking')
-      expect(lastOf(emittedEvents(runCallback))).toBe('ai-stream-done')
-    })
-
-    it('emits a stream error when the AI error is simulated', () => {
-      mockAiWindow().__mockAiError__ = true
-
-      playwrightIpcMockHandler('ai_chat', { request: {} })
-      vi.runAllTimers()
-
-      expect(runCallback).toHaveBeenCalledWith(STREAM_EVENT_HANDLERS['ai-stream-error'], {
-        event: 'ai-stream-error',
+      invokeMock('assistant_send_turn', {
         payload: {
-          streamId: 'mock-stream-id',
-          error: 'Connection refused: unable to reach AI endpoint',
+          session: session,
+          chat: chat,
+          question: 'Why are deliveries failing?',
+          attachment: null,
         },
       })
+      vi.runAllTimers()
+
+      const kinds = emittedKinds(runCallback)
+      expect(kinds[0]).toBe('turnStarted')
+      expect(kinds).toContain('toolCallStarted')
+      expect(kinds).toContain('toolCallFinished')
+      expect(kinds).toContain('textDelta')
+      expect(kinds[kinds.length - 1]).toBe('turnFinished')
+    })
+
+    it('emits thinkingDelta and document excerpts when configured, or failed outcome on error', () => {
+      const { session, chat } = startSessionChat()
+      mockAiWindow().__mockAiThinking__ = true
+      mockAiWindow().__mockAiDocument__ = true
+
+      invokeMock('assistant_send_turn', {
+        payload: { session: session, chat: chat, question: 'Inspect handbook', attachment: null },
+      })
+      vi.runAllTimers()
+      expect(emittedKinds(runCallback)).toContain('thinkingDelta')
+
+      runCallback.mockClear()
+      mockAiWindow().__mockAiError__ = true
+      invokeMock('assistant_send_turn', {
+        payload: { session: session, chat: chat, question: 'Fail now', attachment: null },
+      })
+      vi.runAllTimers()
+
+      const lastPayload =
+        runCallback.mock.calls[runCallback.mock.calls.length - 1][1].payload.payload
+      expect(lastPayload).toEqual(FAILED_TURN)
+    })
+
+    it('handles read approval, failed stop retry, and stop cancellation', () => {
+      const { session, chat } = startSessionChat()
+      invokeMock('assistant_set_chat_access', {
+        payload: {
+          session: session,
+          chat: chat,
+          overrides: { allowSelect: 'on', requireApproval: 'inherit' },
+        },
+      })
+      mockAiWindow().__mockAiHoldRead__ = true
+      mockAiWindow().__mockAiStopFails__ = true
+
+      invokeMock('assistant_send_turn', {
+        payload: { session: session, chat: chat, question: 'Count failures', attachment: null },
+      })
+      vi.runAllTimers()
+
+      const withApproval = invokeMock<SessionSnapshot>('assistant_session_snapshot', {
+        connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
+      })
+      const approval = withApproval.pendingApprovals[0]
+      invokeMock('assistant_decide_approval', {
+        payload: {
+          approvalId: approval.approvalId,
+          session: session,
+          chat: chat,
+          fingerprint: approval.fingerprint,
+          decision: 'approve',
+        },
+      })
+      vi.runAllTimers()
+
+      const running = invokeMock<SessionSnapshot>('assistant_session_snapshot', {
+        connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
+      })
+      const operationId = running.operations[0].operationId
+      expect(
+        playwrightIpcMockHandler('assistant_stop_operation', { operationId: operationId })
+      ).toBe(true)
+      vi.runAllTimers()
+
+      const failedStop = invokeMock<SessionSnapshot>('assistant_session_snapshot', {
+        connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
+      })
+      expect(failedStop.operations[0].state.state).toBe('stopFailed')
+
+      mockAiWindow().__mockAiStopFails__ = false
+      expect(
+        playwrightIpcMockHandler('assistant_stop_operation', { operationId: operationId })
+      ).toBe(true)
+      vi.runAllTimers()
+      const afterStop = invokeMock<SessionSnapshot>('assistant_session_snapshot', {
+        connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
+      })
+      expect(afterStop.operations).toEqual([])
     })
   })
 
@@ -125,38 +196,20 @@ describe('playwrightIpcMockHandler', () => {
       resetPlaywrightSessionAllocator()
     })
 
-    it('returns session-playwright-1 for the first open_connection call', () => {
-      const result = invokeMock<{ sessionId: string; serverVersion: string }>('open_connection', {
-        payload: {
-          connectionId: 'conn-playwright-1',
-        },
+    it('allocates distinct sequential session IDs and resets cleanly', () => {
+      const first = invokeMock<{ sessionId: string; serverVersion: string }>('open_connection', {
+        payload: { connectionId: 'conn-playwright-1' },
       })
-
-      expect(result.sessionId).toBe(FIRST_PLAYWRIGHT_SESSION_ID)
-      expect(result.serverVersion).toBe('8.0.33-mock')
-    })
-
-    it('allocates distinct sequential session IDs for repeated open_connection calls', () => {
-      const first = invokeMock<{ sessionId: string }>('open_connection', { payload: {} })
       const second = invokeMock<{ sessionId: string }>('open_connection', { payload: {} })
       const third = invokeMock<{ sessionId: string }>('open_connection', { payload: {} })
 
       expect(first.sessionId).toBe(FIRST_PLAYWRIGHT_SESSION_ID)
+      expect(first.serverVersion).toBe('8.0.33-mock')
+      expect(Object.keys(first).sort()).toEqual(['lastConnectedAt', 'serverVersion', 'sessionId'])
       expect(second.sessionId).toBe(SECOND_PLAYWRIGHT_SESSION_ID)
       expect(third.sessionId).toBe(THIRD_PLAYWRIGHT_SESSION_ID)
-    })
-
-    it('preserves the unchanged response shape across allocations', () => {
-      const result = invokeMock('open_connection', { payload: {} })
-      expect(Object.keys(result).sort()).toEqual(['lastConnectedAt', 'serverVersion', 'sessionId'])
-    })
-
-    it('resets the allocator so a fresh page load starts at session-playwright-1', () => {
-      playwrightIpcMockHandler('open_connection', { payload: {} })
-      playwrightIpcMockHandler('open_connection', { payload: {} })
 
       resetPlaywrightSessionAllocator()
-
       const afterReset = invokeMock<{ sessionId: string }>('open_connection', { payload: {} })
       expect(afterReset.sessionId).toBe(FIRST_PLAYWRIGHT_SESSION_ID)
     })

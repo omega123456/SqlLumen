@@ -1,6 +1,5 @@
 import type * as MonacoType from 'monaco-editor'
 import { useQueryStore } from '../../../stores/query-store'
-import { useAiStore } from '../../../stores/ai-store'
 import { useFavoritesStore } from '../../../stores/favorites-store'
 import { resolveFavoriteSql, buildFavoriteDraft } from '../save-favorite-utils'
 
@@ -33,23 +32,6 @@ function saveFavoriteFromEditor(
   if (!sql) return
 
   useFavoritesStore.getState().openDialog(buildFavoriteDraft(sql, connectionId ?? null))
-}
-
-export function syncAttachedContextToEditor(editor: StandaloneEditor, tabId: string): void {
-  const context = useAiStore.getState().tabs[tabId]?.attachedContext
-  if (!context) return
-  const editorModel = editor.getModel()
-  if (!editorModel) return
-  const lineCount = editorModel.getLineCount()
-  useAiStore.getState().setAttachedContext(tabId, {
-    sql: editorModel.getValue(),
-    range: {
-      startLineNumber: 1,
-      startColumn: 1,
-      endLineNumber: lineCount,
-      endColumn: editorModel.getLineLength(lineCount) + 1,
-    },
-  })
 }
 
 interface QueryStoreEditorBinding {

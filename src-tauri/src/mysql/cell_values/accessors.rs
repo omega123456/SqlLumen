@@ -23,6 +23,17 @@ impl DecodedRow {
         Self::new(columns, row.unwrap())
     }
 
+    #[cfg(feature = "test-utils")]
+    pub fn from_cells(cells: Vec<CellValue>) -> Self {
+        let columns: Vec<Column> = (0..cells.len())
+            .map(|_| Column::new(mysql_async::consts::ColumnType::MYSQL_TYPE_VAR_STRING))
+            .collect();
+        Self {
+            columns: Arc::from(columns),
+            cells,
+        }
+    }
+
     pub fn cells(&self) -> &[CellValue] {
         &self.cells
     }

@@ -4,7 +4,7 @@ import { SettingsSection } from '../SettingsSection'
 import { useSettingValue } from '../../../stores/settings-store'
 import {
   DEFAULT_ENDPOINT_PLACEHOLDER,
-  EXPANSION_FIELDS,
+  GRAPH_FIELDS,
   GENERATION_FIELDS,
   RANKING_FIELDS,
   REMEMBER_SCOPE_OPTIONS,
@@ -48,7 +48,8 @@ function ModelListSection({
         className="mb-3 text-size-caption text-light-on-surface-variant dark:text-dark-on-surface-variant wrap-break-word"
         data-testid="ai-helper-text"
       >
-        Models will be grouped by type: chat for conversation, embedding for schema search
+        Models are grouped by type. The chat model must support native tool calling; an embedding
+        model is optional and only enables semantic schema search.
       </p>
 
       <FetchStatus
@@ -162,7 +163,7 @@ export function AiRetrievalSection({ aiEnabled }: { aiEnabled: boolean }) {
   return (
     <SettingsSection
       title="AI retrieval"
-      description="Control how schema context is retrieved and ranked for AI queries."
+      description="Control how the optional schema index ranks semantic schema search. Direct schema search and table inspection work without embeddings."
     >
       <NumericSettingGrid fields={RANKING_FIELDS} disabled={!aiEnabled} />
       <SettingSwitch
@@ -173,15 +174,7 @@ export function AiRetrievalSection({ aiEnabled }: { aiEnabled: boolean }) {
         disabled={!aiEnabled}
         testId="settings-ai-retrieval-rerank"
       />
-      <SettingSwitch
-        settingKey="ai.retrieval.hydeEnabled"
-        label="HyDE (Hypothetical SQL)"
-        description="Generate a hypothetical SQL fragment as an extra search query for improved retrieval."
-        isChecked={isNotFalseSetting}
-        disabled={!aiEnabled}
-        testId="settings-ai-retrieval-hyde"
-      />
-      <NumericSettingGrid fields={EXPANSION_FIELDS} disabled={!aiEnabled} />
+      <NumericSettingGrid fields={GRAPH_FIELDS} disabled={!aiEnabled} />
     </SettingsSection>
   )
 }

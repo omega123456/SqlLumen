@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import { useQueryStore } from '../../../../stores/query-store'
-import { useAiStore } from '../../../../stores/ai-store'
+import { resetAssistantStore } from '../../../../stores/ai-store/sessions'
 import { DEFAULT_SHORTCUTS, useShortcutStore } from '../../../../stores/shortcut-store'
 import * as CompletionServiceModule from '../../../../components/query-editor/completion-service'
 import * as MonacoEditorReactModule from '@monaco-editor/react'
@@ -162,7 +162,7 @@ export function setUpMonacoEditorWrapperTest(): void {
     _pendingActionId: null,
     _actions: {},
   })
-  useAiStore.setState({ tabs: {} })
+  resetAssistantStore()
   resetSettingsStore({})
   resetMonacoEditorFake()
 

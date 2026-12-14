@@ -1,17 +1,23 @@
 import { expect, type Page } from '@playwright/test'
 import {
   APP_READY_MS,
+  SAMPLE_SESSION_ID,
   activePinnedTab,
-  callWindowStore,
   connectToSample,
   dismissAllToasts,
   enableAiViaStore,
+  mergeWindowStoreState,
   openTableDataTab,
 } from '../helpers'
 import { openQueryEditorTab, setActiveQueryContent } from '../query-editor-helpers'
 import { blurActiveElement, resetChromeScrollPositions, waitForAnimationsToFinish } from './helpers'
 import type { ThemeName } from '../helpers'
-import { DIFF_ATTACHED_CONTEXT } from './scenarios.fixtures'
+import {
+  AI_PANEL_NEW_CHAT,
+  AI_PANEL_READ_QUESTION,
+  AI_PANEL_SELECT_ON,
+  DIFF_ATTACHED_CONTEXT,
+} from './scenarios.fixtures'
 
 export async function captureHistoryFavoritesTabSplitPanelLayout(
   page: Page,
@@ -66,23 +72,31 @@ export async function captureSettingsDialogAISection(page: Page, theme: ThemeNam
   )
 }
 
-export async function captureAIPanelMessages(page: Page, theme: ThemeName): Promise<void> {
-  await openQueryEditorTab(page)
-  await enableAiViaStore(page)
+async function openAssistantPane(page: Page): Promise<void> {
   await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
   await page.getByTestId('ai-sidebar-expand').click()
   await expect(page.getByTestId('ai-panel')).toBeVisible({ timeout: APP_READY_MS })
+  await expect(page.getByTestId('ai-chat-selector-trigger')).toContainText(AI_PANEL_NEW_CHAT)
+}
 
-  const textarea = page.getByTestId('ai-chat-textarea')
-  await textarea.fill('How do I select active users?')
+async function askAssistant(page: Page, question: string): Promise<void> {
+  await page.getByTestId('ai-chat-textarea').fill(question)
   await page.getByTestId('ai-send-button').click()
+}
 
-  await expect(page.getByTestId('ai-message-assistant')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('ai-message-assistant')).toContainText(
-    'This query filters for active users',
-    { timeout: APP_READY_MS }
-  )
+export async function captureAIPanelMessages(page: Page, theme: ThemeName): Promise<void> {
+  await connectToSample(page)
+  await enableAiViaStore(page)
+  await openAssistantPane(page)
+  await page.getByTestId('ai-access-allowSelect').click()
+  await page.getByRole('option', { name: AI_PANEL_SELECT_ON, exact: true }).click()
 
+  await askAssistant(page, AI_PANEL_READ_QUESTION)
+  await page.getByTestId('ai-approve-once').click({ timeout: APP_READY_MS })
+  await expect(page.getByTestId('ai-read-summary')).toBeVisible()
+  await expect(page.getByTestId('ai-chat-messages')).toHaveAttribute('aria-busy', 'false')
+
+  await dismissAllToasts(page)
   await blurActiveElement(page)
   await resetChromeScrollPositions(page)
   await expect(page.getByTestId('ai-panel')).toHaveScreenshot(
@@ -95,7 +109,7 @@ export async function captureAIWorkspaceRailVisibleWhenAI(
   page: Page,
   theme: ThemeName
 ): Promise<void> {
-  await openQueryEditorTab(page)
+  await connectToSample(page)
   await enableAiViaStore(page)
   await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
   await blurActiveElement(page)
@@ -106,15 +120,12 @@ export async function captureAIWorkspaceRailVisibleWhenAI(
 }
 
 async function attachDiffContext(page: Page, queryTabId: string): Promise<void> {
-  await callWindowStore(page, {
+  await mergeWindowStoreState(page, {
     storeName: '__aiStore__',
-    action: 'setAttachedContext',
-    args: [queryTabId, DIFF_ATTACHED_CONTEXT],
+    mergeRecords: {
+      pendingAttachments: { [SAMPLE_SESSION_ID]: { tabId: queryTabId, ...DIFF_ATTACHED_CONTEXT } },
+    },
   })
-}
-
-async function reattachDiffContextClearedBySend(page: Page, queryTabId: string): Promise<void> {
-  await attachDiffContext(page, queryTabId)
 }
 
 export async function captureDiffOverlayAIProposedSQLChangeReview(
@@ -125,23 +136,9 @@ export async function captureDiffOverlayAIProposedSQLChangeReview(
   await enableAiViaStore(page)
 
   await setActiveQueryContent(page, 'SELECT * FROM users;')
+  await openAssistantPane(page)
   await attachDiffContext(page, queryTabId)
-
-  await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
-  await page.getByTestId('ai-sidebar-expand').click()
-  await expect(page.getByTestId('ai-panel')).toBeVisible({ timeout: APP_READY_MS })
-
-  const textarea = page.getByTestId('ai-chat-textarea')
-  await textarea.fill('How do I select active users?')
-  await page.getByTestId('ai-send-button').click()
-
-  await expect(page.getByTestId('ai-message-assistant')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('ai-message-assistant')).toContainText(
-    'This query filters for active users',
-    { timeout: APP_READY_MS }
-  )
-
-  await reattachDiffContextClearedBySend(page, queryTabId)
+  await askAssistant(page, AI_PANEL_READ_QUESTION)
 
   const diffButton = page.getByTestId('ai-code-diff-button')
   await expect(diffButton).toBeVisible({ timeout: APP_READY_MS })

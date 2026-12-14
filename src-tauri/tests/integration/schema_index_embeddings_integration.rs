@@ -1,3 +1,4 @@
+use crate::common::first_connection_dropping_server::FirstConnectionDroppingServer;
 use crate::common::mock_http::{
     API_BASE_PATH, CHAT_COMPLETIONS_PATH, EMBEDDINGS_PATH, json_response, mount_json, post_route,
     server_endpoint,
@@ -359,6 +360,28 @@ async fn embed_texts_returns_error_on_connection_refused() {
         describes_connection_failure,
         "error should describe connection failure: {error}"
     );
+}
+
+#[tokio::test]
+async fn embed_texts_retries_once_when_the_server_drops_a_reused_connection() {
+    let body = serde_json::json!({ "data": [{ "embedding": [0.1, 0.2], "index": 0 }] });
+    let server = FirstConnectionDroppingServer::start(body.to_string()).await;
+    let base_url = format!("http://127.0.0.1:{}{API_BASE_PATH}", server.port);
+
+    let result = embed_texts(
+        &test_client(),
+        sqllumen_lib::schema_index::embeddings::EmbeddingModel {
+            base_url: &base_url,
+            model: "m",
+        },
+        sqllumen_lib::schema_index::embeddings::EmbeddingInput {
+            texts: vec!["test".to_string()],
+            dimensions: None,
+        },
+    )
+    .await;
+
+    assert_eq!(result.expect("retry should succeed"), vec![vec![0.1, 0.2]]);
 }
 
 #[tokio::test]

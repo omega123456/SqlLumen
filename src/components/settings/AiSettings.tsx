@@ -4,6 +4,8 @@ import { useSettingValue } from '../../stores/settings-store'
 import { AiMemoriesSettings } from './AiMemoriesSettings'
 import { isTrueSetting } from './ai-settings/ai-settings-model'
 import { ForceReindexDialog, SettingSwitch } from './ai-settings/AiSettingControls'
+import { AssistantAccess } from './ai-settings/AssistantAccess'
+import { McpServers } from './ai-settings/McpServers'
 import {
   AiConnectionSection,
   AiGenerationSection,
@@ -34,7 +36,7 @@ export function AiSettings() {
         <SettingSwitch
           settingKey="ai.enabled"
           label="Enable AI assistant"
-          description="Allow AI-powered features such as query suggestions and natural language queries."
+          description="Turn on the AI assistant pane for every connection."
           isChecked={isTrueSetting}
           testId="settings-ai-enabled"
         />
@@ -45,9 +47,11 @@ export function AiSettings() {
           aiEnabled={aiEnabled}
           onRequestReindex={() => setReindexConfirmOpen(true)}
         />
+        <AssistantAccess aiEnabled={aiEnabled} />
         <AiGenerationSection aiEnabled={aiEnabled} />
         <AiRetrievalSection aiEnabled={aiEnabled} />
         <AiMemorySection aiEnabled={aiEnabled} />
+        <McpServers aiEnabled={aiEnabled} />
       </div>
 
       <AiMemoriesSettings />

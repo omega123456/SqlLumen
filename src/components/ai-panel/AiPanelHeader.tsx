@@ -1,40 +1,47 @@
-import { Sparkle, Trash, X } from '@phosphor-icons/react'
-import { useAiStore } from '../../stores/ai-store'
+import type { ReactNode } from 'react'
+import { GearSix, X } from '@phosphor-icons/react'
+import { useSettingsStore } from '../../stores/settings-store'
 import { IconButton } from '../common/IconButton'
+import {
+  ASSISTANT_ACCENT_ICON,
+  ASSISTANT_HEADER,
+  ASSISTANT_HEADER_TITLE,
+} from '../../lib/class-names-assistant'
 
 export interface AiPanelHeaderProps {
-  tabId: string
+  icon: ReactNode
+  title: string
+  closeLabel: string
+  onClose: () => void
+  testId?: string
 }
 
-export function AiPanelHeader({ tabId }: AiPanelHeaderProps) {
+export function AiPanelHeader({
+  icon,
+  title,
+  closeLabel,
+  onClose,
+  testId = 'ai-panel-header',
+}: AiPanelHeaderProps) {
   return (
-    <div
-      className="flex h-command-bar shrink-0 items-center gap-2 border-b border-light-stroke-divider bg-light-surface-container pr-1.5 pl-3.5 dark:border-dark-stroke-divider dark:bg-dark-surface-container"
-      data-testid="ai-panel-header"
-    >
-      <Sparkle
-        size={16}
-        weight="regular"
-        className="shrink-0 text-light-primary dark:text-dark-primary"
-        aria-hidden
-      />
-      <span className="flex-1 truncate font-body text-body font-semibold text-light-on-surface dark:text-dark-on-surface">
-        AI assistant
+    <div className={ASSISTANT_HEADER} data-testid={testId}>
+      <span className={ASSISTANT_ACCENT_ICON} aria-hidden>
+        {icon}
       </span>
-
+      <h2 className={ASSISTANT_HEADER_TITLE}>{title}</h2>
       <div className="flex shrink-0 items-center gap-2">
         <IconButton
-          onClick={() => useAiStore.getState().clearConversation(tabId)}
-          title="Clear conversation"
-          aria-label="Clear conversation"
-          data-testid="ai-clear-button"
+          onClick={() => useSettingsStore.getState().openDialog('ai')}
+          title="AI settings"
+          aria-label="Open AI settings"
+          data-testid="ai-settings-button"
         >
-          <Trash size={16} weight="regular" />
+          <GearSix size={16} weight="regular" />
         </IconButton>
         <IconButton
-          onClick={() => useAiStore.getState().closePanel(tabId)}
-          title="Close AI panel"
-          aria-label="Close AI panel"
+          onClick={onClose}
+          title={closeLabel}
+          aria-label={closeLabel}
           data-testid="ai-close-button"
         >
           <X size={16} weight="regular" />

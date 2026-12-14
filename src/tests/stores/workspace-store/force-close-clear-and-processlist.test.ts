@@ -6,7 +6,7 @@ import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 import { useTableDesignerStore } from '../../../stores/table-designer-store'
 import { useObjectEditorStore } from '../../../stores/object-editor-store'
 import { useQueryStore } from '../../../stores/query-store'
-import { useAiStore } from '../../../stores/ai-store'
+import { resetAssistantStore } from '../../../stores/ai-store/sessions'
 import { VISIBLE_SESSION_RESTORED_ROWS } from './store.fixtures'
 import {
   setUpWorkspaceStoreTest,
@@ -106,7 +106,7 @@ describe('process list tabs', () => {
 
   beforeEach(() => {
     resetWorkspaceStore()
-    useAiStore.setState({ tabs: {} })
+    resetAssistantStore()
   })
 
   describe('openProcessListTab', () => {

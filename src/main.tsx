@@ -99,7 +99,7 @@ async function exposeStoresForPlaywright(): Promise<void> {
   const { useTableDesignerStore } = await import('./stores/table-designer-store')
   const { useObjectEditorStore } = await import('./stores/object-editor-store')
   const { useImportDialogStore } = await import('./stores/import-dialog-store')
-  const { useAiStore } = await import('./stores/ai-store')
+  const { useAssistantStore } = await import('./stores/ai-store/sessions')
   const { useSchemaIndexStore } = await import('./stores/schema-index-store')
   const { useProcessListStore } = await import('./stores/processlist-store')
   const { useAiMemoryStore } = await import('./stores/ai-memory-store')
@@ -114,7 +114,7 @@ async function exposeStoresForPlaywright(): Promise<void> {
   window.__tableDesignerStore__ = useTableDesignerStore
   window.__objectEditorStore__ = useObjectEditorStore
   window.__importDialogStore__ = useImportDialogStore
-  window.__aiStore__ = useAiStore
+  window.__aiStore__ = useAssistantStore
   window.__schemaIndexStore__ = useSchemaIndexStore
   window.__processListStore__ = useProcessListStore
   window.__settingsStore__ = useSettingsStore
@@ -179,6 +179,15 @@ function registerBackgroundServices(): void {
   }
   void useConnectionStore.getState().fetchSavedConnections()
   initAiMemoryStore()
+  import('./stores/ai-store/events').then(({ startAssistantEvents }) => {
+    void startAssistantEvents()
+  })
+  import('./stores/ai-store/activity').then(({ restorePaneWidth, PANE_WIDTH_SETTING_KEY }) => {
+    restorePaneWidth(useSettingsStore.getState().getSetting(PANE_WIDTH_SETTING_KEY))
+  })
+  import('./stores/ai-store/activity').then(({ loadActivity }) => {
+    void loadActivity()
+  })
 }
 
 async function init() {

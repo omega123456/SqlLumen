@@ -3,8 +3,9 @@ import { useWorkspaceStore } from '../../../stores/workspace-store'
 import { requireTabOfType } from '../../helpers/workspace-test-utils'
 import { requireDefined } from '../../helpers/assertion-utils'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
-import { useAiStore } from '../../../stores/ai-store'
-import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { useAssistantStore } from '../../../stores/ai-store/sessions'
+import { attachSelection } from '../../../stores/ai-store/attachments'
+import { makeAttachedSelection, seedConnectionSession } from '../../helpers/ai-test-utils'
 import { PAST_PINNED_TABS_INDEX, PINNED_TAB_COUNT } from './store.fixtures'
 import {
   setUpWorkspaceStoreTest,
@@ -65,29 +66,22 @@ describe('useWorkspaceStore — reorderWorkspaceTab', () => {
     expect(after).toEqual(before)
   })
 
-  it('preserves AI tab state after rename and reorder', () => {
+  it('preserves connection assistant state and attachments after rename and reorder', () => {
     const firstQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q1')
-    const secondQueryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
-
-    useAiStore.setState({
-      tabs: {
-        [firstQueryTabId]: makeAiTabState({
-          messages: [{ id: 'm1', role: 'user', content: 'hello', timestamp: 1 }],
-          isPanelOpen: true,
-        }),
-      },
-    })
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID, 'Q2')
+    const snapshot = seedConnectionSession(TEST_CONNECTION_ID)
+    const selection = makeAttachedSelection({ tabId: firstQueryTabId })
+    attachSelection({ connectionId: TEST_CONNECTION_ID, selection: selection })
 
     useWorkspaceStore.getState().renameQueryTab(TEST_CONNECTION_ID, firstQueryTabId, 'Renamed Q1')
     useWorkspaceStore
       .getState()
       .reorderWorkspaceTab(TEST_CONNECTION_ID, firstQueryTabId, PAST_PINNED_TABS_INDEX)
 
-    expect(useAiStore.getState().tabs[firstQueryTabId]?.messages).toEqual([
-      { id: 'm1', role: 'user', content: 'hello', timestamp: 1 },
-    ])
-    expect(useAiStore.getState().tabs[firstQueryTabId]?.isPanelOpen).toBe(true)
-    expect(useAiStore.getState().tabs[secondQueryTabId]).toBeUndefined()
+    expect(useAssistantStore.getState().connections[TEST_CONNECTION_ID]?.snapshot.chats).toEqual(
+      snapshot.chats
+    )
+    expect(useAssistantStore.getState().pendingAttachments[TEST_CONNECTION_ID]).toEqual(selection)
   })
 
   it('keeps scoped table-data children grouped with their parent query tab in bottom-panel mode', () => {

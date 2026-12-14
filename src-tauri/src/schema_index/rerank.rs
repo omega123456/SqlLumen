@@ -1,20 +1,18 @@
-use super::search::SearchResult;
+use std::collections::HashMap;
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
-const SUMMARY_MAX_CHARS: usize = 200;
+use super::builder::{parse_columns_from_ddl, parse_pk_from_ddl};
+use super::search::SearchResult;
+use crate::ai::provider::reasoning::apply_reasoning_off_compatibility;
+use crate::export::sql_dump::escape_identifier;
 
-fn candidate_summary(ddl_text: &str) -> String {
-    let fits_summary = ddl_text.len() <= SUMMARY_MAX_CHARS;
-    if fits_summary {
-        return ddl_text.to_string();
-    }
-    let truncated = ddl_text
-        .char_indices()
-        .nth(SUMMARY_MAX_CHARS)
-        .map_or(ddl_text, |(cut, _)| &ddl_text[..cut]);
-    format!("{}…", truncated)
-}
-const BODY_PREVIEW_MAX_CHARS: usize = 200;
+const MAX_FIELDS: usize = 6;
+const RERANK_TIMEOUT: Duration = Duration::from_secs(6);
+const RERANK_MAX_TOKENS: u32 = 512;
+const RERANK_SYSTEM_PROMPT: &str = include_str!("../../prompts/schema-rerank-v1.md");
 
 #[derive(Debug, Clone, Copy)]
 pub struct RerankBackend<'a> {
@@ -27,68 +25,139 @@ pub struct RerankInput<'a> {
     pub question: &'a str,
 }
 
-const RERANK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
-const RERANK_MAX_TOKENS: u32 = 512;
-const RERANK_SYSTEM_PROMPT: &str = "You rank database tables by relevance to a user question. \
-    Return JSON {\"ranked\":[chunkId,...]} containing a subset of the input ids \
-    in best-first order.";
-
-fn rerank_candidates_json(candidates: &[SearchResult]) -> String {
-    let candidate_list: Vec<RerankCandidate> = candidates
-        .iter()
-        .map(|candidate| RerankCandidate {
-            id: candidate.chunk_id,
-            name: format!("`{}`.`{}`", candidate.db_name, candidate.table_name),
-            summary: candidate_summary(&candidate.ddl_text),
-        })
-        .collect();
-    serde_json::to_string(&candidate_list).unwrap_or_else(|_| "[]".to_string())
+#[derive(Serialize)]
+struct RerankCandidate {
+    id: i64,
+    name: String,
+    fields: Vec<Field>,
 }
 
-fn rerank_request_body(model: &str, user_prompt: String) -> serde_json::Value {
-    let mut request_body_obj = serde_json::json!({
+#[derive(Deserialize)]
+struct LiveMetadata {
+    columns: Vec<Field>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Field {
+    name: String,
+    kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    key: String,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum FieldPriority {
+    QuestionMatch,
+    Temporal,
+    Key,
+    Other,
+}
+
+impl Field {
+    fn priority(&self, terms: &[String]) -> FieldPriority {
+        let name = self.name.to_lowercase();
+        let matches_question = terms.iter().any(|term| name.contains(term));
+        if matches_question {
+            return FieldPriority::QuestionMatch;
+        }
+        let temporal = matches!(
+            self.kind.to_ascii_lowercase().as_str(),
+            "date" | "datetime" | "timestamp" | "time" | "year"
+        );
+        if temporal {
+            return FieldPriority::Temporal;
+        }
+        if !self.key.is_empty() {
+            return FieldPriority::Key;
+        }
+        FieldPriority::Other
+    }
+}
+
+fn candidate_fields(metadata: &str) -> Vec<Field> {
+    if let Ok(live) = serde_json::from_str::<LiveMetadata>(metadata) {
+        return live.columns;
+    }
+    let primary = parse_pk_from_ddl(metadata);
+    parse_columns_from_ddl(metadata)
+        .into_iter()
+        .map(|(name, kind, _)| {
+            let key = match primary.contains(&name) {
+                true => "PRI".to_owned(),
+                false => String::new(),
+            };
+            Field { name, kind, key }
+        })
+        .collect()
+}
+
+fn summarize(candidate: &SearchResult, terms: &[String]) -> RerankCandidate {
+    let database = escape_identifier(&candidate.db_name);
+    let table = escape_identifier(&candidate.table_name);
+    let mut fields = candidate_fields(&candidate.ddl_text);
+    fields.sort_by_cached_key(|field| field.priority(terms));
+    fields.truncate(MAX_FIELDS);
+    RerankCandidate {
+        id: candidate.chunk_id,
+        name: format!("`{database}`.`{table}`"),
+        fields,
+    }
+}
+
+fn rerank_request_body(model: &str, input: &RerankInput<'_>) -> Value {
+    let terms: Vec<_> = input
+        .question
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|term| term.len() > 1)
+        .map(str::to_lowercase)
+        .collect();
+    let candidates: Vec<_> = input
+        .candidates
+        .iter()
+        .map(|candidate| summarize(candidate, &terms))
+        .collect();
+    let user_prompt = format!(
+        include_str!("../../prompts/schema-rerank-request-v1.md"),
+        question = json!(input.question),
+        candidates = json!(candidates),
+    );
+    let mut body = json!({
         "model": model,
         "messages": [
-            {"role": "system", "content": RERANK_SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt}
+            {"role": "system", "content": RERANK_SYSTEM_PROMPT.trim()},
+            {"role": "user", "content": user_prompt.trim_end()}
         ],
         "temperature": 0.0,
         "max_tokens": RERANK_MAX_TOKENS
-    })
-    .as_object()
-    .cloned()
-    .unwrap_or_default();
-    crate::ai::client::apply_reasoning_off_compatibility(&mut request_body_obj);
-    serde_json::Value::Object(request_body_obj)
+    });
+    if let Some(object) = body.as_object_mut() {
+        apply_reasoning_off_compatibility(object);
+    }
+    body
 }
 
 async fn fetch_rerank_body(
     client: &reqwest::Client,
     url: &str,
-    request_body: &serde_json::Value,
+    request_body: &Value,
 ) -> Option<String> {
-    let result =
-        tokio::time::timeout(RERANK_TIMEOUT, client.post(url).json(request_body).send()).await;
-    let response = match result {
-        Ok(Ok(resp)) => resp,
-        Ok(Err(error)) => {
-            tracing::warn!(error = %error, "rerank_with_llm: HTTP request failed, falling back to original order");
-            return None;
-        }
-        Err(_) => {
-            tracing::warn!(
-                "rerank_with_llm: request timed out (6s), falling back to original order"
-            );
-            return None;
-        }
+    let result = client.post(url).json(request_body).send().await;
+    let Ok(response) = result else {
+        tracing::warn!("Schema ranking request failed; keeping original order");
+        return None;
     };
-    match response.text().await {
-        Ok(text) => Some(text),
-        Err(error) => {
-            tracing::warn!(error = %error, "rerank_with_llm: failed to read response body");
-            None
-        }
+    let status = response.status();
+    if !status.is_success() {
+        tracing::warn!(%status, "Schema ranking request rejected; keeping original order");
+        return None;
     }
+    response
+        .text()
+        .await
+        .inspect_err(|_| {
+            tracing::warn!("Schema ranking response unavailable; keeping original order");
+        })
+        .ok()
 }
 
 pub async fn rerank_with_llm(
@@ -96,43 +165,35 @@ pub async fn rerank_with_llm(
     backend: RerankBackend<'_>,
     input: RerankInput<'_>,
 ) -> Vec<SearchResult> {
-    let RerankInput {
-        candidates,
-        question,
-    } = input;
-    let RerankBackend { endpoint, model } = backend;
-    if candidates.is_empty() {
-        return candidates;
+    if input.candidates.is_empty() {
+        return input.candidates;
     }
-
-    let candidates_json = rerank_candidates_json(&candidates);
-    let user_prompt = format!("Question: \"{question}\"\nCandidates: {candidates_json}");
-    let request_body = rerank_request_body(model, user_prompt);
-    let url = format!("{}/chat/completions", endpoint.trim_end_matches('/'));
-    let Some(body) = fetch_rerank_body(client, &url, &request_body).await else {
-        return candidates;
-    };
-
-    match parse_rerank_response(&body) {
-        Some(ids) if !ids.is_empty() => reorder_by_ids(candidates, &ids),
-        _ => {
-            tracing::warn!(
-                body_preview = %body.chars().take(BODY_PREVIEW_MAX_CHARS).collect::<String>(),
-                "rerank_with_llm: could not parse ranked IDs from LLM response"
-            );
-            candidates
+    let request = rerank_request_body(backend.model, &input);
+    let url = format!(
+        "{}/chat/completions",
+        backend.endpoint.trim_end_matches('/')
+    );
+    let fetch = fetch_rerank_body(client, &url, &request);
+    let body = match tokio::time::timeout(RERANK_TIMEOUT, fetch).await {
+        Ok(Some(body)) => body,
+        Ok(None) => return input.candidates,
+        Err(_) => {
+            tracing::warn!("Schema ranking timed out; keeping original order");
+            return input.candidates;
         }
+    };
+    let Some(ids) = parse_rerank_response(&body) else {
+        tracing::warn!("Invalid schema ranking response; keeping original order");
+        return input.candidates;
+    };
+    if ids.is_empty() {
+        return input.candidates;
     }
+    reorder_by_ids(input.candidates, &ids)
 }
 
-#[derive(Debug, Serialize)]
-struct RerankCandidate {
-    id: i64,
-    name: String,
-    summary: String,
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RerankOutput {
     ranked: Vec<i64>,
 }
@@ -151,47 +212,30 @@ pub fn parse_rerank_response(response_body: &str) -> Option<Vec<i64>> {
         content: String,
     }
 
-    let content = match serde_json::from_str::<ChatCompletion>(response_body) {
-        Ok(completion) => completion.choices.first()?.message.content.clone(),
-        Err(_) => response_body.to_string(),
+    let output: RerankOutput = match serde_json::from_str::<ChatCompletion>(response_body) {
+        Ok(completion) => {
+            serde_json::from_str(&completion.choices.first()?.message.content).ok()?
+        }
+        Err(_) => serde_json::from_str(response_body).ok()?,
     };
-
-    if let Ok(output) = serde_json::from_str::<RerankOutput>(&content) {
-        return Some(output.ranked);
-    }
-
-    let start = content.find('{')?;
-    let end = content.rfind('}')?;
-    let json_str = content.get(start..=end)?;
-    serde_json::from_str::<RerankOutput>(json_str)
-        .ok()
-        .map(|output| output.ranked)
+    Some(output.ranked)
 }
 
-pub fn reorder_by_ids(candidates: Vec<SearchResult>, ranked_ids: &[i64]) -> Vec<SearchResult> {
-    use std::collections::HashMap;
-
-    let mut id_to_result: HashMap<i64, SearchResult> = candidates
-        .into_iter()
-        .map(|candidate| (candidate.chunk_id, candidate))
-        .collect();
-
-    let mut reordered = Vec::new();
-
-    for id in ranked_ids {
-        if let Some(result) = id_to_result.remove(id) {
-            reordered.push(result);
+pub fn reorder_by_ids(mut candidates: Vec<SearchResult>, ranked_ids: &[i64]) -> Vec<SearchResult> {
+    let mut ranks = HashMap::new();
+    for (position, id) in ranked_ids.iter().enumerate() {
+        let known = candidates.iter().any(|candidate| candidate.chunk_id == *id);
+        let invalid = !known || ranks.insert(*id, position).is_some();
+        if invalid {
+            tracing::warn!("Invalid schema ranking IDs; keeping original order");
+            return candidates;
         }
     }
-
-    let mut remaining: Vec<SearchResult> = id_to_result.into_values().collect();
-    remaining.sort_by(|left, right| {
-        right
-            .score
-            .partial_cmp(&left.score)
-            .unwrap_or(std::cmp::Ordering::Equal)
+    candidates.sort_by_key(|candidate| {
+        ranks
+            .get(&candidate.chunk_id)
+            .copied()
+            .unwrap_or(usize::MAX)
     });
-    reordered.extend(remaining);
-
-    reordered
+    candidates
 }

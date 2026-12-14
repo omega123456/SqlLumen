@@ -101,7 +101,7 @@ describe('WorkspaceArea table-data tab placement', () => {
     await waitForWorkspaceTableDataSettled()
   })
 
-  it('with setting on and AI enabled: AI panel host still appears for active query tab', async () => {
+  it('with setting on and AI enabled: connection AI rail still appears alongside the workspace', async () => {
     enableBottomTableTabs()
 
     resetSettingsStore(
@@ -114,16 +114,11 @@ describe('WorkspaceArea table-data tab placement', () => {
 
     seedSingleConnection(TEST_CONNECTION_ID)
     openTableDataTab({ databaseName: 'mydb' })
-    const queryTabId = useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
+    useWorkspaceStore.getState().openQueryTab(TEST_CONNECTION_ID)
 
     render(<WorkspaceArea />)
 
-    expect(
-      screen.getAllByTestId('workspace-ai-panel-host').map((host) => ({
-        tabId: host.getAttribute('data-tab-id'),
-        hidden: host.getAttribute('aria-hidden'),
-      }))
-    ).toContainEqual({ tabId: queryTabId, hidden: null })
+    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
   })
 
   it('keeps scoped table-data content inside the query workspace panel when setting is on', async () => {

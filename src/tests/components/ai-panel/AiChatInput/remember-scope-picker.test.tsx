@@ -6,8 +6,18 @@ import { useSettingsStore } from '../../../../stores/settings-store'
 import { useConnectionStore } from '../../../../stores/connection-store'
 import { makeActiveConnection, makeSavedConnection } from '../../../helpers/connection-test-utils'
 import { ipc } from '../../../ipc-mock'
-import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../../helpers/test-constants'
-import { resetAiChatInputState } from './test-helpers'
+import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
+import { resetAiChatInputState, TEST_CHAT_ID, TEST_CONNECTION_LABEL } from './test-helpers'
+
+function renderInput() {
+  return render(
+    <AiChatInput
+      connectionId={TEST_CONNECTION_ID}
+      chatId={TEST_CHAT_ID}
+      connectionLabel={TEST_CONNECTION_LABEL}
+    />
+  )
+}
 
 function setActiveConnectionGroup(groupId: string | null) {
   act(() => {
@@ -34,69 +44,7 @@ beforeEach(() => {
 })
 
 describe('AiChatInput /remember Always Ask flow', () => {
-  it('shows the scope picker (does not save) when default scope is "ask"', async () => {
-    const user = userEvent.setup()
-    setRememberScope('ask')
-    setActiveConnectionGroup(null)
-    const saveSpy = vi.fn().mockResolvedValue({
-      id: 1,
-      scope: 'connection',
-      connectionId: TEST_CONNECTION_ID,
-      groupId: null,
-      content: 'x',
-      createdAt: 0,
-      source: 'manual',
-    })
-    ipc.overridePayload('save_memory', saveSpy)
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-    const textarea = screen.getByTestId('ai-chat-textarea')
-    await user.type(textarea, '/remember use UTC')
-    await user.keyboard('{Enter}')
-
-    await waitFor(() => {
-      expect(screen.getByTestId('memory-scope-picker')).toBeInTheDocument()
-    })
-    expect(saveSpy).not.toHaveBeenCalled()
-  })
-
-  it('disables the Group option in the picker when the connection has no group', async () => {
-    const user = userEvent.setup()
-    setRememberScope('ask')
-    setActiveConnectionGroup(null)
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-    const textarea = screen.getByTestId('ai-chat-textarea')
-    await user.type(textarea, '/remember use UTC')
-    await user.keyboard('{Enter}')
-
-    await waitFor(() => {
-      expect(screen.getByTestId('memory-scope-option-group')).toHaveAttribute(
-        'aria-disabled',
-        'true'
-      )
-    })
-  })
-
-  it('enables the Group option when the connection belongs to a group', async () => {
-    const user = userEvent.setup()
-    setRememberScope('ask')
-    setActiveConnectionGroup('group-9')
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-    const textarea = screen.getByTestId('ai-chat-textarea')
-    await user.type(textarea, '/remember use UTC')
-    await user.keyboard('{Enter}')
-
-    await waitFor(() => {
-      expect(screen.getByTestId('memory-scope-option-group')).not.toHaveAttribute('aria-disabled')
-    })
-  })
-
-  it('picking a scope calls save_memory with that scope and clears the input', async () => {
+  it('shows the scope picker, respects group availability, saves picked scope and handles Escape', async () => {
     const user = userEvent.setup()
     setRememberScope('ask')
     setActiveConnectionGroup(null)
@@ -111,18 +59,33 @@ describe('AiChatInput /remember Always Ask flow', () => {
     })
     ipc.overridePayload('save_memory', saveSpy)
 
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
+    renderInput()
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/remember use UTC')
     await user.keyboard('{Enter}')
 
     await waitFor(() => {
       expect(screen.getByTestId('memory-scope-picker')).toBeInTheDocument()
+      expect(screen.getByTestId('memory-scope-option-group')).toHaveAttribute(
+        'aria-disabled',
+        'true'
+      )
+    })
+    expect(saveSpy).not.toHaveBeenCalled()
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByTestId('memory-scope-picker')).not.toBeInTheDocument()
+    })
+    expect(textarea.value).toBe('/remember use UTC')
+
+    setActiveConnectionGroup('group-9')
+    await user.keyboard('{Enter}')
+    await waitFor(() => {
+      expect(screen.getByTestId('memory-scope-option-group')).not.toHaveAttribute('aria-disabled')
     })
 
     await user.click(screen.getByTestId('memory-scope-option-global'))
-
     await waitFor(() => {
       expect(saveSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -132,37 +95,11 @@ describe('AiChatInput /remember Always Ask flow', () => {
         }),
         'save_memory'
       )
-    })
-    await waitFor(() => {
       expect(textarea.value).toBe('')
-      expect(screen.queryByTestId('memory-scope-picker')).not.toBeInTheDocument()
     })
   })
 
-  it('Escape cancels the picker and keeps the typed input', async () => {
-    const user = userEvent.setup()
-    setRememberScope('ask')
-    setActiveConnectionGroup(null)
-
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
-    const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-    await user.type(textarea, '/remember use UTC')
-    await user.keyboard('{Enter}')
-
-    await waitFor(() => {
-      expect(screen.getByTestId('memory-scope-picker')).toBeInTheDocument()
-    })
-
-    await user.keyboard('{Escape}')
-
-    await waitFor(() => {
-      expect(screen.queryByTestId('memory-scope-picker')).not.toBeInTheDocument()
-    })
-    expect(textarea.value).toBe('/remember use UTC')
-  })
-
-  it('saves immediately at the resolved scope (no picker) for a concrete default', async () => {
+  it('saves immediately at the resolved scope when default is concrete', async () => {
     const user = userEvent.setup()
     setRememberScope('connection')
     setActiveConnectionGroup(null)
@@ -177,8 +114,7 @@ describe('AiChatInput /remember Always Ask flow', () => {
     })
     ipc.overridePayload('save_memory', saveSpy)
 
-    render(<AiChatInput tabId={TEST_TAB_ID} connectionId={TEST_CONNECTION_ID} />)
-
+    renderInput()
     const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
     await user.type(textarea, '/remember use UTC')
     await user.keyboard('{Enter}')

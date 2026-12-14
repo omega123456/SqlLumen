@@ -1,0 +1,155 @@
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+use futures::future::BoxFuture;
+use serde_json::{Value, json};
+use sqllumen_lib::ai::provider::capabilities::CAPABILITY_PROBE_TOOL;
+use sqllumen_lib::ai::provider::{
+    ModelProvider, ModelProviderFactory, ModelSettings, NativeToolCall, ProviderError,
+    ProviderRound, RoundDelta, RoundOutput, RoundRequest,
+};
+use sqllumen_lib::ai::types::AiTransport;
+
+const PROBE_CALL_ID: &str = "probe-call";
+const PROBE_TOKEN: &str = "ready";
+
+#[derive(Clone, Debug)]
+pub enum ScriptedRound {
+    Reply {
+        text: Vec<String>,
+        tool_calls: Vec<NativeToolCall>,
+    },
+    Fail(ProviderError),
+    WaitForCancel,
+}
+
+pub fn text_round(text: &str) -> ScriptedRound {
+    ScriptedRound::Reply {
+        text: vec![text.to_string()],
+        tool_calls: Vec::new(),
+    }
+}
+
+pub fn tool_round(tool_calls: Vec<NativeToolCall>) -> ScriptedRound {
+    ScriptedRound::Reply {
+        text: Vec::new(),
+        tool_calls,
+    }
+}
+
+pub fn probe_round() -> ScriptedRound {
+    tool_round(vec![native_call(
+        PROBE_CALL_ID,
+        CAPABILITY_PROBE_TOOL,
+        json!({ "token": PROBE_TOKEN }),
+    )])
+}
+
+pub fn native_call(id: &str, name: &str, arguments: Value) -> NativeToolCall {
+    NativeToolCall {
+        id: id.to_string(),
+        name: name.to_string(),
+        arguments,
+    }
+}
+
+#[derive(Default)]
+pub struct ScriptedModel {
+    rounds: Mutex<VecDeque<ScriptedRound>>,
+    requests: Mutex<Vec<RoundRequest>>,
+}
+
+impl ScriptedModel {
+    pub fn push(&self, round: ScriptedRound) {
+        self.rounds.lock().expect("script lock").push_back(round);
+    }
+
+    pub fn push_all(&self, rounds: Vec<ScriptedRound>) {
+        rounds.into_iter().for_each(|round| self.push(round));
+    }
+
+    pub fn requests(&self) -> Vec<RoundRequest> {
+        self.requests.lock().expect("request lock").clone()
+    }
+
+    pub fn remaining(&self) -> usize {
+        self.rounds.lock().expect("script lock").len()
+    }
+
+    fn next_round(&self, request: &RoundRequest) -> Option<ScriptedRound> {
+        self.requests
+            .lock()
+            .expect("request lock")
+            .push(request.clone());
+        self.rounds.lock().expect("script lock").pop_front()
+    }
+}
+
+impl ModelProvider for ScriptedModel {
+    fn stream_round<'a>(
+        &'a self,
+        round: ProviderRound<'a>,
+    ) -> BoxFuture<'a, Result<RoundOutput, ProviderError>> {
+        Box::pin(play_next(self, round))
+    }
+}
+
+async fn play_next(
+    model: &ScriptedModel,
+    round: ProviderRound<'_>,
+) -> Result<RoundOutput, ProviderError> {
+    let Some(scripted) = model.next_round(round.request) else {
+        return Err(ProviderError::invalid_response(
+            "The script has no more rounds",
+        ));
+    };
+    play(scripted, round).await
+}
+
+async fn play(
+    scripted: ScriptedRound,
+    round: ProviderRound<'_>,
+) -> Result<RoundOutput, ProviderError> {
+    match scripted {
+        ScriptedRound::Fail(error) => Err(error),
+        ScriptedRound::WaitForCancel => {
+            round.cancellation.cancelled().await;
+            Err(ProviderError::cancelled())
+        }
+        ScriptedRound::Reply { text, tool_calls } => {
+            for delta in &text {
+                (round.on_delta)(RoundDelta::Text(delta));
+            }
+            Ok(RoundOutput {
+                text: text.concat(),
+                tool_calls,
+                prompt_tokens: None,
+                transport: AiTransport::ChatCompletions,
+            })
+        }
+    }
+}
+
+pub struct ScriptedModelFactory {
+    pub model: Arc<ScriptedModel>,
+    pub created_with: Mutex<Vec<ModelSettings>>,
+}
+
+impl ScriptedModelFactory {
+    pub fn new(model: Arc<ScriptedModel>) -> Self {
+        Self {
+            model,
+            created_with: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl ModelProviderFactory for ScriptedModelFactory {
+    fn create(&self, settings: &ModelSettings) -> Arc<dyn ModelProvider> {
+        self.created_with
+            .lock()
+            .expect("factory lock")
+            .push(settings.clone());
+        Arc::clone(&self.model) as Arc<dyn ModelProvider>
+    }
+}

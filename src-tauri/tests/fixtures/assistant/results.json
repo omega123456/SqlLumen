@@ -1,0 +1,264 @@
+{
+  "inlineResult": {
+    "source": {
+      "tool": "fetch_document",
+      "label": null
+    },
+    "form": "inline",
+    "reference": null,
+    "inlineText": "shop.deliveries.status (varchar 32)",
+    "excerpt": "shop.deliveries.status (varchar 32)",
+    "observedBytes": 35,
+    "retainedBytes": 35,
+    "completeness": "complete",
+    "truncated": false,
+    "message": null
+  },
+  "truncatedResponse": {
+    "form": "stored",
+    "retained": 16777215,
+    "observed": 16777222,
+    "truncated": true,
+    "completeness": "incomplete",
+    "message": "Only the beginning of this result was kept because it exceeded the storage limit."
+  },
+  "unavailableLargeResult": {
+    "source": {
+      "tool": "fetch_document",
+      "label": null
+    },
+    "form": "unavailable",
+    "reference": null,
+    "inlineText": null,
+    "excerpt": "",
+    "observedBytes": 43479,
+    "retainedBytes": 0,
+    "completeness": "incomplete",
+    "truncated": true,
+    "message": "Private temporary storage is unavailable, so this large result was not kept."
+  },
+  "closedChatPublication": {
+    "form": "unavailable",
+    "message": "The chat was closed before this result could be stored.",
+    "reference": null
+  },
+  "storageFullResult": {
+    "source": {
+      "tool": "fetch_document",
+      "label": null
+    },
+    "form": "storageFull",
+    "reference": null,
+    "inlineText": null,
+    "excerpt": "",
+    "observedBytes": 16777216,
+    "retainedBytes": 0,
+    "completeness": "incomplete",
+    "truncated": true,
+    "message": "The chat's private result storage is full. Earlier results were kept; this result was not stored."
+  },
+  "privateModes": [
+    448,
+    448,
+    448,
+    448,
+    384
+  ],
+  "unsafeDirectoryErrors": [
+    "unsafe result directory: the result directory is accessible to other users",
+    "unsafe result directory: the result directory is not a plain directory"
+  ],
+  "documentMetadata": "{\"reference\":\"{reference}\",\"source\":{\"tool\":\"fetch_document\",\"label\":null},\"retainedBytes\":43479,\"observedBytes\":43479,\"completeness\":\"complete\",\"truncated\":false,\"lineCount\":1200,\"chunkBytes\":3840,\"chunkCount\":12}",
+  "searchText": "Matches: 111; shown: 2; omitted: next start_byte=655\nLine 2; bytes 50..59: \"line 1: code D1 — Größe 1\\nline 2: code D2 — Größe 2\\nline 3: code D3 — Größe 3\"\nLine 20; bytes 622..631: \"line 19: code D19 — Größe 19\\nline 20: code D20 — Größe 20\\nline 21: code D21 — Größe 21\"",
+  "searchMatchCount": 111,
+  "clippedSearchText": "Matches: 111; shown: 1; omitted: next start_byte=622\nLine 2; bytes 50..59: \" 2: code D2 — Größe 2\\nline 3: code D3\"",
+  "deepHit": "Größe.*",
+  "deepPrefix": "界",
+  "chunkPattern": "界a\r\n\"\\",
+  "chunkPrefix": "界界",
+  "deepFirstHeader": "Matches: 2; shown: 1; omitted: next start_byte={next}",
+  "deepSecondHeader": "Matches: 2; shown: 1",
+  "exhaustedHeader": "Matches: 2; shown: 0",
+  "deepLine": "Line 1; bytes {start}..{end}: ",
+  "lineRange": {
+    "start": 418,
+    "end": 420,
+    "beyond": 5000,
+    "text": "Lines 418..=420 of 1200; bytes 14688..14796 of 43479\n\"line 418: code D418 — Größe 418\\nline 419: code D419 — Größe 419\\nline 420: code D420 — Größe 420\\n\""
+  },
+  "byteRange": {
+    "start": 17,
+    "end": 40,
+    "text": "bytes 19..40 of 43479\n\" Größe 1\\nline 2: co\""
+  },
+  "rangeErrors": [
+    "Some(InvalidRange(\"No lines were read; this result has 1200 lines.\"))",
+    "Some(InvalidRange(\"The end byte must be after the start byte.\"))"
+  ],
+  "chunkHeader": "Chunk 1 of 12; previous=0; next=2; bytes 3840..7680 of 43479",
+  "chunkBodyBytes": 3840,
+  "missingChunkError": "Chunk 99 does not exist; this result has 12 chunks numbered from 0.",
+  "validationCases": [
+    {
+      "tool": "result_metadata",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001"
+      }
+    },
+    {
+      "tool": "result_metadata",
+      "arguments": {
+        "reference": "../../etc/passwd"
+      }
+    },
+    {
+      "tool": "result_metadata",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "path": "/tmp/x"
+      }
+    },
+    {
+      "tool": "result_search",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "query": " late ",
+        "max_matches": 500
+      }
+    },
+    {
+      "tool": "result_search",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "query": "  "
+      }
+    },
+    {
+      "tool": "result_read_lines",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "start_line": 1,
+        "end_line": 5
+      }
+    },
+    {
+      "tool": "result_read_chunk",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "chunk": -1
+      }
+    },
+    {
+      "tool": "result_delete",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001"
+      }
+    },
+    {
+      "tool": "result_read_bytes",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "start_byte": 4,
+        "end_byte": 10
+      }
+    },
+    {
+      "tool": "result_read_bytes",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001"
+      }
+    },
+    {
+      "tool": "result_read_lines",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "start_line": "one",
+        "end_line": 2
+      }
+    },
+    {
+      "tool": "result_search",
+      "arguments": {
+        "query": "late"
+      }
+    }
+  ],
+  "validationOutcomes": [
+    {
+      "canonical": {
+        "reference": "res_00000000000000000000000000000001"
+      },
+      "target": "res_00000000000000000000000000000001",
+      "search": null
+    },
+    {
+      "error": "The reference must be a res_… token from this chat."
+    },
+    {
+      "error": "Invalid arguments: unknown field `path`, expected `reference`"
+    },
+    {
+      "canonical": {
+        "reference": "res_00000000000000000000000000000001",
+        "query": "late",
+        "max_matches": 50,
+        "context_lines": 0,
+        "start_byte": 0
+      },
+      "target": "res_00000000000000000000000000000001",
+      "search": {
+        "scope": "res_00000000000000000000000000000001:0",
+        "query": "late",
+        "matching": "substring"
+      }
+    },
+    {
+      "error": "The query must contain 1 to 200 characters."
+    },
+    {
+      "canonical": {
+        "reference": "res_00000000000000000000000000000001",
+        "start_line": 1,
+        "end_line": 5
+      },
+      "target": "res_00000000000000000000000000000001",
+      "search": null
+    },
+    {
+      "error": "Invalid arguments: invalid value: integer `-1`, expected u64"
+    },
+    {
+      "error": "Unknown result tool result_delete"
+    },
+    {
+      "canonical": {
+        "reference": "res_00000000000000000000000000000001",
+        "start_byte": 4,
+        "end_byte": 10
+      },
+      "target": "res_00000000000000000000000000000001",
+      "search": null
+    },
+    {
+      "error": "Invalid arguments: missing field `start_byte`"
+    },
+    {
+      "error": "Invalid arguments: invalid type: string \"one\", expected u64"
+    },
+    {
+      "error": "Invalid arguments: missing field `reference`"
+    }
+  ],
+  "inspectionToolNames": [
+    "result_metadata",
+    "result_search",
+    "result_read_lines",
+    "result_read_bytes",
+    "result_read_chunk"
+  ],
+  "writeAfterClose": {
+    "form": "unavailable",
+    "message": "The chat was closed before this result could be stored."
+  },
+  "missingInstanceError": "result storage failed: entity not found"
+}

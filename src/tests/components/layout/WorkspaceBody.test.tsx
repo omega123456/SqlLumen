@@ -1,28 +1,21 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { WorkspaceBody } from '../../../components/layout/WorkspaceBody'
 import { WORKSPACE_LAYOUT_EVENT } from '../../../lib/workspace-layout-events'
-import { useAiStore } from '../../../stores/ai-store'
+import { resetAssistantStore, setDraft, useAssistantStore } from '../../../stores/ai-store/sessions'
+import { isPaneOpen, setPaneOpen } from '../../../stores/ai-store/activity'
 import { useQueryStore } from '../../../stores/query-store'
 import { useSettingsStore } from '../../../stores/settings-store'
-import type { WorkspaceTab } from '../../../types/schema'
-import { makeAiTabState } from '../../helpers/ai-test-utils'
+import { ipc } from '../../ipc-mock'
+import { makeSessionSnapshot, seedConnectionSession } from '../../helpers/ai-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 import { queryTab, tableTab } from '../../helpers/workspace-tab-fixtures'
 import { TEST_CONNECTION_ID } from '../../helpers/test-constants'
 
 const queryTabOne = queryTab('query-1', 'Query 1')
-
 const queryTabTwo = queryTab('query-2', 'Query 2')
-
 const usersTableTab = tableTab('table-1', { databaseName: 'app' })
-
-const scopedTableTab = tableTab('table-scoped-1', {
-  databaseName: 'app',
-  parentQueryTabId: 'query-1',
-})
-
-const emptyAiTabState = makeAiTabState
 
 function renderWorkspaceBody(activeTabId: string | null) {
   return render(
@@ -35,104 +28,34 @@ function renderWorkspaceBody(activeTabId: string | null) {
   )
 }
 
-function renderWorkspaceBodyWithTabs(tabs: WorkspaceTab[], activeTabId: string | null) {
-  return render(
-    <WorkspaceBody
-      tabs={tabs}
-      activeTabId={activeTabId}
-      connectionId={TEST_CONNECTION_ID}
-      renderTabStack={() => <div data-testid="tab-stack-slot">tab stack</div>}
-    />
-  )
-}
-
-function expectAllAiHostsHidden() {
-  for (const host of screen.getAllByTestId('workspace-ai-panel-host')) {
-    expect(host).toHaveAttribute('aria-hidden', 'true')
-  }
-}
-
-function mountedAiPanelTabIds(): (string | null)[] {
-  return screen
-    .getAllByTestId('ai-panel')
-    .map(
-      (panel) =>
-        panel.closest('[data-testid="workspace-ai-panel-host"]')?.getAttribute('data-tab-id') ??
-        null
-    )
-}
-
 beforeEach(() => {
+  const snapshot = makeSessionSnapshot({
+    session: `session-${TEST_CONNECTION_ID}`,
+    info: { connectionId: TEST_CONNECTION_ID, profileId: 'prof-1', label: 'Commerce' },
+  })
+  ipc.override('assistant_session_snapshot', () => snapshot)
   act(() => {
-    useAiStore.setState({
-      tabs: {
-        'query-1': emptyAiTabState({ isPanelOpen: true }),
-        'query-2': emptyAiTabState({ isPanelOpen: false }),
-      },
-    })
+    resetAssistantStore()
+    seedConnectionSession(TEST_CONNECTION_ID, snapshot)
+    setPaneOpen(TEST_CONNECTION_ID, true)
     useQueryStore.setState({ tabs: {} })
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
+    resetSettingsStore(
+      settingsWith({
+        'ai.enabled': 'true',
+        'ai.endpoint': 'http://localhost:11434/v1',
+        'ai.model': 'qwen3',
+      })
+    )
   })
 })
 
 describe('WorkspaceBody', () => {
-  it('renders the renderTabStack slot', () => {
-    renderWorkspaceBody('query-1')
-    expect(screen.getByTestId('tab-stack-slot')).toBeInTheDocument()
-  })
-
-  it('renders one AiPanel instance for each query tab', async () => {
-    renderWorkspaceBody('query-1')
-    await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
-    })
-  })
-
-  it('renders the query AI rail only for the active query tab when AI is enabled', () => {
-    renderWorkspaceBody('query-1')
-    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
-  })
-
-  it('shows the AI rail and open AI panel when AI is enabled after mount', async () => {
-    act(() => {
-      useSettingsStore.setState({ settings: settingsWith({ 'ai.enabled': 'false' }) })
-    })
-    renderWorkspaceBody('query-1')
-    expect(screen.queryByTestId('ai-workspace-rail')).not.toBeInTheDocument()
-
-    act(() => {
-      useSettingsStore.setState({ settings: settingsWith({ 'ai.enabled': 'true' }) })
-    })
-
-    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
-    await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
-    })
-  })
-
-  it('does not render the query AI rail for non-query tabs', async () => {
-    renderWorkspaceBody('table-1')
-    expect(screen.queryByTestId('ai-workspace-rail')).not.toBeInTheDocument()
-    await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
-    })
-    expectAllAiHostsHidden()
-  })
-
-  it('only leaves the active query tab AiPanel visible', async () => {
-    renderWorkspaceBody('query-1')
-    await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
-    })
-    const hosts = screen.getAllByTestId('workspace-ai-panel-host')
-    expect(hosts[0]).not.toHaveAttribute('aria-hidden')
-    expect(hosts[1]).toHaveAttribute('aria-hidden', 'true')
-  })
-
-  it('keeps query AiPanel instances mounted after switching to a non-query tab', async () => {
+  it('renders the tab stack, connection-level AI rail and AI panel across query and non-query tabs', async () => {
     const { rerender } = renderWorkspaceBody('query-1')
+    expect(screen.getByTestId('tab-stack-slot')).toBeInTheDocument()
+    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
     await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
+      expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
     })
 
     rerender(
@@ -144,108 +67,82 @@ describe('WorkspaceBody', () => {
       />
     )
 
-    await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
+    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
+    expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
+    expect(isPaneOpen(useAssistantStore.getState(), TEST_CONNECTION_ID)).toBe(true)
+  })
+
+  it('shows the AI rail and panel once AI is enabled after mount', async () => {
+    act(() => {
+      useSettingsStore.setState({ settings: settingsWith({ 'ai.enabled': 'false' }) })
     })
-    expectAllAiHostsHidden()
-  })
-
-  it('collapses on a non-query tab without mutating stored AiPanel preference', () => {
     renderWorkspaceBody('table-1')
-    expect(useAiStore.getState().tabs['query-1']?.isPanelOpen).toBe(true)
-  })
-
-  it('starts the AI side panel with zero default size when no query tab is active', () => {
-    renderWorkspaceBody('table-1')
-    expect(screen.getByTestId('workspace-body')).toBeInTheDocument()
     expect(screen.queryByTestId('ai-workspace-rail')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('ai-panel')).not.toBeInTheDocument()
+
+    act(() => {
+      useSettingsStore.setState({
+        settings: settingsWith({
+          'ai.enabled': 'true',
+          'ai.endpoint': 'http://localhost:11434/v1',
+          'ai.model': 'qwen3',
+        }),
+      })
+    })
+
+    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
+    })
   })
 
-  it('dispatches a workspace layout resize event on panel resize', () => {
+  it('toggles the pane from the rail and returns focus to the trigger when closed', async () => {
+    const user = userEvent.setup()
+    renderWorkspaceBody('query-1')
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Close AI assistant' }))
+
+    expect(isPaneOpen(useAssistantStore.getState(), TEST_CONNECTION_ID)).toBe(false)
+    expect(screen.getByTestId('ai-sidebar-expand')).toHaveFocus()
+
+    await user.click(screen.getByTestId('ai-sidebar-expand'))
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
+    })
+  })
+
+  it('dispatches workspace layout resize events when the pane opens or closes', async () => {
     const listener = vi.fn()
     window.addEventListener(WORKSPACE_LAYOUT_EVENT, listener)
     try {
       renderWorkspaceBody('query-1')
-      expect(screen.getByTestId('workspace-body')).toBeInTheDocument()
-      window.dispatchEvent(new CustomEvent(WORKSPACE_LAYOUT_EVENT))
-      expect(listener).toHaveBeenCalledExactlyOnceWith(expect.any(CustomEvent))
+      await waitFor(() => {
+        expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
+      })
+      expect(listener).toHaveBeenCalled()
     } finally {
       window.removeEventListener(WORKSPACE_LAYOUT_EVENT, listener)
     }
   })
 
-  it('keeps the AI rail and active query AI panel visible when a scoped table tab is active', async () => {
+  it('preserves the selected chat and draft across split and drawer dismissal', async () => {
     act(() => {
-      useQueryStore.setState({
-        tabs: {
-          'query-1': {
-            ...useQueryStore.getState().getTabState('query-1'),
-            connectionId: TEST_CONNECTION_ID,
-            activeBottomPanelItem: { type: 'table-data', tabId: 'table-scoped-1' },
-          },
-        },
-      })
+      setDraft(TEST_CONNECTION_ID, 'Keep my draft')
     })
-
-    renderWorkspaceBodyWithTabs([queryTabOne, queryTabTwo, scopedTableTab], 'query-1')
-
-    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
-    const hosts = screen.getAllByTestId('workspace-ai-panel-host')
-    expect(hosts[0]).not.toHaveAttribute('aria-hidden')
-    expect(hosts[1]).toHaveAttribute('aria-hidden', 'true')
+    renderWorkspaceBody('query-1')
     await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
-    })
-  })
-
-  it('does not unmount the active query AI panel when switching between query results and scoped table data', async () => {
-    act(() => {
-      useQueryStore.setState({
-        tabs: {
-          'query-1': {
-            ...useQueryStore.getState().getTabState('query-1'),
-            connectionId: TEST_CONNECTION_ID,
-            activeBottomPanelItem: { type: 'table-data', tabId: 'table-scoped-1' },
-          },
-        },
-      })
+      expect(screen.getByTestId('ai-chat-textarea')).toHaveValue('Keep my draft')
     })
 
-    const tabs = [queryTabOne, queryTabTwo, scopedTableTab]
-    const { rerender } = renderWorkspaceBodyWithTabs(tabs, 'query-1')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Close AI assistant' }))
+    await user.click(screen.getByTestId('ai-sidebar-expand'))
 
     await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
+      expect(screen.getByTestId('ai-chat-textarea')).toHaveValue('Keep my draft')
     })
-    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
-
-    act(() => {
-      useQueryStore.setState((state) => ({
-        tabs: {
-          ...state.tabs,
-          'query-1': {
-            ...state.tabs['query-1'],
-            activeBottomPanelItem: { type: 'result' },
-          },
-        },
-      }))
-    })
-
-    rerender(
-      <WorkspaceBody
-        tabs={tabs}
-        activeTabId="query-1"
-        connectionId={TEST_CONNECTION_ID}
-        renderTabStack={() => <div data-testid="tab-stack-slot">tab stack</div>}
-      />
-    )
-
-    await waitFor(() => {
-      expect(mountedAiPanelTabIds()).toEqual(['query-1', 'query-2'])
-    })
-    const hosts = screen.getAllByTestId('workspace-ai-panel-host')
-    expect(hosts[0]).not.toHaveAttribute('aria-hidden')
-    expect(hosts[1]).toHaveAttribute('aria-hidden', 'true')
-    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
   })
 })

@@ -36,10 +36,21 @@ import type {
 } from '../../types/connection'
 import type { RunExportProgress } from '../../types/run-export'
 import type {
-  AiChatRequest,
+  AccessDefaults,
+  ActivitySnapshot,
   AiModelInfo,
-  AiQueryExpandRequest,
-  AiQueryExpandResponse,
+  ApprovalDecisionInput,
+  AuthenticateMcpServerRequest,
+  ChatAccessRequest,
+  ChatAccessSnapshot,
+  ConfigureMcpServerRequest,
+  CreateChatRequest,
+  EnableMcpServerRequest,
+  McpServerSnapshot,
+  SelectMcpToolRequest,
+  SendTurnRequest,
+  SentTurn,
+  SessionSnapshot,
 } from '../ai-commands'
 import type {
   AiMemory,
@@ -112,10 +123,12 @@ import type {
 } from '../table-data-commands'
 import type { WindowBackdrop } from '../window-commands'
 import type {
+  ChatKeyRequest,
   ConnectionTabRequest,
   DatabaseRequest,
   EditableObjectRequest,
   FileContentRequest,
+  McpServerArgument,
   RoutineRequest,
   RoutineWithReturnTypeRequest,
   SchemaObjectRequest,
@@ -135,6 +148,18 @@ type JobArgument = { jobId: string }
 type PathArgument = { path: string }
 
 export interface PayloadCommandMap {
+  assistant_create_chat: Command<CreateChatRequest, SessionSnapshot>
+  assistant_delete_chat: Command<ChatKeyRequest, SessionSnapshot>
+  assistant_send_turn: Command<SendTurnRequest, SentTurn>
+  assistant_stop_turn: Command<ChatKeyRequest, boolean>
+  assistant_set_chat_access: Command<ChatAccessRequest, ChatAccessSnapshot>
+  assistant_decide_approval: Command<ApprovalDecisionInput, void>
+  assistant_set_access_defaults: Command<AccessDefaults, AccessDefaults>
+  assistant_configure_mcp_server: Command<ConfigureMcpServerRequest, McpServerSnapshot[]>
+  assistant_enable_mcp_server: Command<EnableMcpServerRequest, McpServerSnapshot[]>
+  assistant_authenticate_mcp_server: Command<AuthenticateMcpServerRequest, McpServerSnapshot[]>
+  assistant_select_mcp_tool: Command<SelectMcpToolRequest, McpServerSnapshot[]>
+
   save_memory: Command<SaveMemoryRequest, AiMemory>
   delete_memory: Command<DeleteMemoryRequest, void>
   move_memory: Command<MoveMemoryRequest, AiMemory>
@@ -228,10 +253,16 @@ export interface PayloadCommandMap {
 }
 
 export interface ArgumentCommandMap {
-  ai_chat: Command<{ request: AiChatRequest }, void>
-  ai_cancel: Command<{ streamId: string }, void>
   list_ai_models: Command<{ endpoint: string }, { models: AiModelInfo[] }>
-  ai_query_expand: Command<{ req: AiQueryExpandRequest }, AiQueryExpandResponse>
+  assistant_session_snapshot: Command<ConnectionArgument, SessionSnapshot | null>
+  assistant_access_defaults: Command<NoArguments, AccessDefaults>
+  assistant_activity: Command<NoArguments, ActivitySnapshot>
+  assistant_stop_operation: Command<{ operationId: string }, boolean>
+  assistant_mcp_servers: Command<NoArguments, McpServerSnapshot[]>
+  assistant_remove_mcp_server: Command<McpServerArgument, McpServerSnapshot[]>
+  assistant_sign_in_mcp_server: Command<McpServerArgument, McpServerSnapshot[]>
+  assistant_sign_out_mcp_server: Command<McpServerArgument, McpServerSnapshot[]>
+  assistant_refresh_mcp_server: Command<McpServerArgument, McpServerSnapshot[]>
 
   list_global_memories: Command<NoArguments, AiMemory[]>
   list_group_memories: Command<{ groupId: string }, AiMemory[]>

@@ -1,3 +1,5 @@
+#[cfg(not(coverage))]
+use crate::ai::harness::session::ConnectedSessionInfo;
 use crate::commands::helpers::lock_db;
 #[cfg(not(coverage))]
 use crate::credentials;
@@ -118,6 +120,8 @@ impl From<crate::mysql::connection_options::ConnectFailure> for OpenConnectionEr
 struct ProfileToOpen {
     #[cfg(not(coverage))]
     read_only: bool,
+    #[cfg(not(coverage))]
+    label: String,
     stored_params: StoredConnectionParams,
 }
 
@@ -137,6 +141,8 @@ fn profile_to_open(
     Ok(ProfileToOpen {
         #[cfg(not(coverage))]
         read_only: record.read_only,
+        #[cfg(not(coverage))]
+        label: record.name,
         stored_params,
     })
 }
@@ -331,6 +337,7 @@ pub async fn open_connection_impl(
 ) -> Result<OpenConnectionResult, OpenConnectionError> {
     let ProfileToOpen {
         read_only,
+        label,
         stored_params,
     } = profile_to_open(state, payload)?;
     let profile_id = stored_params.profile_id.clone();
@@ -358,6 +365,11 @@ pub async fn open_connection_impl(
     };
     let replaced_entry = state.registry.insert(session_id.clone(), entry);
     drop(replaced_entry);
+    state.assistant.open_session(ConnectedSessionInfo {
+        connection_id: session_id.clone(),
+        profile_id: profile_id.clone(),
+        label,
+    });
 
     Ok(OpenConnectionResult {
         session_id,

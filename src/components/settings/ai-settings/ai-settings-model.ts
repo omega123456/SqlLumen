@@ -110,6 +110,14 @@ export const GENERATION_FIELDS: NumericSettingFieldConfig[] = [
     min: 1,
     max: 128000,
   },
+  {
+    settingKey: 'ai.contextWindow',
+    label: 'Context window (tokens)',
+    id: 'settings-ai-context-window',
+    testId: 'settings-ai-context-window',
+    min: 4096,
+    max: 2000000,
+  },
 ]
 
 export const RANKING_FIELDS: NumericSettingFieldConfig[] = [
@@ -146,25 +154,9 @@ export const RANKING_FIELDS: NumericSettingFieldConfig[] = [
     max: 2,
     step: '0.05',
   },
-  {
-    settingKey: 'ai.retrieval.tokenBudget',
-    label: 'Token budget',
-    id: 'settings-ai-token-budget',
-    testId: 'settings-ai-retrieval-token-budget',
-    min: 500,
-    max: 100000,
-  },
 ]
 
-export const EXPANSION_FIELDS: NumericSettingFieldConfig[] = [
-  {
-    settingKey: 'ai.retrieval.expansionMaxQueries',
-    label: 'Max expansion queries',
-    id: 'settings-ai-expansion-max',
-    testId: 'settings-ai-retrieval-expansion-max',
-    min: 2,
-    max: 20,
-  },
+export const GRAPH_FIELDS: NumericSettingFieldConfig[] = [
   {
     settingKey: 'ai.retrieval.graphDepth',
     label: 'Graph walk depth',
@@ -181,14 +173,6 @@ export const EXPANSION_FIELDS: NumericSettingFieldConfig[] = [
     min: 0,
     max: 1,
     step: '0.05',
-  },
-  {
-    settingKey: 'ai.retrieval.recentQueryWindow',
-    label: 'Recent query window',
-    id: 'settings-ai-recent-window',
-    testId: 'settings-ai-retrieval-recent-window',
-    min: 1,
-    max: 100,
   },
 ]
 

@@ -2,133 +2,31 @@ import { listen } from '@tauri-apps/api/event'
 
 import { logFrontend } from './app-log-commands'
 import { toErrorMessage } from './error-message'
-import { invokeArgumentCommand } from './ipc/dispatch'
+import { invokeArgumentCommand, invokeCommand, NO_ARGUMENTS } from './ipc/dispatch'
 
-export type AiChunkKind = 'content' | 'thinking'
+import type {
+  AccessDefaults,
+  ActivitySnapshot,
+  AiModelInfo,
+  ApprovalDecisionInput,
+  AssistantEvent,
+  AuthenticateMcpServerRequest,
+  ChatAccessRequest,
+  ChatAccessSnapshot,
+  ChatKey,
+  ConfigureMcpServerRequest,
+  CreateChatRequest,
+  EnableMcpServerRequest,
+  McpServerSnapshot,
+  SelectMcpToolRequest,
+  SendTurnRequest,
+  SentTurn,
+  SessionSnapshot,
+} from '../types/assistant'
 
-export interface AiMessage {
-  role: 'user' | 'assistant' | 'system'
-  content: string
-}
+export type * from '../types/assistant'
 
-export interface AiChatRequest {
-  messages: AiMessage[]
-  endpoint: string
-  model: string
-  temperature: number
-  maxTokens: number
-  streamId: string
-  previousResponseId: string | null
-  preferResponsesApi: boolean
-  enableReasoning: boolean
-}
-
-export interface AiChatParams {
-  messages: AiMessage[]
-  endpoint: string
-  model: string
-  temperature: number
-  maxTokens: number
-  streamId: string
-  previousResponseId?: string | null
-  preferResponsesApi?: boolean
-  enableReasoning?: boolean
-}
-
-export interface AiStreamDoneInfo {
-  responseId?: string | null
-  transport?: 'chat_completions' | 'responses'
-}
-
-export interface AiStreamCallbacks {
-  onChunk: (content: string, kind: AiChunkKind) => void
-  onDone: (info: AiStreamDoneInfo) => void
-  onError: (error: string) => void
-}
-
-export interface AiModelInfo {
-  id: string
-  name?: string
-  category: string
-}
-
-interface StreamChunkPayload {
-  streamId: string
-  content: string
-  kind?: AiChunkKind
-}
-
-interface StreamDonePayload {
-  streamId: string
-  responseId?: string | null
-  transport?: 'chat_completions' | 'responses'
-}
-
-interface StreamErrorPayload {
-  streamId: string
-  error: string
-}
-
-function toAiChatRequest(params: AiChatParams): AiChatRequest {
-  return {
-    messages: params.messages,
-    endpoint: params.endpoint,
-    model: params.model,
-    temperature: params.temperature,
-    maxTokens: params.maxTokens,
-    streamId: params.streamId,
-    previousResponseId: params.previousResponseId ?? null,
-    preferResponsesApi: params.preferResponsesApi ?? false,
-    enableReasoning: params.enableReasoning ?? true,
-  }
-}
-
-export async function sendAiChat(params: AiChatParams): Promise<void> {
-  return invokeArgumentCommand({
-    command: 'ai_chat',
-    argument: { request: toAiChatRequest(params) },
-  })
-}
-
-export async function cancelAiStream(streamId: string): Promise<void> {
-  return invokeArgumentCommand({ command: 'ai_cancel', argument: { streamId } })
-}
-
-function isPayloadForStream(payload: { streamId: string }, streamId: string): boolean {
-  return payload.streamId === streamId
-}
-
-export async function listenToAiStream(
-  streamId: string,
-  callbacks: AiStreamCallbacks
-): Promise<() => void> {
-  const unlistenChunk = await listen<StreamChunkPayload>('ai-stream-chunk', (event) => {
-    if (isPayloadForStream(event.payload, streamId)) {
-      callbacks.onChunk(event.payload.content, event.payload.kind ?? 'content')
-    }
-  })
-
-  const unlistenDone = await listen<StreamDonePayload>('ai-stream-done', (event) => {
-    if (isPayloadForStream(event.payload, streamId)) {
-      callbacks.onDone({
-        responseId: event.payload.responseId ?? null,
-        transport: event.payload.transport,
-      })
-    }
-  })
-
-  const unlistenError = await listen<StreamErrorPayload>('ai-stream-error', (event) => {
-    if (isPayloadForStream(event.payload, streamId)) {
-      callbacks.onError(event.payload.error)
-    }
-  })
-
-  return () => {
-    unlistenChunk()
-    unlistenDone()
-    unlistenError()
-  }
-}
+export const ASSISTANT_EVENT_NAME = 'assistant-event'
 
 export interface ListAiModelsResult {
   models: AiModelInfo[]
@@ -149,18 +47,101 @@ export async function listAiModels(endpoint: string): Promise<ListAiModelsResult
   }
 }
 
-export interface AiQueryExpandRequest {
-  endpoint: string
-  model: string
-  systemPrompt: string
-  userMessage: string
-  conversationContext?: string
+export function fetchSessionSnapshot(connectionId: string): Promise<SessionSnapshot | null> {
+  return invokeArgumentCommand({
+    command: 'assistant_session_snapshot',
+    argument: { connectionId },
+  })
 }
 
-export interface AiQueryExpandResponse {
-  text: string
+export function createChat(request: CreateChatRequest): Promise<SessionSnapshot> {
+  return invokeCommand({ command: 'assistant_create_chat', payload: request })
 }
 
-export async function aiQueryExpand(request: AiQueryExpandRequest): Promise<AiQueryExpandResponse> {
-  return invokeArgumentCommand({ command: 'ai_query_expand', argument: { req: request } })
+export function deleteChat(key: ChatKey): Promise<SessionSnapshot> {
+  return invokeCommand({ command: 'assistant_delete_chat', payload: key })
+}
+
+export function sendTurn(request: SendTurnRequest): Promise<SentTurn> {
+  return invokeCommand({ command: 'assistant_send_turn', payload: request })
+}
+
+export function stopTurn(key: ChatKey): Promise<boolean> {
+  return invokeCommand({ command: 'assistant_stop_turn', payload: key })
+}
+
+export function setChatAccess(request: ChatAccessRequest): Promise<ChatAccessSnapshot> {
+  return invokeCommand({ command: 'assistant_set_chat_access', payload: request })
+}
+
+export function decideApproval(input: ApprovalDecisionInput): Promise<void> {
+  return invokeCommand({ command: 'assistant_decide_approval', payload: input })
+}
+
+export function fetchAccessDefaults(): Promise<AccessDefaults> {
+  return invokeArgumentCommand({ command: 'assistant_access_defaults', argument: NO_ARGUMENTS })
+}
+
+export function saveAccessDefaults(defaults: AccessDefaults): Promise<AccessDefaults> {
+  return invokeCommand({ command: 'assistant_set_access_defaults', payload: defaults })
+}
+
+export function fetchActivity(): Promise<ActivitySnapshot> {
+  return invokeArgumentCommand({ command: 'assistant_activity', argument: NO_ARGUMENTS })
+}
+
+export function stopOperation(operationId: string): Promise<boolean> {
+  return invokeArgumentCommand({ command: 'assistant_stop_operation', argument: { operationId } })
+}
+
+export function listMcpServers(): Promise<McpServerSnapshot[]> {
+  return invokeArgumentCommand({ command: 'assistant_mcp_servers', argument: NO_ARGUMENTS })
+}
+
+export function configureMcpServer(
+  request: ConfigureMcpServerRequest
+): Promise<McpServerSnapshot[]> {
+  return invokeCommand({ command: 'assistant_configure_mcp_server', payload: request })
+}
+
+export function removeMcpServer(serverId: string): Promise<McpServerSnapshot[]> {
+  return invokeArgumentCommand({ command: 'assistant_remove_mcp_server', argument: { serverId } })
+}
+
+export function enableMcpServer(request: EnableMcpServerRequest): Promise<McpServerSnapshot[]> {
+  return invokeCommand({ command: 'assistant_enable_mcp_server', payload: request })
+}
+
+export function authenticateMcpServer(
+  request: AuthenticateMcpServerRequest
+): Promise<McpServerSnapshot[]> {
+  return invokeCommand({ command: 'assistant_authenticate_mcp_server', payload: request })
+}
+
+export function signInMcpServer(serverId: string): Promise<McpServerSnapshot[]> {
+  return invokeArgumentCommand({ command: 'assistant_sign_in_mcp_server', argument: { serverId } })
+}
+
+export function signOutMcpServer(serverId: string): Promise<McpServerSnapshot[]> {
+  return invokeArgumentCommand({
+    command: 'assistant_sign_out_mcp_server',
+    argument: { serverId },
+  })
+}
+
+export function refreshMcpServer(serverId: string): Promise<McpServerSnapshot[]> {
+  return invokeArgumentCommand({
+    command: 'assistant_refresh_mcp_server',
+    argument: { serverId },
+  })
+}
+
+export function selectMcpTool(request: SelectMcpToolRequest): Promise<McpServerSnapshot[]> {
+  return invokeCommand({ command: 'assistant_select_mcp_tool', payload: request })
+}
+
+export function listenToAssistantEvents(
+  onEvent: (event: AssistantEvent) => void
+): Promise<() => void> {
+  return listen<AssistantEvent>(ASSISTANT_EVENT_NAME, (event) => onEvent(event.payload))
 }

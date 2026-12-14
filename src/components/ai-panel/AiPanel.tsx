@@ -1,151 +1,242 @@
-import { useCallback, useState } from 'react'
-import { useAiStore, extractTablesFromSql } from '../../stores/ai-store'
-import { useSettingsStore } from '../../stores/settings-store'
-import { useAiFeedbackStore } from '../../stores/ai-feedback-store'
-import { useAiMemoryStore } from '../../stores/ai-memory-store'
+import { useCallback, useEffect } from 'react'
+import { Sparkle } from '@phosphor-icons/react'
+import type { ChatSnapshot, TurnOutcome } from '../../lib/ai-commands'
+import { ASSISTANT_SURFACE } from '../../lib/class-names-assistant'
 import { useConnectionStore } from '../../stores/connection-store'
-import { AiPanelHeader } from './AiPanelHeader'
-import { AiChatMessages } from './AiChatMessages'
+import { useSettingsStore } from '../../stores/settings-store'
+import { useWorkspaceStore } from '../../stores/workspace-store'
+import {
+  askQuestion,
+  dismissConnectionError,
+  ensureConnectionChat,
+  setDraft,
+  useAssistantStore,
+  type ChatOutcome,
+} from '../../stores/ai-store/sessions'
+import { attachmentDiffStatus, diffAvailability } from '../../stores/ai-store/attachments'
+import { useQueryStore } from '../../stores/query-store'
+import { useAiDiffTrigger } from '../query-editor/ai-diff-bridge-context'
+import { Button } from '../common/Button'
+import { InfoBar, type InfoBarSeverity } from '../common/InfoBar'
 import { AiChatInput } from './AiChatInput'
+import { AiChatMessages } from './AiChatMessages'
+import { AiPanelHeader } from './AiPanelHeader'
 import { AiSetupRequired } from './AiSetupRequired'
-import { InfoBar } from '../common/InfoBar'
+import { ChatAccess } from './ChatAccess'
+import { ChatSelector } from './ChatSelector'
+
+const TITLE_PREFIX = 'AI assistant'
+const TITLE_SEPARATOR = ' · '
+
+const OUTCOME_SEVERITIES: Record<Exclude<TurnOutcome, 'answered'>, InfoBarSeverity> = {
+  stopped: 'info',
+  failed: 'error',
+  setupRequired: 'warning',
+  roundLimit: 'warning',
+  evidenceExhausted: 'warning',
+}
+
+const OUTCOME_FALLBACK_MESSAGES: Record<Exclude<TurnOutcome, 'answered'>, string> = {
+  stopped: 'The answer was stopped.',
+  failed: 'The assistant could not answer.',
+  setupRequired: 'The selected model cannot be used by the assistant.',
+  roundLimit: 'The assistant reached its step limit before finishing.',
+  evidenceExhausted: 'The assistant ran out of room for more evidence.',
+}
 
 export interface AiPanelProps {
-  tabId: string
-  connectionId: string | null
-  onTriggerDiff?: (
-    sql: string,
-    range: {
-      startLineNumber: number
-      endLineNumber: number
-      startColumn: number
-      endColumn: number
-    }
-  ) => void
+  connectionId: string
+  onClose: () => void
 }
 
-function useIsMissingEmbeddingModel(): boolean {
-  const aiEnabled = useSettingsStore(
-    (state) =>
-      (state.pendingChanges['ai.enabled'] ?? state.settings['ai.enabled'] ?? 'false') === 'true'
-  )
-  const embeddingModel = useSettingsStore(
-    (state) =>
-      state.pendingChanges['ai.embeddingModel'] ?? state.settings['ai.embeddingModel'] ?? ''
-  )
-  return aiEnabled && !embeddingModel
+function useModelConfigured(): boolean {
+  return useSettingsStore((state) => {
+    const hasEndpoint = (state.settings['ai.endpoint'] ?? '').trim() !== ''
+    const hasModel = (state.settings['ai.model'] ?? '').trim() !== ''
+    return hasEndpoint && hasModel
+  })
 }
 
-type AiPanelStatusBarsProps = Pick<AiPanelProps, 'tabId' | 'connectionId'>
+function useSelectedChat(connectionId: string): ChatSnapshot | null {
+  return useAssistantStore((state) => {
+    const connection = state.connections[connectionId]
+    if (!connection) return null
+    const chats = connection.snapshot.chats
+    return chats.find((chat) => chat.chat === connection.selectedChatId) ?? null
+  })
+}
 
-function AiPanelStatusBars({ tabId, connectionId }: AiPanelStatusBarsProps) {
-  const isWaitingForIndex = useAiStore((state) => state.tabs[tabId]?.isWaitingForIndex ?? false)
-  const profileId = useConnectionStore(
-    (state) =>
-      (connectionId ? state.activeConnections[connectionId]?.profile?.id : undefined) ?? null
+function useConnectionLabel(connectionId: string): string {
+  const assistantLabel = useAssistantStore(
+    (state) => state.connections[connectionId]?.snapshot.info.label
   )
-  const reembedStatus = useAiMemoryStore((state) =>
-    profileId ? state.reembedStatus[profileId] : undefined
+  const profileName = useConnectionStore(
+    (state) => state.activeConnections[connectionId]?.profile.name
   )
-  const isReembedding = reembedStatus?.status === 'running'
+  return assistantLabel ?? profileName ?? ''
+}
+
+function useDiffHandler(connectionId: string, chatId: string | null) {
+  const triggerDiff = useAiDiffTrigger()
+  const activeTabId = useWorkspaceStore(
+    (state) => state.activeTabByConnection[connectionId] ?? null
+  )
+  const attachment = useAssistantStore((state) =>
+    chatId ? state.chatAttachments[chatId] : undefined
+  )
+  const editorContent = useQueryStore((state) =>
+    attachment ? state.tabs[attachment.tabId]?.content : undefined
+  )
+  const status = attachmentDiffStatus({
+    attachment: attachment,
+    editorContent: editorContent,
+    activeTabId: activeTabId,
+  })
+  const handleDiff = useCallback(
+    (sql: string) => {
+      if (!chatId) return
+      const recheck = diffAvailability(useAssistantStore.getState(), {
+        chatId: chatId,
+        activeTabId: activeTabId,
+      })
+      if (recheck !== 'available') return
+      if (!attachment) return
+      triggerDiff(attachment.tabId, sql, attachment.range)
+    },
+    [chatId, activeTabId, attachment, triggerDiff]
+  )
+  return status === 'available' ? handleDiff : undefined
+}
+
+function OutcomeBar({
+  outcome,
+  onRetry,
+}: {
+  outcome: ChatOutcome
+  onRetry: (() => void) | undefined
+}) {
+  if (outcome.outcome === 'answered') return null
+  const showsSettings = outcome.outcome === 'setupRequired'
+  return (
+    <InfoBar
+      severity={OUTCOME_SEVERITIES[outcome.outcome]}
+      polite
+      className="mx-3.5 mt-2 shrink-0"
+      message={outcome.error ?? OUTCOME_FALLBACK_MESSAGES[outcome.outcome]}
+      data-testid="ai-turn-outcome"
+      actions={
+        <div className="flex gap-2">
+          {showsSettings && (
+            <Button size="sm" onClick={() => useSettingsStore.getState().openDialog('ai')}>
+              AI settings
+            </Button>
+          )}
+          {onRetry && (
+            <Button size="sm" onClick={onRetry} data-testid="ai-error-retry-button">
+              Ask again
+            </Button>
+          )}
+        </div>
+      }
+    />
+  )
+}
+
+interface RetryContext {
+  connectionId: string
+  chat: ChatSnapshot | null
+  outcome: ChatOutcome | undefined
+}
+
+function retryHandler({ connectionId, chat, outcome }: RetryContext): (() => void) | undefined {
+  const question = outcome?.question
+  if (!chat) return undefined
+  if (!question) return undefined
+  return () =>
+    void askQuestion({ connectionId: connectionId, chatId: chat.chat, question: question })
+}
+
+function PanelNotices({ connectionId, chat }: { connectionId: string; chat: ChatSnapshot | null }) {
+  const error = useAssistantStore((state) => state.connectionErrors[connectionId] ?? null)
+  const outcome = useAssistantStore((state) => (chat ? state.outcomes[chat.chat] : undefined))
+  const retry = retryHandler({ connectionId: connectionId, chat: chat, outcome: outcome })
   return (
     <>
-      {isWaitingForIndex && (
+      {error && (
         <InfoBar
-          severity="info"
+          severity="error"
           className="mx-3.5 mt-2 shrink-0"
-          message="Waiting for schema index..."
-          data-testid="ai-index-waiting"
+          message={error}
+          data-testid="ai-error-banner"
+          actions={
+            <Button size="sm" onClick={() => dismissConnectionError(connectionId)}>
+              Dismiss
+            </Button>
+          }
         />
       )}
-      {isReembedding && reembedStatus && reembedStatus.total > 0 && (
-        <InfoBar
-          severity="info"
-          className="mx-3.5 mt-2 shrink-0"
-          message={`Re-embedding memories... ${reembedStatus.done}/${reembedStatus.total}`}
-          data-testid="ai-memory-reembed-banner"
+      {outcome && <OutcomeBar outcome={outcome} onRetry={retry} />}
+    </>
+  )
+}
+
+const EMPTY_CHATS: ChatSnapshot[] = []
+
+interface ChatAreaProps {
+  connectionId: string
+  chat: ChatSnapshot | null
+}
+
+function ChatArea({ connectionId, chat }: ChatAreaProps) {
+  const chats = useAssistantStore(
+    (state) => state.connections[connectionId]?.snapshot.chats ?? EMPTY_CHATS
+  )
+  const chatId = chat?.chat ?? null
+  const onTriggerDiff = useDiffHandler(connectionId, chatId)
+  return (
+    <>
+      <ChatSelector connectionId={connectionId} chats={chats} selectedChatId={chatId} />
+      <PanelNotices connectionId={connectionId} chat={chat} />
+      {chat && (
+        <AiChatMessages
+          chat={chat}
+          onTriggerDiff={onTriggerDiff}
+          onSuggestionFill={(text) => setDraft(connectionId, text)}
         />
+      )}
+      {chat?.access && (
+        <ChatAccess connectionId={connectionId} chatId={chat.chat} access={chat.access} />
       )}
     </>
   )
 }
 
-function useRecordAcceptedSql(connectionId: AiPanelProps['connectionId']) {
-  return useCallback(
-    (sql: string) => {
-      if (!connectionId) return
-      const tables = extractTablesFromSql(sql)
-      if (tables.length > 0) {
-        useAiFeedbackStore.getState().recordAccepted(connectionId, tables)
-      }
-    },
-    [connectionId]
-  )
-}
+export function AiPanel({ connectionId, onClose }: AiPanelProps) {
+  const label = useConnectionLabel(connectionId)
+  const isConfigured = useModelConfigured()
+  const chat = useSelectedChat(connectionId)
+  const title = `${TITLE_PREFIX}${TITLE_SEPARATOR}${label}`
 
-export function AiPanel({ tabId, connectionId, onTriggerDiff }: AiPanelProps) {
-  const [suggestionText, setSuggestionText] = useState<string | undefined>(undefined)
-  const isMissingEmbeddingModel = useIsMissingEmbeddingModel()
-
-  const handleTriggerDiff = onTriggerDiff
-    ? (sql: string) => {
-        const context = useAiStore.getState().tabs[tabId]?.attachedContext
-        if (!context) return
-        onTriggerDiff(sql, context.range)
-      }
-    : undefined
-
-  const handleSuggestionFill = useCallback((text: string) => {
-    setSuggestionText(text)
-  }, [])
-
-  const handleSuggestionConsumed = useCallback(() => {
-    setSuggestionText(undefined)
-  }, [])
-
-  const handleSqlAccepted = useRecordAcceptedSql(connectionId)
-
-  if (isMissingEmbeddingModel) {
-    return (
-      <div
-        className="flex h-full flex-col overflow-hidden border-l border-light-stroke-divider bg-light-surface-container dark:border-dark-stroke-divider dark:bg-dark-surface-container"
-        data-testid="ai-panel"
-      >
-        <AiPanelHeader tabId={tabId} />
-        <AiSetupRequired />
-        <AiChatInput
-          tabId={tabId}
-          connectionId={null}
-          disabled
-          placeholder="Embedding model required — configure in AI settings"
-          workspaceTabId={tabId}
-        />
-      </div>
-    )
-  }
+  useEffect(() => {
+    void ensureConnectionChat(connectionId)
+  }, [connectionId])
 
   return (
-    <div
-      className="flex h-full flex-col overflow-hidden border-l border-light-stroke-divider bg-light-surface-container dark:border-dark-stroke-divider dark:bg-dark-surface-container"
-      data-testid="ai-panel"
-    >
-      <AiPanelHeader tabId={tabId} />
-      <AiPanelStatusBars tabId={tabId} connectionId={connectionId} />
-      <AiChatMessages
-        tabId={tabId}
-        connectionId={connectionId}
-        onTriggerDiff={handleTriggerDiff}
-        onSuggestionFill={handleSuggestionFill}
-        onSqlAccepted={handleSqlAccepted}
+    <section className={ASSISTANT_SURFACE} aria-label={title} data-testid="ai-panel">
+      <AiPanelHeader
+        icon={<Sparkle size={16} weight="regular" />}
+        title={title}
+        closeLabel="Close AI assistant"
+        onClose={onClose}
       />
+      {isConfigured ? <ChatArea connectionId={connectionId} chat={chat} /> : <AiSetupRequired />}
       <AiChatInput
-        tabId={tabId}
         connectionId={connectionId}
-        suggestionText={suggestionText}
-        onSuggestionConsumed={handleSuggestionConsumed}
-        workspaceTabId={tabId}
+        chatId={chat?.chat ?? null}
+        connectionLabel={label}
+        disabled={!isConfigured}
       />
-    </div>
+    </section>
   )
 }
 
