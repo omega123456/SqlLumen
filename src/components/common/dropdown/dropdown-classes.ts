@@ -12,6 +12,7 @@ import {
 import type {
   CommonDropdownProps,
   DropdownFieldState,
+  DropdownOptionChrome,
   DropdownPlacement,
   DropdownTriggerAppearance,
   DropdownTriggerChrome,
@@ -166,7 +167,56 @@ export interface DropdownTriggerClassOptions {
   className: string | undefined
 }
 
-const TRIGGER_FRAME = 'group flex items-center justify-between gap-2 whitespace-nowrap text-left'
+type TriggerFrame = 'standard' | 'inline'
+
+const TRIGGER_FRAME_BY_CHROME: Record<DropdownTriggerChrome, TriggerFrame> = {
+  field: 'standard',
+  dialogField: 'standard',
+  gridCell: 'standard',
+  gridCellOverlay: 'standard',
+  inline: 'inline',
+}
+
+const STANDARD_TRIGGER_FRAME =
+  'group flex items-center justify-between gap-2 whitespace-nowrap text-left'
+
+const INLINE_TRIGGER_FRAME =
+  'group inline-flex h-control-sm min-w-0 cursor-pointer items-center gap-1.5 rounded-control bg-transparent px-2 font-body text-size-row whitespace-nowrap text-left not-disabled:hover:bg-light-fill-subtle-hover dark:not-disabled:hover:bg-dark-fill-subtle-hover aria-expanded:bg-light-fill-subtle-pressed dark:aria-expanded:bg-dark-fill-subtle-pressed disabled:cursor-default disabled:opacity-50'
+
+function standardTriggerFrameClassName(appearance: DropdownTriggerAppearance): string {
+  return joinClassNames([
+    STANDARD_TRIGGER_FRAME,
+    TRIGGER_CURSOR_CLASSES[appearance.size],
+    TRIGGER_DISABLED_LOOK_CLASSES[triggerDisabledLook(appearance)],
+  ])
+}
+
+const TRIGGER_FRAME_BUILDERS: Record<
+  TriggerFrame,
+  (appearance: DropdownTriggerAppearance) => string
+> = {
+  standard: standardTriggerFrameClassName,
+  inline: () => INLINE_TRIGGER_FRAME,
+}
+
+const TRIGGER_LABEL_CLASSES: Record<TriggerFrame, string> = {
+  standard: 'min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap',
+  inline: 'flex min-w-0 items-center gap-1.5',
+}
+
+const TRIGGER_CARET_CLASSES: Record<TriggerFrame, string> = {
+  standard:
+    'shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant group-disabled:text-light-text-disabled dark:group-disabled:text-dark-text-disabled',
+  inline: 'shrink-0 opacity-70',
+}
+
+export function dropdownTriggerLabelClassName(chrome: DropdownTriggerChrome): string {
+  return TRIGGER_LABEL_CLASSES[TRIGGER_FRAME_BY_CHROME[chrome]]
+}
+
+export function dropdownTriggerCaretClassName(chrome: DropdownTriggerChrome): string {
+  return TRIGGER_CARET_CLASSES[TRIGGER_FRAME_BY_CHROME[chrome]]
+}
 
 function fieldTriggerClassName({ open, appearance }: DropdownTriggerClassOptions): string {
   return joinClassNames([
@@ -196,14 +246,15 @@ const TRIGGER_CHROME_CLASS_BUILDERS: Record<
   dialogField: dialogFieldTriggerClassName,
   gridCell: () => gridCellTriggerClassName(),
   gridCellOverlay: ({ open, placement }) => gridCellOverlayTriggerClassName(open, placement),
+  inline: () => FOCUS_RING,
 }
 
 export function dropdownTriggerClassName(options: DropdownTriggerClassOptions): string {
+  const { appearance } = options
+  const frame = TRIGGER_FRAME_BY_CHROME[appearance.chrome]
   return joinClassNames([
-    TRIGGER_FRAME,
-    TRIGGER_CURSOR_CLASSES[options.appearance.size],
-    TRIGGER_DISABLED_LOOK_CLASSES[triggerDisabledLook(options.appearance)],
-    TRIGGER_CHROME_CLASS_BUILDERS[options.appearance.chrome](options),
+    TRIGGER_FRAME_BUILDERS[frame](appearance),
+    TRIGGER_CHROME_CLASS_BUILDERS[appearance.chrome](options),
     options.className,
   ])
 }
@@ -214,7 +265,43 @@ export interface DropdownOptionClassState {
   disabled: boolean
 }
 
-export function dropdownOptionClassName(
+type CheckOptionFill = 'idle' | 'highlighted' | 'disabled'
+
+const CHECK_OPTION_FILL_CLASSES: Record<CheckOptionFill, string> = {
+  idle: 'bg-transparent hover:bg-light-fill-subtle-hover dark:hover:bg-dark-fill-subtle-hover cursor-pointer',
+  highlighted: 'bg-light-fill-subtle-hover dark:bg-dark-fill-subtle-hover cursor-pointer',
+  disabled: 'bg-transparent opacity-50 cursor-not-allowed',
+}
+
+function checkOptionFill(focus: boolean, disabled: boolean): CheckOptionFill {
+  if (disabled) return 'disabled'
+  if (focus) return 'highlighted'
+  return 'idle'
+}
+
+function checkOptionClassName({ focus, disabled }: DropdownOptionClassState): string {
+  return joinClassNames([
+    'flex flex-none flex-row items-start gap-2.5 w-full px-2.5 py-2 rounded-control font-body text-left outline-none focus-visible:shadow-none',
+    CHECK_OPTION_FILL_CLASSES[checkOptionFill(focus, disabled)],
+  ])
+}
+
+export interface DropdownOptionClassRequest {
+  optionState: DropdownOptionClassState
+  isMultiOption: boolean
+  chrome: DropdownOptionChrome
+}
+
+export function dropdownOptionClassName({
+  optionState,
+  isMultiOption,
+  chrome,
+}: DropdownOptionClassRequest): string {
+  if (chrome === 'check') return checkOptionClassName(optionState)
+  return pillOptionClassName(optionState, isMultiOption)
+}
+
+function pillOptionClassName(
   optionState: DropdownOptionClassState,
   isMultiOption: boolean
 ): string {
@@ -236,3 +323,12 @@ export function dropdownPanelClassName(isPortalInDialog: boolean): string {
     SCROLLBAR,
   ])
 }
+
+export const DROPDOWN_PANEL_HEADING =
+  'flex-none px-2.5 pt-1.5 pb-1 font-body text-meta font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant'
+
+export const DROPDOWN_PANEL_FOOTER =
+  'flex-none mt-1 border-t border-light-stroke-divider px-2.5 pt-2 pb-1.5 font-body text-meta whitespace-normal text-light-on-surface-variant dark:border-dark-stroke-divider dark:text-dark-on-surface-variant'
+
+export const DROPDOWN_OPTION_CHECK_SLOT =
+  'mt-0.5 inline-flex size-4 shrink-0 text-light-primary dark:text-dark-primary'

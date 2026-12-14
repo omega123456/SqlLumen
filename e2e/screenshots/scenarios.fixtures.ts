@@ -100,5 +100,5 @@ export const DIFF_ATTACHED_CONTEXT = {
 }
 
 export const AI_PANEL_NEW_CHAT = 'New chat'
-export const AI_PANEL_SELECT_ON = 'On'
+export const AI_PANEL_ASK_FIRST_OPTION = 'Ask before each read'
 export const AI_PANEL_READ_QUESTION = 'Count failures by reason.'

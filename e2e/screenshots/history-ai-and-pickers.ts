@@ -15,7 +15,7 @@ import type { ThemeName } from '../helpers'
 import {
   AI_PANEL_NEW_CHAT,
   AI_PANEL_READ_QUESTION,
-  AI_PANEL_SELECT_ON,
+  AI_PANEL_ASK_FIRST_OPTION,
   DIFF_ATTACHED_CONTEXT,
 } from './scenarios.fixtures'
 
@@ -88,8 +88,8 @@ export async function captureAIPanelMessages(page: Page, theme: ThemeName): Prom
   await connectToSample(page)
   await enableAiViaStore(page)
   await openAssistantPane(page)
-  await page.getByTestId('ai-access-allowSelect').click()
-  await page.getByRole('option', { name: AI_PANEL_SELECT_ON, exact: true }).click()
+  await page.getByTestId('ai-access-mode').click()
+  await page.getByRole('option', { name: AI_PANEL_ASK_FIRST_OPTION, exact: true }).click()
 
   await askAssistant(page, AI_PANEL_READ_QUESTION)
   await page.getByTestId('ai-approve-once').click({ timeout: APP_READY_MS })

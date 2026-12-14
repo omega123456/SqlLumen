@@ -7,7 +7,7 @@ import { resetSettingsStore, settingsWith } from '../../../helpers/settings-test
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
 export const WRAPPED_PLACEHOLDER_SCROLL_HEIGHT_PX = 140
-export const SINGLE_ROW_TEXTAREA_HEIGHT = '32px'
+export const EMPTY_TEXTAREA_HEIGHT = '56px'
 export const TEST_CHAT_ID = 'chat-1'
 export const TEST_CONNECTION_LABEL = 'Commerce'
 

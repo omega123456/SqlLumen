@@ -3,14 +3,12 @@ import { ipc } from '../../ipc-mock'
 import {
   ALLOW_SELECT_SETTING_KEY,
   REQUIRE_APPROVAL_SETTING_KEY,
-  accessChoices,
-  accessSummary,
+  ACCESS_MODE_OVERRIDES,
+  accessModeOf,
   applyAccessDefaults,
   changeChatAccess,
   defaultsFromSettings,
   loadAccessDefaults,
-  onOffLabel,
-  switchedSetting,
   withChatAccess,
 } from '../../../stores/ai-store/access'
 import {
@@ -22,6 +20,7 @@ import {
   CHAT_1,
   CONN_A,
   DEFAULT_DEFAULTS,
+  AUTO_READ_ACCESS,
   INHERITED_ACCESS,
   SELECT_ON_ACCESS,
   SELECT_ON_DEFAULTS,
@@ -33,18 +32,15 @@ beforeEach(() => {
 })
 
 describe('ai-store/access', () => {
-  it('formats access labels, choices, switches and setting defaults', () => {
-    expect(onOffLabel(true)).toBe('On')
-    expect(onOffLabel(false)).toBe('Off')
-    expect(switchedSetting(true)).toBe('on')
-    expect(switchedSetting(false)).toBe('off')
-    expect(accessSummary(INHERITED_ACCESS, 'allowSelect')).toBe('Off · inherited')
-    expect(accessSummary(SELECT_ON_ACCESS, 'allowSelect')).toBe('On · this chat')
-    expect(accessChoices(false)).toEqual([
-      { value: 'inherit', label: 'Inherit (Off)' },
-      { value: 'on', label: 'On' },
-      { value: 'off', label: 'Off' },
-    ])
+  it('derives the access mode from effective access and reads setting defaults', () => {
+    expect(accessModeOf(INHERITED_ACCESS)).toBe('off')
+    expect(accessModeOf(SELECT_ON_ACCESS)).toBe('ask')
+    expect(accessModeOf(AUTO_READ_ACCESS)).toBe('auto')
+    expect(ACCESS_MODE_OVERRIDES).toEqual({
+      off: { allowSelect: 'off', requireApproval: 'inherit' },
+      ask: { allowSelect: 'on', requireApproval: 'on' },
+      auto: { allowSelect: 'on', requireApproval: 'off' },
+    })
 
     const values: Record<string, string> = {
       [ALLOW_SELECT_SETTING_KEY]: 'true',

@@ -29,11 +29,11 @@ async function ask(page: Page, question: string) {
 }
 
 async function allowReads(page: Page) {
-  await aiPanel(page).getByTestId('ai-access-allowSelect').click()
-  await page.getByRole('option', { name: 'On', exact: true }).click()
-  await expect(aiPanel(page).getByTestId('ai-access-allowSelect')).toContainText(
-    AI_ASSISTANT_E2E.selectOnLabel
-  )
+  const accessMode = aiPanel(page).getByTestId('ai-access-mode')
+  await expect(accessMode).toHaveText(AI_ASSISTANT_E2E.readsOffLabel)
+  await accessMode.click()
+  await page.getByRole('option', { name: AI_ASSISTANT_E2E.askFirstOption, exact: true }).click()
+  await expect(accessMode).toHaveText(AI_ASSISTANT_E2E.askFirstLabel)
 }
 
 test.describe('AI Assistant', () => {
@@ -66,10 +66,10 @@ test.describe('AI Assistant', () => {
     )
 
     const reasoning = aiPanel(page).getByTestId('ai-reasoning')
-    await expect(reasoning).toContainText('Reasoning: Medium')
+    await expect(reasoning).toHaveText('Medium')
     await reasoning.click()
     await page.getByRole('option', { name: 'High', exact: true }).click()
-    await expect(reasoning).toContainText('Reasoning: High')
+    await expect(reasoning).toHaveText('High')
   })
 
   test('follows a growing answer unless the reader scrolls up', async ({ page }) => {

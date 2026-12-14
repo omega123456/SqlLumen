@@ -43,6 +43,8 @@ export const AI_ASSISTANT_E2E = {
   draft: 'Keep this draft',
   serverName: 'Operations handbook',
   signInError: 'The MCP authorization request was denied.',
-  selectOnLabel: 'SELECT: On · this chat',
+  readsOffLabel: 'Reads off',
+  askFirstOption: 'Ask before each read',
+  askFirstLabel: 'Ask first',
   twoChats: 2,
 }

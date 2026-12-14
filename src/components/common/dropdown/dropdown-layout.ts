@@ -3,7 +3,7 @@ import type { DropdownFixedLayout, DropdownPlacement } from './dropdown-types'
 
 export const MAX_DROPDOWN_HEIGHT = 320
 const VIEWPORT_MARGIN = 8
-const FLYOUT_GAP = 4
+export const FLYOUT_GAP = 4
 export const FLYOUT_MIN_WIDTH = 140
 
 type HorizontalPanelBounds = { left: number; width: number }
@@ -13,6 +13,7 @@ interface FixedPanelLayoutRequest {
   dialogRect: DOMRect | null
   horizontal: HorizontalPanelBounds
   placement: DropdownPlacement
+  gap: number
 }
 
 export interface DropdownPanelLayout {
@@ -55,6 +56,12 @@ function unwrappedLabelWidth(panel: HTMLElement): number {
   return labelWidth
 }
 
+export interface PanelSizeLimits {
+  minWidth: number
+  maxHeight: number
+  gap: number
+}
+
 interface HorizontalPanelRequest {
   triggerRect: DOMRect
   minPanelWidth: number
@@ -79,31 +86,33 @@ function horizontalPanelBounds(request: HorizontalPanelRequest): HorizontalPanel
 
 function verticalPanelPlacement(
   triggerRect: DOMRect,
-  panel: HTMLElement
+  panel: HTMLElement,
+  sizeLimits: PanelSizeLimits
 ): { placement: DropdownPlacement; maxHeight: number } {
-  const desiredHeight = Math.min(panel.scrollHeight || MAX_DROPDOWN_HEIGHT, MAX_DROPDOWN_HEIGHT)
+  const { maxHeight: panelHeightLimit, gap } = sizeLimits
+  const desiredHeight = Math.min(panel.scrollHeight || panelHeightLimit, panelHeightLimit)
   const availableBelow = Math.max(
     0,
-    window.innerHeight - VIEWPORT_MARGIN - FLYOUT_GAP - triggerRect.bottom
+    window.innerHeight - VIEWPORT_MARGIN - gap - triggerRect.bottom
   )
-  const availableAbove = Math.max(0, triggerRect.top - VIEWPORT_MARGIN - FLYOUT_GAP)
+  const availableAbove = Math.max(0, triggerRect.top - VIEWPORT_MARGIN - gap)
   const opensAbove = availableBelow < desiredHeight && availableAbove > availableBelow
   const availableSpace = opensAbove ? availableAbove : availableBelow
   return {
     placement: opensAbove ? 'top' : 'bottom',
-    maxHeight: Math.max(0, Math.min(MAX_DROPDOWN_HEIGHT, Math.floor(availableSpace))),
+    maxHeight: Math.max(0, Math.min(panelHeightLimit, Math.floor(availableSpace))),
   }
 }
 
 function fixedPanelLayout(request: FixedPanelLayoutRequest): DropdownFixedLayout {
-  const { triggerRect, dialogRect, horizontal } = request
+  const { triggerRect, dialogRect, horizontal, gap } = request
   const left = horizontal.left - (dialogRect?.left ?? 0)
   if (request.placement === 'bottom') {
-    const top = triggerRect.bottom + FLYOUT_GAP - (dialogRect?.top ?? 0)
+    const top = triggerRect.bottom + gap - (dialogRect?.top ?? 0)
     return { left: left, width: horizontal.width, top: top, bottom: null }
   }
   const containerBottom = dialogRect?.bottom ?? window.innerHeight
-  const bottom = containerBottom - triggerRect.top + FLYOUT_GAP
+  const bottom = containerBottom - triggerRect.top + gap
   return { left: left, width: horizontal.width, top: null, bottom: bottom }
 }
 
@@ -115,7 +124,7 @@ function closestDialogElement(trigger: HTMLElement): HTMLElement | null {
 export interface PanelLayoutRequest {
   trigger: HTMLElement
   panel: HTMLElement
-  minPanelWidth: number
+  sizeLimits: PanelSizeLimits
 }
 
 export function measurePanelLayout(request: PanelLayoutRequest): DropdownPanelLayout {
@@ -123,10 +132,10 @@ export function measurePanelLayout(request: PanelLayoutRequest): DropdownPanelLa
   const triggerRect = request.trigger.getBoundingClientRect()
   const horizontal = horizontalPanelBounds({
     triggerRect: triggerRect,
-    minPanelWidth: request.minPanelWidth,
+    minPanelWidth: request.sizeLimits.minWidth,
     labelWidth: unwrappedLabelWidth(request.panel),
   })
-  const vertical = verticalPanelPlacement(triggerRect, request.panel)
+  const vertical = verticalPanelPlacement(triggerRect, request.panel, request.sizeLimits)
   return {
     placement: vertical.placement,
     maxHeight: vertical.maxHeight,
@@ -135,6 +144,7 @@ export function measurePanelLayout(request: PanelLayoutRequest): DropdownPanelLa
       dialogRect: dialog?.getBoundingClientRect() ?? null,
       horizontal: horizontal,
       placement: vertical.placement,
+      gap: request.sizeLimits.gap,
     }),
     portalContainer: dialog ?? document.body,
     isPortalInDialog: dialog !== null,

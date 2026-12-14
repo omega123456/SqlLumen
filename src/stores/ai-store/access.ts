@@ -4,7 +4,6 @@ import {
   setChatAccess,
   type AccessDefaults,
   type AccessOverrides,
-  type AccessSetting,
   type ChatAccessSnapshot,
 } from '../../lib/ai-commands'
 import {
@@ -15,57 +14,50 @@ import {
   type AssistantStoreState,
 } from './sessions'
 
-export type AccessKind = keyof AccessOverrides
-
 export const ALLOW_SELECT_SETTING_KEY = 'ai.assistant.allowSelect'
 export const REQUIRE_APPROVAL_SETTING_KEY = 'ai.assistant.requireApproval'
 export const ACCESS_SETTING_KEYS = [ALLOW_SELECT_SETTING_KEY, REQUIRE_APPROVAL_SETTING_KEY]
 
 const TRUE_SETTING = 'true'
-const ON_LABEL = 'On'
-const OFF_LABEL = 'Off'
-const INHERITED_SUFFIX = 'inherited'
-const CHAT_SUFFIX = 'this chat'
-const LABEL_SEPARATOR = ' · '
 
-export const ACCESS_KIND_LABELS: Record<AccessKind, string> = {
-  allowSelect: 'SELECT',
-  requireApproval: 'Approval',
+export type AccessMode = 'off' | 'ask' | 'auto'
+
+export const ACCESS_MODES: AccessMode[] = ['off', 'ask', 'auto']
+
+export interface AccessModeText {
+  short: string
+  title: string
+  description: string
 }
 
-export const ACCESS_KIND_TITLES: Record<AccessKind, string> = {
-  allowSelect: 'Allow SELECT',
-  requireApproval: 'Require approval',
+export const ACCESS_MODE_TEXT: Record<AccessMode, AccessModeText> = {
+  off: {
+    short: 'Reads off',
+    title: 'No database reads',
+    description: 'The assistant answers from the schema only and never runs a query.',
+  },
+  ask: {
+    short: 'Ask first',
+    title: 'Ask before each read',
+    description: 'Each SELECT waits for your approval in the chat.',
+  },
+  auto: {
+    short: 'Auto-read',
+    title: 'Read without asking',
+    description: 'SELECT queries run straight away. Use on databases you trust.',
+  },
 }
 
-export function onOffLabel(value: boolean): string {
-  return value ? ON_LABEL : OFF_LABEL
+export const ACCESS_MODE_OVERRIDES: Record<AccessMode, AccessOverrides> = {
+  off: { allowSelect: 'off', requireApproval: 'inherit' },
+  ask: { allowSelect: 'on', requireApproval: 'on' },
+  auto: { allowSelect: 'on', requireApproval: 'off' },
 }
 
-export function accessSourceLabel(setting: AccessSetting): string {
-  return setting === 'inherit' ? INHERITED_SUFFIX : CHAT_SUFFIX
-}
-
-export function accessSummary(access: ChatAccessSnapshot, kind: AccessKind): string {
-  const value = onOffLabel(access.effective[kind])
-  return `${value}${LABEL_SEPARATOR}${accessSourceLabel(access.overrides[kind])}`
-}
-
-export interface AccessChoice {
-  value: AccessSetting
-  label: string
-}
-
-export function accessChoices(defaultValue: boolean): AccessChoice[] {
-  return [
-    { value: 'inherit', label: `Inherit (${onOffLabel(defaultValue)})` },
-    { value: 'on', label: ON_LABEL },
-    { value: 'off', label: OFF_LABEL },
-  ]
-}
-
-export function switchedSetting(checked: boolean): AccessSetting {
-  return checked ? 'on' : 'off'
+export function accessModeOf(access: ChatAccessSnapshot): AccessMode {
+  if (!access.effective.allowSelect) return 'off'
+  if (access.effective.requireApproval) return 'ask'
+  return 'auto'
 }
 
 export function defaultsFromSettings(read: (key: string) => string): AccessDefaults {

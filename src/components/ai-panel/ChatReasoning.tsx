@@ -1,5 +1,6 @@
-import { useId } from 'react'
+import { Brain } from '@phosphor-icons/react'
 import type { ReasoningLevel } from '../../lib/ai-commands'
+import { AI_COMPOSER_QUIET_TEXT } from '../../lib/class-names-ai'
 import { useSettingValue } from '../../stores/settings-store'
 import {
   REASONING_LEVEL_SETTING_KEY,
@@ -9,7 +10,10 @@ import {
   resolveReasoningLevel,
   type ChatReasoningChoiceValue,
 } from '../../stores/ai-store/reasoning'
-import { Dropdown } from '../common/Dropdown'
+import { ComposerMenu } from './ComposerMenu'
+
+const MENU_HEADING = 'Thinking effort'
+const TRIGGER_ICON_SIZE = 14
 
 export interface ChatReasoningProps {
   connectionId: string
@@ -24,14 +28,11 @@ export function ChatReasoning({
   reasoning,
   disabled = false,
 }: ChatReasoningProps) {
-  const id = useId()
   const defaultLevel = resolveReasoningLevel(useSettingValue(REASONING_LEVEL_SETTING_KEY))
-  const effectiveLevel = reasoning ?? defaultLevel
+  const levelLabel = reasoningLevelLabel(reasoning ?? defaultLevel)
   const value: ChatReasoningChoiceValue = reasoning ?? 'inherit'
   return (
-    <Dropdown<ChatReasoningChoiceValue>
-      id={id}
-      ariaLabel="Reasoning level for this chat"
+    <ComposerMenu<ChatReasoningChoiceValue>
       options={reasoningChoices(defaultLevel)}
       value={value}
       onChange={(choice) =>
@@ -41,10 +42,16 @@ export function ChatReasoning({
           reasoning: choice === 'inherit' ? null : choice,
         })
       }
+      ariaLabel={`${MENU_HEADING}: ${levelLabel}`}
+      heading={MENU_HEADING}
+      trigger={
+        <>
+          <Brain size={TRIGGER_ICON_SIZE} aria-hidden className="shrink-0" />
+          <span className="truncate @max-composer-compact:hidden">{levelLabel}</span>
+        </>
+      }
+      triggerTone={AI_COMPOSER_QUIET_TEXT}
       disabled={disabled}
-      triggerSize="filter"
-      triggerWidth="auto"
-      renderTriggerValue={() => `Reasoning: ${reasoningLevelLabel(effectiveLevel)}`}
       data-testid="ai-reasoning"
     />
   )

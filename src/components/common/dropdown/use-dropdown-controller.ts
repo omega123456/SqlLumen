@@ -10,7 +10,14 @@ import {
   type Ref,
   type RefObject,
 } from 'react'
-import { FLYOUT_MIN_WIDTH, INITIAL_PANEL_LAYOUT, measurePanelLayout } from './dropdown-layout'
+import {
+  FLYOUT_GAP,
+  FLYOUT_MIN_WIDTH,
+  INITIAL_PANEL_LAYOUT,
+  MAX_DROPDOWN_HEIGHT,
+  measurePanelLayout,
+  type PanelSizeLimits,
+} from './dropdown-layout'
 import type { DropdownPanelLayout } from './dropdown-layout'
 import {
   applyTriggerLabel,
@@ -66,7 +73,8 @@ function useCloseListbox(elements: DropdownElementRefs, openRef: RefObject<boole
   }, [openRef, panelRef, triggerRef])
 }
 
-function usePanelLayout(elements: DropdownElementRefs, minPanelWidth: number) {
+function usePanelLayout(elements: DropdownElementRefs, sizeLimits: PanelSizeLimits) {
+  const { minWidth, maxHeight, gap } = sizeLimits
   const { panelRef, triggerRef } = elements
   const [panelLayout, setPanelLayout] = useState<DropdownPanelLayout>(INITIAL_PANEL_LAYOUT)
 
@@ -76,9 +84,13 @@ function usePanelLayout(elements: DropdownElementRefs, minPanelWidth: number) {
     if (!trigger) return
     if (!panel) return
     setPanelLayout(
-      measurePanelLayout({ trigger: trigger, panel: panel, minPanelWidth: minPanelWidth })
+      measurePanelLayout({
+        trigger: trigger,
+        panel: panel,
+        sizeLimits: { minWidth: minWidth, maxHeight: maxHeight, gap: gap },
+      })
     )
-  }, [minPanelWidth, panelRef, triggerRef])
+  }, [minWidth, maxHeight, gap, panelRef, triggerRef])
 
   const setPanelRef = useCallback(
     (node: HTMLUListElement | null) => {
@@ -129,10 +141,20 @@ export function useDropdownController<TValue extends string>(
   refs: DropdownRefs
 ): DropdownController {
   const { elements, forwardedRef, openRef } = refs
-  const { focusListOnOpen = true, minPanelWidth = FLYOUT_MIN_WIDTH, onTriggerBlur } = props
+  const {
+    focusListOnOpen = true,
+    minPanelWidth = FLYOUT_MIN_WIDTH,
+    maxPanelHeight = MAX_DROPDOWN_HEIGHT,
+    panelGap = FLYOUT_GAP,
+    onTriggerBlur,
+  } = props
   const listboxId = useId()
   const closeListbox = useCloseListbox(elements, openRef)
-  const placement = usePanelLayout(elements, minPanelWidth)
+  const placement = usePanelLayout(elements, {
+    minWidth: minPanelWidth,
+    maxHeight: maxPanelHeight,
+    gap: panelGap,
+  })
   const setTriggerRef = useTriggerElement(props, elements, forwardedRef)
   const selectedLabel = useSelectedLabel(props)
 

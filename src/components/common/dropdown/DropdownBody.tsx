@@ -4,7 +4,9 @@ import { joinClassNames } from '../../../lib/class-names'
 import { dataFlag } from '../../../lib/data-attributes'
 import {
   dropdownRootWidthClassName,
+  dropdownTriggerCaretClassName,
   dropdownTriggerClassName,
+  dropdownTriggerLabelClassName,
   triggerAppearanceOf,
 } from './dropdown-classes'
 import { DropdownChrome } from './DropdownChrome'
@@ -90,11 +92,11 @@ function DropdownTrigger<TValue extends string>({
       onBlur={(event) => controller.handleTriggerBlur(event, open)}
       onKeyDown={dropdownProps.onTriggerKeyDown}
     >
-      <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+      <span className={dropdownTriggerLabelClassName(appearance.chrome)}>
         {controller.selectedLabel}
       </span>
       <CaretDown
-        className="shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant group-disabled:text-light-text-disabled dark:group-disabled:text-dark-text-disabled"
+        className={dropdownTriggerCaretClassName(appearance.chrome)}
         size={chevronSize}
         weight={chevronWeight}
         aria-hidden

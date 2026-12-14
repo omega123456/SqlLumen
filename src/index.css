@@ -439,6 +439,7 @@
   --container-toolbar-compact: 820px;
   --container-connections-page: 1600px;
   --container-connections-composer: 880px;
+  --container-composer-compact: 340px;
 
   --ease-*: initial;
   --ease-out: ease-out;

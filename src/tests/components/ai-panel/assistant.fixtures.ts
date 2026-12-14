@@ -43,6 +43,10 @@ export const SELECT_ON_CHAT_ACCESS: ChatAccessSnapshot = makeAccessSnapshot({
   overrides: { allowSelect: 'on', requireApproval: 'inherit' },
 })
 
+export const AUTO_READ_CHAT_ACCESS: ChatAccessSnapshot = makeAccessSnapshot({
+  overrides: { allowSelect: 'on', requireApproval: 'off' },
+})
+
 export const PENDING_APPROVAL: ApprovalSnapshot = makeApprovalSnapshot({
   approvalId: 'approval-review',
   request: {

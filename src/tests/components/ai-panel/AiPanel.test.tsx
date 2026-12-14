@@ -48,7 +48,7 @@ beforeEach(() => {
 })
 
 describe('AiPanel', () => {
-  it('renders header, selector, messages, access bar and input, and fills draft from suggestions', async () => {
+  it('renders header, selector, messages and composer with chat settings, and fills draft from suggestions', async () => {
     const emptySession = makeSessionSnapshot({
       session: `session-${TEST_CONNECTION_ID}`,
       info: { connectionId: TEST_CONNECTION_ID, profileId: 'prof-1', label: 'Commerce' },
@@ -63,8 +63,9 @@ describe('AiPanel', () => {
     })
     expect(screen.getByTestId('ai-panel-header')).toHaveTextContent('AI assistant · Commerce')
     expect(screen.getByTestId('ai-chat-selector')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-chat-access')).toBeInTheDocument()
     expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
+    expect(screen.getByTestId('ai-access-mode')).toHaveTextContent('Reads off')
+    expect(screen.getByTestId('ai-reasoning')).toHaveTextContent('Medium')
 
     const chips = screen.getAllByTestId('ai-suggestion-chip')
     await user.click(chips[0])

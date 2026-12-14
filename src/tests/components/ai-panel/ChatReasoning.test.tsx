@@ -22,12 +22,14 @@ describe('ChatReasoning', () => {
       <ChatReasoning connectionId={TEST_CONN} chatId={FIRST_CHAT.chat} reasoning={null} />
     )
 
-    const trigger = screen.getByTestId('ai-reasoning')
-    expect(trigger).toHaveTextContent('Reasoning: Medium')
+    const trigger = screen.getByRole('combobox', { name: 'Thinking effort: Medium' })
+    expect(trigger).toHaveTextContent('Medium')
     expect(trigger).not.toBeDisabled()
 
     await user.click(trigger)
-    expect(screen.getByRole('option', { name: 'Default (Medium)' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Default (Medium)' })).toHaveTextContent(
+      'Default (Medium)Follows the level set in AI settings.'
+    )
     await user.click(screen.getByRole('option', { name: 'High' }))
 
     await waitFor(() => {
@@ -38,7 +40,9 @@ describe('ChatReasoning', () => {
 
     ipc.override('assistant_set_chat_reasoning', () => null)
     rerender(<ChatReasoning connectionId={TEST_CONN} chatId={FIRST_CHAT.chat} reasoning="high" />)
-    expect(screen.getByTestId('ai-reasoning')).toHaveTextContent('Reasoning: High')
+    expect(screen.getByRole('combobox', { name: 'Thinking effort: High' })).toHaveTextContent(
+      'High'
+    )
 
     await user.click(screen.getByTestId('ai-reasoning'))
     await user.click(screen.getByRole('option', { name: 'Default (Medium)' }))

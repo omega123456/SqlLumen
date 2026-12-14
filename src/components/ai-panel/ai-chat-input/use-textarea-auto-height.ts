@@ -1,7 +1,11 @@
 import { useCallback, useEffect, type RefObject } from 'react'
 
-const MIN_TEXTAREA_HEIGHT_PX = 32
-const MAX_TEXTAREA_HEIGHT_PX = 140
+const LINE_HEIGHT_PX = 20
+const VERTICAL_PADDING_PX = 16
+const MIN_VISIBLE_LINES = 2
+const MAX_VISIBLE_LINES = 8
+const MIN_TEXTAREA_HEIGHT_PX = MIN_VISIBLE_LINES * LINE_HEIGHT_PX + VERTICAL_PADDING_PX
+const MAX_TEXTAREA_HEIGHT_PX = MAX_VISIBLE_LINES * LINE_HEIGHT_PX + VERTICAL_PADDING_PX
 
 export function useTextareaAutoHeight(
   textareaRef: RefObject<HTMLTextAreaElement | null>,

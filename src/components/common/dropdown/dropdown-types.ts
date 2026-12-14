@@ -21,7 +21,10 @@ export type DropdownTriggerSize = 'md' | 'sm' | 'cell' | 'monoCell' | 'field' | 
 
 export type DropdownTriggerWidth = 'fill' | 'auto' | 'combo'
 
-export type DropdownTriggerChrome = 'field' | 'dialogField' | 'gridCell' | 'gridCellOverlay'
+export type DropdownTriggerChrome =
+  'field' | 'dialogField' | 'gridCell' | 'gridCellOverlay' | 'inline'
+
+export type DropdownOptionChrome = 'pill' | 'check'
 
 export type DropdownFieldState = FieldValueState
 
@@ -85,6 +88,11 @@ export type CommonDropdownProps<TValue extends string = string> = DropdownLabelP
   chevronSize?: number
   chevronWeight?: IconWeight
   minPanelWidth?: number
+  maxPanelHeight?: number
+  panelGap?: number
+  optionChrome?: DropdownOptionChrome
+  panelHeading?: string
+  panelFooter?: ReactNode
 }
 
 type SingleSelectDropdownProps<TValue extends string> = CommonDropdownProps<TValue> & {

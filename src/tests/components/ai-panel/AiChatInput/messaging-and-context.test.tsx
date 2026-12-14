@@ -11,16 +11,12 @@ import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import {
   resetAiChatInputState,
   seedAnsweringChat,
-  SINGLE_ROW_TEXTAREA_HEIGHT,
+  EMPTY_TEXTAREA_HEIGHT,
   TEST_CHAT_ID,
   TEST_CONNECTION_LABEL,
   WRAPPED_PLACEHOLDER_SCROLL_HEIGHT_PX,
 } from './test-helpers'
-import {
-  ATTACHED_USERS_CONTEXT,
-  LONG_ATTACHED_CONTEXT,
-  SINGLE_SELECT_ATTACHED_CONTEXT,
-} from './AiChatInput.fixtures'
+import { ATTACHED_USERS_CONTEXT, SINGLE_SELECT_ATTACHED_CONTEXT } from './AiChatInput.fixtures'
 
 function renderInput(chatId: string | null = TEST_CHAT_ID) {
   return render(
@@ -74,7 +70,7 @@ describe('AiChatInput messaging and context', () => {
     })
   })
 
-  it('keeps the empty textarea at one-row height when the placeholder would wrap', async () => {
+  it('keeps the empty textarea at two-row height when the placeholder would wrap', async () => {
     const originalScrollHeight = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
       'scrollHeight'
@@ -88,7 +84,7 @@ describe('AiChatInput messaging and context', () => {
       renderInput()
       await waitFor(() => {
         const textarea = screen.getByTestId<HTMLTextAreaElement>('ai-chat-textarea')
-        expect(textarea.style.height).toBe(SINGLE_ROW_TEXTAREA_HEIGHT)
+        expect(textarea.style.height).toBe(EMPTY_TEXTAREA_HEIGHT)
       })
     } finally {
       if (originalScrollHeight) {
@@ -166,7 +162,7 @@ describe('AiChatInput messaging and context', () => {
     )
   })
 
-  it('shows, truncates and removes the pending attached SQL chip', async () => {
+  it('shows and removes the pending attached SQL row', async () => {
     const user = userEvent.setup()
     const { rerender } = renderInput()
     expect(screen.queryByTestId('ai-context-chip')).not.toBeInTheDocument()
@@ -179,17 +175,10 @@ describe('AiChatInput messaging and context', () => {
         connectionLabel={TEST_CONNECTION_LABEL}
       />
     )
-    expect(screen.getByTestId('ai-context-chip')).toHaveTextContent(ATTACHED_USERS_CONTEXT.sql)
-
-    attachSelection({ connectionId: TEST_CONNECTION_ID, selection: LONG_ATTACHED_CONTEXT })
-    rerender(
-      <AiChatInput
-        connectionId={TEST_CONNECTION_ID}
-        chatId={TEST_CHAT_ID}
-        connectionLabel={TEST_CONNECTION_LABEL}
-      />
+    expect(screen.getByTestId('ai-context-chip')).toHaveTextContent(
+      `Selection${ATTACHED_USERS_CONTEXT.sql}`
     )
-    expect(screen.getByTestId('ai-context-chip').textContent).toContain('...')
+    expect(screen.getByTitle(ATTACHED_USERS_CONTEXT.sql)).toBeInTheDocument()
 
     attachSelection({ connectionId: TEST_CONNECTION_ID, selection: SINGLE_SELECT_ATTACHED_CONTEXT })
     await user.click(screen.getByTestId('ai-context-chip-remove'))

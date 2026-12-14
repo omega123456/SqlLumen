@@ -58,6 +58,13 @@ export const SELECT_ON_ACCESS: ChatAccessSnapshot = {
   revision: { global: 1, chat: 2 },
 }
 
+export const AUTO_READ_ACCESS: ChatAccessSnapshot = {
+  overrides: { allowSelect: 'on', requireApproval: 'off' },
+  defaults: DEFAULT_DEFAULTS,
+  effective: { schemaInspection: true, allowSelect: true, requireApproval: false },
+  revision: { global: 1, chat: 3 },
+}
+
 export const CHAT_1_SNAPSHOT: ChatSnapshot = {
   chat: CHAT_1,
   title: 'Failed deliveries',

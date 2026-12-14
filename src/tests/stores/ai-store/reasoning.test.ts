@@ -30,7 +30,11 @@ describe('ai-store/reasoning', () => {
     expect(resolveReasoningLevel('  xhigh ')).toBe('xhigh')
     expect(resolveReasoningLevel('unknown')).toBe('medium')
     expect(reasoningChoices('medium')).toEqual([
-      { value: 'inherit', label: 'Default (Medium)' },
+      {
+        value: 'inherit',
+        label: 'Default (Medium)',
+        description: 'Follows the level set in AI settings.',
+      },
       ...REASONING_LEVEL_OPTIONS,
     ])
   })

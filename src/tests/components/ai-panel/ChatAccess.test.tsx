@@ -5,6 +5,7 @@ import { ChatAccess } from '../../../components/ai-panel/ChatAccess'
 import { applySnapshot, resetAssistantStore } from '../../../stores/ai-store/sessions'
 import { ipc } from '../../ipc-mock'
 import {
+  AUTO_READ_CHAT_ACCESS,
   DEFAULT_CHAT_ACCESS,
   FIRST_CHAT,
   SELECT_ON_CHAT_ACCESS,
@@ -19,54 +20,46 @@ beforeEach(() => {
 })
 
 describe('ChatAccess', () => {
-  it('shows inherited SELECT and Approval dropdowns and dispatches independent chat overrides', async () => {
+  it('names the current access mode and writes the overrides of the picked mode', async () => {
     const user = userEvent.setup()
     ipc.override('assistant_set_chat_access', () => SELECT_ON_CHAT_ACCESS)
 
-    render(
+    const { rerender } = render(
       <ChatAccess connectionId={TEST_CONN} chatId={FIRST_CHAT.chat} access={DEFAULT_CHAT_ACCESS} />
     )
 
-    expect(screen.getByTestId('ai-access-allowSelect')).toHaveTextContent('SELECT: Off · inherited')
-    expect(screen.getByTestId('ai-access-requireApproval')).toHaveTextContent(
-      'Approval: On · inherited'
-    )
+    const trigger = screen.getByRole('combobox', { name: 'Database access: No database reads' })
+    expect(trigger).toHaveTextContent('Reads off')
 
-    await user.click(screen.getByTestId('ai-access-allowSelect'))
-    await user.click(screen.getByRole('option', { name: 'On' }))
+    await user.click(trigger)
+    expect(screen.getByRole('listbox')).toHaveTextContent(
+      'Database access for this chat' +
+        'No database readsThe assistant answers from the schema only and never runs a query.' +
+        'Ask before each readEach SELECT waits for your approval in the chat.' +
+        'Read without askingSELECT queries run straight away. Use on databases you trust.' +
+        'New chats start from the default in AI settings.'
+    )
+    await user.click(screen.getByRole('option', { name: 'Ask before each read' }))
 
     await waitFor(() => {
       expect(ipc.payloads('assistant_set_chat_access')).toEqual([
         {
           session: TEST_SESSION,
           chat: FIRST_CHAT.chat,
-          overrides: { allowSelect: 'on', requireApproval: 'inherit' },
+          overrides: { allowSelect: 'on', requireApproval: 'on' },
         },
       ])
     })
-  })
 
-  it('expands the access details card and toggles switches to chat-specific overrides', async () => {
-    const user = userEvent.setup()
-    ipc.override('assistant_set_chat_access', () => SELECT_ON_CHAT_ACCESS)
-
-    render(
-      <ChatAccess connectionId={TEST_CONN} chatId={FIRST_CHAT.chat} access={DEFAULT_CHAT_ACCESS} />
+    rerender(
+      <ChatAccess
+        connectionId={TEST_CONN}
+        chatId={FIRST_CHAT.chat}
+        access={AUTO_READ_CHAT_ACCESS}
+      />
     )
-
-    expect(screen.queryByTestId('ai-access-card')).not.toBeInTheDocument()
-    await user.click(screen.getByTestId('ai-access-toggle'))
-    expect(screen.getByTestId('ai-access-card')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('switch', { name: 'Allow SELECT' }))
-    await waitFor(() => {
-      expect(ipc.payloads('assistant_set_chat_access')).toEqual([
-        {
-          session: TEST_SESSION,
-          chat: FIRST_CHAT.chat,
-          overrides: { allowSelect: 'on', requireApproval: 'inherit' },
-        },
-      ])
-    })
+    expect(
+      screen.getByRole('combobox', { name: 'Database access: Read without asking' })
+    ).toHaveTextContent('Auto-read')
   })
 })

@@ -189,4 +189,32 @@ describe('Dropdown trigger variants', () => {
       expect(screen.getByRole('listbox', { name: 'Pick' })).toBeInTheDocument()
     }
   )
+
+  it('renders the inline trigger with a heading, check-marked options and a footer', async () => {
+    const user = userEvent.setup()
+    render(
+      <Dropdown
+        id="d"
+        ariaLabel="Pick"
+        options={options}
+        value="b"
+        onChange={vi.fn()}
+        triggerChrome="inline"
+        optionChrome="check"
+        panelHeading="Choose a letter"
+        panelFooter="Applies to this chat."
+        maxPanelHeight={400}
+      />
+    )
+    const trigger = screen.getByRole('combobox', { name: 'Pick' })
+
+    await user.click(trigger)
+
+    expect(trigger).toHaveAttribute('data-chrome', 'inline')
+    expect(screen.getByRole('listbox')).toHaveTextContent(
+      'Choose a letterAlphaBetaApplies to this chat.'
+    )
+    expect(screen.getByRole('option', { name: 'Alpha' }).querySelector('svg')).toBeNull()
+    expect(screen.getByRole('option', { name: 'Beta' }).querySelector('svg')).not.toBeNull()
+  })
 })

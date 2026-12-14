@@ -1,15 +1,26 @@
 import { useRef, useCallback, type KeyboardEvent, type RefObject } from 'react'
-import { PaperPlaneRightIcon, StopIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowUpIcon, CodeIcon, SquareIcon, XIcon } from '@phosphor-icons/react'
 import { useSettingsStore } from '../../stores/settings-store'
 import { useConnectionStore } from '../../stores/connection-store'
 import { setDraft, stopChatTurn, useAssistantStore } from '../../stores/ai-store/sessions'
 import { clearPendingAttachment } from '../../stores/ai-store/attachments'
 import { Textarea } from '../common/Textarea'
 import { Button } from '../common/Button'
-import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
+import { joinClassNames } from '../../lib/class-names'
+import {
+  AI_COMPOSER_CARD,
+  AI_COMPOSER_CONTEXT_ROW,
+  AI_COMPOSER_FOOTER,
+  AI_COMPOSER_FRAME,
+  AI_COMPOSER_ROUND_SEND,
+  AI_COMPOSER_ROUND_STOP,
+  AI_COMPOSER_TEXTAREA,
+} from '../../lib/class-names-ai'
 import { FOCUS_RING } from '../../lib/focus-ring'
 import { SlashCommandDropdown } from './SlashCommandDropdown'
 import { MemoryScopePicker } from './MemoryScopePicker'
+import { ChatAccess } from './ChatAccess'
+import { ChatReasoning } from './ChatReasoning'
 import type { SlashCommand } from '../../lib/slash-commands'
 import type { ChatSnapshot } from '../../lib/ai-commands'
 import { isMemoryScope } from '../../lib/ai-memory-commands'
@@ -18,8 +29,14 @@ import { useChatSend, useRememberScopePrompt } from './ai-chat-input/use-chat-se
 import { useSlashCommandDropdown } from './ai-chat-input/use-slash-command-dropdown'
 import { useTextareaAutoHeight } from './ai-chat-input/use-textarea-auto-height'
 
-const CONTEXT_CHIP_MAX_LENGTH = 60
-const TRUNCATION_ELLIPSIS = '...'
+const SLASH_COMMAND_HINT = '(/ for commands)'
+const PLACEHOLDER_HINT_GAP = '  '
+const CONTEXT_ROW_LABEL = 'Selection'
+const TEXTAREA_VISIBLE_ROWS = 2
+const CONTEXT_ICON_SIZE = 14
+const REMOVE_ICON_SIZE = 12
+const SEND_ICON_SIZE = 15
+const STOP_ICON_SIZE = 11
 const SCOPE_PICKER_OWNED_KEYS = new Set(['Enter', 'Escape', 'ArrowUp', 'ArrowDown'])
 const SLASH_COMMAND_LISTBOX_ID = 'slash-command-listbox'
 
@@ -35,11 +52,6 @@ function resolvePlaceholder(inputs: PlaceholderInputs): string {
   if (!inputs.aiEnabled) return 'AI is disabled — enable it in settings'
   if (!inputs.isConfigured) return 'Configure AI endpoint and model in settings'
   return inputs.readyPlaceholder
-}
-
-function truncateContextSql(sql: string): string {
-  if (sql.length <= CONTEXT_CHIP_MAX_LENGTH) return sql
-  return sql.slice(0, CONTEXT_CHIP_MAX_LENGTH - TRUNCATION_ELLIPSIS.length) + TRUNCATION_ELLIPSIS
 }
 
 function slashCommandComboboxProps(
@@ -72,27 +84,30 @@ function useAiChatReadiness() {
   return { aiEnabled: aiEnabled, isConfigured: isConfigured, isReady: aiEnabled && isConfigured }
 }
 
-interface AttachedContextChipProps {
+interface AttachedContextRowProps {
   sql: string
   onRemove: () => void
 }
 
-function AttachedContextChip({ sql, onRemove }: AttachedContextChipProps) {
+function AttachedContextRow({ sql, onRemove }: AttachedContextRowProps) {
   return (
-    <div
-      className="inline-flex h-6.5 max-w-full items-center gap-1.5 self-start rounded-control border border-light-stroke-card bg-light-fill-control pr-0.5 pl-2 dark:border-dark-stroke-card dark:bg-dark-fill-control"
-      data-testid="ai-context-chip"
-    >
+    <div className={AI_COMPOSER_CONTEXT_ROW} data-testid="ai-context-chip">
+      <CodeIcon
+        size={CONTEXT_ICON_SIZE}
+        aria-hidden
+        className="shrink-0 text-light-primary dark:text-dark-primary"
+      />
+      <span className="shrink-0">{CONTEXT_ROW_LABEL}</span>
       <span
-        className="min-w-0 truncate font-mono text-size-caption text-light-on-surface-variant dark:text-dark-on-surface-variant"
+        className="min-w-0 flex-1 truncate font-mono text-light-on-surface dark:text-dark-on-surface"
         title={sql}
       >
-        {truncateContextSql(sql)}
+        {sql}
       </span>
       <Button
         variant="bare"
         className={joinClassNames([
-          'inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-track bg-transparent p-0 text-light-on-surface-variant transition-color-and-bg duration-150 hover:bg-light-fill-subtle-hover hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:bg-dark-fill-subtle-hover dark:hover:text-dark-on-surface',
+          'inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-control bg-transparent hover:bg-light-fill-subtle-hover dark:hover:bg-dark-fill-subtle-hover',
           FOCUS_RING,
         ])}
         onClick={onRemove}
@@ -100,7 +115,7 @@ function AttachedContextChip({ sql, onRemove }: AttachedContextChipProps) {
         aria-label="Remove attached SQL context"
         data-testid="ai-context-chip-remove"
       >
-        <XIcon size={12} />
+        <XIcon size={REMOVE_ICON_SIZE} />
       </Button>
     </div>
   )
@@ -117,29 +132,54 @@ function SendOrStopButton({ isGenerating, canSend, onSend, onStop }: SendOrStopB
   if (isGenerating) {
     return (
       <Button
-        variant="danger"
-        iconOnly
+        variant="bare"
+        className={joinClassNames([AI_COMPOSER_ROUND_STOP, FOCUS_RING])}
         onClick={onStop}
         title="Stop answering"
         aria-label="Stop answering"
         data-testid="ai-stop-button"
       >
-        <StopIcon size={16} weight="fill" />
+        <SquareIcon size={STOP_ICON_SIZE} weight="fill" />
       </Button>
     )
   }
   return (
     <Button
-      variant="accent"
-      iconOnly
+      variant="bare"
+      className={joinClassNames([AI_COMPOSER_ROUND_SEND, FOCUS_RING])}
       onClick={onSend}
       disabled={!canSend}
-      title="Send message"
+      title="Send (Enter)"
       aria-label="Send message"
       data-testid="ai-send-button"
     >
-      <PaperPlaneRightIcon size={16} weight="regular" />
+      <ArrowUpIcon size={SEND_ICON_SIZE} weight="bold" />
     </Button>
+  )
+}
+
+interface ChatSettingsProps {
+  connectionId: string
+  chatId: string | null
+}
+
+function ChatSettings({ connectionId, chatId }: ChatSettingsProps) {
+  const chat = useAssistantStore((state) =>
+    findChat(state.connections[connectionId]?.snapshot.chats, chatId)
+  )
+  if (!chat) return null
+  return (
+    <>
+      {chat.access && (
+        <ChatAccess connectionId={connectionId} chatId={chat.chat} access={chat.access} />
+      )}
+      <ChatReasoning
+        connectionId={connectionId}
+        chatId={chat.chat}
+        reasoning={chat.reasoning ?? null}
+        disabled={Boolean(chat.activeTurn)}
+      />
+    </>
   )
 }
 
@@ -222,9 +262,12 @@ function useAiChatInputController(
   }
 }
 
+function findChat(chats: ChatSnapshot[] | undefined, chatId: string | null): ChatSnapshot | null {
+  return chats?.find((candidate) => candidate.chat === chatId) ?? null
+}
+
 function isChatAnswering(chats: ChatSnapshot[] | undefined, chatId: string | null): boolean {
-  const chat = chats?.find((candidate) => candidate.chat === chatId)
-  return Boolean(chat?.activeTurn)
+  return Boolean(findChat(chats, chatId)?.activeTurn)
 }
 
 type AiChatInputController = ReturnType<typeof useAiChatInputController>
@@ -257,9 +300,6 @@ function ChatInputPopups({ connectionId, controller }: ChatInputPopupsProps) {
   const { dropdown, scopePrompt } = controller
   const hasGroup = useHasConnectionGroup(connectionId)
   const defaultRememberScope = useDefaultRememberScope()
-  const attachedContext = useAssistantStore(
-    (state) => state.pendingAttachments[connectionId] ?? null
-  )
   return (
     <>
       {dropdown.showDropdown && (
@@ -278,13 +318,20 @@ function ChatInputPopups({ connectionId, controller }: ChatInputPopupsProps) {
           onCancel={scopePrompt.handleScopeCancel}
         />
       )}
-      {attachedContext && (
-        <AttachedContextChip
-          sql={attachedContext.sql}
-          onRemove={() => clearPendingAttachment(connectionId)}
-        />
-      )}
     </>
+  )
+}
+
+function AttachedContext({ connectionId }: { connectionId: string }) {
+  const attachedContext = useAssistantStore(
+    (state) => state.pendingAttachments[connectionId] ?? null
+  )
+  if (!attachedContext) return null
+  return (
+    <AttachedContextRow
+      sql={attachedContext.sql}
+      onRemove={() => clearPendingAttachment(connectionId)}
+    />
   )
 }
 
@@ -307,16 +354,14 @@ export function AiChatInput(props: AiChatInputProps) {
   )
 
   return (
-    <div
-      className="flex shrink-0 flex-row items-end gap-1.5 border-t border-light-stroke-divider bg-light-surface-container p-2.5 dark:border-dark-stroke-divider dark:bg-dark-surface-container"
-      data-testid="ai-chat-input"
-    >
-      <div className="relative flex min-w-0 flex-1 flex-col gap-2">
+    <div className={AI_COMPOSER_FRAME} data-testid="ai-chat-input">
+      <div className={AI_COMPOSER_CARD}>
         <ChatInputPopups connectionId={connectionId} controller={controller} />
+        <AttachedContext connectionId={connectionId} />
         <Textarea
           ref={textareaRef}
-          variant="fixedSize"
-          className={joinClassNames(['max-h-35 min-h-control overflow-y-auto', SCROLLBAR])}
+          variant="bare"
+          className={AI_COMPOSER_TEXTAREA}
           value={draft.value}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
@@ -326,24 +371,27 @@ export function AiChatInput(props: AiChatInputProps) {
           )}
           placeholder={resolvePlaceholder({
             externalPlaceholder: externalPlaceholder,
-            readyPlaceholder: `Ask about ${props.connectionLabel}…`,
+            readyPlaceholder: `Ask about ${props.connectionLabel}…${PLACEHOLDER_HINT_GAP}${SLASH_COMMAND_HINT}`,
             aiEnabled: readiness.aiEnabled,
             isConfigured: readiness.isConfigured,
           })}
           disabled={controller.isInputLocked}
-          rows={1}
+          rows={TEXTAREA_VISIBLE_ROWS}
           data-testid="ai-chat-textarea"
         />
+        <div className={AI_COMPOSER_FOOTER}>
+          {!props.disabled && <ChatSettings connectionId={connectionId} chatId={chatId} />}
+          <span className="flex-1" />
+          <SendOrStopButton
+            isGenerating={controller.isGenerating}
+            canSend={controller.canSend}
+            onSend={controller.handleSend}
+            onStop={() => {
+              if (chatId) void stopChatTurn(connectionId, chatId)
+            }}
+          />
+        </div>
       </div>
-
-      <SendOrStopButton
-        isGenerating={controller.isGenerating}
-        canSend={controller.canSend}
-        onSend={controller.handleSend}
-        onStop={() => {
-          if (chatId) void stopChatTurn(connectionId, chatId)
-        }}
-      />
     </div>
   )
 }

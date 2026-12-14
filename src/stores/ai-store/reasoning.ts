@@ -9,6 +9,7 @@ import {
 export const REASONING_LEVEL_SETTING_KEY = 'ai.reasoningLevel'
 export const REASONING_BUDGET_SETTING_KEY = 'ai.reasoningBudgetTokens'
 export const DEFAULT_REASONING_LEVEL: ReasoningLevel = 'medium'
+const INHERITED_REASONING_DESCRIPTION = 'Follows the level set in AI settings.'
 
 export type ChatReasoningChoiceValue = 'inherit' | ReasoningLevel
 
@@ -71,7 +72,11 @@ export function resolveReasoningLevel(raw: string): ReasoningLevel {
 
 export function reasoningChoices(defaultLevel: ReasoningLevel): ChatReasoningChoice[] {
   return [
-    { value: 'inherit', label: `Default (${reasoningLevelLabel(defaultLevel)})` },
+    {
+      value: 'inherit',
+      label: `Default (${reasoningLevelLabel(defaultLevel)})`,
+      description: INHERITED_REASONING_DESCRIPTION,
+    },
     ...REASONING_LEVEL_OPTIONS,
   ]
 }

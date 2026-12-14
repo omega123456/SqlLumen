@@ -1,143 +1,114 @@
-import { useId, useState } from 'react'
-import { ShieldCheck } from '@phosphor-icons/react'
-import type { AccessSetting, ChatAccessSnapshot, ReasoningLevel } from '../../lib/ai-commands'
+import {
+  ShieldCheck,
+  ShieldSlash,
+  ShieldWarning,
+  type Icon,
+  type IconWeight,
+} from '@phosphor-icons/react'
+import type { ChatAccessSnapshot } from '../../lib/ai-commands'
 import { joinClassNames } from '../../lib/class-names'
 import {
-  ASSISTANT_BAND,
-  ASSISTANT_SETTING_HINT,
-  ASSISTANT_SETTING_ROW,
-} from '../../lib/class-names-assistant'
-import { FOCUS_RING } from '../../lib/focus-ring'
-import {
-  ACCESS_KIND_LABELS,
-  ACCESS_KIND_TITLES,
-  accessChoices,
-  accessSummary,
+  ACCESS_MODES,
+  ACCESS_MODE_OVERRIDES,
+  ACCESS_MODE_TEXT,
+  accessModeOf,
   changeChatAccess,
-  switchedSetting,
-  type AccessKind,
+  type AccessMode,
 } from '../../stores/ai-store/access'
-import { Button } from '../common/Button'
-import { Dropdown } from '../common/Dropdown'
-import { Switch } from '../common/Switch'
-import { ChatReasoning } from './ChatReasoning'
+import type { DropdownOption } from '../common/Dropdown'
+import { ComposerMenu } from './ComposerMenu'
 
-const ACCESS_KINDS: AccessKind[] = ['allowSelect', 'requireApproval']
+const MENU_HEADING = 'Database access for this chat'
+const DEFAULTS_NOTE = 'New chats start from the default in AI settings.'
+const TRIGGER_ICON_SIZE = 15
+const OPTION_ICON_SIZE = 16
 
-const SOURCE_HINTS: Record<AccessSetting, string> = {
-  inherit: 'Inherited from Assistant access',
-  on: 'Set for this chat',
-  off: 'Set for this chat',
+const MODE_ICONS: Record<AccessMode, Icon> = {
+  off: ShieldSlash,
+  ask: ShieldCheck,
+  auto: ShieldWarning,
+}
+
+const TRIGGER_ICON_WEIGHTS: Record<AccessMode, IconWeight> = {
+  off: 'regular',
+  ask: 'regular',
+  auto: 'fill',
+}
+
+const MODE_TEXT_TONES: Record<AccessMode, string> = {
+  off: 'text-light-on-surface-variant dark:text-dark-on-surface-variant',
+  ask: 'text-light-on-surface dark:text-dark-on-surface',
+  auto: 'text-light-error dark:text-dark-error',
+}
+
+const MODE_ICON_TONES: Record<AccessMode, string> = {
+  off: 'text-light-on-surface-variant dark:text-dark-on-surface-variant',
+  ask: 'text-light-primary dark:text-dark-primary',
+  auto: 'text-light-error dark:text-dark-error',
+}
+
+const MODE_OPTIONS: DropdownOption<AccessMode>[] = ACCESS_MODES.map((mode) => ({
+  value: mode,
+  label: ACCESS_MODE_TEXT[mode].title,
+  description: ACCESS_MODE_TEXT[mode].description,
+}))
+
+interface AccessModeIconProps {
+  mode: AccessMode
+  size: number
+  weight: IconWeight
+}
+
+function AccessModeIcon({ mode, size, weight }: AccessModeIconProps) {
+  const ModeIcon = MODE_ICONS[mode]
+  return (
+    <ModeIcon
+      size={size}
+      weight={weight}
+      aria-hidden
+      className={joinClassNames(['shrink-0', MODE_ICON_TONES[mode]])}
+    />
+  )
 }
 
 export interface ChatAccessProps {
   connectionId: string
   chatId: string
   access: ChatAccessSnapshot
-  reasoning?: ReasoningLevel | null
-  isStreaming?: boolean
 }
 
-interface AccessUpdate {
-  kind: AccessKind
-  setting: AccessSetting
-}
-
-function useAccessChanger({ connectionId, chatId, access }: ChatAccessProps) {
-  return ({ kind, setting }: AccessUpdate) =>
-    void changeChatAccess({
-      connectionId: connectionId,
-      chatId: chatId,
-      overrides: { ...access.overrides, [kind]: setting },
-    })
-}
-
-function AccessCard({
-  access,
-  onChange,
-}: {
-  access: ChatAccessSnapshot
-  onChange: (update: AccessUpdate) => void
-}) {
+export function ChatAccess({ connectionId, chatId, access }: ChatAccessProps) {
+  const mode = accessModeOf(access)
+  const text = ACCESS_MODE_TEXT[mode]
   return (
-    <div className={ASSISTANT_BAND} data-testid="ai-access-card">
-      {ACCESS_KINDS.map((kind) => (
-        <label key={kind} className={ASSISTANT_SETTING_ROW}>
-          <span>
-            {ACCESS_KIND_TITLES[kind]}
-            <small className={ASSISTANT_SETTING_HINT}>{SOURCE_HINTS[access.overrides[kind]]}</small>
-          </span>
-          <Switch
-            checked={access.effective[kind]}
-            aria-label={ACCESS_KIND_TITLES[kind]}
-            onChange={(event) =>
-              onChange({ kind: kind, setting: switchedSetting(event.target.checked) })
-            }
+    <ComposerMenu<AccessMode>
+      options={MODE_OPTIONS}
+      value={mode}
+      onChange={(nextMode) =>
+        void changeChatAccess({
+          connectionId: connectionId,
+          chatId: chatId,
+          overrides: ACCESS_MODE_OVERRIDES[nextMode],
+        })
+      }
+      ariaLabel={`Database access: ${text.title}`}
+      heading={MENU_HEADING}
+      footer={DEFAULTS_NOTE}
+      trigger={
+        <>
+          <AccessModeIcon
+            mode={mode}
+            size={TRIGGER_ICON_SIZE}
+            weight={TRIGGER_ICON_WEIGHTS[mode]}
           />
-        </label>
-      ))}
-    </div>
-  )
-}
-
-function AccessDropdown({
-  kind,
-  access,
-  onChange,
-}: {
-  kind: AccessKind
-  access: ChatAccessSnapshot
-  onChange: (update: AccessUpdate) => void
-}) {
-  const id = useId()
-  const label = ACCESS_KIND_LABELS[kind]
-  return (
-    <Dropdown<AccessSetting>
-      id={id}
-      ariaLabel={`${ACCESS_KIND_TITLES[kind]} for this chat`}
-      options={accessChoices(access.defaults[kind])}
-      value={access.overrides[kind]}
-      onChange={(setting) => onChange({ kind: kind, setting: setting })}
-      triggerSize="filter"
-      triggerWidth="auto"
-      renderTriggerValue={() => `${label}: ${accessSummary(access, kind)}`}
-      data-testid={`ai-access-${kind}`}
+          <span className="truncate font-semibold">{text.short}</span>
+        </>
+      }
+      triggerTone={MODE_TEXT_TONES[mode]}
+      optionIcon={(optionMode) => (
+        <AccessModeIcon mode={optionMode} size={OPTION_ICON_SIZE} weight="regular" />
+      )}
+      data-testid="ai-access-mode"
     />
-  )
-}
-
-export function ChatAccess(props: ChatAccessProps) {
-  const [isExpanded, setIsExpanded] = useState(false)
-  const changeAccess = useAccessChanger(props)
-  return (
-    <div className="flex shrink-0 flex-col gap-2 px-3 py-2" data-testid="ai-chat-access">
-      {isExpanded && <AccessCard access={props.access} onChange={changeAccess} />}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-light-on-surface-variant dark:text-dark-on-surface-variant">
-        <div className="flex items-center gap-1">
-          <Button
-            variant="bare"
-            className={joinClassNames([
-              'inline-flex size-6 cursor-pointer items-center justify-center rounded-control bg-transparent text-light-on-surface-variant hover:bg-light-fill-subtle-hover dark:text-dark-on-surface-variant dark:hover:bg-dark-fill-subtle-hover',
-              FOCUS_RING,
-            ])}
-            aria-expanded={isExpanded}
-            aria-label="Show chat access details"
-            title="Chat access"
-            onClick={() => setIsExpanded((expanded) => !expanded)}
-            data-testid="ai-access-toggle"
-          >
-            <ShieldCheck size={14} />
-          </Button>
-          <AccessDropdown kind="allowSelect" access={props.access} onChange={changeAccess} />
-        </div>
-        <AccessDropdown kind="requireApproval" access={props.access} onChange={changeAccess} />
-        <ChatReasoning
-          connectionId={props.connectionId}
-          chatId={props.chatId}
-          reasoning={props.reasoning ?? null}
-          disabled={props.isStreaming ?? false}
-        />
-      </div>
-    </div>
   )
 }

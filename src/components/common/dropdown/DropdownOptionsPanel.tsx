@@ -5,7 +5,13 @@ import { createPortal } from 'react-dom'
 import { joinClassNames } from '../../../lib/class-names'
 import { isActivationKey } from '../../../lib/input-events'
 import { buildListboxStyle } from './dropdown-layout'
-import { dropdownOptionClassName, dropdownPanelClassName } from './dropdown-classes'
+import {
+  DROPDOWN_OPTION_CHECK_SLOT,
+  DROPDOWN_PANEL_FOOTER,
+  DROPDOWN_PANEL_HEADING,
+  dropdownOptionClassName,
+  dropdownPanelClassName,
+} from './dropdown-classes'
 import { listboxAriaLabelFor } from './dropdown-labels'
 import type { DropdownController } from './use-dropdown-controller'
 import {
@@ -17,6 +23,7 @@ import {
 } from './dropdown-types'
 
 const CHECK_ICON_SIZE = 16
+const CHECK_SLOT_ICON_SIZE = 14
 
 type CheckVisibility = 'shown' | 'hidden'
 
@@ -73,6 +80,23 @@ function MultiOptionLabel<TValue extends string>(props: OptionLabelProps<TValue>
   )
 }
 
+function CheckSlotOptionLabel<TValue extends string>(props: OptionLabelProps<TValue>) {
+  return (
+    <>
+      <span className={DROPDOWN_OPTION_CHECK_SLOT} aria-hidden>
+        {props.context.selected && <Check size={CHECK_SLOT_ICON_SIZE} weight="bold" />}
+      </span>
+      <SingleOptionLabel {...props} />
+    </>
+  )
+}
+
+function optionLabelComponent<TValue extends string>(dropdownProps: DropdownProps<TValue>) {
+  if (isMultiSelect(dropdownProps)) return MultiOptionLabel
+  if (dropdownProps.optionChrome === 'check') return CheckSlotOptionLabel
+  return SingleOptionLabel
+}
+
 function preventFocusSteal(event: ReactMouseEvent) {
   event.preventDefault()
   event.stopPropagation()
@@ -109,7 +133,8 @@ function DropdownOptionItem<TValue extends string>({
   const { 'data-testid': dataTestId, renderOptionLabel } = dropdownProps
   const isMultiOption = isMultiSelect(dropdownProps)
   const closeOnSelect = dropdownProps.closeOnSelect ?? !isMultiOption
-  const OptionLabel = isMultiOption ? MultiOptionLabel : SingleOptionLabel
+  const OptionLabel = optionLabelComponent(dropdownProps)
+  const optionChrome = dropdownProps.optionChrome ?? 'pill'
 
   const handleClick = () => {
     const shouldCloseAfterPick = isMultiOption && closeOnSelect
@@ -126,7 +151,13 @@ function DropdownOptionItem<TValue extends string>({
       disabled={option.disabled}
       aria-label={option.label}
       data-testid={dataTestId ? `${dataTestId}-option-${option.value}` : undefined}
-      className={(optionState) => dropdownOptionClassName(optionState, isMultiOption)}
+      className={(optionState) =>
+        dropdownOptionClassName({
+          optionState: optionState,
+          isMultiOption: isMultiOption,
+          chrome: optionChrome,
+        })
+      }
       onMouseDown={preventFocusSteal}
       onClick={handleClick}
     >
@@ -171,6 +202,11 @@ export function DropdownOptionsPanel<TValue extends string>({
       data-placement={panelLayout.placement}
       style={buildListboxStyle(panelLayout)}
     >
+      {dropdownProps.panelHeading && (
+        <li role="presentation" className={DROPDOWN_PANEL_HEADING}>
+          {dropdownProps.panelHeading}
+        </li>
+      )}
       {dropdownProps.options.map((option, index) => (
         <DropdownOptionItem
           key={`${option.value}-${index}`}
@@ -180,6 +216,11 @@ export function DropdownOptionsPanel<TValue extends string>({
           index={index}
         />
       ))}
+      {dropdownProps.panelFooter && (
+        <li role="presentation" className={DROPDOWN_PANEL_FOOTER}>
+          {dropdownProps.panelFooter}
+        </li>
+      )}
     </ListboxOptions>,
     panelLayout.portalContainer ?? document.body
   )

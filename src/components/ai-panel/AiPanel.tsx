@@ -22,7 +22,6 @@ import { AiChatInput } from './AiChatInput'
 import { AiChatMessages } from './AiChatMessages'
 import { AiPanelHeader } from './AiPanelHeader'
 import { AiSetupRequired } from './AiSetupRequired'
-import { ChatAccess } from './ChatAccess'
 import { ChatSelector } from './ChatSelector'
 
 const TITLE_PREFIX = 'AI assistant'
@@ -202,15 +201,6 @@ function ChatArea({ connectionId, chat }: ChatAreaProps) {
           chat={chat}
           onTriggerDiff={onTriggerDiff}
           onSuggestionFill={(text) => setDraft(connectionId, text)}
-        />
-      )}
-      {chat?.access && (
-        <ChatAccess
-          connectionId={connectionId}
-          chatId={chat.chat}
-          access={chat.access}
-          reasoning={chat.reasoning ?? null}
-          isStreaming={Boolean(chat.activeTurn)}
         />
       )}
     </>
