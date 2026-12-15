@@ -13,6 +13,8 @@ import { ResultsSettings } from './ResultsSettings'
 import { LoggingSettings } from './LoggingSettings'
 import { ShortcutsSettings } from './ShortcutsSettings'
 import { AiSettings } from './AiSettings'
+import { AiMemoriesSettings } from './AiMemoriesSettings'
+import { McpServers } from './ai-settings/McpServers'
 import { UpdatesSettings } from './UpdatesSettings'
 import { useSettingsStore } from '../../stores/settings-store'
 import { useShortcutStore } from '../../stores/shortcut-store'
@@ -28,6 +30,9 @@ const SETTINGS_SECTION_CONTENT: Record<SettingsSection, ComponentType> = {
   logging: LoggingSettings,
   shortcuts: ShortcutsSettings,
   ai: AiSettings,
+  'ai-connection': () => <AiSettings page="ai-connection" />,
+  'ai-tools': McpServers,
+  'ai-memories': AiMemoriesSettings,
   updates: UpdatesSettings,
 }
 
@@ -113,6 +118,10 @@ interface SettingsFooterProps {
   onCancel: () => void
 }
 
+function appliesImmediately(section: SettingsSection) {
+  return section === 'ai-tools' || section === 'ai-memories'
+}
+
 function SettingsFooter({ onSave, onCancel }: SettingsFooterProps) {
   const activeSection = useSettingsStore((state) => state.activeSection)
   const isDirty = useSettingsStore((state) => state.isDirty)
@@ -122,14 +131,16 @@ function SettingsFooter({ onSave, onCancel }: SettingsFooterProps) {
   const resetSection = useSettingsStore((state) => state.resetSection)
   return (
     <div className="col-span-full flex items-center justify-between gap-2 border-t border-light-stroke-divider bg-light-surface px-6 py-4 dark:border-dark-stroke-divider dark:bg-dark-surface">
-      <Button
-        variant="subtle"
-        onClick={() => resetSection(activeSection)}
-        data-testid="settings-reset-section"
-      >
-        Reset section
-      </Button>
-      <div className="flex items-center gap-2">
+      {!appliesImmediately(activeSection) && (
+        <Button
+          variant="subtle"
+          onClick={() => resetSection(activeSection)}
+          data-testid="settings-reset-section"
+        >
+          Reset this page
+        </Button>
+      )}
+      <div className="ml-auto flex items-center gap-2">
         <Button
           variant="accent"
           onClick={() => void onSave()}
@@ -143,6 +154,22 @@ function SettingsFooter({ onSave, onCancel }: SettingsFooterProps) {
         </Button>
       </div>
     </div>
+  )
+}
+
+function PageHeading({ activeSection }: { activeSection: SettingsSection }) {
+  const page = SETTINGS_SECTIONS.find((section) => section.id === activeSection)
+  return (
+    <>
+      {activeSection.startsWith('ai') && (
+        <p className="text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          AI
+        </p>
+      )}
+      <h2 className="mb-3 font-headline text-title font-semibold text-light-on-surface dark:text-dark-on-surface wrap-break-word">
+        {page?.label}
+      </h2>
+    </>
   )
 }
 
@@ -179,11 +206,10 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
               'flex min-h-0 flex-col overflow-y-auto pt-1 pr-8 pb-6 pl-5',
               SCROLLBAR,
             ])}
+            key={activeSection}
             data-testid="settings-content"
           >
-            <h2 className="mb-3 font-headline text-title font-semibold text-light-on-surface dark:text-dark-on-surface wrap-break-word">
-              {SETTINGS_SECTIONS.find((section) => section.id === activeSection)?.label}
-            </h2>
+            <PageHeading activeSection={activeSection} />
             <ActiveSectionContent />
           </div>
           <SettingsFooter onSave={handleSave} onCancel={handleCancel} />

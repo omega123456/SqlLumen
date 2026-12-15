@@ -12,7 +12,7 @@ fn seed_index(harness: &Harness, endpoint: &str) {
     *database = setup_vec_db(TEST_VECTOR_DIMENSION);
     let model = fixture_text(SCHEMA, "model");
     common::configure_embedding(&database, common::EmbeddingSettings { endpoint, model });
-    for (key, value) in fixture["settings"].as_object().unwrap() {
+    for (key, value) in fixture["legacyRetrievalSettings"].as_object().unwrap() {
         sqllumen_lib::db::settings::set_setting(&database, key, value.as_str().unwrap()).unwrap();
     }
     for (axis, name) in fixture["candidates"].as_array().unwrap().iter().enumerate() {

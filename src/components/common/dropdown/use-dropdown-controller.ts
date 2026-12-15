@@ -16,7 +16,7 @@ import {
   INITIAL_PANEL_LAYOUT,
   MAX_DROPDOWN_HEIGHT,
   measurePanelLayout,
-  type PanelSizeLimits,
+  type PanelGeometry,
 } from './dropdown-layout'
 import type { DropdownPanelLayout } from './dropdown-layout'
 import {
@@ -73,8 +73,8 @@ function useCloseListbox(elements: DropdownElementRefs, openRef: RefObject<boole
   }, [openRef, panelRef, triggerRef])
 }
 
-function usePanelLayout(elements: DropdownElementRefs, sizeLimits: PanelSizeLimits) {
-  const { minWidth, maxHeight, gap } = sizeLimits
+function usePanelLayout(elements: DropdownElementRefs, geometry: PanelGeometry) {
+  const { minWidth, maxHeight, gap, align } = geometry
   const { panelRef, triggerRef } = elements
   const [panelLayout, setPanelLayout] = useState<DropdownPanelLayout>(INITIAL_PANEL_LAYOUT)
 
@@ -87,10 +87,10 @@ function usePanelLayout(elements: DropdownElementRefs, sizeLimits: PanelSizeLimi
       measurePanelLayout({
         trigger: trigger,
         panel: panel,
-        sizeLimits: { minWidth: minWidth, maxHeight: maxHeight, gap: gap },
+        geometry: { minWidth: minWidth, maxHeight: maxHeight, gap: gap, align: align },
       })
     )
-  }, [minWidth, maxHeight, gap, panelRef, triggerRef])
+  }, [minWidth, maxHeight, gap, align, panelRef, triggerRef])
 
   const setPanelRef = useCallback(
     (node: HTMLUListElement | null) => {
@@ -146,6 +146,7 @@ export function useDropdownController<TValue extends string>(
     minPanelWidth = FLYOUT_MIN_WIDTH,
     maxPanelHeight = MAX_DROPDOWN_HEIGHT,
     panelGap = FLYOUT_GAP,
+    panelAlign = 'start',
     onTriggerBlur,
   } = props
   const listboxId = useId()
@@ -154,6 +155,7 @@ export function useDropdownController<TValue extends string>(
     minWidth: minPanelWidth,
     maxHeight: maxPanelHeight,
     gap: panelGap,
+    align: panelAlign,
   })
   const setTriggerRef = useTriggerElement(props, elements, forwardedRef)
   const selectedLabel = useSelectedLabel(props)

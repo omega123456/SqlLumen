@@ -45,12 +45,6 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   'ai.assistant.requireApproval': 'true',
   'ai.assistant.readTimeoutSeconds': '60',
   'ai.rememberScope': 'connection',
-  'ai.retrieval.topKPerQuery': '30',
-  'ai.retrieval.topN': '20',
-  'ai.retrieval.fkFanoutCap': '30',
-  'ai.retrieval.lexicalWeight': '0.2',
-  'ai.retrieval.embedRichText': 'true',
-  'ai.retrieval.graphDepth': '2',
 }
 
 const GENERAL_SETTING_KEYS = new Set([
@@ -59,6 +53,15 @@ const GENERAL_SETTING_KEYS = new Set([
   'session.state',
   'snapshots.frequency',
   'snapshots.keep',
+])
+
+const AI_CONNECTION_KEYS = new Set([
+  'ai.endpoint',
+  'ai.embeddingEndpoint',
+  'ai.model',
+  'ai.embeddingModel',
+  'ai.temperature',
+  'ai.contextWindow',
 ])
 
 const SECTION_BY_KEY_PREFIX: Record<string, SettingsSection> = {
@@ -72,6 +75,8 @@ const SECTION_BY_KEY_PREFIX: Record<string, SettingsSection> = {
 }
 
 function sectionForKey(key: string): SettingsSection | null {
+  if (AI_CONNECTION_KEYS.has(key)) return 'ai-connection'
+  if (key === 'ai.rememberScope') return null
   if (GENERAL_SETTING_KEYS.has(key)) return 'general'
   if (key === 'shortcuts') return 'shortcuts'
   const prefix = Object.keys(SECTION_BY_KEY_PREFIX).find((candidate) => key.startsWith(candidate))
@@ -240,7 +245,7 @@ async function save(): Promise<void> {
   for (const settingKey of errors) {
     remaining[settingKey] = state.pendingChanges[settingKey]
   }
-  const updatedSettings = { ...state.settings }
+  const updatedSettings = { ...useSettingsStore.getState().settings }
   for (const [key, value] of entries) {
     if (!failedKeys.has(key)) {
       updatedSettings[key] = value

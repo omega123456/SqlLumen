@@ -1,268 +1,89 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { screen, waitFor, act } from '@testing-library/react'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSettingsStore } from '../../../../stores/settings-store'
+import { createDeferred } from '../../../helpers/assertion-utils'
+import { pickDropdownOption, withOpenDropdown } from '../../../helpers/dropdown-test-utils'
 import { ipc } from '../../../ipc-mock'
-import { resetSettingsStore, settingsWith } from '../../../helpers/settings-test-utils'
 import {
+  BOTH_SELECTIONS,
   CHANGED_AI_ENDPOINT,
-  CHAT_ONLY_MODELS,
-  EMBEDDING_ONLY_MODELS,
-  LOCAL_AI_ENDPOINT,
-  MOCK_MODELS_WITH_CATEGORIES,
-  UNCATEGORIZED_AND_EMBED_MODELS,
+  CHANGED_REQUESTS,
+  CHAT_REQUESTS,
+  CHAT_SELECTION,
+  CONNECTION_PAGE,
+  EMBEDDING_SELECTION,
+  EMPTY_RESPONSE,
+  FIELDS,
+  MODEL_RESPONSE,
+  STATUS,
 } from './AiSettings.fixtures'
-import { renderAiSettings, setupAiSettingsBeforeEach } from './test-helpers'
+import { configureChat, renderAiSettings, setupAiSettingsBeforeEach } from './test-helpers'
 
-beforeEach(() => {
-  setupAiSettingsBeforeEach()
-})
+beforeEach(setupAiSettingsBeforeEach)
 
-describe('AiSettings - Model Categories', () => {
-  it('does not show model list section when endpoint is empty', async () => {
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
-
-    await renderAiSettings()
-    expect(screen.queryByTestId('ai-model-list-section')).not.toBeInTheDocument()
-  })
-
-  it('auto-fetches models when AI is enabled and endpoint is set', async () => {
-    ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-    expect(ipc.calls('list_ai_models')).toEqual([{ endpoint: LOCAL_AI_ENDPOINT }])
-  })
-
-  it('shows loading state automatically during model fetch', async () => {
-    ipc.override('list_ai_models', () => new Promise(() => {}))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-    expect(screen.getByTestId('ai-models-loading')).toBeInTheDocument()
-  })
-
-  it('auto-shows model categories after fetching', async () => {
-    ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-model-categories')).toBeInTheDocument()
-    })
-  })
-
-  it('auto-shows error when listAiModels returns an error', async () => {
-    ipc.override('list_ai_models', async () => {
-      throw new Error('Connection refused')
-    })
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-models-error')).toBeInTheDocument()
-    })
-
-    expect(screen.getByTestId('ai-models-error')).toHaveTextContent('Connection refused')
-  })
-
-  it('does not auto-fetch when AI is disabled', async () => {
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'false', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-    expect(ipc.calls('list_ai_models')).toEqual([])
-  })
-
-  it('does not auto-fetch when endpoint is empty', async () => {
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': '' }))
-
-    await renderAiSettings()
-    expect(ipc.calls('list_ai_models')).toEqual([])
-  })
-
-  it('re-fetches models when endpoint changes', async () => {
-    ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(ipc.calls('list_ai_models')).toEqual([{ endpoint: LOCAL_AI_ENDPOINT }])
-    })
-
-    act(() => {
-      resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': CHANGED_AI_ENDPOINT }))
-    })
-
-    await waitFor(() => {
-      expect(ipc.calls('list_ai_models')).toEqual([
-        { endpoint: LOCAL_AI_ENDPOINT },
-        { endpoint: CHANGED_AI_ENDPOINT },
-      ])
-    })
-  })
-
-  it('renders two category sections after fetching models', async () => {
-    ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-model-categories')).toBeInTheDocument()
-    })
-
-    expect(screen.getByTestId('ai-category-chat')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-category-embedding')).toBeInTheDocument()
-  })
-
-  it('renders the chat and embedding models in labelled radio groups with the selected cards checked', async () => {
-    ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
-    resetSettingsStore(
-      settingsWith({
-        'ai.enabled': 'true',
-        'ai.endpoint': LOCAL_AI_ENDPOINT,
-        'ai.model': 'llama3',
-        'ai.embeddingModel': 'nomic-embed-text',
-      })
-    )
-
-    await renderAiSettings()
-
-    const chatGrid = await screen.findByTestId('ai-chat-model-grid')
-    const embeddingGrid = screen.getByTestId('ai-embedding-model-grid')
-    expect(chatGrid).toContainElement(screen.getByTestId('ai-model-card-llama3'))
-    expect(chatGrid).toContainElement(screen.getByTestId('ai-model-card-mistral'))
-    expect(embeddingGrid).toContainElement(screen.getByTestId('ai-model-card-nomic-embed-text'))
-    expect(screen.getByTestId('ai-category-chat-count')).toHaveTextContent('2')
-    expect(screen.getByTestId('ai-category-embedding-count')).toHaveTextContent('1')
-    expect(screen.getByTestId('ai-category-chat-label')).toHaveTextContent('Chat models')
-    expect(screen.getByTestId('ai-category-embedding-label')).toHaveTextContent('Embedding models')
-
-    expect(chatGrid).toHaveAttribute('role', 'radiogroup')
-    expect(chatGrid).toHaveAttribute('aria-labelledby', 'ai-category-chat-label')
-    expect(embeddingGrid).toHaveAttribute('role', 'radiogroup')
-    expect(embeddingGrid).toHaveAttribute('aria-labelledby', 'ai-category-embedding-label')
-
-    const llama3Card = screen.getByTestId('ai-model-card-llama3')
-    const mistralCard = screen.getByTestId('ai-model-card-mistral')
-    const embedCard = screen.getByTestId('ai-model-card-nomic-embed-text')
-    expect(llama3Card).toHaveAttribute('role', 'radio')
-    expect(llama3Card).toHaveAttribute('tabindex', '0')
-    expect(llama3Card).toHaveAttribute('aria-checked', 'true')
-    expect(mistralCard).toHaveAttribute('role', 'radio')
-    expect(mistralCard).toHaveAttribute('aria-checked', 'false')
-    expect(embedCard).toHaveAttribute('role', 'radio')
-    expect(embedCard).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByTestId('ai-model-check-llama3')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-model-check-nomic-embed-text')).toBeInTheDocument()
-    expect(screen.queryByTestId('ai-model-check-mistral')).not.toBeInTheDocument()
-  })
-
-  it('clicking a chat model card updates ai.model setting', async () => {
+describe('AiSettings — model dropdowns', () => {
+  it('offers uncategorized models for chat only and stages independent selections from one request', async () => {
     const user = userEvent.setup()
-    ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-model-card-llama3')).toBeInTheDocument()
+    configureChat()
+    await renderAiSettings(CONNECTION_PAGE)
+    await withOpenDropdown(FIELDS.model, () => {
+      expect(screen.getByTestId(`${FIELDS.model}-option-uncategorized`)).toBeInTheDocument()
+      expect(
+        screen.queryByTestId(`${FIELDS.model}-option-nomic-embed-text`)
+      ).not.toBeInTheDocument()
     })
+    await pickDropdownOption(FIELDS.model, CHAT_SELECTION['ai.model'])
+    expect(useSettingsStore.getState().pendingChanges).toEqual(CHAT_SELECTION)
 
-    await user.click(screen.getByTestId('ai-model-card-llama3'))
-
-    expect(useSettingsStore.getState().pendingChanges['ai.model']).toBe('llama3')
-    expect(useSettingsStore.getState().pendingChanges['ai.embeddingModel']).toBeUndefined()
+    expect(screen.queryByTestId(FIELDS.embeddingModel)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Embeddings/ }))
+    await withOpenDropdown(FIELDS.embeddingModel, () => {
+      expect(
+        screen.getByTestId(`${FIELDS.embeddingModel}-option-nomic-embed-text`)
+      ).toBeInTheDocument()
+      expect(screen.queryByTestId(`${FIELDS.embeddingModel}-option-llama3`)).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId(`${FIELDS.embeddingModel}-option-uncategorized`)
+      ).not.toBeInTheDocument()
+    })
+    await pickDropdownOption(FIELDS.embeddingModel, EMBEDDING_SELECTION['ai.embeddingModel'])
+    expect(useSettingsStore.getState().pendingChanges).toEqual(BOTH_SELECTIONS)
+    expect(ipc.calls('list_ai_models')).toEqual(CHAT_REQUESTS)
   })
 
-  it('clicking an embedding model card updates ai.embeddingModel setting', async () => {
+  it('shows loading in the chat dropdown and reloads from a pending endpoint instead of the saved one', async () => {
     const user = userEvent.setup()
-    ipc.override('list_ai_models', () => ({ models: MOCK_MODELS_WITH_CATEGORIES }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-model-card-nomic-embed-text')).toBeInTheDocument()
-    })
-
-    await user.click(screen.getByTestId('ai-model-card-nomic-embed-text'))
-
-    expect(useSettingsStore.getState().pendingChanges['ai.embeddingModel']).toBe('nomic-embed-text')
-    expect(useSettingsStore.getState().pendingChanges['ai.model']).toBeUndefined()
-  })
-
-  it('shows empty state when no embedding models found', async () => {
-    ipc.override('list_ai_models', () => ({ models: CHAT_ONLY_MODELS }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-model-categories')).toBeInTheDocument()
-    })
-
-    expect(screen.getByTestId('ai-embedding-empty-state')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-embedding-empty-state')).toHaveTextContent(
-      'No embedding models found'
+    const response = createDeferred<typeof MODEL_RESPONSE>()
+    ipc.override('list_ai_models', () => response.promise)
+    configureChat()
+    await renderAiSettings(CONNECTION_PAGE)
+    await waitFor(() =>
+      expect(screen.getByTestId(FIELDS.model)).toHaveTextContent(STATUS.loadingOption)
     )
+    await act(async () => response.resolve(MODEL_RESPONSE))
+    const endpoint = screen.getByTestId(FIELDS.endpoint)
+    await user.clear(endpoint)
+    await user.paste(CHANGED_AI_ENDPOINT)
+    await user.tab()
+    await waitFor(() => expect(ipc.calls('list_ai_models')).toEqual(CHANGED_REQUESTS))
+    expect(endpoint).toHaveDisplayValue(CHANGED_AI_ENDPOINT)
+    expect(useSettingsStore.getState().pendingChanges['ai.endpoint']).toBe(CHANGED_AI_ENDPOINT)
   })
 
-  it('shows empty state when no chat models found', async () => {
-    ipc.override('list_ai_models', () => ({ models: EMBEDDING_ONLY_MODELS }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-model-categories')).toBeInTheDocument()
+  it('reports a failed fetch beside the chat dropdown', async () => {
+    ipc.override('list_ai_models', () => {
+      throw new Error(STATUS.refused)
     })
-
-    expect(screen.getByTestId('ai-chat-empty-state')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-chat-empty-state')).toHaveTextContent('No chat models found')
+    configureChat()
+    await renderAiSettings(CONNECTION_PAGE)
+    expect(await screen.findByTestId(`${FIELDS.model}-error`)).toHaveTextContent(STATUS.refused)
   })
 
-  it('models without category default to chat', async () => {
-    ipc.override('list_ai_models', () => ({ models: UNCATEGORIZED_AND_EMBED_MODELS }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-chat-model-grid')).toBeInTheDocument()
-    })
-
-    const chatGrid = screen.getByTestId('ai-chat-model-grid')
-    expect(chatGrid).toContainElement(screen.getByTestId('ai-model-card-uncategorized'))
-  })
-
-  it('shows error when no models are returned', async () => {
-    ipc.override('list_ai_models', () => ({ models: [] }))
-
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-models-error')).toBeInTheDocument()
-    })
-
-    expect(screen.getByTestId('ai-models-error')).toHaveTextContent(
-      'No models found at this endpoint.'
-    )
+  it('explains an empty model response beside the chat dropdown', async () => {
+    ipc.override('list_ai_models', () => EMPTY_RESPONSE)
+    configureChat()
+    await renderAiSettings(CONNECTION_PAGE)
+    expect(await screen.findByTestId(`${FIELDS.model}-error`)).toHaveTextContent(STATUS.empty)
   })
 })

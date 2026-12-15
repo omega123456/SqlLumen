@@ -1,63 +1,6 @@
 use super::*;
 
 #[cfg(not(coverage))]
-pub(super) struct RetrievalSettings {
-    top_k: usize,
-    top_n: usize,
-    foreign_key_fanout_cap: usize,
-    lexical_weight: f64,
-    graph_depth: u32,
-}
-
-#[cfg(not(coverage))]
-pub(super) const DEFAULT_TOP_K_PER_QUERY: usize = 30;
-#[cfg(not(coverage))]
-pub(super) const DEFAULT_TOP_N_RESULTS: usize = 20;
-#[cfg(not(coverage))]
-pub(super) const DEFAULT_FOREIGN_KEY_FANOUT_CAP: usize = 30;
-#[cfg(not(coverage))]
-pub(super) const DEFAULT_LEXICAL_WEIGHT: f64 = 0.2;
-#[cfg(not(coverage))]
-pub(super) const DEFAULT_GRAPH_DEPTH: u32 = 2;
-#[cfg(not(coverage))]
-pub(super) const MIN_GRAPH_DEPTH: u32 = 1;
-#[cfg(not(coverage))]
-pub(super) const MAX_GRAPH_DEPTH: u32 = 3;
-
-#[cfg(not(coverage))]
-pub(super) fn read_parsed_setting<T: std::str::FromStr>(
-    state: &AppState,
-    key: &str,
-    default: T,
-) -> T {
-    read_setting(&state.db, key)
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(default)
-}
-
-#[cfg(not(coverage))]
-pub(super) fn read_retrieval_settings(state: &AppState) -> RetrievalSettings {
-    let graph_depth: u32 =
-        read_parsed_setting(state, "ai.retrieval.graphDepth", DEFAULT_GRAPH_DEPTH);
-    RetrievalSettings {
-        top_k: read_parsed_setting(state, "ai.retrieval.topKPerQuery", DEFAULT_TOP_K_PER_QUERY),
-        top_n: read_parsed_setting(state, "ai.retrieval.topN", DEFAULT_TOP_N_RESULTS),
-        foreign_key_fanout_cap: read_parsed_setting(
-            state,
-            "ai.retrieval.fkFanoutCap",
-            DEFAULT_FOREIGN_KEY_FANOUT_CAP,
-        ),
-        lexical_weight: read_parsed_setting(
-            state,
-            "ai.retrieval.lexicalWeight",
-            DEFAULT_LEXICAL_WEIGHT,
-        ),
-        graph_depth: graph_depth.clamp(MIN_GRAPH_DEPTH, MAX_GRAPH_DEPTH),
-    }
-}
-
-#[cfg(not(coverage))]
 pub(super) struct QueryEmbeddingRequest<'a> {
     profile_id: &'a str,
     queries: &'a [String],
@@ -123,7 +66,6 @@ pub(super) struct SearchRun<'a> {
     state: &'a AppState,
     profile_id: &'a str,
     queries: &'a [String],
-    retrieval: &'a RetrievalSettings,
 }
 
 #[cfg(not(coverage))]
@@ -132,17 +74,11 @@ impl SearchRun<'_> {
         &self,
         query_vectors: &[Vec<f32>],
     ) -> Result<Vec<SearchResult>, String> {
-        let retrieval = self.retrieval;
         let conn = self.state.db.lock().map_err(db_lock_error)?;
-        let search_config = search::SearchConfig {
-            top_k_per_query: retrieval.top_k,
-            top_n_results: retrieval.top_n,
-            max_fk_chunks: retrieval.foreign_key_fanout_cap,
-            lexical_weight: retrieval.lexical_weight,
-        };
+        let search_config = search::SearchConfig::default();
         tracing::debug!(
             profile_id = %self.profile_id,
-            graph_depth = retrieval.graph_depth,
+            graph_depth = search::GRAPH_DEPTH,
             "semantic_search: running pipeline"
         );
         let search_queries = search::SearchQueries {
@@ -158,16 +94,14 @@ impl SearchRun<'_> {
         &self,
         results: Vec<SearchResult>,
     ) -> Result<Vec<SearchResult>, String> {
-        let graph_depth = self.retrieval.graph_depth;
-        let should_expand_graph = graph_depth > 0 && !results.is_empty();
-        if !should_expand_graph {
+        if results.is_empty() {
             return Ok(results);
         }
         let conn = self.state.db.lock().map_err(db_lock_error)?;
         let expansion = search::GraphExpansion {
             connection_id: self.profile_id,
-            graph_depth,
-            max_foreign_key_chunks: self.retrieval.foreign_key_fanout_cap as u32,
+            graph_depth: search::GRAPH_DEPTH,
+            max_foreign_key_chunks: search::FOREIGN_KEY_FANOUT_CAP,
         };
         search::apply_graph_expansion(&conn, results, &expansion)
             .map_err(|error| format!("Graph expansion failed: {error}"))
@@ -206,7 +140,6 @@ pub(crate) async fn assistant_search(
     query: &str,
 ) -> Result<Vec<SearchResult>, String> {
     use crate::ai::tools::database::semantic_search::{order_by_relevance, visible};
-    const CANDIDATES: usize = 30;
     let profile_id = &lease.params.profile_id;
     let endpoints = read_search_endpoints(state, profile_id)?;
     let queries = [query.to_owned()];
@@ -217,15 +150,10 @@ pub(crate) async fn assistant_search(
         endpoint: &endpoints.embedding_endpoint,
     };
     let vectors = embed_search_queries(state, &request).await?;
-    let mut retrieval = read_retrieval_settings(state);
-    retrieval.top_k = retrieval.top_k.min(CANDIDATES);
-    retrieval.top_n = retrieval.top_n.min(CANDIDATES);
-    retrieval.foreign_key_fanout_cap = retrieval.foreign_key_fanout_cap.min(CANDIDATES);
     let run = SearchRun {
         state,
         profile_id,
         queries: &queries,
-        retrieval: &retrieval,
     };
     let mut candidates = run.base_results(&vectors)?;
     order_by_relevance(lease, &mut candidates);

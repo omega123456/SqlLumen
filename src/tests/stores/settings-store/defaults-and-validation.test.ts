@@ -69,27 +69,28 @@ describe('useSettingsStore defaults and validation', () => {
       expect(state.pendingChanges).toEqual({})
     })
 
-    it('is reset to default by resetSection("ai")', () => {
+    it('resets only with Connection & models and leaves the memory scope untouched', () => {
       useSettingsStore.setState({
         settings: { 'ai.embeddingEndpoint': 'http://embeddings.local:8080/v1' },
         pendingChanges: {},
         isDirty: false,
       })
 
-      useSettingsStore.getState().resetSection('ai')
-
-      expect(useSettingsStore.getState().pendingChanges['ai.embeddingEndpoint']).toBe('')
+      const store = useSettingsStore.getState()
+      store.resetSection('ai')
+      expect(store.getEffectiveSetting('ai.embeddingEndpoint')).toBe(
+        'http://embeddings.local:8080/v1'
+      )
+      store.setPendingChange('ai.enabled', 'true')
+      store.resetSection('ai-connection')
+      expect(store.getEffectiveSetting('ai.embeddingEndpoint')).toBe('')
+      expect(store.getEffectiveSetting('ai.enabled')).toBe('true')
+      expect(useSettingsStore.getState().pendingChanges['ai.rememberScope']).toBeUndefined()
     })
   })
 
-  describe('ai.retrieval defaults', () => {
-    it('has default values for all ai.retrieval.* and ai.assistant.* keys', () => {
-      expect(SETTINGS_DEFAULTS['ai.retrieval.topKPerQuery']).toBe('30')
-      expect(SETTINGS_DEFAULTS['ai.retrieval.topN']).toBe('20')
-      expect(SETTINGS_DEFAULTS['ai.retrieval.fkFanoutCap']).toBe('30')
-      expect(SETTINGS_DEFAULTS['ai.retrieval.lexicalWeight']).toBe('0.2')
-      expect(SETTINGS_DEFAULTS['ai.retrieval.embedRichText']).toBe('true')
-      expect(SETTINGS_DEFAULTS['ai.retrieval.graphDepth']).toBe('2')
+  describe('AI assistant defaults', () => {
+    it('provides access and reasoning defaults', () => {
       expect(SETTINGS_DEFAULTS['ai.assistant.allowSelect']).toBe('false')
       expect(SETTINGS_DEFAULTS['ai.assistant.requireApproval']).toBe('true')
       expect(SETTINGS_DEFAULTS['ai.assistant.readTimeoutSeconds']).toBe('60')
@@ -97,20 +98,10 @@ describe('useSettingsStore defaults and validation', () => {
       expect(SETTINGS_DEFAULTS['ai.reasoningBudgetTokens']).toBe('')
     })
 
-    it('getSetting returns defaults for ai.retrieval.* and ai.assistant.* keys when not set', () => {
+    it('getSetting returns assistant access defaults when not set', () => {
       const { getSetting } = useSettingsStore.getState()
-      expect(getSetting('ai.retrieval.topKPerQuery')).toBe('30')
-      expect(getSetting('ai.retrieval.graphDepth')).toBe('2')
       expect(getSetting('ai.assistant.allowSelect')).toBe('false')
       expect(getSetting('ai.assistant.requireApproval')).toBe('true')
-    })
-
-    it('ai.retrieval.* keys map to the ai section', () => {
-      useSettingsStore.getState().setPendingChange('ai.retrieval.topN', '5')
-      expect(useSettingsStore.getState().pendingChanges['ai.retrieval.topN']).toBe('5')
-
-      useSettingsStore.getState().resetSection('ai')
-      expect(useSettingsStore.getState().pendingChanges['ai.retrieval.topN']).toBe('20')
     })
   })
 

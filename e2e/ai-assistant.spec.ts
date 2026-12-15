@@ -250,8 +250,9 @@ test.describe('AI Assistant', () => {
       action: 'openDialog',
       args: ['ai'],
     })
-    await page.getByTestId('settings-ai-enabled').getByRole('switch').click()
+    await page.getByTestId('settings-nav-ai-tools').click()
     const card = page.getByTestId('mcp-server-card')
+    await card.getByRole('button', { expanded: false }).click()
     await card.getByRole('button', { name: 'Sign out' }).click()
     await card.getByRole('button', { name: 'Sign in with browser' }).click()
 

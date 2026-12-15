@@ -1,52 +1,64 @@
-import type { McpServerSnapshot } from '../../../lib/ai-commands'
-import {
-  ASSISTANT_BAND,
-  ASSISTANT_SETTING_HINT,
-  ASSISTANT_SETTING_ROW,
-  ASSISTANT_SUBTLE_TEXT,
-} from '../../../lib/class-names-assistant'
+import type { ReactNode } from 'react'
+import type { McpServerSnapshot, SelectMcpToolRequest } from '../../../lib/ai-commands'
 import { Switch } from '../../common/Switch'
+import { SettingsRow } from '../SettingsRow'
 
-export interface ToolChange {
-  name: string
-  enabled: boolean
+interface McpRowProps {
+  title: string
+  description: string
+  children: ReactNode
+  testId?: string
 }
 
-export interface McpServerToolsProps {
+export function McpRow({ title, description, children, testId }: McpRowProps) {
+  return (
+    <div data-testid={testId}>
+      <SettingsRow title={title} description={description}>
+        <div className="flex max-w-full flex-wrap items-center gap-2">{children}</div>
+      </SettingsRow>
+    </div>
+  )
+}
+
+interface McpServerToolsProps {
   server: McpServerSnapshot
-  disabled: boolean
-  onChange: (change: ToolChange) => void
+  onChange: (change: SelectMcpToolRequest) => void
 }
 
-export function McpServerTools({ server, disabled, onChange }: McpServerToolsProps) {
-  const hasTools = server.tools.length > 0
-  if (!hasTools) {
+export function McpServerTools({ server, onChange }: McpServerToolsProps) {
+  const awaitingDiscovery = !server.tools.length && !server.connected
+  if (awaitingDiscovery) return null
+  if (!server.tools.length) {
     return (
-      <p className={ASSISTANT_SUBTLE_TEXT} data-testid="mcp-tools-empty">
-        {server.connected
-          ? 'This server has not listed any tools yet.'
-          : 'Sign in and enable the server to list its tools.'}
+      <p
+        className="py-3 pr-4 pl-13 text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant"
+        data-testid="mcp-tools-empty"
+      >
+        This server has not listed any tools yet.
       </p>
     )
   }
   return (
-    <ul className={ASSISTANT_BAND} aria-label={`${server.destination.name} tools`}>
+    <div role="group" aria-label={`${server.destination.name} tools`}>
       {server.tools.map((tool) => (
-        <li key={tool.name}>
-          <label className={ASSISTANT_SETTING_ROW} data-testid="mcp-tool-row">
-            <span className="min-w-0">
-              {tool.name}
-              <small className={ASSISTANT_SETTING_HINT}>{tool.description}</small>
-            </span>
-            <Switch
-              checked={tool.enabled}
-              disabled={disabled}
-              aria-label={`Allow ${tool.name}`}
-              onChange={(event) => onChange({ name: tool.name, enabled: event.target.checked })}
-            />
-          </label>
-        </li>
+        <McpRow
+          key={tool.name}
+          title={tool.name}
+          description={
+            server.enabled ? tool.description : 'Enable this server to change tool access.'
+          }
+          testId="mcp-tool-row"
+        >
+          <Switch
+            checked={tool.enabled}
+            disabled={!server.enabled}
+            aria-label={`Allow ${tool.name}`}
+            onChange={(event) =>
+              onChange({ serverId: server.id, name: tool.name, enabled: event.target.checked })
+            }
+          />
+        </McpRow>
       ))}
-    </ul>
+    </div>
   )
 }

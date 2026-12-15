@@ -1,3 +1,5 @@
+import { Fragment } from 'react'
+import { Sparkle } from '@phosphor-icons/react'
 import type { SettingsSection } from '../../types/schema'
 import { SETTINGS_SECTIONS } from './settings-sections'
 import { Button } from '../common/Button'
@@ -33,24 +35,31 @@ export function SettingsSidebar({ activeSection, onSelect }: SettingsSidebarProp
       aria-label="Settings sections"
     >
       {SETTINGS_SECTIONS.map(({ id, label, Icon }) => (
-        <Button
-          variant="bare"
-          key={id}
-          className={joinClassNames([
-            'relative flex h-9 w-full flex-none cursor-default items-center gap-3 rounded-control px-3 text-left font-body text-body font-regular text-light-on-surface dark:text-dark-on-surface',
-            FOCUS_RING,
-            NAV_BUTTON_STATE_CLASSES[navButtonState(activeSection === id)],
-          ])}
-          data-active={activeSection === id}
-          data-testid={`settings-nav-${id}`}
-          onClick={() => onSelect(id)}
-          aria-current={activeSection === id ? 'true' : undefined}
-        >
-          <span className="flex shrink-0 items-center">
-            <Icon size={16} weight="regular" />
-          </span>
-          {label}
-        </Button>
+        <Fragment key={id}>
+          {id === 'ai' && (
+            <div className="mt-1 flex h-9 shrink-0 items-center gap-3 px-3 text-body text-light-on-surface dark:text-dark-on-surface">
+              <Sparkle size={16} aria-hidden />
+              AI
+            </div>
+          )}
+          <Button
+            variant="bare"
+            className={joinClassNames([
+              'relative flex h-9 w-full flex-none cursor-default items-center gap-3 rounded-control px-3 text-left font-body text-body font-regular text-light-on-surface dark:text-dark-on-surface',
+              FOCUS_RING,
+              NAV_BUTTON_STATE_CLASSES[navButtonState(activeSection === id)],
+            ])}
+            data-active={activeSection === id}
+            data-testid={`settings-nav-${id}`}
+            onClick={() => onSelect(id)}
+            aria-current={activeSection === id ? 'true' : undefined}
+          >
+            <span className="flex w-4 shrink-0 items-center">
+              {Icon && <Icon size={16} weight="regular" />}
+            </span>
+            {label}
+          </Button>
+        </Fragment>
       ))}
     </nav>
   )

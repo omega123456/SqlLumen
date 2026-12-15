@@ -26,6 +26,8 @@ export type DropdownTriggerChrome =
 
 export type DropdownOptionChrome = 'pill' | 'check'
 
+export type DropdownPanelAlign = 'start' | 'end'
+
 export type DropdownFieldState = FieldValueState
 
 export interface DropdownTriggerAppearance {
@@ -90,6 +92,7 @@ export type CommonDropdownProps<TValue extends string = string> = DropdownLabelP
   minPanelWidth?: number
   maxPanelHeight?: number
   panelGap?: number
+  panelAlign?: DropdownPanelAlign
   optionChrome?: DropdownOptionChrome
   panelHeading?: string
   panelFooter?: ReactNode

@@ -37,6 +37,7 @@ export function useFocusTrap(
     if (dialog) {
       const firstFocusable = dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
       requestAnimationFrame(() => {
+        if (dialog.contains(document.activeElement)) return
         const preferredFocus = initialFocusRef?.current
         if (isEnabledElementWithin(dialog, preferredFocus)) {
           preferredFocus.focus()

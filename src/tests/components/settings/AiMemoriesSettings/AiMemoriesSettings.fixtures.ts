@@ -2,6 +2,18 @@ import type { AiMemory } from '../../../../lib/ai-memory-commands'
 import type { ConnectionGroup } from '../../../../types/connection'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 
+export const SCOPE_KEY = 'ai.rememberScope'
+export const SCOPE_WRITE = { key: SCOPE_KEY, value: 'global' }
+export const EDITOR_WRITE = { key: 'editor.fontSize', value: '16' }
+export const EDITOR_DRAFT = { [EDITOR_WRITE.key]: EDITOR_WRITE.value }
+export const MOVE_TO_WORK = {
+  memoryId: 1,
+  fromScope: 'global',
+  toScope: 'group',
+  toGroupId: 'grp-1',
+}
+export const MOVE_DESTINATIONS = ['Group: Work', 'Connection: Sample MySQL (No group)']
+
 export const GLOBAL_MEMORY: AiMemory = {
   id: 1,
   scope: 'global',

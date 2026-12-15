@@ -32,13 +32,19 @@ pub struct SearchConfig {
     pub lexical_weight: f64,
 }
 
+const TOP_K_PER_QUERY: usize = 30;
+const TOP_N_RESULTS: usize = 20;
+pub(crate) const FOREIGN_KEY_FANOUT_CAP: u32 = 30;
+const LEXICAL_WEIGHT: f64 = 0.2;
+pub(crate) const GRAPH_DEPTH: u32 = 2;
+
 impl Default for SearchConfig {
     fn default() -> Self {
         Self {
-            top_k_per_query: 30,
-            top_n_results: 20,
-            max_fk_chunks: 30,
-            lexical_weight: 0.2,
+            top_k_per_query: TOP_K_PER_QUERY,
+            top_n_results: TOP_N_RESULTS,
+            max_fk_chunks: FOREIGN_KEY_FANOUT_CAP as usize,
+            lexical_weight: LEXICAL_WEIGHT,
         }
     }
 }
@@ -53,7 +59,7 @@ impl Default for SearchConfigExt {
     fn default() -> Self {
         Self {
             base: SearchConfig::default(),
-            graph_depth: 2,
+            graph_depth: GRAPH_DEPTH,
         }
     }
 }

@@ -1,257 +1,219 @@
+import {
+  ChatCircleText,
+  Globe,
+  MagnifyingGlass,
+  SlidersHorizontal,
+  type Icon,
+} from '@phosphor-icons/react'
 import { useFetchModels } from '../../../hooks/useFetchModels'
+import { SETTINGS_DEFAULTS, useSettingValue } from '../../../stores/settings-store'
 import { Dropdown } from '../../common/Dropdown'
 import { TextInput } from '../../common/TextInput'
-import { SettingsCaption } from '../SettingsField'
-import { SettingsSection } from '../SettingsSection'
-import {
-  AI_REASONING_BUDGET_MAX,
-  AI_REASONING_BUDGET_MIN,
-  useSettingsStore,
-  useSettingValue,
-} from '../../../stores/settings-store'
-import {
-  REASONING_BUDGET_SETTING_KEY,
-  REASONING_LEVEL_OPTIONS,
-  REASONING_LEVEL_SETTING_KEY,
-  resolveReasoningLevel,
-} from '../../../stores/ai-store/reasoning'
+import { SettingsExpander } from '../SettingsExpander'
+import { SettingsRow } from '../SettingsRow'
+import { NumericSetting, ReindexRow } from './AiSettingControls'
 import {
   DEFAULT_ENDPOINT_PLACEHOLDER,
-  GRAPH_FIELDS,
-  GENERATION_FIELDS,
-  RANKING_FIELDS,
-  REMEMBER_SCOPE_OPTIONS,
-  hasEnabledEndpoint,
   resolveModelCategories,
-  resolveRememberScope,
   setPendingSetting,
+  type FetchedModel,
   type ModelFetch,
 } from './ai-settings-model'
-import {
-  useBuildingConnections,
-  useChatModelFetchOnEndpoint,
-  useModelFetchOnEndpoint,
-} from './use-ai-model-fetch'
-import { FetchStatus, ModelCategoryGrids } from './ModelCategoryGrids'
-import { EndpointField, NumericSettingGrid, ReindexRow } from './AiSettingControls'
-import { SETTINGS_MUTED_FIELD_LABEL } from '../../../lib/class-names-settings'
+import { useModelFetchOnEndpoint } from './use-ai-model-fetch'
 
-interface ModelListSectionProps {
-  chatFetch: ModelFetch
-  embeddingFetch: ModelFetch
-  hasEmbeddingUrl: boolean
-  onRequestReindex: () => void
+interface SettingProps {
+  title: string
+  id: string
+  settingKey: string
+  description?: string
+  icon?: Icon
 }
 
-function ModelListSection({
-  chatFetch,
-  embeddingFetch,
-  hasEmbeddingUrl,
-  onRequestReindex,
-}: ModelListSectionProps) {
-  const model = useSettingValue('ai.model')
-  const embeddingModel = useSettingValue('ai.embeddingModel')
-  const buildingConnections = useBuildingConnections()
-  const modelCategories = resolveModelCategories(chatFetch, embeddingFetch, hasEmbeddingUrl)
+function Endpoint({
+  settingKey,
+  id,
+  title,
+  placeholder,
+  ...row
+}: SettingProps & { placeholder: string }) {
+  const value = useSettingValue(settingKey)
   return (
-    <div className="mt-3" data-testid="ai-model-list-section">
-      <p
-        className="mb-3 text-size-caption text-light-on-surface-variant dark:text-dark-on-surface-variant wrap-break-word"
-        data-testid="ai-helper-text"
-      >
-        Models are grouped by type. The chat model must support native tool calling; an embedding
-        model is optional and only enables semantic schema search.
-      </p>
-
-      <FetchStatus
-        modelFetch={chatFetch}
-        loadingTestId="ai-models-loading"
-        errorTestId="ai-models-error"
-        loadingText="Loading models..."
-      />
-
-      <ModelCategoryGrids
-        categories={modelCategories}
-        embeddingFetch={embeddingFetch}
-        selection={{
-          chatModel: model,
-          embeddingModel: embeddingModel,
-          onSelectChatModel: (modelId) => setPendingSetting('ai.model', modelId),
-          onSelectEmbeddingModel: (modelId) => setPendingSetting('ai.embeddingModel', modelId),
-        }}
-      />
-
-      <ReindexRow buildingConnections={buildingConnections} onRequestReindex={onRequestReindex} />
-    </div>
-  )
-}
-
-interface AiConnectionSectionProps {
-  aiEnabled: boolean
-  onRequestReindex: () => void
-}
-
-export function AiConnectionSection({ aiEnabled, onRequestReindex }: AiConnectionSectionProps) {
-  const endpoint = useSettingValue('ai.endpoint')
-  const embeddingEndpoint = useSettingValue('ai.embeddingEndpoint')
-  const chatFetch = useFetchModels(endpoint)
-  const embeddingFetch = useFetchModels(embeddingEndpoint)
-  useChatModelFetchOnEndpoint(chatFetch, hasEnabledEndpoint(aiEnabled, endpoint))
-  useModelFetchOnEndpoint(embeddingFetch, hasEnabledEndpoint(aiEnabled, embeddingEndpoint))
-
-  const chatUrl = endpoint.trim()
-  const embeddingUrl = embeddingEndpoint.trim()
-  const hasEmbeddingUrl = embeddingUrl.length > 0
-  const hasAnyUrl = Boolean(chatUrl || embeddingUrl)
-  const showsModelList = aiEnabled && hasAnyUrl
-
-  return (
-    <SettingsSection
-      title="Connection"
-      description="Configure the base URLs for an OpenAI-compatible service (e.g. Ollama, Jan, vLLM). Enter base URLs only — paths like /chat/completions are appended automatically. A separate embedding URL is optional."
-    >
-      <EndpointField
-        settingKey="ai.endpoint"
-        id="settings-ai-endpoint"
-        label="Chat Base URL"
-        placeholder={DEFAULT_ENDPOINT_PLACEHOLDER}
-        disabled={!aiEnabled}
-      />
-
-      <EndpointField
-        settingKey="ai.embeddingEndpoint"
-        id="settings-ai-embedding-endpoint"
-        label="Embedding Base URL (optional)"
-        placeholder={chatUrl || DEFAULT_ENDPOINT_PLACEHOLDER}
-        disabled={!aiEnabled}
-      >
-        <p
-          className="mb-3 text-size-caption text-light-on-surface-variant dark:text-dark-on-surface-variant wrap-break-word"
-          data-testid="ai-embedding-helper-text"
-        >
-          When blank, the chat URL is used for embeddings. Fill this in only if your embedding
-          provider is hosted at a different address.
-        </p>
-      </EndpointField>
-
-      {showsModelList && (
-        <ModelListSection
-          chatFetch={chatFetch}
-          embeddingFetch={embeddingFetch}
-          hasEmbeddingUrl={hasEmbeddingUrl}
-          onRequestReindex={onRequestReindex}
-        />
-      )}
-    </SettingsSection>
-  )
-}
-
-function ThinkingBudgetField({ aiEnabled }: { aiEnabled: boolean }) {
-  const reasoningBudget = useSettingValue(REASONING_BUDGET_SETTING_KEY)
-  const validateSetting = useSettingsStore((state) => state.validateSetting)
-  const budgetError = useSettingsStore(
-    (state) => state.validationErrors[REASONING_BUDGET_SETTING_KEY] ?? null
-  )
-  return (
-    <div className="mt-2">
-      <label htmlFor="settings-ai-reasoning-budget" className={SETTINGS_MUTED_FIELD_LABEL}>
-        Thinking budget
-      </label>
+    <SettingsRow {...row} title={title}>
       <TextInput
-        id="settings-ai-reasoning-budget"
-        type="number"
-        min={AI_REASONING_BUDGET_MIN}
-        max={AI_REASONING_BUDGET_MAX}
-        placeholder="Level default"
-        value={reasoningBudget}
-        invalid={budgetError !== null}
-        aria-invalid={budgetError !== null}
-        aria-describedby={
-          budgetError !== null
-            ? 'settings-ai-reasoning-budget-help settings-ai-reasoning-budget-error'
-            : 'settings-ai-reasoning-budget-help'
-        }
-        onChange={(event) => setPendingSetting(REASONING_BUDGET_SETTING_KEY, event.target.value)}
-        onBlur={() => validateSetting(REASONING_BUDGET_SETTING_KEY)}
-        disabled={!aiEnabled}
-        fieldWidth="narrow"
-        data-testid="settings-ai-reasoning-budget"
+        id={id}
+        data-testid={id}
+        aria-label={title}
+        value={value}
+        fieldWidth="wide"
+        className="max-w-full"
+        placeholder={placeholder}
+        onChange={(event) => setPendingSetting(settingKey, event.target.value)}
       />
-      <SettingsCaption id="settings-ai-reasoning-budget-help">
-        Optional token cap for thinking (1,024–131,072). Leave blank to use each level&apos;s
-        default (1,024 / 4,096 / 8,192 / 16,384). Capped at a quarter of the context window.
-      </SettingsCaption>
-      {budgetError !== null && (
-        <SettingsCaption
-          id="settings-ai-reasoning-budget-error"
-          tone="error"
-          data-testid="settings-ai-reasoning-budget-error"
-        >
-          {budgetError}
-        </SettingsCaption>
-      )}
-    </div>
+    </SettingsRow>
   )
 }
 
-export function AiGenerationSection({ aiEnabled }: { aiEnabled: boolean }) {
-  const reasoningLevel = resolveReasoningLevel(useSettingValue(REASONING_LEVEL_SETTING_KEY))
-  return (
-    <SettingsSection title="Generation" description="Control how the AI generates responses.">
-      <NumericSettingGrid fields={GENERATION_FIELDS} disabled={!aiEnabled} />
-      <div className="mt-2">
-        <span id="settings-ai-reasoning-level-label" className={SETTINGS_MUTED_FIELD_LABEL}>
-          Reasoning
-        </span>
-        <Dropdown
-          id="settings-ai-reasoning-level"
-          labelledBy="settings-ai-reasoning-level-label"
-          options={REASONING_LEVEL_OPTIONS}
-          value={reasoningLevel}
-          onChange={(value) => setPendingSetting(REASONING_LEVEL_SETTING_KEY, value)}
-          disabled={!aiEnabled}
-          data-testid="settings-ai-reasoning-level"
-        />
-        <SettingsCaption id="settings-ai-reasoning-level-help">
-          How much the model thinks before it answers. Higher is slower. Some models ignore this.
-          Each chat can override it.
-        </SettingsCaption>
-      </div>
-      <ThinkingBudgetField aiEnabled={aiEnabled} />
-    </SettingsSection>
-  )
+interface ModelPickerProps extends SettingProps {
+  models: FetchedModel[]
+  request: ModelFetch
+  optional?: boolean
 }
 
-export function AiRetrievalSection({ aiEnabled }: { aiEnabled: boolean }) {
-  return (
-    <SettingsSection
-      title="AI retrieval"
-      description="Control how the optional schema index ranks semantic schema search. Direct schema search and table inspection work without embeddings."
+function modelGuidance({ models, request, title, description }: ModelPickerProps) {
+  const hasChoices = request.loading || models.length > 0
+  if (hasChoices) return description
+  if (!request.models.length) return 'Enter a server URL to load models.'
+  return `No ${title.toLowerCase()}s found.`
+}
+
+function ModelPicker(props: ModelPickerProps) {
+  const { models, request, settingKey, id, title, optional, icon } = props
+  const value = useSettingValue(settingKey)
+  const options = models.map((model) => ({ value: model.id, label: model.name || model.id }))
+  if (optional) options.unshift({ value: '', label: 'None' })
+  const error = request.error
+  const hint = error ? (
+    <span
+      role="alert"
+      data-testid={`${id}-error`}
+      className="text-light-error dark:text-dark-error"
     >
-      <NumericSettingGrid fields={RANKING_FIELDS} disabled={!aiEnabled} />
-      <NumericSettingGrid fields={GRAPH_FIELDS} disabled={!aiEnabled} />
-    </SettingsSection>
+      {error}
+    </span>
+  ) : (
+    modelGuidance(props)
+  )
+  const placeholder = request.loading
+    ? 'Loading models…'
+    : value || `Choose a ${title.toLowerCase()}`
+  const disabled = request.loading || (!models.length && !(optional && value))
+  return (
+    <SettingsRow icon={icon} title={title} description={hint}>
+      <div className="w-90 max-w-full">
+        <Dropdown
+          id={id}
+          data-testid={id}
+          ariaLabel={title}
+          disabled={disabled}
+          options={request.loading ? [] : options}
+          value={value}
+          onChange={(model) => setPendingSetting(settingKey, model)}
+          placeholder={placeholder}
+        />
+      </div>
+    </SettingsRow>
   )
 }
 
-export function AiMemorySection({ aiEnabled }: { aiEnabled: boolean }) {
-  const rememberScope = resolveRememberScope(useSettingValue('ai.rememberScope'))
+function ModelParameters() {
+  const temperature = useSettingValue('ai.temperature')
+  const context = useSettingValue('ai.contextWindow')
+  const changed = [
+    temperature !== SETTINGS_DEFAULTS['ai.temperature'],
+    context !== SETTINGS_DEFAULTS['ai.contextWindow'],
+  ].filter(Boolean).length
   return (
-    <SettingsSection title="Memory" description="Choose which scope /remember saves to by default.">
-      <div>
-        <span id="settings-ai-remember-scope-label" className={SETTINGS_MUTED_FIELD_LABEL}>
-          Default /remember scope
-        </span>
-        <Dropdown
-          id="settings-ai-remember-scope"
-          labelledBy="settings-ai-remember-scope-label"
-          options={REMEMBER_SCOPE_OPTIONS}
-          value={rememberScope}
-          onChange={(value) => setPendingSetting('ai.rememberScope', value)}
-          disabled={!aiEnabled}
-          data-testid="settings-ai-remember-scope"
+    <SettingsExpander
+      icon={SlidersHorizontal}
+      title="Model parameters"
+      summary={changed ? `${changed} changed` : 'Defaults'}
+      description="Temperature and context window."
+    >
+      <NumericSetting
+        id="settings-ai-temperature"
+        settingKey="ai.temperature"
+        title="Temperature"
+        description="Higher gives more varied answers. 0 to 2."
+        min={0}
+        max={2}
+        step="0.1"
+      />
+      <NumericSetting
+        id="settings-ai-context-window"
+        settingKey="ai.contextWindow"
+        title="Context window"
+        description="Tokens the model can consider at once."
+        min={4096}
+        max={2000000}
+      />
+    </SettingsExpander>
+  )
+}
+
+function embeddingSummary(endpoint: string, model: string) {
+  const unconfigured = !endpoint && !model
+  if (unconfigured) return 'Not configured'
+  const server = endpoint ? 'separate server' : 'same server'
+  return `${model || 'Choose a model'} · ${server}`
+}
+
+function ChatSettings({ chatFetch, models }: { chatFetch: ModelFetch; models: FetchedModel[] }) {
+  return (
+    <>
+      <p className="text-body text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        Any OpenAI-compatible server, such as Ollama, LM Studio, Jan or vLLM.
+      </p>
+      <h3 className="mt-6 mb-2 text-body font-semibold">Chat</h3>
+      <div className="flex flex-col gap-0.5">
+        <Endpoint
+          icon={Globe}
+          id="settings-ai-endpoint"
+          settingKey="ai.endpoint"
+          title="Server URL"
+          description="Base URL only. /chat/completions is added for you."
+          placeholder={DEFAULT_ENDPOINT_PLACEHOLDER}
         />
+        <ModelPicker
+          icon={ChatCircleText}
+          id="settings-ai-model"
+          settingKey="ai.model"
+          title="Chat model"
+          description="Must support tool calling."
+          request={chatFetch}
+          models={models}
+        />
+        <ModelParameters />
       </div>
-    </SettingsSection>
+    </>
+  )
+}
+
+export function AiConnectionSection({ chatFetch }: { chatFetch: ModelFetch }) {
+  const endpoint = useSettingValue('ai.endpoint').trim()
+  const embeddingEndpoint = useSettingValue('ai.embeddingEndpoint').trim()
+  const embeddingModel = useSettingValue('ai.embeddingModel')
+  const separate = Boolean(embeddingEndpoint)
+  const embeddingFetch = useFetchModels(embeddingEndpoint)
+  useModelFetchOnEndpoint(embeddingFetch, separate)
+  const categories = resolveModelCategories(chatFetch, embeddingFetch, separate)
+  return (
+    <>
+      <ChatSettings chatFetch={chatFetch} models={categories.chatModels} />
+      <h3 className="mt-5 mb-2 text-body font-semibold">Semantic schema search</h3>
+      <SettingsExpander
+        icon={MagnifyingGlass}
+        title="Embeddings"
+        description="Optional. Lets the assistant find tables by meaning."
+        summary={embeddingSummary(embeddingEndpoint, embeddingModel)}
+        defaultOpen={separate || Boolean(embeddingModel)}
+      >
+        <Endpoint
+          id="settings-ai-embedding-endpoint"
+          settingKey="ai.embeddingEndpoint"
+          title="Embedding server URL"
+          description="Leave blank to use the chat server."
+          placeholder={endpoint || DEFAULT_ENDPOINT_PLACEHOLDER}
+        />
+        <ModelPicker
+          optional
+          id="settings-ai-embedding-model"
+          settingKey="ai.embeddingModel"
+          title="Embedding model"
+          models={categories.embeddingModels}
+          request={separate ? embeddingFetch : chatFetch}
+        />
+        <ReindexRow />
+      </SettingsExpander>
+    </>
   )
 }

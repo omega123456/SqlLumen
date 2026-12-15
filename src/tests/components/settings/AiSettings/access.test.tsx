@@ -1,61 +1,64 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AssistantAccess } from '../../../../components/settings/ai-settings/AssistantAccess'
 import { useSettingsStore } from '../../../../stores/settings-store'
-import {
-  ALLOW_SELECT_SETTING_KEY,
-  REQUIRE_APPROVAL_SETTING_KEY,
-} from '../../../../stores/ai-store/access'
-import { ipc } from '../../../ipc-mock'
+import { pickDropdownOption } from '../../../helpers/dropdown-test-utils'
 import { resetSettingsStore, settingsWith } from '../../../helpers/settings-test-utils'
+import { ipc } from '../../../ipc-mock'
+import {
+  ACCESS_LABELS,
+  ACCESS_REQUESTS,
+  ASK_ACCESS,
+  AUTO_ACCESS,
+  DEFAULTS,
+  FIELDS,
+  INVALID_TIMEOUT,
+  VALID_TIMEOUT,
+} from './AiSettings.fixtures'
+import { renderAiSettings, setupAiSettingsBeforeEach } from './test-helpers'
 
-beforeEach(() => {
-  resetSettingsStore(
-    settingsWith({
-      'ai.enabled': 'true',
-      [ALLOW_SELECT_SETTING_KEY]: 'false',
-      [REQUIRE_APPROVAL_SETTING_KEY]: 'true',
-    })
-  )
-})
+beforeEach(setupAiSettingsBeforeEach)
 
-describe('AiSettings — AssistantAccess', () => {
-  it('defaults to SELECT off and approval on, stages pending changes and saves via access defaults IPC', async () => {
-    const user = userEvent.setup()
-    render(<AssistantAccess aiEnabled={true} />)
+describe('AiSettings — database access', () => {
+  it('maps the composer modes to read permissions and saves the selected defaults', async () => {
+    await renderAiSettings()
+    const access = screen.getByTestId(FIELDS.access)
+    const timeout = screen.getByTestId(FIELDS.timeout)
+    expect(access).toHaveTextContent(ACCESS_LABELS.off)
+    expect(timeout).toBeDisabled()
+    expect(timeout).toHaveDisplayValue(DEFAULTS.timeout)
 
-    const allowSelect = screen
-      .getByTestId('settings-ai-allow-select')
-      .querySelector('input[type="checkbox"]') as HTMLInputElement
-    const requireApproval = screen
-      .getByTestId('settings-ai-require-approval')
-      .querySelector('input[type="checkbox"]') as HTMLInputElement
+    await pickDropdownOption(FIELDS.access, 'ask')
+    expect(access).toHaveTextContent(ACCESS_LABELS.ask)
+    expect(timeout).toBeEnabled()
+    expect(useSettingsStore.getState().pendingChanges).toEqual(ASK_ACCESS)
 
-    expect(allowSelect.checked).toBe(false)
-    expect(requireApproval.checked).toBe(true)
-
-    await user.click(allowSelect)
-    expect(useSettingsStore.getState().pendingChanges[ALLOW_SELECT_SETTING_KEY]).toBe('true')
-
-    await useSettingsStore.getState().save()
-    await waitFor(() => {
-      expect(ipc.payloads('assistant_set_access_defaults')).toEqual([
-        { allowSelect: true, requireApproval: true },
-      ])
-    })
+    await pickDropdownOption(FIELDS.access, 'auto')
+    expect(access).toHaveTextContent(ACCESS_LABELS.auto)
+    expect(useSettingsStore.getState().pendingChanges).toEqual(AUTO_ACCESS)
+    expect(ipc.payloads('assistant_set_access_defaults')).toEqual([])
+    await act(async () => useSettingsStore.getState().save())
+    expect(ipc.payloads('assistant_set_access_defaults')).toEqual(ACCESS_REQUESTS)
   })
 
-  it('disables switches when AI is disabled', () => {
-    render(<AssistantAccess aiEnabled={false} />)
-    const allowSelect = screen
-      .getByTestId('settings-ai-allow-select')
-      .querySelector('input[type="checkbox"]') as HTMLInputElement
-    const requireApproval = screen
-      .getByTestId('settings-ai-require-approval')
-      .querySelector('input[type="checkbox"]') as HTMLInputElement
+  it('validates the read timeout and preserves the pending value when reads are turned off', async () => {
+    const user = userEvent.setup()
+    resetSettingsStore(settingsWith(ASK_ACCESS))
+    await renderAiSettings()
+    const timeout = screen.getByTestId(FIELDS.timeout)
+    await user.clear(timeout)
+    await user.type(timeout, INVALID_TIMEOUT)
+    await user.tab()
+    expect(await screen.findByTestId(`${FIELDS.timeout}-error`)).toBeInTheDocument()
+    await user.clear(timeout)
+    await user.type(timeout, VALID_TIMEOUT)
+    await user.tab()
+    expect(screen.queryByTestId(`${FIELDS.timeout}-error`)).not.toBeInTheDocument()
 
-    expect(allowSelect).toBeDisabled()
-    expect(requireApproval).toBeDisabled()
+    await pickDropdownOption(FIELDS.access, 'off')
+    expect(timeout).toBeDisabled()
+    const { pendingChanges } = useSettingsStore.getState()
+    expect(pendingChanges['ai.assistant.readTimeoutSeconds']).toBe(VALID_TIMEOUT)
+    expect(pendingChanges['ai.assistant.allowSelect']).toBe('false')
   })
 })

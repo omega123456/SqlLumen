@@ -1,91 +1,171 @@
-import { TextInput } from '../../common/TextInput'
-import { SettingsCaption } from '../SettingsField'
-import { SettingsSection } from '../SettingsSection'
+import { Brain, Database, Info, SlidersHorizontal, Timer } from '@phosphor-icons/react'
+import {
+  ACCESS_MODES,
+  ACCESS_MODE_TEXT,
+  ALLOW_SELECT_SETTING_KEY,
+  REQUIRE_APPROVAL_SETTING_KEY,
+  type AccessMode,
+} from '../../../stores/ai-store/access'
+import {
+  REASONING_BUDGET_SETTING_KEY,
+  REASONING_LEVEL_OPTIONS,
+  REASONING_LEVEL_SETTING_KEY,
+  resolveReasoningLevel,
+} from '../../../stores/ai-store/reasoning'
 import {
   AI_READ_TIMEOUT_MAX,
   AI_READ_TIMEOUT_MIN,
+  AI_REASONING_BUDGET_MAX,
+  AI_REASONING_BUDGET_MIN,
   useSettingsStore,
   useSettingValue,
 } from '../../../stores/settings-store'
-import { isTrueSetting, setPendingSetting } from './ai-settings-model'
-import { SettingSwitch } from './AiSettingControls'
-import {
-  ALLOW_SELECT_SETTING_KEY,
-  REQUIRE_APPROVAL_SETTING_KEY,
-} from '../../../stores/ai-store/access'
-import { SETTINGS_MUTED_FIELD_LABEL } from '../../../lib/class-names-settings'
+import { Dropdown } from '../../common/Dropdown'
+import { DescribedOption } from '../../common/dropdown/DescribedOption'
+import { ACCESS_MODE_OPTION_ICON_SIZE, AccessModeIcon } from '../../shared/AccessModeIcon'
+import { SettingsExpander } from '../SettingsExpander'
+import { SettingsRow } from '../SettingsRow'
+import { NumericSetting } from './AiSettingControls'
+import { setPendingSetting } from './ai-settings-model'
 
-const READ_TIMEOUT_SETTING_KEY = 'ai.assistant.readTimeoutSeconds'
+const TIMEOUT_KEY = 'ai.assistant.readTimeoutSeconds'
+const ACCESS_OPTIONS = ACCESS_MODES.map((mode) => ({
+  value: mode,
+  label: ACCESS_MODE_TEXT[mode].title,
+  description: ACCESS_MODE_TEXT[mode].description,
+}))
+const OPTIONS_WIDTH = 360
 
-function ReadTimeoutField({ aiEnabled }: { aiEnabled: boolean }) {
-  const readTimeout = useSettingValue(READ_TIMEOUT_SETTING_KEY)
-  const validateSetting = useSettingsStore((state) => state.validateSetting)
-  const readTimeoutError = useSettingsStore(
-    (state) => state.validationErrors[READ_TIMEOUT_SETTING_KEY] ?? null
-  )
+function useAccessMode(): AccessMode {
+  const allowed = useSettingValue(ALLOW_SELECT_SETTING_KEY) === 'true'
+  const ask = useSettingValue(REQUIRE_APPROVAL_SETTING_KEY) === 'true'
+  if (!allowed) return 'off'
+  return ask ? 'ask' : 'auto'
+}
+
+function changeAccess(mode: AccessMode) {
+  const store = useSettingsStore.getState()
+  const discardInvalidTimeout = mode === 'off' && !store.validateSetting(TIMEOUT_KEY)
+  if (discardInvalidTimeout) {
+    setPendingSetting(TIMEOUT_KEY, store.getSetting(TIMEOUT_KEY))
+    store.validateSetting(TIMEOUT_KEY)
+  }
+  setPendingSetting(ALLOW_SELECT_SETTING_KEY, String(mode !== 'off'))
+  setPendingSetting(REQUIRE_APPROVAL_SETTING_KEY, String(mode !== 'auto'))
+}
+
+function ReasoningSettings() {
+  const level = resolveReasoningLevel(useSettingValue(REASONING_LEVEL_SETTING_KEY))
+  const budget = useSettingValue(REASONING_BUDGET_SETTING_KEY)
+  const error = useSettingsStore((state) => state.validationErrors[REASONING_BUDGET_SETTING_KEY])
   return (
-    <div className="mt-2">
-      <label htmlFor="settings-ai-read-timeout" className={SETTINGS_MUTED_FIELD_LABEL}>
-        Read timeout (seconds)
-      </label>
-      <TextInput
-        id="settings-ai-read-timeout"
-        type="number"
-        min={AI_READ_TIMEOUT_MIN}
-        max={AI_READ_TIMEOUT_MAX}
-        value={readTimeout}
-        invalid={readTimeoutError !== null}
-        aria-invalid={readTimeoutError !== null}
-        aria-describedby={
-          readTimeoutError !== null
-            ? 'settings-ai-read-timeout-help settings-ai-read-timeout-error'
-            : 'settings-ai-read-timeout-help'
-        }
-        onChange={(event) => setPendingSetting(READ_TIMEOUT_SETTING_KEY, event.target.value)}
-        onBlur={() => validateSetting(READ_TIMEOUT_SETTING_KEY)}
-        disabled={!aiEnabled}
-        fieldWidth="narrow"
-        data-testid="settings-ai-read-timeout"
-      />
-      <SettingsCaption id="settings-ai-read-timeout-help">
-        Maximum seconds a read query may run before SqlLumen cancels it (5–600).
-      </SettingsCaption>
-      {readTimeoutError !== null && (
-        <SettingsCaption
-          id="settings-ai-read-timeout-error"
-          tone="error"
-          data-testid="settings-ai-read-timeout-error"
-        >
-          {readTimeoutError}
-        </SettingsCaption>
-      )}
-    </div>
+    <>
+      <SettingsRow
+        icon={Brain}
+        title="Reasoning"
+        description="How long the model thinks before answering. Some models ignore it."
+      >
+        <div className="w-50 max-w-full">
+          <Dropdown
+            id="settings-ai-reasoning-level"
+            data-testid="settings-ai-reasoning-level"
+            ariaLabel="Reasoning"
+            options={REASONING_LEVEL_OPTIONS}
+            value={level}
+            minPanelWidth={OPTIONS_WIDTH}
+            panelAlign="end"
+            optionChrome="check"
+            renderOptionLabel={(option) => (
+              <DescribedOption label={option.label} description={option.description} />
+            )}
+            onChange={(value) => setPendingSetting(REASONING_LEVEL_SETTING_KEY, value)}
+          />
+        </div>
+      </SettingsRow>
+      <SettingsExpander
+        icon={SlidersHorizontal}
+        title="Advanced"
+        summary={budget ? `${budget} tokens` : 'Defaults'}
+        invalid={Boolean(error)}
+      >
+        <NumericSetting
+          settingKey={REASONING_BUDGET_SETTING_KEY}
+          id="settings-ai-reasoning-budget"
+          title="Thinking budget"
+          description="Token cap for thinking. Blank uses each level’s default."
+          min={AI_REASONING_BUDGET_MIN}
+          max={AI_REASONING_BUDGET_MAX}
+          placeholder="Level default"
+        />
+      </SettingsExpander>
+    </>
   )
 }
 
-export function AssistantAccess({ aiEnabled }: { aiEnabled: boolean }) {
+function DatabaseAccessRow({ mode }: { mode: AccessMode }) {
   return (
-    <SettingsSection
-      title="Assistant access"
-      description="Defaults for every chat. Each chat can inherit these or set its own value. The assistant can always inspect the schema."
+    <SettingsRow
+      icon={Database}
+      title="Database access"
+      description="What the assistant may run against your database."
     >
-      <SettingSwitch
-        settingKey={ALLOW_SELECT_SETTING_KEY}
-        label="Allow SELECT"
-        description="Let the assistant read rows with structured, read-only queries that SqlLumen builds. Writes, locks and transaction control are never allowed."
-        isChecked={isTrueSetting}
-        disabled={!aiEnabled}
-        testId="settings-ai-allow-select"
-      />
-      <SettingSwitch
-        settingKey={REQUIRE_APPROVAL_SETTING_KEY}
-        label="Require approval"
-        description="Show the exact SQL, bound values and target and wait for Approve once before each read."
-        isChecked={isTrueSetting}
-        disabled={!aiEnabled}
-        testId="settings-ai-require-approval"
-      />
-      <ReadTimeoutField aiEnabled={aiEnabled} />
-    </SettingsSection>
+      <div className="w-50 max-w-full">
+        <Dropdown
+          id="settings-ai-access"
+          data-testid="settings-ai-access"
+          ariaLabel="Database access"
+          options={ACCESS_OPTIONS}
+          value={mode}
+          minPanelWidth={OPTIONS_WIDTH}
+          panelAlign="end"
+          optionChrome="check"
+          renderOptionLabel={(option) => (
+            <DescribedOption
+              label={option.label}
+              description={option.description}
+              icon={
+                <AccessModeIcon
+                  mode={option.value}
+                  size={ACCESS_MODE_OPTION_ICON_SIZE}
+                  weight="regular"
+                />
+              }
+            />
+          )}
+          onChange={changeAccess}
+        />
+      </div>
+    </SettingsRow>
+  )
+}
+
+export function AssistantAccess() {
+  const mode = useAccessMode()
+  const disabled = mode === 'off'
+  const help = disabled
+    ? 'Needs database reads allowed.'
+    : 'Stop a read after this many seconds. 5 to 600.'
+  return (
+    <section aria-label="Assistant access">
+      <h3 className="mt-5 mb-2 text-body font-semibold">Defaults for new chats</h3>
+      <div className="flex flex-col gap-0.5">
+        <DatabaseAccessRow mode={mode} />
+        <NumericSetting
+          icon={Timer}
+          settingKey={TIMEOUT_KEY}
+          title="Read timeout (seconds)"
+          description={help}
+          id="settings-ai-read-timeout"
+          disabled={disabled}
+          min={AI_READ_TIMEOUT_MIN}
+          max={AI_READ_TIMEOUT_MAX}
+        />
+        <ReasoningSettings />
+      </div>
+      <p className="mt-3 flex items-center gap-2 text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <Info size={14} aria-hidden />
+        Each chat can change access and reasoning from its composer.
+      </p>
+    </section>
   )
 }

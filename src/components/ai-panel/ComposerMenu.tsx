@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { Dropdown, type DropdownOption } from '../common/Dropdown'
+import { DescribedOption } from '../common/dropdown/DescribedOption'
 
 const MENU_WIDTH_PX = 288
 const MENU_MAX_HEIGHT_PX = 420
@@ -18,28 +19,6 @@ export interface ComposerMenuProps<TValue extends string> {
   optionIcon?: (value: TValue) => ReactNode
   disabled?: boolean
   'data-testid': string
-}
-
-interface ComposerMenuOptionProps {
-  label: string
-  description: string | undefined
-  icon: ReactNode
-}
-
-function ComposerMenuOption({ label, description, icon }: ComposerMenuOptionProps) {
-  return (
-    <>
-      {icon && <span className="mt-0.5 inline-flex shrink-0">{icon}</span>}
-      <span className="flex min-w-0 flex-col">
-        <span className="text-body text-light-on-surface dark:text-dark-on-surface">{label}</span>
-        {description && (
-          <span className="text-meta whitespace-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {description}
-          </span>
-        )}
-      </span>
-    </>
-  )
 }
 
 export function ComposerMenu<TValue extends string>(props: ComposerMenuProps<TValue>) {
@@ -65,7 +44,7 @@ export function ComposerMenu<TValue extends string>(props: ComposerMenuProps<TVa
       panelGap={MENU_GAP_PX}
       renderTriggerValue={() => props.trigger}
       renderOptionLabel={(option) => (
-        <ComposerMenuOption
+        <DescribedOption
           label={option.label}
           description={option.description}
           icon={props.optionIcon?.(option.value)}

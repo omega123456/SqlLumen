@@ -11,6 +11,7 @@
   "lookups": [
     "items",
     "revoked",
+    "hidden_neighbor",
     "items",
     "hidden_neighbor"
   ],
@@ -44,8 +45,7 @@
       }
     ]
   },
-  "settings": {
-    "ai.model": "test-model",
+  "legacyRetrievalSettings": {
     "ai.retrieval.topN": "2",
     "ai.retrieval.topKPerQuery": "2"
   },

@@ -1,12 +1,5 @@
-import {
-  ShieldCheck,
-  ShieldSlash,
-  ShieldWarning,
-  type Icon,
-  type IconWeight,
-} from '@phosphor-icons/react'
+import type { IconWeight } from '@phosphor-icons/react'
 import type { ChatAccessSnapshot } from '../../lib/ai-commands'
-import { joinClassNames } from '../../lib/class-names'
 import {
   ACCESS_MODES,
   ACCESS_MODE_OVERRIDES,
@@ -16,18 +9,12 @@ import {
   type AccessMode,
 } from '../../stores/ai-store/access'
 import type { DropdownOption } from '../common/Dropdown'
+import { ACCESS_MODE_OPTION_ICON_SIZE, AccessModeIcon } from '../shared/AccessModeIcon'
 import { ComposerMenu } from './ComposerMenu'
 
 const MENU_HEADING = 'Database access for this chat'
 const DEFAULTS_NOTE = 'New chats start from the default in AI settings.'
 const TRIGGER_ICON_SIZE = 15
-const OPTION_ICON_SIZE = 16
-
-const MODE_ICONS: Record<AccessMode, Icon> = {
-  off: ShieldSlash,
-  ask: ShieldCheck,
-  auto: ShieldWarning,
-}
 
 const TRIGGER_ICON_WEIGHTS: Record<AccessMode, IconWeight> = {
   off: 'regular',
@@ -41,35 +28,11 @@ const MODE_TEXT_TONES: Record<AccessMode, string> = {
   auto: 'text-light-error dark:text-dark-error',
 }
 
-const MODE_ICON_TONES: Record<AccessMode, string> = {
-  off: 'text-light-on-surface-variant dark:text-dark-on-surface-variant',
-  ask: 'text-light-primary dark:text-dark-primary',
-  auto: 'text-light-error dark:text-dark-error',
-}
-
 const MODE_OPTIONS: DropdownOption<AccessMode>[] = ACCESS_MODES.map((mode) => ({
   value: mode,
   label: ACCESS_MODE_TEXT[mode].title,
   description: ACCESS_MODE_TEXT[mode].description,
 }))
-
-interface AccessModeIconProps {
-  mode: AccessMode
-  size: number
-  weight: IconWeight
-}
-
-function AccessModeIcon({ mode, size, weight }: AccessModeIconProps) {
-  const ModeIcon = MODE_ICONS[mode]
-  return (
-    <ModeIcon
-      size={size}
-      weight={weight}
-      aria-hidden
-      className={joinClassNames(['shrink-0', MODE_ICON_TONES[mode]])}
-    />
-  )
-}
 
 export interface ChatAccessProps {
   connectionId: string
@@ -106,7 +69,7 @@ export function ChatAccess({ connectionId, chatId, access }: ChatAccessProps) {
       }
       triggerTone={MODE_TEXT_TONES[mode]}
       optionIcon={(optionMode) => (
-        <AccessModeIcon mode={optionMode} size={OPTION_ICON_SIZE} weight="regular" />
+        <AccessModeIcon mode={optionMode} size={ACCESS_MODE_OPTION_ICON_SIZE} weight="regular" />
       )}
       data-testid="ai-access-mode"
     />

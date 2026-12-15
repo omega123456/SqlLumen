@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { DropdownFixedLayout, DropdownPlacement } from './dropdown-types'
+import type { DropdownFixedLayout, DropdownPanelAlign, DropdownPlacement } from './dropdown-types'
 
 export const MAX_DROPDOWN_HEIGHT = 320
 const VIEWPORT_MARGIN = 8
@@ -56,23 +56,31 @@ function unwrappedLabelWidth(panel: HTMLElement): number {
   return labelWidth
 }
 
-export interface PanelSizeLimits {
+export interface PanelGeometry {
   minWidth: number
   maxHeight: number
   gap: number
+  align: DropdownPanelAlign
 }
 
 interface HorizontalPanelRequest {
   triggerRect: DOMRect
   minPanelWidth: number
   labelWidth: number
+  align: DropdownPanelAlign
 }
 
+const PANEL_LEFT_EDGE: Record<DropdownPanelAlign, (triggerRect: DOMRect, width: number) => number> =
+  {
+    start: (triggerRect) => triggerRect.left,
+    end: (triggerRect, width) => triggerRect.right - width,
+  }
+
 function horizontalPanelBounds(request: HorizontalPanelRequest): HorizontalPanelBounds {
-  const { triggerRect, minPanelWidth, labelWidth } = request
+  const { triggerRect, minPanelWidth, labelWidth, align } = request
   const viewportWidth = window.innerWidth
-  let left = triggerRect.left
   let width = Math.max(triggerRect.width, minPanelWidth, labelWidth)
+  let left = PANEL_LEFT_EDGE[align](triggerRect, width)
   if (left < VIEWPORT_MARGIN) {
     width -= VIEWPORT_MARGIN - left
     left = VIEWPORT_MARGIN
@@ -87,9 +95,9 @@ function horizontalPanelBounds(request: HorizontalPanelRequest): HorizontalPanel
 function verticalPanelPlacement(
   triggerRect: DOMRect,
   panel: HTMLElement,
-  sizeLimits: PanelSizeLimits
+  geometry: PanelGeometry
 ): { placement: DropdownPlacement; maxHeight: number } {
-  const { maxHeight: panelHeightLimit, gap } = sizeLimits
+  const { maxHeight: panelHeightLimit, gap } = geometry
   const desiredHeight = Math.min(panel.scrollHeight || panelHeightLimit, panelHeightLimit)
   const availableBelow = Math.max(
     0,
@@ -124,7 +132,7 @@ function closestDialogElement(trigger: HTMLElement): HTMLElement | null {
 export interface PanelLayoutRequest {
   trigger: HTMLElement
   panel: HTMLElement
-  sizeLimits: PanelSizeLimits
+  geometry: PanelGeometry
 }
 
 export function measurePanelLayout(request: PanelLayoutRequest): DropdownPanelLayout {
@@ -132,10 +140,11 @@ export function measurePanelLayout(request: PanelLayoutRequest): DropdownPanelLa
   const triggerRect = request.trigger.getBoundingClientRect()
   const horizontal = horizontalPanelBounds({
     triggerRect: triggerRect,
-    minPanelWidth: request.sizeLimits.minWidth,
+    minPanelWidth: request.geometry.minWidth,
     labelWidth: unwrappedLabelWidth(request.panel),
+    align: request.geometry.align,
   })
-  const vertical = verticalPanelPlacement(triggerRect, request.panel, request.sizeLimits)
+  const vertical = verticalPanelPlacement(triggerRect, request.panel, request.geometry)
   return {
     placement: vertical.placement,
     maxHeight: vertical.maxHeight,
@@ -144,7 +153,7 @@ export function measurePanelLayout(request: PanelLayoutRequest): DropdownPanelLa
       dialogRect: dialog?.getBoundingClientRect() ?? null,
       horizontal: horizontal,
       placement: vertical.placement,
-      gap: request.sizeLimits.gap,
+      gap: request.geometry.gap,
     }),
     portalContainer: dialog ?? document.body,
     isPortalInDialog: dialog !== null,

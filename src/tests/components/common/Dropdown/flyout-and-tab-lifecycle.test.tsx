@@ -11,7 +11,12 @@ import {
   cleanUpDropdownTest,
   options,
 } from './test-helpers'
-import { BOTTOM_EDGE_TRIGGER_RECT, COMPACT_TRIGGER_RECT } from './Dropdown.fixtures'
+import {
+  BOTTOM_EDGE_TRIGGER_RECT,
+  COMPACT_TRIGGER_RECT,
+  END_ALIGNED_PANEL,
+  RIGHT_ALIGNED_TRIGGER_RECT,
+} from './Dropdown.fixtures'
 
 describe('Dropdown', () => {
   afterEach(() => {
@@ -156,6 +161,40 @@ describe('Dropdown', () => {
       await waitFor(() => {
         expect(listbox.style.width).toBe('220px')
       })
+    } finally {
+      rectSpy.mockRestore()
+    }
+  })
+
+  it('lines a wider flyout up with the trigger right edge when panelAlign is end', async () => {
+    const user = userEvent.setup()
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const isTrigger = this.getAttribute('role') === 'combobox'
+        return isTrigger ? domRect(RIGHT_ALIGNED_TRIGGER_RECT) : domRect()
+      })
+
+    try {
+      render(
+        <Dropdown
+          id="d-end-aligned"
+          ariaLabel="Pick"
+          options={options}
+          value=""
+          onChange={vi.fn()}
+          minPanelWidth={END_ALIGNED_PANEL.minWidth}
+          panelAlign="end"
+        />
+      )
+
+      await user.click(screen.getByRole('combobox', { name: 'Pick' }))
+
+      const listbox = screen.getByRole('listbox')
+      await waitFor(() => {
+        expect(listbox.style.width).toBe(END_ALIGNED_PANEL.width)
+      })
+      expect(listbox.style.left).toBe(END_ALIGNED_PANEL.left)
     } finally {
       rectSpy.mockRestore()
     }

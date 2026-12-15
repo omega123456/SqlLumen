@@ -34,6 +34,16 @@ describe('useFocusTrap', () => {
     expect(document.activeElement).toBe(input1)
   })
 
+  it('keeps focus in a field selected before the first dialog frame', async () => {
+    const { getByTestId } = render(<TestDialog isOpen={true} />)
+    const selected = getByTestId('btn2')
+    selected.focus()
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    })
+    expect(selected).toHaveFocus()
+  })
+
   it('does not render anything when not open', () => {
     const { queryByTestId } = render(<TestDialog isOpen={false} />)
     expect(queryByTestId('dialog')).not.toBeInTheDocument()

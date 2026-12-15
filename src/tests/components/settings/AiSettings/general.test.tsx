@@ -1,214 +1,123 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../../stores/settings-store'
-import { checkboxIn } from '../../../helpers/dom-test-utils'
-import { resetSettingsStore, settingsWith } from '../../../helpers/settings-test-utils'
-import { LOCAL_AI_ENDPOINT } from './AiSettings.fixtures'
-import { renderAiSettings, setupAiSettingsBeforeEach } from './test-helpers'
+import { useSettingsStore } from '../../../../stores/settings-store'
+import { createDeferred } from '../../../helpers/assertion-utils'
+import { pickDropdownOption } from '../../../helpers/dropdown-test-utils'
+import { ipc } from '../../../ipc-mock'
+import {
+  CHANGED_AI_ENDPOINT,
+  CHAT_SELECTION,
+  CONNECTION_CHANGES,
+  CONNECTION_PAGE,
+  DEFAULTS,
+  DISABLED,
+  ENABLED,
+  FIELDS,
+  INVALID_BUDGET,
+  MODEL_RESPONSE,
+  PARAMETERS,
+  REASONING,
+  STATUS,
+} from './AiSettings.fixtures'
+import { configureChat, renderAiSettings, setupAiSettingsBeforeEach } from './test-helpers'
 
-beforeEach(() => {
-  setupAiSettingsBeforeEach()
+beforeEach(setupAiSettingsBeforeEach)
+
+describe('AiSettings — Assistant', () => {
+  it('mirrors the pending switch and routes setup to Connection & models', async () => {
+    const user = userEvent.setup()
+    await renderAiSettings()
+    const toggle = within(screen.getByTestId(FIELDS.enabled)).getByRole('switch')
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByText(STATUS.off)).toBeInTheDocument()
+    expect(screen.queryByTestId(FIELDS.endpoint)).not.toBeInTheDocument()
+
+    await user.click(toggle)
+    expect(toggle).toBeChecked()
+    expect(useSettingsStore.getState().pendingChanges).toEqual(ENABLED)
+    expect(screen.getByText(STATUS.setup)).toBeInTheDocument()
+    expect(ipc.calls('list_ai_models')).toEqual([])
+    await user.click(screen.getByRole('button', { name: STATUS.connect }))
+    expect(useSettingsStore.getState().activeSection).toBe(CONNECTION_PAGE)
+  })
+
+  it('shows the server while loading, then readiness and the pending off state', async () => {
+    const user = userEvent.setup()
+    const response = createDeferred<typeof MODEL_RESPONSE>()
+    ipc.override('list_ai_models', () => response.promise)
+    configureChat(CHAT_SELECTION)
+    await renderAiSettings()
+    expect(await screen.findByText(STATUS.loading)).toBeInTheDocument()
+    await act(async () => response.resolve(MODEL_RESPONSE))
+    expect(await screen.findByText(STATUS.ready)).toBeInTheDocument()
+    await user.click(within(screen.getByTestId(FIELDS.enabled)).getByRole('switch'))
+    expect(screen.getByText(STATUS.off)).toBeInTheDocument()
+    expect(useSettingsStore.getState().pendingChanges).toEqual(DISABLED)
+  })
+
+  it('asks for a chat model after discovery when none is selected', async () => {
+    configureChat()
+    await renderAiSettings()
+    expect(await screen.findByText(STATUS.choose)).toBeInTheDocument()
+  })
+
+  it('names the server when model discovery fails', async () => {
+    configureChat()
+    ipc.override('list_ai_models', () => {
+      throw new Error(STATUS.refused)
+    })
+    await renderAiSettings()
+    expect(await screen.findByText(STATUS.failed)).toBeInTheDocument()
+  })
+
+  it('lets users configure reasoning while off and validates the Advanced thinking budget', async () => {
+    const user = userEvent.setup()
+    await renderAiSettings()
+    expect(screen.getByTestId(FIELDS.reasoning)).toHaveTextContent(DEFAULTS.reasoning)
+    await pickDropdownOption(FIELDS.reasoning, REASONING['ai.reasoningLevel'])
+    const advanced = screen.getByRole('button', { name: /Advanced/ })
+    expect(screen.queryByTestId(FIELDS.budget)).not.toBeInTheDocument()
+    await user.click(advanced)
+    const budget = screen.getByTestId(FIELDS.budget)
+    await user.type(budget, INVALID_BUDGET)
+    await user.tab()
+    expect(await screen.findByTestId(`${FIELDS.budget}-error`)).toBeInTheDocument()
+    await user.clear(budget)
+    await user.type(budget, REASONING['ai.reasoningBudgetTokens'])
+    await user.tab()
+    expect(screen.queryByTestId(`${FIELDS.budget}-error`)).not.toBeInTheDocument()
+    expect(useSettingsStore.getState().pendingChanges).toEqual(REASONING)
+    await user.click(advanced)
+    expect(screen.queryByTestId(FIELDS.budget)).not.toBeInTheDocument()
+  })
 })
 
-describe('AiSettings', () => {
-  it('renders the disabled AI section with reasoning, thinking budget, read timeout, and no obsolete controls', async () => {
-    await renderAiSettings()
-
-    expect(screen.getByTestId('settings-ai')).toBeInTheDocument()
-    expect(screen.getByText('Enable AI')).toBeInTheDocument()
-    expect(
-      within(screen.getByTestId('settings-section-connection')).getByText('Connection')
-    ).toBeInTheDocument()
-    expect(screen.getByText('Generation')).toBeInTheDocument()
-    expect(screen.getByText('Enable AI assistant')).toBeInTheDocument()
-    expect(screen.getByText('Chat Base URL')).toBeInTheDocument()
-    expect(screen.getByText('Embedding Base URL (optional)')).toBeInTheDocument()
-    expect(screen.getByText('Temperature')).toBeInTheDocument()
-    expect(screen.getByText('Reasoning')).toBeInTheDocument()
-    expect(screen.getByText('Thinking budget')).toBeInTheDocument()
-    expect(screen.getByText('Read timeout (seconds)')).toBeInTheDocument()
-
-    expect(screen.queryByTestId('settings-ai-max-tokens')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('settings-ai-prefer-responses-api')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('settings-ai-enable-reasoning')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('settings-ai-retrieval-rerank')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('settings-ai-retrieval-feedback-boost')).not.toBeInTheDocument()
-
-    expect(checkboxIn('settings-ai-enabled')).not.toBeChecked()
-    expect(screen.getByTestId('settings-ai-endpoint')).toBeDisabled()
-    expect(screen.getByTestId('settings-ai-temperature')).toBeDisabled()
-    expect(screen.getByTestId('settings-ai-temperature')).toHaveDisplayValue('0.3')
-    expect(screen.getByTestId('settings-ai-reasoning-level')).toBeDisabled()
-    expect(screen.getByTestId('settings-ai-reasoning-level')).toHaveTextContent('Medium')
-    expect(screen.getByTestId('settings-ai-reasoning-budget')).toBeDisabled()
-    expect(screen.getByTestId('settings-ai-reasoning-budget')).toHaveAttribute(
-      'placeholder',
-      'Level default'
-    )
-    expect(screen.getByTestId('settings-ai-read-timeout')).toBeDisabled()
-    expect(screen.getByTestId('settings-ai-read-timeout')).toHaveDisplayValue('60')
-    expect(screen.getByTestId('settings-ai').children[1]).toHaveAttribute('data-state', 'disabled')
-    expect(screen.queryByTestId('ai-model-list-section')).not.toBeInTheDocument()
-  })
-
-  it('renders the enabled AI section with editable fields, helper text and the model list', async () => {
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true', 'ai.endpoint': LOCAL_AI_ENDPOINT }))
-
-    await renderAiSettings()
-
-    expect(screen.getByTestId('settings-ai-endpoint')).not.toBeDisabled()
-    expect(screen.getByTestId('settings-ai-temperature')).not.toBeDisabled()
-    expect(screen.getByTestId('settings-ai-reasoning-level')).not.toBeDisabled()
-    expect(screen.getByTestId('settings-ai-reasoning-budget')).not.toBeDisabled()
-    expect(screen.getByTestId('settings-ai-read-timeout')).not.toBeDisabled()
-    expect(screen.getByTestId('settings-ai').children[1]).toHaveAttribute('data-state', 'enabled')
-    expect(screen.queryByTestId('settings-ai-model')).not.toBeInTheDocument()
-    expect(screen.queryByText('Model name')).not.toBeInTheDocument()
-    expect(screen.getByTestId('ai-helper-text')).toHaveTextContent(
-      'Models are grouped by type. The chat model must support native tool calling; an embedding model is optional and only enables semantic schema search.'
-    )
-    expect(screen.getByTestId('ai-model-list-section')).toBeInTheDocument()
-  })
-
-  it('toggling AI off disables the other fields and toggling it on enables them again', async () => {
+describe('AiSettings — Connection & models', () => {
+  it('allows preconfiguration while off and keeps pending parameters across collapse', async () => {
     const user = userEvent.setup()
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
-    await renderAiSettings()
-    expect(screen.getByTestId('settings-ai-endpoint')).not.toBeDisabled()
-    const checkbox = checkboxIn('settings-ai-enabled')
-
-    await user.click(checkbox)
-
-    await waitFor(() => {
-      expect(screen.getByTestId('settings-ai-endpoint')).toBeDisabled()
-    })
-    expect(useSettingsStore.getState().pendingChanges['ai.enabled']).toBe('false')
-
-    await user.click(checkbox)
-
-    await waitFor(() => {
-      expect(screen.getByTestId('settings-ai-endpoint')).not.toBeDisabled()
-    })
-    expect(screen.getByTestId('settings-ai-temperature')).not.toBeDisabled()
-    expect(screen.getByTestId('settings-ai-reasoning-budget')).not.toBeDisabled()
-    expect(useSettingsStore.getState().pendingChanges['ai.enabled']).toBe('true')
-  })
-
-  it('sets pending changes and validates reasoning level, thinking budget, and read timeout', async () => {
-    const user = userEvent.setup()
-    resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
-    await renderAiSettings()
-
-    const endpointInput = screen.getByTestId('settings-ai-endpoint')
-    await user.clear(endpointInput)
-    await user.type(endpointInput, 'https://api.example.com/v1')
-    const tempInput = screen.getByTestId('settings-ai-temperature')
-    await user.clear(tempInput)
-    await user.type(tempInput, '0.7')
-
-    await user.click(screen.getByTestId('settings-ai-reasoning-level'))
-    await user.click(screen.getByTestId('settings-ai-reasoning-level-option-high'))
-
-    const budgetInput = screen.getByTestId('settings-ai-reasoning-budget')
-    await user.type(budgetInput, '500')
-    await user.tab()
-    expect(screen.getByTestId('settings-ai-reasoning-budget-error')).toBeInTheDocument()
-
-    await user.clear(budgetInput)
-    await user.type(budgetInput, '8192')
-    await user.tab()
-    expect(screen.queryByTestId('settings-ai-reasoning-budget-error')).not.toBeInTheDocument()
-
-    const timeoutInput = screen.getByTestId('settings-ai-read-timeout')
-    await user.clear(timeoutInput)
-    await user.type(timeoutInput, '2')
-    await user.tab()
-    expect(screen.getByTestId('settings-ai-read-timeout-error')).toBeInTheDocument()
-
-    await user.clear(timeoutInput)
-    await user.type(timeoutInput, '120')
-    await user.tab()
-    expect(screen.queryByTestId('settings-ai-read-timeout-error')).not.toBeInTheDocument()
-
-    const { pendingChanges } = useSettingsStore.getState()
-    expect(pendingChanges['ai.endpoint']).toBe('https://api.example.com/v1')
-    expect(pendingChanges['ai.temperature']).toBe('0.7')
-    expect(pendingChanges['ai.reasoningLevel']).toBe('high')
-    expect(pendingChanges['ai.reasoningBudgetTokens']).toBe('8192')
-    expect(pendingChanges['ai.assistant.readTimeoutSeconds']).toBe('120')
-  })
-
-  it('reset section restores AI defaults', async () => {
-    resetSettingsStore(
-      settingsWith({
-        'ai.enabled': 'true',
-        'ai.endpoint': 'https://custom.api.com',
-        'ai.model': 'custom-model',
-        'ai.embeddingModel': 'custom-embed',
-        'ai.temperature': '1.0',
-        'ai.reasoningLevel': 'high',
-        'ai.reasoningBudgetTokens': '8192',
-        'ai.assistant.readTimeoutSeconds': '120',
-      })
-    )
-
-    useSettingsStore.getState().resetSection('ai')
-
-    const state = useSettingsStore.getState()
-    expect(state.pendingChanges['ai.enabled']).toBe('false')
-    expect(state.pendingChanges['ai.endpoint']).toBe('')
-    expect(state.pendingChanges['ai.model']).toBe('')
-    expect(state.pendingChanges['ai.embeddingModel']).toBe('')
-    expect(state.pendingChanges['ai.temperature']).toBe('0.3')
-    expect(state.pendingChanges['ai.reasoningLevel']).toBe('medium')
-    expect(state.pendingChanges['ai.reasoningBudgetTokens']).toBe('')
-    expect(state.pendingChanges['ai.assistant.readTimeoutSeconds']).toBe('60')
-    expect(state.isDirty).toBe(true)
-  })
-
-  it('shows pending values over saved values', async () => {
-    useSettingsStore.setState({
-      settings: { ...SETTINGS_DEFAULTS, 'ai.enabled': 'true', 'ai.endpoint': 'https://saved.com' },
-      pendingChanges: { 'ai.endpoint': 'https://pending.com' },
-      isDirty: true,
-    })
-
-    await renderAiSettings()
-    const endpointInput = screen.getByTestId<HTMLInputElement>('settings-ai-endpoint')
-    expect(endpointInput.value).toBe('https://pending.com')
-  })
-
-  describe('Memory subsection (default /remember scope)', () => {
-    it('renders the Memory section with the default-scope dropdown', async () => {
-      await renderAiSettings()
-      expect(screen.getByTestId('settings-section-memory')).toBeInTheDocument()
-      expect(screen.getByTestId('settings-ai-remember-scope')).toBeInTheDocument()
-    })
-
-    it('defaults the dropdown to the Connection scope', async () => {
-      await renderAiSettings()
-      const trigger = screen.getByTestId('settings-ai-remember-scope')
-      expect(trigger).toHaveTextContent('Connection')
-    })
-
-    it('changing the dropdown sets the ai.rememberScope pending value', async () => {
-      const user = userEvent.setup()
-      resetSettingsStore(settingsWith({ 'ai.enabled': 'true' }))
-
-      await renderAiSettings()
-      await user.click(screen.getByTestId('settings-ai-remember-scope'))
-      await user.click(screen.getByTestId('settings-ai-remember-scope-option-global'))
-
-      await waitFor(() => {
-        expect(useSettingsStore.getState().pendingChanges['ai.rememberScope']).toBe('global')
-      })
-    })
-
-    it('reflects the saved scope value as "Always ask"', async () => {
-      resetSettingsStore(settingsWith({ 'ai.rememberScope': 'ask' }))
-      await renderAiSettings()
-      expect(screen.getByTestId('settings-ai-remember-scope')).toHaveTextContent('Always ask')
-    })
+    await renderAiSettings(CONNECTION_PAGE)
+    expect(screen.queryByTestId(FIELDS.access)).not.toBeInTheDocument()
+    const endpoint = screen.getByTestId(FIELDS.endpoint)
+    await user.click(endpoint)
+    await user.paste(CHANGED_AI_ENDPOINT)
+    const parameters = screen.getByRole('button', { name: /Model parameters/ })
+    expect(screen.queryByTestId(FIELDS.temperature)).not.toBeInTheDocument()
+    expect(screen.queryByTestId(FIELDS.context)).not.toBeInTheDocument()
+    await user.click(parameters)
+    const temperature = screen.getByTestId(FIELDS.temperature)
+    const context = screen.getByTestId(FIELDS.context)
+    expect(temperature).toHaveDisplayValue(DEFAULTS.temperature)
+    expect(context).toHaveDisplayValue(DEFAULTS.context)
+    await user.clear(temperature)
+    await user.type(temperature, PARAMETERS['ai.temperature'])
+    await user.clear(context)
+    await user.type(context, PARAMETERS['ai.contextWindow'])
+    await user.click(parameters)
+    expect(screen.queryByTestId(FIELDS.temperature)).not.toBeInTheDocument()
+    expect(useSettingsStore.getState().pendingChanges).toEqual(CONNECTION_CHANGES)
+    await user.click(parameters)
+    expect(screen.getByTestId(FIELDS.temperature)).toHaveDisplayValue(PARAMETERS['ai.temperature'])
+    expect(screen.getByTestId(FIELDS.context)).toHaveDisplayValue(PARAMETERS['ai.contextWindow'])
   })
 })

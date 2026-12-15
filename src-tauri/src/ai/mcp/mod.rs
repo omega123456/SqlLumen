@@ -56,7 +56,7 @@ impl McpError {
             Self::InvalidCallback => "The MCP sign-in callback was invalid.",
             Self::InvalidMetadata => "The MCP authorization metadata could not be verified.",
             Self::RegistrationUnavailable => {
-                "The MCP sign-in server refused automatic client registration. Add the server again with a client ID."
+                "The MCP sign-in server refused automatic client registration. Add a client ID."
             }
             Self::Unavailable => "The MCP server is unavailable.",
             Self::IncompleteDiscovery => "MCP discovery was incomplete. Refresh the tool list.",

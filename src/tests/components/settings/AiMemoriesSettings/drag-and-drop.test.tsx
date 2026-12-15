@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expectToast, ipc } from '../../../ipc-mock'
 import { AiMemoriesSettings } from '../../../../components/settings/AiMemoriesSettings'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
@@ -92,7 +93,7 @@ describe('AiMemoriesSettings drag and drop', () => {
     await settle()
   })
 
-  it('highlights only the innermost section when dragging through nested sections', async () => {
+  it('moves the drop highlight from the group to its connection', async () => {
     setupStore({
       groups: [WORK_DBS_GROUP],
       connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'prod-db', groupId: 'grp-1' })],
@@ -122,10 +123,9 @@ describe('AiMemoriesSettings drag and drop', () => {
     ipc.override('list_global_memories', () => [])
     ipc.override('list_connection_memories', () => [CONNECTION_MEMORY])
     setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
+    const user = userEvent.setup()
     render(<AiMemoriesSettings />)
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
-    })
+    await user.click(await screen.findByRole('button', { name: /local-dev/ }))
 
     const row = screen.getByTestId('ai-memory-item-1')
     const dataTransfer = createDragDataTransfer()
@@ -223,9 +223,7 @@ describe('AiMemoriesSettings drag and drop', () => {
     ipc.override('list_global_memories', () => [])
     ipc.override('list_group_memories', () => [GROUP_MEMORY])
     render(<AiMemoriesSettings />)
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
-    })
+    await screen.findByTestId('ai-memory-section-group-grp-1')
 
     const target = screen.getByTestId('ai-memory-section-global')
     const dataTransfer = createSerializedDataTransfer({
@@ -244,10 +242,9 @@ describe('AiMemoriesSettings drag and drop', () => {
     setupStore({ groups: [WORK_GROUP], connections: [] })
     ipc.override('list_global_memories', () => [])
     ipc.override('list_group_memories', () => [GROUP_MEMORY])
+    const user = userEvent.setup()
     render(<AiMemoriesSettings />)
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
-    })
+    await user.click(await screen.findByRole('button', { name: /Work/ }))
 
     const row = screen.getByTestId('ai-memory-item-1')
     const target = screen.getByTestId('ai-memory-section-global')
@@ -309,10 +306,9 @@ describe('AiMemoriesSettings drag and drop', () => {
         buildConnection({ id: 'conn-2', name: 'dst-db' }),
       ],
     })
+    const user = userEvent.setup()
     render(<AiMemoriesSettings />)
-    await waitFor(() => {
-      expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
-    })
+    await user.click(await screen.findByRole('button', { name: /src-db/ }))
     const row = screen.getByTestId('ai-memory-item-1')
     const target = screen.getByTestId('ai-memory-section-connection-conn-2')
     const dataTransfer = createDragDataTransfer()

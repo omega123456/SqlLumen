@@ -83,6 +83,24 @@ describe('SettingsDialog', () => {
     expect(screen.getByTestId('settings-updates')).toBeInTheDocument()
   })
 
+  it('keeps pending Assistant changes across AI pages and hides reset for immediate changes', async () => {
+    const user = userEvent.setup()
+    render(<SettingsDialog isOpen onClose={vi.fn()} />)
+    await waitForSettingsHydrated()
+    await user.click(screen.getByTestId('settings-nav-ai'))
+    await user.click(checkboxIn('settings-ai-enabled'))
+    await user.click(screen.getByRole('button', { name: 'Set up connection' }))
+    await user.click(screen.getByRole('button', { name: 'Reset this page' }))
+    await user.click(screen.getByTestId('settings-nav-ai-tools'))
+    expect(await screen.findByTestId('settings-ai-mcp')).toBeVisible()
+    expect(screen.queryByTestId('settings-reset-section')).not.toBeInTheDocument()
+    await user.click(screen.getByTestId('settings-nav-ai-memories'))
+    expect(await screen.findByTestId('ai-memories-settings')).toBeVisible()
+    expect(screen.queryByTestId('settings-reset-section')).not.toBeInTheDocument()
+    await user.click(screen.getByTestId('settings-nav-ai'))
+    expect(checkboxIn('settings-ai-enabled')).toBeChecked()
+  })
+
   it('Save button is disabled when not dirty', async () => {
     render(<SettingsDialog isOpen={true} onClose={vi.fn()} />)
     await waitForSettingsHydrated()

@@ -13,7 +13,16 @@ export interface SaveObjectResponse {
 }
 
 export type SettingsSection =
-  'general' | 'editor' | 'results' | 'logging' | 'shortcuts' | 'ai' | 'updates'
+  | 'general'
+  | 'editor'
+  | 'results'
+  | 'logging'
+  | 'shortcuts'
+  | 'ai'
+  | 'ai-connection'
+  | 'ai-tools'
+  | 'ai-memories'
+  | 'updates'
 
 export interface ShortcutBinding {
   key: string

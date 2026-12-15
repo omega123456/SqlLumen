@@ -1,10 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expectToast, ipc } from '../../../ipc-mock'
 import { AiMemoriesSettings } from '../../../../components/settings/AiMemoriesSettings'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import {
+  GROUP_MEMORY,
+  MOVE_DESTINATIONS,
+  MOVE_TO_WORK,
   SAVED_CONNECTION_MEMORY,
   SAVED_GLOBAL_MEMORY,
   SAVED_NO_SESSION_MEMORY,
@@ -30,6 +33,21 @@ afterEach(async () => {
 })
 
 describe('AiMemoriesSettings mutations', () => {
+  it('moves by keyboard to another scope without offering the current owner', async () => {
+    const user = userEvent.setup()
+    setupStore({ groups: [WORK_GROUP] })
+    ipc.override('move_memory', () => GROUP_MEMORY)
+    render(<AiMemoriesSettings />)
+    const move = await screen.findByRole('button', { name: 'Move to…' })
+    act(() => move.focus())
+    await user.keyboard('{Enter}')
+    const options = await screen.findAllByRole('menuitem')
+    expect(options.map((option) => option.textContent)).toEqual(MOVE_DESTINATIONS)
+    await user.keyboard('{Home}{Enter}')
+    await waitFor(() => expect(ipc.payloads('move_memory')).toEqual([MOVE_TO_WORK]))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
   it('deletes a memory with confirmation and calls delete_memory', async () => {
     const user = userEvent.setup()
     const deleted: Array<Record<string, unknown>> = []
@@ -138,6 +156,7 @@ describe('AiMemoriesSettings mutations', () => {
       expect(screen.getByTestId('ai-memory-section-connection-conn-1')).toBeInTheDocument()
     })
 
+    await user.click(screen.getByTestId('ai-memory-section-toggle-connection-conn-1'))
     await user.click(screen.getByTestId('ai-memory-add-trigger-connection-conn-1'))
     const connectionTextarea = await screen.findByTestId('ai-memory-add-textarea-connection-conn-1')
     await user.type(connectionTextarea, 'conn note')
@@ -146,6 +165,7 @@ describe('AiMemoriesSettings mutations', () => {
       expect(saved).toEqual([expect.objectContaining({ scope: 'connection', sessionId: 'sess-1' })])
     )
 
+    await user.click(screen.getByTestId('ai-memory-section-toggle-group-grp-1'))
     await user.click(screen.getByTestId('ai-memory-add-trigger-group-grp-1'))
     const groupTextarea = await screen.findByTestId('ai-memory-add-textarea-group-grp-1')
     await user.type(groupTextarea, 'group note')
@@ -221,6 +241,7 @@ describe('AiMemoriesSettings mutations', () => {
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-connection-conn-1')).toBeInTheDocument()
     })
+    await user.click(screen.getByTestId('ai-memory-section-toggle-connection-conn-1'))
     await user.click(screen.getByTestId('ai-memory-add-trigger-connection-conn-1'))
     const textarea = await screen.findByTestId('ai-memory-add-textarea-connection-conn-1')
     await user.type(textarea, 'ungrouped note')
