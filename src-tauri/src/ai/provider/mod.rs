@@ -119,6 +119,7 @@ pub struct RoundRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoundOutput {
     pub text: String,
+    pub thinking: String,
     pub tool_calls: Vec<NativeToolCall>,
     pub prompt_tokens: Option<usize>,
 }

@@ -14,8 +14,8 @@ use super::compaction::{
 use super::diagnostics::{CallDiagnostics, ResultSizes, TurnDiagnostics, log_call, log_turn};
 use super::environment::{ClockRequest, EnvironmentCapture, EnvironmentModes, TurnEnvironment};
 use super::events::{
-    AssistantEventPayload, EventScope, ModelPhase, ToolCallFinished, ToolEventParts,
-    ToolEventPublisher, TurnOutcome,
+    AssistantEventPayload, EventScope, ModelPhase, OperationRecord, ToolCallFinished,
+    ToolEventParts, ToolEventPublisher, TurnOutcome,
 };
 use super::evidence::{EvidenceLedger, LedgerEntry};
 use super::hooks::{
@@ -50,6 +50,8 @@ const CHAT_REMOVED_REASON: &str = "The chat was removed.";
 const EMPTY_ANSWER_REASON: &str = "The model returned an empty answer.";
 const UNKNOWN_TOOL_REASON_CODE: &str = "unknown_tool";
 const READS_OFF_REASON_CODE: &str = "reads_off";
+const DELTA_COALESCE_WINDOW: Duration = Duration::from_millis(32);
+const DELTA_COALESCE_MAX_BYTES: usize = 4 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TurnSummary {
@@ -344,7 +346,7 @@ impl TurnRunner {
         };
         if output.tool_calls.is_empty() {
             return RoundStep::Finished(
-                self.record_answer(output.text, TurnEnding::plain(TurnOutcome::Answered, round)),
+                self.record_answer(output, TurnEnding::plain(TurnOutcome::Answered, round)),
             );
         }
         let reads_offered = offers_reads(&catalogue);
@@ -425,9 +427,9 @@ impl TurnRunner {
             .push_turn(TranscriptTurn::UserNotice { text });
     }
 
-    fn record_answer(&mut self, text: String, ending: TurnEnding) -> TurnSummary {
+    fn record_answer(&mut self, output: RoundOutput, ending: TurnEnding) -> TurnSummary {
         let round = ending.final_round;
-        if text.trim().is_empty() {
+        if output.text.trim().is_empty() {
             return self.summary(TurnEnding::with_error(
                 TurnOutcome::Failed,
                 round,
@@ -436,7 +438,10 @@ impl TurnRunner {
         }
         self.state
             .transcript
-            .push_turn(TranscriptTurn::AssistantText { text });
+            .push_turn(TranscriptTurn::AssistantText {
+                thinking: non_empty(output.thinking),
+                text: output.text,
+            });
         self.summary(ending)
     }
 
@@ -452,7 +457,7 @@ impl TurnRunner {
         };
         match self.model_round(&plan).await {
             ModelAttempt::Completed(output) => {
-                self.record_answer(output.text, TurnEnding::plain(outcome, final_round))
+                self.record_answer(output, TurnEnding::plain(outcome, final_round))
             }
             ModelAttempt::Cancelled => {
                 self.summary(TurnEnding::plain(TurnOutcome::Stopped, final_round))
@@ -559,13 +564,18 @@ impl TurnRunner {
             tool_choice: plan.tool_choice(),
             max_output_tokens: u32::try_from(budgets.reply_reserve).unwrap_or(u32::MAX),
         };
-        let mut forward_delta = |delta: RoundDelta<'_>| self.publish(delta_payload(round, delta));
-        let provider_round = ProviderRound {
-            request: &request,
-            cancellation: &self.cancellation,
-            on_delta: &mut forward_delta,
+        let mut coalescer = DeltaCoalescer::new(self, round);
+        let output = {
+            let mut forward_delta = |delta: RoundDelta<'_>| coalescer.push(delta);
+            let provider_round = ProviderRound {
+                request: &request,
+                cancellation: &self.cancellation,
+                on_delta: &mut forward_delta,
+            };
+            self.provider.stream_round(provider_round).await
         };
-        let output = self.provider.stream_round(provider_round).await?;
+        coalescer.flush();
+        let output = output?;
         self.publish(AssistantEventPayload::ContextUsage {
             input_tokens: output.prompt_tokens.unwrap_or(estimated_tokens),
             context_window_tokens: budgets.context_window,
@@ -609,7 +619,8 @@ impl TurnRunner {
         let decision = self.hooks.after_round(&mut batch);
         let results = batch.into_iter().map(|result| result.record).collect();
         self.state.transcript.push_turn(TranscriptTurn::ToolRound {
-            interim_text: Some(output.text).filter(|text| !text.is_empty()),
+            thinking: non_empty(output.thinking),
+            interim_text: non_empty(output.text),
             calls: call_records,
             results,
         });
@@ -736,11 +747,13 @@ impl TurnRunner {
                 SettledCall {
                     outcome: ToolOutcome::ended(ToolStatus::Denied, reason),
                     input,
+                    operation: None,
                 }
             }
             CallDecision::Invalid { message } => SettledCall {
                 outcome: ToolOutcome::ended(ToolStatus::Failed, message),
                 input: None,
+                operation: None,
             },
             CallDecision::Run { entry, input } => {
                 let run = RunCall {
@@ -820,6 +833,7 @@ impl TurnRunner {
             return SettledCall {
                 outcome: ToolOutcome::ended(ToolStatus::Invalidated, ACCESS_CHANGED_REASON),
                 input: Some(input),
+                operation: None,
             };
         }
         let identity = CallIdentity {
@@ -833,13 +847,14 @@ impl TurnRunner {
                 .pool_generations
                 .current_generation(&self.connection_id),
         };
+        let events = ToolEventPublisher::new(ToolEventParts {
+            publisher: self.runtime.events.clone(),
+            operations: Arc::clone(&self.runtime.operations),
+            identity: identity.clone(),
+            environment: self.environment.clone(),
+        });
         let invocation = ToolInvocation {
-            events: ToolEventPublisher::new(ToolEventParts {
-                publisher: self.runtime.events.clone(),
-                operations: Arc::clone(&self.runtime.operations),
-                identity: identity.clone(),
-                environment: self.environment.clone(),
-            }),
+            events: events.clone(),
             identity,
             tool: record.tool.clone(),
             kind: entry.spec.kind,
@@ -857,12 +872,17 @@ impl TurnRunner {
         SettledCall {
             outcome,
             input: Some(input),
+            operation: events.take_recorded_operation(),
         }
     }
 
     fn record_result(&self, context: &RoundContext, finished: SettledRecord) -> BatchResult {
         let SettledRecord { record, settled } = finished;
-        let SettledCall { outcome, input } = settled;
+        let SettledCall {
+            outcome,
+            input,
+            operation,
+        } = settled;
         let recorded = self.recorded_payload(&record.tool, &outcome.payload);
         let content = render_tool_message(
             outcome.status,
@@ -891,6 +911,8 @@ impl TurnRunner {
             canonical_key: input.map(|validated| validated.canonical_key),
             status: outcome.status,
             content,
+            message: outcome.message,
+            operation,
             reference: recorded
                 .as_ref()
                 .and_then(|result| result.reference.clone()),
@@ -929,16 +951,76 @@ fn model_attempt(result: Result<RoundOutput, ProviderError>) -> ModelAttempt {
     }
 }
 
-fn delta_payload(round: usize, delta: RoundDelta<'_>) -> AssistantEventPayload {
-    match delta {
-        RoundDelta::Text(text) => AssistantEventPayload::TextDelta {
+fn non_empty(text: String) -> Option<String> {
+    Some(text).filter(|value| !value.is_empty())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeltaKind {
+    Text,
+    Thinking,
+}
+
+struct DeltaCoalescer<'a> {
+    runner: &'a TurnRunner,
+    round: usize,
+    kind: Option<DeltaKind>,
+    buffer: String,
+    last_flush: Instant,
+}
+
+impl<'a> DeltaCoalescer<'a> {
+    fn new(runner: &'a TurnRunner, round: usize) -> Self {
+        Self {
+            runner,
             round,
-            text: text.to_string(),
-        },
-        RoundDelta::Thinking(text) => AssistantEventPayload::ThinkingDelta {
-            round,
-            text: text.to_string(),
-        },
+            kind: None,
+            buffer: String::new(),
+            last_flush: Instant::now(),
+        }
+    }
+
+    fn push(&mut self, delta: RoundDelta<'_>) {
+        let (kind, text) = match delta {
+            RoundDelta::Text(text) => (DeltaKind::Text, text),
+            RoundDelta::Thinking(text) => (DeltaKind::Thinking, text),
+        };
+        if text.is_empty() {
+            return;
+        }
+        if self.kind.is_some_and(|pending| pending != kind) {
+            self.flush();
+        }
+        if self.kind.is_none() {
+            self.kind = Some(kind);
+            self.last_flush = Instant::now();
+        }
+        self.buffer.push_str(text);
+        let should_flush = self.buffer.len() >= DELTA_COALESCE_MAX_BYTES
+            || self.last_flush.elapsed() >= DELTA_COALESCE_WINDOW;
+        if should_flush {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        let Some(kind) = self.kind.take() else {
+            return;
+        };
+        let text = std::mem::take(&mut self.buffer);
+        self.last_flush = Instant::now();
+        if text.is_empty() {
+            return;
+        }
+        self.runner
+            .publish(coalesced_payload(self.round, kind, text));
+    }
+}
+
+fn coalesced_payload(round: usize, kind: DeltaKind, text: String) -> AssistantEventPayload {
+    match kind {
+        DeltaKind::Text => AssistantEventPayload::TextDelta { round, text },
+        DeltaKind::Thinking => AssistantEventPayload::ThinkingDelta { round, text },
     }
 }
 
@@ -1042,6 +1124,7 @@ impl TurnEnding {
 struct SettledCall {
     outcome: ToolOutcome,
     input: Option<ValidatedInput>,
+    operation: Option<OperationRecord>,
 }
 
 struct CallReport {

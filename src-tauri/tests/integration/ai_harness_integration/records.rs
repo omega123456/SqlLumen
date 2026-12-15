@@ -30,6 +30,7 @@ fn earlier_conversation() -> Transcript {
     let mut transcript = Transcript::default();
     transcript.push_exchange("Which codes fail?".to_string());
     transcript.push_turn(TranscriptTurn::ToolRound {
+        thinking: None,
         interim_text: Some("Looking.".to_string()),
         calls: vec![ToolCallRecord {
             call_id: "call_doc".to_string(),
@@ -43,6 +44,8 @@ fn earlier_conversation() -> Transcript {
             canonical_key: Some("{\"document\":\"handbook\"}".to_string()),
             status: ToolStatus::Completed,
             content: "Large result stored".to_string(),
+            message: None,
+            operation: None,
             reference: Some(reference),
             completeness: Completeness::Incomplete,
             intact: true,
@@ -52,6 +55,7 @@ fn earlier_conversation() -> Transcript {
         text: "Answer now.".to_string(),
     });
     transcript.push_turn(TranscriptTurn::AssistantText {
+        thinking: None,
         text: "D17 fails most.".to_string(),
     });
     transcript.push_exchange("And D18?".to_string());

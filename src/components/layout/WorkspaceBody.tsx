@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, type ReactNode } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { Group, Panel, Separator, type PanelSize } from 'react-resizable-panels'
 import { joinClassNames } from '../../lib/class-names'
 import { FOCUS_RING } from '../../lib/focus-ring'
@@ -55,13 +55,16 @@ interface AssistantPaneProps {
   onClose: () => void
 }
 
-function AssistantPaneContent({ connectionId, onClose }: AssistantPaneProps) {
+const AssistantPaneContent = memo(function AssistantPaneContent({
+  connectionId,
+  onClose,
+}: AssistantPaneProps) {
   return (
     <Suspense fallback={<AiPanelSkeleton />}>
       <LazyAiPanel connectionId={connectionId} onClose={onClose} />
     </Suspense>
   )
-}
+})
 
 function AssistantDrawer({ connectionId, onClose }: AssistantPaneProps) {
   return (

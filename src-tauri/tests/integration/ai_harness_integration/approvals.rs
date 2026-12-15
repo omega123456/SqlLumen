@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{Value, json};
 use sqllumen_lib::ai::harness::access::{
     AccessOverrides, AccessSetting, ApprovalDecision, ApprovalDecisionInput, ApprovalDesk,
     ApprovalError, ApprovalOutcome, ApprovalWait, GrantCheck,
@@ -64,6 +64,16 @@ fn decision(
     }
 }
 
+fn assert_recorded_operation(committed: &Value) {
+    let operation = &committed["exchanges"][0]["turns"][0]["results"][0]["operation"];
+    assert_eq!(operation["details"]["target"], json!("shop.deliveries"));
+    assert_eq!(
+        operation["details"]["statement"],
+        json!("SELECT `status` FROM `shop`.`deliveries` LIMIT 100")
+    );
+    assert_eq!(operation["terminal"], json!({ "terminal": "completed" }));
+}
+
 #[tokio::test]
 async fn approval_is_bound_to_the_exact_request_and_used_once() {
     let tools = approval_harness();
@@ -113,8 +123,9 @@ async fn approval_is_bound_to_the_exact_request_and_used_once() {
     assert_eq!(approved, Ok(()));
     assert_eq!(replayed, Err(ApprovalError::UnknownApproval));
     assert_eq!(summary.outcome, TurnOutcome::Answered);
-    let tool_messages = format!("{}", transcript(&tools.harness, &key));
-    assert!(tool_messages.contains(APPROVED_TEXT));
+    let committed = transcript(&tools.harness, &key);
+    assert!(format!("{committed}").contains(APPROVED_TEXT));
+    assert_recorded_operation(&committed);
     assert_eq!(
         json!(event_kinds(&tools.harness.events.events())),
         fixture("approvedReadEventKinds")
@@ -146,10 +157,22 @@ async fn rejected_reads_end_without_retry() {
         .expect("rejected");
     started.completion.await.expect("turn completes");
 
+    let committed = transcript(&tools.harness, &key);
     assert_eq!(
-        result_statuses(&transcript(&tools.harness, &key)),
+        result_statuses(&committed),
         vec![json!("rejected"), json!("denied")]
     );
+    let rejected_result = &committed["exchanges"][0]["turns"][0]["results"][0];
+    assert_eq!(
+        rejected_result["message"],
+        json!("The user rejected the read")
+    );
+    assert_eq!(
+        rejected_result["operation"]["terminal"],
+        json!({ "terminal": "rejected" })
+    );
+    let denied_result = &committed["exchanges"][0]["turns"][1]["results"][0];
+    assert!(denied_result["message"].as_str().is_some_and(|text| !text.is_empty()));
     assert_eq!(tools.provider.invoked_tools(), vec![READ_TOOL.to_string()]);
 }
 

@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::environment::CURRENT_CONTEXT_TOOL;
+use super::events::OperationRecord;
 use super::prompt::{compose_system_prompt, render_result_stub};
 use crate::ai::provider::{ConversationItem, NativeToolCall};
 use crate::ai::tool_results::{Completeness, ResultReference};
@@ -29,6 +30,10 @@ pub struct ToolResultRecord {
     pub canonical_key: Option<String>,
     pub status: ToolStatus,
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation: Option<OperationRecord>,
     pub reference: Option<ResultReference>,
     pub completeness: Completeness,
     pub intact: bool,
@@ -42,11 +47,15 @@ pub struct ToolResultRecord {
 )]
 pub enum TranscriptTurn {
     ToolRound {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        thinking: Option<String>,
         interim_text: Option<String>,
         calls: Vec<ToolCallRecord>,
         results: Vec<ToolResultRecord>,
     },
     AssistantText {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        thinking: Option<String>,
         text: String,
     },
     UserNotice {
@@ -351,8 +360,9 @@ fn turn_items(turn: &TranscriptTurn) -> Vec<ConversationItem> {
             interim_text,
             calls,
             results,
+            ..
         } => tool_round_items(interim_text, calls, results),
-        TranscriptTurn::AssistantText { text } => vec![ConversationItem::Assistant {
+        TranscriptTurn::AssistantText { text, .. } => vec![ConversationItem::Assistant {
             text: Some(text.clone()),
             tool_calls: Vec::new(),
         }],
@@ -390,6 +400,7 @@ fn turn_blocks(turn: &TranscriptTurn) -> Vec<String> {
             interim_text,
             calls,
             results,
+            ..
         } => {
             let interim = interim_text
                 .iter()
@@ -403,7 +414,7 @@ fn turn_blocks(turn: &TranscriptTurn) -> Vec<String> {
                 .map(|result| format!("TOOL RESULT ({}):\n{}", result.tool, result.content));
             interim.chain(call_blocks).chain(result_blocks).collect()
         }
-        TranscriptTurn::AssistantText { text } => vec![format!("ASSISTANT:\n{text}")],
+        TranscriptTurn::AssistantText { text, .. } => vec![format!("ASSISTANT:\n{text}")],
         TranscriptTurn::UserNotice { text } => vec![format!("NOTICE:\n{text}")],
     }
 }

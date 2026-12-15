@@ -3,7 +3,7 @@ use sqllumen_lib::ai::harness::StartTurnRequest;
 use sqllumen_lib::ai::harness::budget::{
     DEFAULT_MAX_CALLS_PER_ROUND, DEFAULT_ROUND_LIMIT, HarnessLimits,
 };
-use sqllumen_lib::ai::harness::events::TurnOutcome;
+use sqllumen_lib::ai::harness::events::{AssistantEventPayload, TurnOutcome};
 use sqllumen_lib::ai::provider::{
     ConversationItem, ModelSettings, ProviderError, ProviderErrorKind,
 };
@@ -269,4 +269,61 @@ async fn one_turn_per_chat_while_other_chats_proceed() {
     assert_eq!(busy_summary.outcome, TurnOutcome::Stopped);
     let empty: Value = json!({ "exchanges": [] });
     assert_eq!(transcript(&harness, &busy), empty);
+}
+
+#[tokio::test]
+async fn thinking_persists_on_committed_turns_is_excluded_from_model_history_and_coalesces_deltas() {
+    let tools = tool_harness(vec![search_tool(SEARCH_REPLY)]);
+    let key = tools.harness.open_chat();
+    let call = native_call("call_think", SEARCH_TOOL, json!({ "query": "shipment" }));
+    tools.harness.model.push_all(vec![
+        probe_round(),
+        ScriptedRound::Reply {
+            thinking: vec!["Check ".to_string(), "schema".to_string()],
+            text: vec!["Searching ".to_string(), "now.".to_string()],
+            tool_calls: vec![call],
+        },
+        ScriptedRound::Reply {
+            thinking: vec!["Verify ".to_string(), "answer".to_string()],
+            text: vec!["Shipment ".to_string(), "status.".to_string()],
+            tool_calls: Vec::new(),
+        },
+    ]);
+
+    let summary = tools.harness.ask(&key, QUESTION).await;
+
+    assert_eq!(summary.outcome, TurnOutcome::Answered);
+    let committed = transcript(&tools.harness, &key);
+    let turns = &committed["exchanges"][0]["turns"];
+    assert_eq!(turns[0]["thinking"], json!("Check schema"));
+    assert_eq!(turns[0]["interimText"], json!("Searching now."));
+    assert_eq!(turns[1]["thinking"], json!("Verify answer"));
+    assert_eq!(turns[1]["text"], json!("Shipment status."));
+
+    let streamed: Vec<(usize, &str, String)> = tools
+        .harness
+        .events
+        .events()
+        .into_iter()
+        .filter_map(|event| match event.payload {
+            AssistantEventPayload::ThinkingDelta { round, text } => {
+                Some((round, "thinking", text))
+            }
+            AssistantEventPayload::TextDelta { round, text } => Some((round, "text", text)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        streamed,
+        vec![
+            (FIRST_ROUND, "thinking", "Check schema".to_string()),
+            (FIRST_ROUND, "text", "Searching now.".to_string()),
+            (SECOND_ROUND, "thinking", "Verify answer".to_string()),
+            (SECOND_ROUND, "text", "Shipment status.".to_string()),
+        ]
+    );
+
+    let second_request = tools.harness.model.requests().pop().expect("second round");
+    let serialized = format!("{:?}", second_request.conversation);
+    assert!(!serialized.contains("Check schema"));
 }

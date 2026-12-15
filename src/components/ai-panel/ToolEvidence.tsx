@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { ShieldCheck } from '@phosphor-icons/react'
 import type { RecordedResult } from '../../lib/ai-commands'
 import {
@@ -29,7 +30,7 @@ function ResultExcerpt({ result }: { result: RecordedResult }) {
   )
 }
 
-export function ToolEvidence({ item }: { item: EvidenceItem }) {
+export const ToolEvidence = memo(function ToolEvidence({ item }: { item: EvidenceItem }) {
   const Icon = presentationFor(item.tool).icon
   return (
     <div className="flex flex-col gap-2" data-testid="ai-tool-evidence" data-state={item.state}>
@@ -40,13 +41,13 @@ export function ToolEvidence({ item }: { item: EvidenceItem }) {
       {isLargeResult(item.result) && <ResultExcerpt result={item.result} />}
     </div>
   )
-}
+})
 
-export function HookNotice({ text }: { text: string }) {
+export const HookNotice = memo(function HookNotice({ text }: { text: string }) {
   return (
     <div className={ASSISTANT_META} data-testid="ai-hook-notice">
       <ShieldCheck size={14} className={ASSISTANT_ACCENT_ICON} aria-hidden />
       <span className="wrap-anywhere">{text}</span>
     </div>
   )
-}
+})

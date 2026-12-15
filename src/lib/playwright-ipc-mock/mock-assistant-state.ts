@@ -7,6 +7,7 @@ import type {
   ChatAccessSnapshot,
   ChatKey,
   ChatSnapshot,
+  OperationRecord,
   OperationSnapshot,
   ReadSummary,
   SessionSnapshot,
@@ -27,6 +28,7 @@ export interface MockTurn {
   chat: ChatSnapshot
   turn: string
   question: string
+  pendingThinking: string | null
   rounds: TranscriptTurn[]
   readSummary: ReadSummary
 }
@@ -161,9 +163,16 @@ export function later(step: () => void): void {
 }
 
 export function finishTurn(mockTurn: MockTurn, answer: string | null): void {
-  const turns: TranscriptTurn[] = answer
-    ? [...mockTurn.rounds, { kind: 'assistantText', text: answer }]
-    : mockTurn.rounds
+  const answerThinking = mockTurn.pendingThinking
+  mockTurn.pendingThinking = null
+  const answerTurn: TranscriptTurn | null = answer
+    ? {
+        kind: 'assistantText',
+        ...(answerThinking ? { thinking: answerThinking } : {}),
+        text: answer,
+      }
+    : null
+  const turns: TranscriptTurn[] = answerTurn ? [...mockTurn.rounds, answerTurn] : mockTurn.rounds
   mockTurn.chat.transcript.exchanges.push({
     question: mockTurn.question,
     turns: turns,
@@ -203,10 +212,16 @@ export function runToolStep(mockTurn: MockTurn, stepName: StepName): void {
 export interface StepFinish {
   stepName: StepName
   status: 'completed' | 'rejected' | 'cancelled'
+  operation?: OperationRecord
 }
 
-export function finishToolStep(mockTurn: MockTurn, { stepName, status }: StepFinish): void {
+export function finishToolStep(
+  mockTurn: MockTurn,
+  { stepName, status, operation }: StepFinish
+): void {
   const step = getStaticFixture('aiChat')[stepName]
+  const roundThinking = mockTurn.pendingThinking
+  mockTurn.pendingThinking = null
   if (stepName === 'readStep') {
     const outcome = status === 'completed' ? 'successful' : 'unsuccessful'
     mockTurn.readSummary[outcome] += 1
@@ -221,6 +236,7 @@ export function finishToolStep(mockTurn: MockTurn, { stepName, status }: StepFin
   })
   mockTurn.rounds.push({
     kind: 'toolRound',
+    ...(roundThinking ? { thinking: roundThinking } : {}),
     interimText: null,
     calls: [{ callId: step.callId, tool: step.tool, arguments: step.input, canonicalKey: null }],
     results: [
@@ -230,6 +246,7 @@ export function finishToolStep(mockTurn: MockTurn, { stepName, status }: StepFin
         canonicalKey: null,
         status: status,
         content: step.resultContent,
+        ...(operation ? { operation: operation } : {}),
         reference: step.result?.reference ?? null,
         completeness: 'complete',
         intact: true,

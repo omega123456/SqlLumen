@@ -8,6 +8,7 @@ import { silenceConsole } from '../../helpers/console-test-utils'
 import {
   ANSWER_TEXT,
   COMMITTED_CHAT,
+  COMMITTED_HISTORY_CHAT,
   COMPACTED_CHAT,
   COMPACTED_LABELS,
   FINISHED_ANSWER,
@@ -61,6 +62,31 @@ describe('AiChatMessages', () => {
       'Checking deliveries metadata.',
       'Postal code checks account for most failures.',
     ])
+  })
+
+  it('retains committed thinking blocks, QueryReview cards and tool messages after liveTurns clears', async () => {
+    const user = userEvent.setup()
+    render(<AiChatMessages chat={COMMITTED_HISTORY_CHAT} onSuggestionFill={vi.fn()} />)
+
+    const headers = screen.getAllByTestId('thinking-block-header')
+    expect(headers.map((header) => header.textContent)).toEqual(['Reasoning', 'Reasoning'])
+    await user.click(headers[0])
+    expect(screen.getByTestId('thinking-block-content')).toHaveTextContent(
+      'Need to query failed deliveries.'
+    )
+
+    const review = screen.getByTestId('ai-query-review')
+    expect(within(review).getByRole('status')).toHaveTextContent('Completed')
+    expect(within(review).getByTestId('ai-review-sql')).toHaveTextContent('SELECT COUNT(*)')
+    expect(within(review).getByRole('list', { name: 'Bound values in order' })).toHaveTextContent(
+      'failed'
+    )
+
+    const evidenceItems = screen.getAllByTestId('ai-tool-evidence')
+    expect(evidenceItems[1]).toHaveTextContent('Writes are not permitted.')
+    expect(screen.getAllByTestId('ai-message-assistant')[1]).toHaveTextContent(
+      'There are 42 failed deliveries.'
+    )
   })
 
   it('restores read summaries when the snapshot no longer has tool rounds', async () => {

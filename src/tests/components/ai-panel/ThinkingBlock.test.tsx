@@ -41,12 +41,22 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByTestId('thinking-block-content')).not.toBeInTheDocument()
   })
 
-  it('auto-collapses when isStreaming transitions from true to false', () => {
-    const { rerender } = render(
-      <ThinkingBlock content="Thinking in progress..." isStreaming={true} />
-    )
+  it('collapses and re-expands mid-stream, renders chunked paragraphs, and auto-collapses when done', async () => {
+    const user = userEvent.setup()
+    const multiParagraph = 'First thought.\n\nSecond thought.'
+    const { rerender } = render(<ThinkingBlock content={multiParagraph} isStreaming={true} />)
+
+    const content = screen.getByTestId('thinking-block-content')
+    expect(content).toHaveTextContent('First thought.')
+    expect(content).toHaveTextContent('Second thought.')
+
+    await user.click(screen.getByTestId('thinking-block-header'))
+    expect(screen.queryByTestId('thinking-block-content')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('thinking-block-header'))
     expect(screen.getByTestId('thinking-block-content')).toBeInTheDocument()
-    rerender(<ThinkingBlock content="Done thinking." isStreaming={false} />)
+
+    rerender(<ThinkingBlock content={multiParagraph} isStreaming={false} />)
     expect(screen.queryByTestId('thinking-block-content')).not.toBeInTheDocument()
   })
 

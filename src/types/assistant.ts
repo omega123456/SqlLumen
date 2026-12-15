@@ -83,6 +83,8 @@ export interface ToolResultRecord {
   canonicalKey: string | null
   status: ToolStatus
   content: string
+  message?: string | null
+  operation?: OperationRecord | null
   reference: string | null
   completeness: Completeness
   intact: boolean
@@ -91,11 +93,12 @@ export interface ToolResultRecord {
 export type TranscriptTurn =
   | {
       kind: 'toolRound'
+      thinking?: string | null
       interimText: string | null
       calls: ToolCallRecord[]
       results: ToolResultRecord[]
     }
-  | { kind: 'assistantText'; text: string }
+  | { kind: 'assistantText'; thinking?: string | null; text: string }
   | { kind: 'userNotice'; text: string }
 
 export interface ReadSummary {
@@ -198,6 +201,12 @@ export interface OperationDetails {
   target: string | null
   statement: string | null
   boundValues: BoundValueDisplay[]
+}
+
+export interface OperationRecord {
+  operationId: string
+  details: OperationDetails
+  terminal: OperationTerminal
 }
 
 export interface OperationSnapshot {

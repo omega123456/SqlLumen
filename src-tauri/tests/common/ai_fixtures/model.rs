@@ -15,6 +15,7 @@ const PROBE_TOKEN: &str = "ready";
 #[derive(Clone, Debug)]
 pub enum ScriptedRound {
     Reply {
+        thinking: Vec<String>,
         text: Vec<String>,
         tool_calls: Vec<NativeToolCall>,
     },
@@ -24,6 +25,7 @@ pub enum ScriptedRound {
 
 pub fn text_round(text: &str) -> ScriptedRound {
     ScriptedRound::Reply {
+        thinking: Vec::new(),
         text: vec![text.to_string()],
         tool_calls: Vec::new(),
     }
@@ -31,6 +33,7 @@ pub fn text_round(text: &str) -> ScriptedRound {
 
 pub fn tool_round(tool_calls: Vec<NativeToolCall>) -> ScriptedRound {
     ScriptedRound::Reply {
+        thinking: Vec::new(),
         text: Vec::new(),
         tool_calls,
     }
@@ -115,12 +118,20 @@ async fn play(
             round.cancellation.cancelled().await;
             Err(ProviderError::cancelled())
         }
-        ScriptedRound::Reply { text, tool_calls } => {
+        ScriptedRound::Reply {
+            thinking,
+            text,
+            tool_calls,
+        } => {
+            for delta in &thinking {
+                (round.on_delta)(RoundDelta::Thinking(delta));
+            }
             for delta in &text {
                 (round.on_delta)(RoundDelta::Text(delta));
             }
             Ok(RoundOutput {
                 text: text.concat(),
+                thinking: thinking.concat(),
                 tool_calls,
                 prompt_tokens: None,
             })

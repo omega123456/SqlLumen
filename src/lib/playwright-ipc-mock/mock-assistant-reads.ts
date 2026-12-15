@@ -60,13 +60,22 @@ function settleRead(read: PendingRead, decision: 'approve' | 'reject'): void {
   const { mockTurn, operation } = read
   const fixture = getStaticFixture('aiChat')
   if (decision === 'reject') {
+    const terminal = { terminal: 'rejected' as const }
     emitAssistant(mockTurn, {
       kind: 'operationFinished',
       operationId: operation.operationId,
       identity: operation.identity,
-      terminal: { terminal: 'rejected' },
+      terminal: terminal,
     })
-    finishToolStep(mockTurn, { stepName: 'readStep', status: 'rejected' })
+    finishToolStep(mockTurn, {
+      stepName: 'readStep',
+      status: 'rejected',
+      operation: {
+        operationId: operation.operationId,
+        details: operation.details,
+        terminal: terminal,
+      },
+    })
     later(() => streamAnswer(mockTurn, fixture.rejectedAnswer))
     return
   }
@@ -79,14 +88,23 @@ function settleRead(read: PendingRead, decision: 'approve' | 'reject'): void {
 
 function completeRead(read: PendingRead): void {
   const { mockTurn, operation } = read
+  const terminal = { terminal: 'completed' as const }
   assistantState.reads.delete(read.approval.approvalId)
   emitAssistant(mockTurn, {
     kind: 'operationFinished',
     operationId: operation.operationId,
     identity: operation.identity,
-    terminal: { terminal: 'completed' },
+    terminal: terminal,
   })
-  finishToolStep(mockTurn, { stepName: 'readStep', status: 'completed' })
+  finishToolStep(mockTurn, {
+    stepName: 'readStep',
+    status: 'completed',
+    operation: {
+      operationId: operation.operationId,
+      details: operation.details,
+      terminal: terminal,
+    },
+  })
   later(() => streamAnswer(mockTurn, getStaticFixture('aiChat').readAnswer))
 }
 
@@ -126,13 +144,22 @@ export function mockStopOperation(operationId: string): boolean {
   }
   assistantState.reads.delete(read.approval.approvalId)
   later(() => {
+    const terminal = { terminal: 'stopped' as const }
     emitAssistant(read.mockTurn, {
       kind: 'operationFinished',
       operationId: operationId,
       identity: stopping.identity,
-      terminal: { terminal: 'stopped' },
+      terminal: terminal,
     })
-    finishToolStep(read.mockTurn, { stepName: 'readStep', status: 'cancelled' })
+    finishToolStep(read.mockTurn, {
+      stepName: 'readStep',
+      status: 'cancelled',
+      operation: {
+        operationId: operationId,
+        details: stopping.details,
+        terminal: terminal,
+      },
+    })
     finishTurn(read.mockTurn, null)
   })
   return true

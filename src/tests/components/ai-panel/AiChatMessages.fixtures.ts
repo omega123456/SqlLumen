@@ -13,6 +13,78 @@ export const EMPTY_CHAT: ChatSnapshot = makeChatSnapshot({
   title: 'New chat',
 })
 
+export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
+  chat: 'chat-committed-history',
+  title: 'Committed reasoning and query runs',
+  transcript: {
+    exchanges: [
+      {
+        question: 'Count failed deliveries',
+        turns: [
+          {
+            kind: 'toolRound',
+            thinking: 'Need to query failed deliveries.',
+            interimText: null,
+            calls: [
+              {
+                callId: 'call-read-1',
+                tool: 'read_data',
+                arguments: { sources: [{ database: 'shop', table: 'deliveries' }] },
+                canonicalKey: 'read_data:shop.deliveries',
+              },
+              {
+                callId: 'call-denied-1',
+                tool: 'read_data',
+                arguments: { sources: [{ database: 'shop', table: 'secrets' }] },
+                canonicalKey: 'read_data:shop.secrets',
+              },
+            ],
+            results: [
+              {
+                callId: 'call-read-1',
+                tool: 'read_data',
+                canonicalKey: 'read_data:shop.deliveries',
+                status: 'completed',
+                content: '{"rows":[[42]]}',
+                operation: {
+                  operationId: 'op-committed-1',
+                  details: {
+                    label: 'read_data',
+                    target: '`shop`.`deliveries`',
+                    statement: 'SELECT COUNT(*) FROM `shop`.`deliveries` WHERE `status` = ?',
+                    boundValues: [{ typeName: 'string', value: 'failed' }],
+                  },
+                  terminal: { terminal: 'completed' },
+                },
+                reference: null,
+                completeness: 'complete',
+                intact: true,
+              },
+              {
+                callId: 'call-denied-1',
+                tool: 'read_data',
+                canonicalKey: 'read_data:shop.secrets',
+                status: 'denied',
+                content: 'Status: denied.\nWrites are not permitted.',
+                message: 'Writes are not permitted.',
+                reference: null,
+                completeness: 'complete',
+                intact: false,
+              },
+            ],
+          },
+          {
+            kind: 'assistantText',
+            thinking: 'Summarizing the 42 failed deliveries.',
+            text: 'There are 42 failed deliveries.',
+          },
+        ],
+        readSummary: { successful: 1, limited: 0, unsuccessful: 1 },
+      },
+    ],
+  },
+})
+
 export const COMMITTED_CHAT: ChatSnapshot = makeChatSnapshot({
   chat: 'chat-committed',
   title: 'Failed deliveries',

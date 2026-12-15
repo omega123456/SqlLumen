@@ -46,6 +46,8 @@ pub fn result_record(input: &ValidatedInput, status: ToolStatus) -> ToolResultRe
         canonical_key: Some(input.canonical_key.clone()),
         status,
         content: String::new(),
+        message: None,
+        operation: None,
         reference: None,
         completeness: Completeness::Complete,
         intact: status == ToolStatus::Completed,
@@ -56,6 +58,7 @@ pub fn transcript_with(record: ToolResultRecord) -> Transcript {
     let mut transcript = Transcript::default();
     transcript.push_exchange("question".to_string());
     transcript.push_turn(TranscriptTurn::ToolRound {
+        thinking: None,
         interim_text: None,
         calls: vec![ToolCallRecord {
             call_id: record.call_id.clone(),

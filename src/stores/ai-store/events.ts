@@ -8,6 +8,7 @@ import { logFrontend } from '../../lib/app-log-commands'
 import { toErrorMessage } from '../../lib/error-message'
 import { withoutKey } from '../../lib/record-utils'
 import { withChatAccess } from './access'
+import { DeltaBatchQueue, isDeltaEvent, type DeltaEvent } from './delta-batch'
 import { withChatReasoning } from './reasoning'
 import {
   connectionForSession,
@@ -257,9 +258,13 @@ const EVENT_HANDLERS: EventHandlers = {
   },
 }
 
-function isAlreadyApplied(event: AssistantEvent, connectionId: string | null): boolean {
+function isAlreadyApplied(
+  state: AssistantStoreState,
+  event: AssistantEvent,
+  connectionId: string | null
+): boolean {
   if (!connectionId) return false
-  const connection = useAssistantStore.getState().connections[connectionId]
+  const connection = state.connections[connectionId]
   if (!connection) return false
   return event.sequence <= connection.appliedThrough
 }
@@ -269,18 +274,24 @@ function isSequenceGap(lastSequence: number, sequence: number): boolean {
   return hasHistory && sequence > lastSequence + 1
 }
 
-export function applyAssistantEvent(event: AssistantEvent): void {
+function computeEventChange(state: AssistantStoreState, event: AssistantEvent): StateChange {
   const connectionId = connectionForSession(event.session)
-  if (isAlreadyApplied(event, connectionId)) return
+  if (isAlreadyApplied(state, event, connectionId)) return {}
   const handler = EVENT_HANDLERS[event.payload.kind] as
-    ((context: EventContext<AssistantEventPayload>) => StateChange) | undefined
-  if (!handler) return
-  const change = handler({
-    state: useAssistantStore.getState(),
+    | ((context: EventContext<AssistantEventPayload>) => StateChange)
+    | undefined
+  if (!handler) return {}
+  return handler({
+    state: state,
     event: event,
     payload: event.payload,
   })
-  useAssistantStore.setState(change)
+}
+
+export function applyAssistantEvent(event: AssistantEvent): void {
+  const change = computeEventChange(useAssistantStore.getState(), event)
+  const hasChange = Object.keys(change).length > 0
+  if (hasChange) useAssistantStore.setState(change)
 }
 
 function refreshAfter(event: AssistantEvent): void {
@@ -290,11 +301,62 @@ function refreshAfter(event: AssistantEvent): void {
   void refreshConnection(connectionId)
 }
 
+const deltaQueue = new DeltaBatchQueue()
+
+function applyDeltaBatch(
+  state: AssistantStoreState,
+  deltas: DeltaEvent[],
+  maxSequence: number
+): StateChange {
+  let workingState = state
+  let changedLiveTurns = false
+  for (const event of deltas) {
+    const change = computeEventChange(workingState, event)
+    if (change.liveTurns) {
+      workingState = { ...workingState, liveTurns: change.liveTurns }
+      changedLiveTurns = true
+    }
+  }
+  const lastSequence = Math.max(state.lastSequence, maxSequence)
+  if (!changedLiveTurns) return { lastSequence }
+  return { liveTurns: workingState.liveTurns, lastSequence: lastSequence }
+}
+
+export function flushPendingDeltas(): void {
+  const batch = deltaQueue.take()
+  if (!batch) return
+  useAssistantStore.setState((state) => applyDeltaBatch(state, batch.deltas, batch.maxSequence))
+}
+
+function enqueueDeltaEvent(event: DeltaEvent): void {
+  const state = useAssistantStore.getState()
+  const effectiveSequence = deltaQueue.effectiveSequence(state.lastSequence)
+  const missedEvents = isSequenceGap(effectiveSequence, event.sequence)
+  deltaQueue.recordSequence(event.sequence)
+  const connectionId = connectionForSession(event.session)
+  const shouldQueue = !isAlreadyApplied(state, event, connectionId)
+  if (shouldQueue) deltaQueue.push(event)
+  deltaQueue.schedule(flushPendingDeltas)
+  if (missedEvents) void refreshAllConnections()
+}
+
 export function receiveAssistantEvent(event: AssistantEvent): void {
-  const { lastSequence } = useAssistantStore.getState()
-  const missedEvents = isSequenceGap(lastSequence, event.sequence)
-  useAssistantStore.setState({ lastSequence: Math.max(lastSequence, event.sequence) })
-  applyAssistantEvent(event)
+  if (isDeltaEvent(event)) {
+    enqueueDeltaEvent(event)
+    return
+  }
+  flushPendingDeltas()
+  const state = useAssistantStore.getState()
+  const missedEvents = isSequenceGap(state.lastSequence, event.sequence)
+  const nextSequence = Math.max(state.lastSequence, event.sequence)
+  const change = computeEventChange(state, event)
+  const sequenceChanged = nextSequence !== state.lastSequence
+  const hasChange = sequenceChanged || Object.keys(change).length > 0
+  if (hasChange) {
+    useAssistantStore.setState(
+      sequenceChanged ? { ...change, lastSequence: nextSequence } : change
+    )
+  }
   refreshAfter(event)
   if (missedEvents) void refreshAllConnections()
 }
@@ -314,6 +376,7 @@ export async function startAssistantEvents(): Promise<void> {
 }
 
 export function stopAssistantEvents(): void {
+  deltaQueue.clear()
   stopListening?.()
   stopListening = null
 }

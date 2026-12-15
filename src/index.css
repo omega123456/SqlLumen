@@ -24,6 +24,11 @@
 @custom-variant deep-list (&:where(:is(ul, ol) :is(ul, ol) *));
 @custom-variant selectable-descendants (& :is(code, pre, .hljs, input:not(:disabled), textarea:not(:disabled), [contenteditable='true'], [role='gridcell']));
 
+@utility ai-committed-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+
 @theme static {
   --color-*: initial;
   --color-dark-surface: #202020;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { memo, useCallback, useEffect } from 'react'
 import { Sparkle } from '@phosphor-icons/react'
 import type { ChatSnapshot, TurnOutcome } from '../../lib/ai-commands'
 import { ASSISTANT_SURFACE } from '../../lib/class-names-assistant'
@@ -83,13 +83,14 @@ function useDiffHandler(connectionId: string, chatId: string | null) {
   const attachment = useAssistantStore((state) =>
     chatId ? state.chatAttachments[chatId] : undefined
   )
-  const editorContent = useQueryStore((state) =>
-    attachment ? state.tabs[attachment.tabId]?.content : undefined
-  )
-  const status = attachmentDiffStatus({
-    attachment: attachment,
-    editorContent: editorContent,
-    activeTabId: activeTabId,
+  const canDiff = useQueryStore((state) => {
+    const editorContent = attachment ? state.tabs[attachment.tabId]?.content : undefined
+    const status = attachmentDiffStatus({
+      attachment: attachment,
+      editorContent: editorContent,
+      activeTabId: activeTabId,
+    })
+    return status === 'available'
   })
   const handleDiff = useCallback(
     (sql: string) => {
@@ -104,7 +105,7 @@ function useDiffHandler(connectionId: string, chatId: string | null) {
     },
     [chatId, activeTabId, attachment, triggerDiff]
   )
-  return status === 'available' ? handleDiff : undefined
+  return canDiff ? handleDiff : undefined
 }
 
 function OutcomeBar({
@@ -186,12 +187,16 @@ interface ChatAreaProps {
   chat: ChatSnapshot | null
 }
 
-function ChatArea({ connectionId, chat }: ChatAreaProps) {
+const ChatArea = memo(function ChatArea({ connectionId, chat }: ChatAreaProps) {
   const chats = useAssistantStore(
     (state) => state.connections[connectionId]?.snapshot.chats ?? EMPTY_CHATS
   )
   const chatId = chat?.chat ?? null
   const onTriggerDiff = useDiffHandler(connectionId, chatId)
+  const handleSuggestionFill = useCallback(
+    (text: string) => setDraft(connectionId, text),
+    [connectionId]
+  )
   return (
     <>
       <ChatSelector connectionId={connectionId} chats={chats} selectedChatId={chatId} />
@@ -200,14 +205,14 @@ function ChatArea({ connectionId, chat }: ChatAreaProps) {
         <AiChatMessages
           chat={chat}
           onTriggerDiff={onTriggerDiff}
-          onSuggestionFill={(text) => setDraft(connectionId, text)}
+          onSuggestionFill={handleSuggestionFill}
         />
       )}
     </>
   )
-}
+})
 
-export function AiPanel({ connectionId, onClose }: AiPanelProps) {
+export const AiPanel = memo(function AiPanel({ connectionId, onClose }: AiPanelProps) {
   const label = useConnectionLabel(connectionId)
   const isConfigured = useModelConfigured()
   const chat = useSelectedChat(connectionId)
@@ -234,6 +239,6 @@ export function AiPanel({ connectionId, onClose }: AiPanelProps) {
       />
     </section>
   )
-}
+})
 
 export default AiPanel

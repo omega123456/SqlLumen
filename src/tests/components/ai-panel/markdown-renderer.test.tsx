@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '../../../components/ai-panel/markdown-renderer'
+import { splitStreamingMarkdownBlocks } from '../../../components/ai-panel/markdown-streaming-blocks'
 import { HEADING_LEVELS } from './markdown-renderer.fixtures'
 
 vi.unmock('react-markdown')
@@ -65,5 +67,37 @@ describe('MarkdownRenderer elements', () => {
     render(<MarkdownRenderer content={'```python\nprint(1)\n```'} />)
 
     expect(screen.getByTestId('ai-code-block')).toHaveTextContent('python')
+  })
+
+  it('splits streaming blocks outside fences and preserves AiCodeBlock state across rerenders', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeText },
+    })
+
+    const initial = 'Intro paragraph.\n\n```sql\nSELECT 1;\n\nSELECT 2;\n```'
+    expect(splitStreamingMarkdownBlocks(initial)).toEqual([
+      'Intro paragraph.',
+      '```sql\nSELECT 1;\n\nSELECT 2;\n```',
+    ])
+
+    const { rerender } = render(
+      <MarkdownRenderer content={initial} isStreaming={true} showDiffButton={false} />
+    )
+    const copyButton = screen.getByTestId('ai-code-copy-button')
+    await user.click(copyButton)
+    expect(copyButton).toHaveTextContent('Copied!')
+
+    rerender(
+      <MarkdownRenderer
+        content={`${initial}\n\nFollow-up text.`}
+        isStreaming={true}
+        showDiffButton={true}
+      />
+    )
+    expect(screen.getByTestId('ai-code-copy-button')).toHaveTextContent('Copied!')
+    expect(screen.getByText('Follow-up text.')).toBeInTheDocument()
   })
 })

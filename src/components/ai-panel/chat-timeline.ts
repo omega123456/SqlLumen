@@ -2,6 +2,7 @@ import type {
   ApprovalSnapshot,
   ChatSnapshot,
   ModelPhase,
+  OperationRecord,
   OperationSnapshot,
   ReadSummary,
   RecordedResult,
@@ -11,10 +12,10 @@ import type {
 } from '../../lib/ai-commands'
 import {
   evidenceKey,
-  type AssistantStoreState,
   type FinishedOperation,
   type LiveEntry,
   type LiveTurn,
+  type OperationStateSince,
 } from '../../stores/ai-store/sessions'
 import type { EvidenceItem } from './tool-evidence-model'
 
@@ -44,17 +45,54 @@ interface RoundContext {
 
 function evidenceForCall(
   call: ToolCallRecord,
-  results: ToolResultRecord[],
+  result: ToolResultRecord | undefined,
   context: RoundContext
 ): EvidenceItem {
-  const result = results.find((candidate) => candidate.callId === call.callId)
   return {
     callId: call.callId,
     tool: call.tool,
     input: call.arguments,
     state: result?.status ?? 'cancelled',
-    message: null,
+    message: result?.message ?? null,
     result: context.evidence[evidenceKey(context.chatId, call.callId)] ?? null,
+  }
+}
+
+function committedOperationSnapshot(
+  callId: string,
+  chatId: string,
+  operation: OperationRecord
+): OperationSnapshot {
+  return {
+    operationId: operation.operationId,
+    identity: {
+      session: '',
+      connectionId: '',
+      chat: chatId,
+      turn: '',
+      call: callId,
+      poolGeneration: null,
+    },
+    details: operation.details,
+    state: { state: 'running' },
+  }
+}
+
+function committedReviewForCall(
+  call: ToolCallRecord,
+  result: ToolResultRecord | undefined,
+  context: RoundContext
+): TimelineEntry | null {
+  const operation = result?.operation
+  if (!operation) return null
+  const snapshot = committedOperationSnapshot(call.callId, context.chatId, operation)
+  return {
+    kind: 'review',
+    key: `${context.keyPrefix}-${call.callId}-review`,
+    approval: null,
+    operation: snapshot,
+    finished: { operation: snapshot, terminal: operation.terminal },
+    stateSince: null,
   }
 }
 
@@ -63,23 +101,32 @@ type TurnConverter = (turn: TranscriptTurn, context: RoundContext) => TimelineEn
 const TURN_CONVERTERS: Record<TranscriptTurn['kind'], TurnConverter> = {
   toolRound: (turn, context) => {
     if (turn.kind !== 'toolRound') return []
-    const interim: TimelineEntry[] = turn.interimText
+    const thinking = turn.thinking ?? ''
+    const interimText = turn.interimText ?? ''
+    const hasPrologue = thinking !== '' || interimText !== ''
+    const prologue: TimelineEntry[] = hasPrologue
       ? [
           {
             kind: 'assistant',
             key: `${context.keyPrefix}-interim`,
-            text: turn.interimText,
-            thinking: '',
+            text: interimText,
+            thinking: thinking,
             streaming: false,
           },
         ]
       : []
-    const calls = turn.calls.map((call) => ({
-      kind: 'evidence' as const,
-      key: `${context.keyPrefix}-${call.callId}`,
-      item: evidenceForCall(call, turn.results, context),
-    }))
-    return [...interim, ...calls]
+    const callEntries: TimelineEntry[] = []
+    for (const call of turn.calls) {
+      const result = turn.results.find((candidate) => candidate.callId === call.callId)
+      callEntries.push({
+        kind: 'evidence',
+        key: `${context.keyPrefix}-${call.callId}`,
+        item: evidenceForCall(call, result, context),
+      })
+      const review = committedReviewForCall(call, result, context)
+      if (review) callEntries.push(review)
+    }
+    return [...prologue, ...callEntries]
   },
   assistantText: (turn, context) =>
     turn.kind === 'assistantText'
@@ -88,7 +135,7 @@ const TURN_CONVERTERS: Record<TranscriptTurn['kind'], TurnConverter> = {
             kind: 'assistant',
             key: context.keyPrefix,
             text: turn.text,
-            thinking: '',
+            thinking: turn.thinking ?? '',
             streaming: false,
           },
         ]
@@ -134,7 +181,13 @@ function liveEntry(entry: LiveEntry, index: number, streaming: boolean): Timelin
   return { kind: 'assistant', key: key, text: entry.text, thinking: '', streaming: streaming }
 }
 
-type LiveSource = ReviewSource & Pick<AssistantStoreState, 'liveTurns' | 'finishedOperations'>
+export interface ChatLiveSource {
+  liveTurn: LiveTurn | undefined
+  approvals: ApprovalSnapshot[]
+  operations: OperationSnapshot[]
+  operationsSince: Record<string, OperationStateSince>
+  finishedOperations: FinishedOperation[]
+}
 
 function takeToolReview(entry: LiveEntry, reviews: Map<string, TimelineEntry>) {
   if (entry.kind !== 'tool') return undefined
@@ -151,11 +204,11 @@ function modelIndicators(live: LiveTurn, pending: TimelineEntry[]) {
   return { waiting: waiting, streaming: !waiting }
 }
 
-export function liveEntries(state: LiveSource, chatId: string): TimelineEntry[] {
-  const live = state.liveTurns[chatId]
-  const pending = reviewEntries(state, chatId)
+export function liveEntries(source: ChatLiveSource): TimelineEntry[] {
+  const live = source.liveTurn
+  const pending = reviewEntries(source)
   if (!live) return pending
-  const finished = finishedReviewEntries(state.finishedOperations, live)
+  const finished = finishedReviewEntries(source.finishedOperations, live)
   const reviews = new Map([...finished, ...pending].map((review) => [review.key, review]))
   const question: TimelineEntry[] = live.question
     ? [{ kind: 'user', key: 'live-question', text: live.question }]
@@ -180,20 +233,10 @@ function reviewKey(callId: string): string {
   return `review-${callId}`
 }
 
-function belongsToChat(identity: { chat: string }, chatId: string): boolean {
-  return identity.chat === chatId
-}
+type ReviewSource = Pick<ChatLiveSource, 'approvals' | 'operations' | 'operationsSince'>
 
-export type ReviewSource = Pick<AssistantStoreState, 'approvals' | 'operations' | 'operationsSince'>
-
-function reviewEntries(state: ReviewSource, chatId: string): TimelineEntry[] {
-  const operations = Object.values(state.operations).filter((operation) =>
-    belongsToChat(operation.identity, chatId)
-  )
+function reviewEntries({ approvals, operations, operationsSince }: ReviewSource): TimelineEntry[] {
   const reviewedCalls = new Set(operations.map((operation) => operation.identity.call))
-  const approvals = Object.values(state.approvals).filter((approval) =>
-    belongsToChat(approval.request.identity, chatId)
-  )
   const operationReviews: TimelineEntry[] = operations.map((operation) => ({
     kind: 'review',
     key: reviewKey(operation.identity.call),
@@ -202,7 +245,7 @@ function reviewEntries(state: ReviewSource, chatId: string): TimelineEntry[] {
       null,
     operation: operation,
     finished: null,
-    stateSince: state.operationsSince[operation.operationId]?.since ?? null,
+    stateSince: operationsSince[operation.operationId]?.since ?? null,
   }))
   const approvalReviews: TimelineEntry[] = approvals
     .filter((approval) => !reviewedCalls.has(approval.request.identity.call))
@@ -218,10 +261,10 @@ function reviewEntries(state: ReviewSource, chatId: string): TimelineEntry[] {
 }
 
 function finishedReviewEntries(
-  finishedOperations: Record<string, FinishedOperation>,
+  finishedOperations: FinishedOperation[],
   live: LiveTurn
 ): TimelineEntry[] {
-  return Object.values(finishedOperations)
+  return finishedOperations
     .filter((finished) => finished.operation.identity.turn === live.turnId)
     .map((finished) => ({
       kind: 'review',

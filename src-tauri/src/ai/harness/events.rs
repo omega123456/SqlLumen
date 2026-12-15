@@ -86,6 +86,14 @@ pub struct OperationDetails {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OperationRecord {
+    pub operation_id: OperationId,
+    pub details: OperationDetails,
+    pub terminal: OperationTerminal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OperationSnapshot {
     pub operation_id: OperationId,
     pub identity: CallIdentity,
@@ -336,6 +344,7 @@ pub struct ToolEventPublisher {
     operations: Arc<OperationBoard>,
     identity: CallIdentity,
     environment: Option<Arc<TurnEnvironment>>,
+    recorded_operation: Arc<Mutex<Option<OperationRecord>>>,
 }
 
 pub struct ToolEventParts {
@@ -352,7 +361,22 @@ impl ToolEventPublisher {
             operations: parts.operations,
             identity: parts.identity,
             environment: parts.environment,
+            recorded_operation: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn take_recorded_operation(&self) -> Option<OperationRecord> {
+        self.recorded_operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    fn record_operation(&self, record: OperationRecord) {
+        *self
+            .recorded_operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(record);
     }
 
     pub fn identity(&self) -> &CallIdentity {
@@ -376,7 +400,7 @@ impl ToolEventPublisher {
         let snapshot = OperationSnapshot {
             operation_id: OperationId::generate(),
             identity: self.identity.clone(),
-            details,
+            details: details.clone(),
             state: OperationState::AwaitingApproval,
         };
         let stop = CancellationToken::new();
@@ -392,6 +416,7 @@ impl ToolEventPublisher {
         OperationHandle {
             events: self.clone(),
             operation: snapshot.operation_id,
+            details,
             stop,
             stop_requests,
             finished: false,
@@ -402,6 +427,7 @@ impl ToolEventPublisher {
 pub struct OperationHandle {
     events: ToolEventPublisher,
     operation: OperationId,
+    details: OperationDetails,
     stop: CancellationToken,
     stop_requests: watch::Sender<u64>,
     finished: bool,
@@ -439,6 +465,11 @@ impl OperationHandle {
         if !self.events.operations.remove(&self.operation) {
             return;
         }
+        self.events.record_operation(OperationRecord {
+            operation_id: self.operation.clone(),
+            details: self.details.clone(),
+            terminal: terminal.clone(),
+        });
         self.events
             .publish(AssistantEventPayload::OperationFinished {
                 operation_id: self.operation.clone(),

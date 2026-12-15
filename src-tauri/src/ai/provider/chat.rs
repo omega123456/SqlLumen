@@ -155,6 +155,7 @@ struct ChatStream {
     reader: SseLineReader,
     enable_reasoning: bool,
     text: String,
+    thinking: String,
     tool_calls: ToolCallSlots,
     finish_reason_seen: bool,
     prompt_tokens: Option<usize>,
@@ -166,6 +167,7 @@ impl ChatStream {
             reader: SseLineReader::default(),
             enable_reasoning,
             text: String::new(),
+            thinking: String::new(),
             tool_calls: ToolCallSlots::default(),
             finish_reason_seen: false,
             prompt_tokens: None,
@@ -224,6 +226,7 @@ impl ChatStream {
         if self.enable_reasoning
             && let Some(thinking) = reasoning.as_deref()
         {
+            self.thinking.push_str(thinking);
             on_delta(RoundDelta::Thinking(thinking));
         }
         for fragment in delta.tool_calls.unwrap_or_default() {
@@ -253,6 +256,7 @@ impl ChatStream {
         let tool_calls = finalize_tool_calls(self.tool_calls.into_drafts())?;
         Ok(RoundOutput {
             text: self.text,
+            thinking: self.thinking,
             tool_calls,
             prompt_tokens: self.prompt_tokens,
         })

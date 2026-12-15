@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { differenceInSeconds, secondsToMilliseconds } from 'date-fns'
 import { Copy, Database, Stop } from '@phosphor-icons/react'
 import type {
@@ -220,13 +220,17 @@ function BoundValues({ approval, operation }: ReviewSource) {
   )
 }
 
-export function QueryReview(props: QueryReviewProps) {
+export const QueryReview = memo(function QueryReview(props: QueryReviewProps) {
   const { approval, showTarget = true } = props
   const deadlineSeconds = parseDeadlineSeconds(useSettingValue(READ_TIMEOUT_SETTING_KEY))
-  const isRunning = props.operation?.state.state === 'running'
+  const isRunning = !props.finished && props.operation?.state.state === 'running'
   const runningSince = isRunning ? (props.stateSince ?? null) : null
   const elapsed = useSecondsSince(runningSince)
   const statement = statementOf(props)
+  const highlightedStatement = useMemo(
+    () => SqlSyntaxHighlighter.highlightSql(statement, SQL_HIGHLIGHT_CLASS_NAMES),
+    [statement]
+  )
   return (
     <div className="flex flex-col gap-2" data-testid="ai-query-review">
       {showTarget && (
@@ -246,7 +250,7 @@ export function QueryReview(props: QueryReviewProps) {
           </Button>
         </div>
         <pre className={ASSISTANT_SNIPPET_CODE} data-testid="ai-review-sql">
-          {SqlSyntaxHighlighter.highlightSql(statement, SQL_HIGHLIGHT_CLASS_NAMES)}
+          {highlightedStatement}
         </pre>
         <BoundValues approval={approval} operation={props.operation} />
         <ReviewActions {...props} elapsed={elapsed} deadlineSeconds={deadlineSeconds} />
@@ -254,4 +258,4 @@ export function QueryReview(props: QueryReviewProps) {
       {approval && <p className={ASSISTANT_SUBTLE_TEXT}>{approval.request.limits}</p>}
     </div>
   )
-}
+})

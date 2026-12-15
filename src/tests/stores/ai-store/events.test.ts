@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ipc } from '../../ipc-mock'
 import { ASSISTANT_EVENT_NAME } from '../../../lib/ai-commands'
 import {
   applyAssistantEvent,
+  flushPendingDeltas,
   receiveAssistantEvent,
   startAssistantEvents,
   stopAssistantEvents,
@@ -215,5 +216,47 @@ describe('ai-store/events', () => {
     expect(useAssistantStore.getState().liveTurns[CHAT_1]?.question).toBe('Via IPC')
 
     stopAssistantEvents()
+  })
+
+  it('batches streamed deltas into one frame update and flushes synchronously before non-delta events', () => {
+    const seqStart = SEQUENCE_FIVE
+    const seqDelta1 = SEQUENCE_SIX
+    const seqDelta2 = SEQUENCE_SIX + 1
+    const seqDelta3 = SEQUENCE_TEN - 1
+    const seqNotice = SEQUENCE_TEN
+    const setStateSpy = vi.spyOn(useAssistantStore, 'setState')
+
+    receiveAssistantEvent(assistantEvent(seqStart, { kind: 'turnStarted', question: 'Q2' }))
+    expect(setStateSpy).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ lastSequence: seqStart })
+    )
+    setStateSpy.mockClear()
+
+    receiveAssistantEvent(assistantEvent(seqDelta1, { kind: 'thinkingDelta', round: 1, text: 'A' }))
+    receiveAssistantEvent(assistantEvent(seqDelta2, { kind: 'thinkingDelta', round: 1, text: 'B' }))
+    receiveAssistantEvent(assistantEvent(seqDelta3, { kind: 'textDelta', round: 1, text: 'Hi' }))
+    expect(setStateSpy).not.toHaveBeenCalled()
+
+    receiveAssistantEvent(assistantEvent(seqNotice, { kind: 'hookNotice', round: 1, text: 'Done' }))
+    const live = useAssistantStore.getState().liveTurns[CHAT_1]
+    expect(live.entries).toEqual([
+      { kind: 'thinking', round: 1, text: 'AB' },
+      { kind: 'text', round: 1, text: 'Hi' },
+      { kind: 'notice', text: 'Done' },
+    ])
+    expect(useAssistantStore.getState().lastSequence).toBe(seqNotice)
+
+    setStateSpy.mockClear()
+    receiveAssistantEvent(
+      assistantEvent(seqNotice + 1, { kind: 'textDelta', round: 1, text: '!' })
+    )
+    flushPendingDeltas()
+    expect(setStateSpy).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
+    expect(useAssistantStore.getState().liveTurns[CHAT_1].entries).toContainEqual({
+      kind: 'text',
+      round: 1,
+      text: '!',
+    })
+    setStateSpy.mockRestore()
   })
 })

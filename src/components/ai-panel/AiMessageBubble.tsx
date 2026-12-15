@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { MarkdownRenderer } from './markdown-renderer'
 import { StreamingCursor } from './StreamingCursor'
 import { ThinkingBlock } from './ThinkingBlock'
@@ -12,7 +13,7 @@ export interface AiMessageBubbleProps {
   onTriggerDiff?: (sql: string) => void
 }
 
-export function AiMessageBubble({
+export const AiMessageBubble = memo(function AiMessageBubble({
   role,
   content,
   thinking,
@@ -30,20 +31,29 @@ export function AiMessageBubble({
     )
   }
 
+  const hasContent = content !== ''
+  const showsTextCursor = Boolean(isStreaming && !thinking)
+  const showsContentSection = hasContent || showsTextCursor
+
   return (
     <div
       className="max-w-full self-stretch text-body wrap-break-word text-light-on-surface dark:text-dark-on-surface"
       data-testid="ai-message-assistant"
     >
       {thinking && <ThinkingBlock content={thinking} isStreaming={isStreaming} />}
-      <div>
-        <MarkdownRenderer
-          content={content}
-          onTriggerDiff={onTriggerDiff}
-          showDiffButton={Boolean(onTriggerDiff)}
-        />
-        {isStreaming && !thinking && <StreamingCursor />}
-      </div>
+      {showsContentSection && (
+        <div>
+          {hasContent && (
+            <MarkdownRenderer
+              content={content}
+              isStreaming={isStreaming}
+              onTriggerDiff={onTriggerDiff}
+              showDiffButton={Boolean(onTriggerDiff)}
+            />
+          )}
+          {showsTextCursor && <StreamingCursor />}
+        </div>
+      )}
     </div>
   )
-}
+})

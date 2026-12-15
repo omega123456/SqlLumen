@@ -132,6 +132,7 @@ test.describe('AI Assistant', () => {
     await expect(aiPanel(page).getByTestId('ai-message-assistant')).toContainText(
       AI_ASSISTANT_E2E.readAnswerFragment
     )
+    await expect(review).toContainText(AI_ASSISTANT_E2E.completedStatus)
 
     await ask(page, AI_ASSISTANT_E2E.readQuestion)
     await aiPanel(page).getByTestId('ai-reject').click()
@@ -140,6 +141,29 @@ test.describe('AI Assistant', () => {
     )
     await expect(aiPanel(page).getByTestId('ai-read-summary')).toHaveText(
       AI_ASSISTANT_E2E.reviewedSummaries
+    )
+    const allReviews = aiPanel(page).getByTestId('ai-query-review')
+    await expect(allReviews.first()).toContainText(AI_ASSISTANT_E2E.completedStatus)
+    await expect(allReviews.last()).toContainText(AI_ASSISTANT_E2E.rejectedStatus)
+  })
+
+  test('thinking block stays collapsed and expandable in history after the turn finishes', async ({
+    page,
+  }) => {
+    await openAssistant(page)
+    await setWindowGlobal(page, '__mockAiThinking__', true)
+
+    await ask(page, AI_ASSISTANT_E2E.question)
+
+    await expect(aiPanel(page).getByTestId('ai-message-assistant').last()).toContainText(
+      AI_ASSISTANT_E2E.answerFragment
+    )
+    const header = aiPanel(page).getByTestId('thinking-block-header')
+    await expect(header).toHaveText(AI_ASSISTANT_E2E.reasoningLabel)
+    await expect(aiPanel(page).getByTestId('thinking-block-content')).toBeHidden()
+    await header.click()
+    await expect(aiPanel(page).getByTestId('thinking-block-content')).toContainText(
+      AI_ASSISTANT_E2E.thinkingFragment
     )
   })
 

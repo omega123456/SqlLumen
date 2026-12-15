@@ -63,6 +63,7 @@ async fn chat_stream_streams_text_and_reasoning_without_tool_calls() {
         json!(run.thinking_deltas),
         fixture("expectedReasoningDeltas")
     );
+    assert_eq!(output.thinking, run.thinking_deltas.concat());
     assert_eq!(json!(output.text), fixture("expectedChatText"));
 }
 
@@ -211,6 +212,7 @@ async fn disabled_reasoning_sends_off_fields_and_suppresses_thinking_deltas() {
     let run = run_question(http_settings(&server, Thinking::OFF)).await;
 
     assert_eq!(run.thinking_deltas, Vec::<String>::new());
+    assert_eq!(run.result.expect("text round succeeds").thinking, "");
     let body = &request_bodies(&server).await[0];
     assert_eq!(body["reasoning_effort"], json!("none"));
     assert_eq!(body["enable_thinking"], json!(false));

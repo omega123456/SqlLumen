@@ -100,6 +100,7 @@ function runTurnScript(mockTurn: MockTurn): void {
   }
   if (readMockWindowFlag('__mockAiThinking__')) {
     const thinkingText = getStaticFixture('aiChat').thinkingText
+    mockTurn.pendingThinking = thinkingText
     emitAssistant(mockTurn, { kind: 'thinkingDelta', round: 1, text: thinkingText })
   }
   runToolStep(mockTurn, 'schemaStep')
@@ -144,6 +145,7 @@ export function mockSendTurn(request: SendTurnRequest) {
     chat: chat,
     turn: turn,
     question: request.question,
+    pendingThinking: null,
     rounds: [],
     readSummary: { successful: 0, limited: 0, unsuccessful: 0 },
   }
