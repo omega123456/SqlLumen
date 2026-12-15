@@ -1,6 +1,8 @@
 pub mod catalogue;
 pub mod contracts;
 pub mod database;
+pub mod skills;
+pub mod state_source;
 
 pub use catalogue::{CapabilityRegistry, CatalogueEntry, ToolCatalogue};
 pub use contracts::{

@@ -1,3 +1,4 @@
+import { BookmarkSimpleIcon, type Icon } from '@phosphor-icons/react'
 import { saveMemory } from './ai-memory-commands'
 import type { AiMemory, MemoryScope } from './ai-memory-commands'
 import { showSuccessToast, showErrorToast } from '../stores/toast-store'
@@ -5,12 +6,31 @@ import { useSettingsStore } from '../stores/settings-store'
 
 import { logFrontend } from './app-log-commands'
 import { toErrorMessage } from './error-message'
+import type { EffectiveSkill } from './ai-instructions-commands'
+import type { AssistantScope } from '../types/assistant'
 
 export interface SlashCommand {
   name: string
   description: string
+  argumentHint: string
+  icon: Icon
   execute: (args: string, sessionId: string) => Promise<void>
 }
+
+export type SlashItemKind = 'command' | 'skill'
+
+export type SlashItemScope = AssistantScope | 'builtin'
+
+export interface SlashMenuItem {
+  kind: SlashItemKind
+  name: string
+  description: string
+  argumentHint: string
+  scope: SlashItemScope
+  scopeLabel: string
+}
+
+const BUILT_IN_SCOPE_LABEL = 'Built-in'
 
 export type RememberScopeSetting = MemoryScope | 'ask'
 
@@ -68,6 +88,8 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   {
     name: 'remember',
     description: 'Save a note to memory',
+    argumentHint: 'note to save',
+    icon: BookmarkSimpleIcon,
     execute: async (args: string, sessionId: string) => {
       await executeRemember(args, sessionId)
     },
@@ -78,9 +100,43 @@ export function listCommands(): SlashCommand[] {
   return SLASH_COMMANDS
 }
 
-export function filterCommands(prefix: string): SlashCommand[] {
-  const lower = prefix.toLowerCase()
-  return SLASH_COMMANDS.filter((command) => command.name.toLowerCase().startsWith(lower))
+function commandMenuItem(command: SlashCommand): SlashMenuItem {
+  return {
+    kind: 'command',
+    name: command.name,
+    description: command.description,
+    argumentHint: command.argumentHint,
+    scope: 'builtin',
+    scopeLabel: BUILT_IN_SCOPE_LABEL,
+  }
+}
+
+function isUserRunnable(entry: EffectiveSkill): boolean {
+  return entry.skill.invocation !== 'model'
+}
+
+function skillMenuItem(entry: EffectiveSkill): SlashMenuItem {
+  return {
+    kind: 'skill',
+    name: entry.skill.name,
+    description: entry.skill.description,
+    argumentHint: entry.skill.argumentHint,
+    scope: entry.skill.scope,
+    scopeLabel: entry.ownerLabel,
+  }
+}
+
+export function slashMenuItems(skills: readonly EffectiveSkill[]): SlashMenuItem[] {
+  const commands = SLASH_COMMANDS.map(commandMenuItem)
+  const runnableSkills = skills.filter(isUserRunnable).map(skillMenuItem)
+  return [...commands, ...runnableSkills]
+}
+
+export function findMenuItem(
+  items: readonly SlashMenuItem[],
+  name: string
+): SlashMenuItem | undefined {
+  return items.find((item) => item.name === name)
 }
 
 export function findCommand(name: string): SlashCommand | undefined {
@@ -114,4 +170,21 @@ export function isEmptyRememberInvocation(invocation: SlashInvocation): boolean 
 
 export function shouldAskForRememberScope(invocation: SlashInvocation): boolean {
   return isRememberInvocation(invocation) && resolveRememberScope() === 'ask'
+}
+
+export interface TypedSkillInvocation {
+  name: string
+  question: string
+}
+
+export function parseSkillInvocation(
+  text: string,
+  items: readonly SlashMenuItem[]
+): TypedSkillInvocation | null {
+  const invocationMatch = SLASH_INVOCATION_PATTERN.exec(text)
+  if (!invocationMatch) return null
+  const [, skillName, question] = invocationMatch
+  const skill = findMenuItem(items, skillName)
+  if (skill?.kind !== 'skill') return null
+  return { name: skillName, question: question.trim() }
 }

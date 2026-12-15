@@ -9,7 +9,12 @@ import {
   setWindowStoreState,
   waitForApp,
 } from './helpers'
-import { AI_ASSISTANT_E2E, STREAM_STAGES, streamingAnswer } from './ai-assistant.fixtures'
+import {
+  AI_ASSISTANT_E2E,
+  AI_SKILLS_E2E,
+  STREAM_STAGES,
+  streamingAnswer,
+} from './ai-assistant.fixtures'
 
 const READER_WHEEL_DELTA_PX = 10_000
 
@@ -268,5 +273,34 @@ test.describe('AI Assistant', () => {
 
     await expect(page.getByTestId('mcp-error')).toContainText(AI_ASSISTANT_E2E.signInError)
     await expect(card.getByRole('button', { name: 'Sign in with browser' })).toBeVisible()
+  })
+
+  test('a skill picked from the / menu runs as a chip and shows the skill it ran', async ({
+    page,
+  }) => {
+    await openAssistant(page)
+    const textarea = aiPanel(page).getByTestId('ai-chat-textarea')
+
+    await textarea.pressSequentially(AI_SKILLS_E2E.menuQuery)
+    await expect(aiPanel(page).getByTestId('slash-command-item-check-naming')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    await textarea.press('Enter')
+    await expect(aiPanel(page).getByTestId('ai-command-chip')).toContainText(AI_SKILLS_E2E.chip)
+    await textarea.fill(AI_SKILLS_E2E.skillArguments)
+    await textarea.press('Enter')
+
+    await expect(aiPanel(page).getByTestId('ai-chat-messages')).toHaveAttribute(
+      'aria-busy',
+      'false'
+    )
+    await expect(aiPanel(page).getByTestId('ai-user-skill-bubble')).toHaveText(
+      AI_SKILLS_E2E.userBubble
+    )
+    const skillRun = aiPanel(page).getByTestId('ai-skill-run')
+    await expect(skillRun).toContainText(AI_SKILLS_E2E.ranSkill)
+    await expect(skillRun.getByTestId('ai-skill-run-body')).toContainText(AI_SKILLS_E2E.skillBody)
+    await expect(aiPanel(page).getByTestId('ai-command-chip')).toBeHidden()
   })
 })

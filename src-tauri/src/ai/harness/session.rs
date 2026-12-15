@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::context::ChatContext;
+use super::instructions::{InstructionsFingerprint, InstructionsUpdate, PinnedSkill};
 use super::transcript::Transcript;
 use crate::ai::provider::ReasoningLevel;
 use crate::ai::tool_results::ChatResults;
@@ -115,6 +116,8 @@ pub struct Chat {
     pub attachment: Option<AttachmentOrigin>,
     pub reasoning_override: Option<ReasoningLevel>,
     pub results: ChatResults,
+    pub instructions: Option<InstructionsFingerprint>,
+    pub pinned_skills: Vec<PinnedSkill>,
 }
 
 pub struct ConnectedSession {
@@ -161,6 +164,7 @@ pub struct NewChat {
 pub struct TurnStart {
     pub key: ChatKey,
     pub turn: TurnId,
+    pub instructions: InstructionsFingerprint,
 }
 
 #[derive(Clone)]
@@ -172,6 +176,9 @@ pub struct TurnSeed {
     pub results: ChatResults,
     pub reasoning_override: Option<ReasoningLevel>,
     pub cancellation: CancellationToken,
+    pub previous_instructions: Option<InstructionsFingerprint>,
+    pub instructions_update: Option<InstructionsUpdate>,
+    pub pinned_skills: Vec<PinnedSkill>,
 }
 
 pub struct TurnCommit {
@@ -180,6 +187,8 @@ pub struct TurnCommit {
     pub transcript: Transcript,
     pub summary: Option<String>,
     pub context: ChatContext,
+    pub instructions: Option<InstructionsFingerprint>,
+    pub pinned_skills: Vec<PinnedSkill>,
 }
 
 pub struct ClosedSession {
@@ -239,6 +248,8 @@ impl SessionRegistry {
             attachment: None,
             reasoning_override: None,
             results: request.results,
+            instructions: None,
+            pinned_skills: Vec::new(),
         });
         Ok(id)
     }
@@ -310,6 +321,9 @@ impl SessionRegistry {
             results: chat.results.clone(),
             reasoning_override: chat.reasoning_override,
             cancellation,
+            previous_instructions: chat.instructions.clone(),
+            instructions_update: instructions_update(chat, &start.instructions),
+            pinned_skills: chat.pinned_skills.clone(),
         })
     }
 
@@ -330,6 +344,22 @@ impl SessionRegistry {
     }
 }
 
+fn instructions_update(
+    chat: &Chat,
+    current: &InstructionsFingerprint,
+) -> Option<InstructionsUpdate> {
+    let has_exchanges = !chat.transcript.exchanges().is_empty();
+    if !has_exchanges {
+        return None;
+    }
+    let previous = chat.instructions.as_ref()?;
+    let scopes = current.changes_since(previous);
+    if scopes.is_empty() {
+        return None;
+    }
+    Some(InstructionsUpdate { scopes })
+}
+
 fn owns_turn(chat: &Chat, turn: &TurnId) -> bool {
     chat.active_turn
         .as_ref()
@@ -343,6 +373,8 @@ fn apply_commit(chat: &mut Chat, commit: TurnCommit) -> Result<(), SessionError>
     chat.transcript = commit.transcript;
     chat.summary = commit.summary;
     chat.context = commit.context;
+    chat.instructions = commit.instructions;
+    chat.pinned_skills = commit.pinned_skills;
     chat.active_turn = None;
     Ok(())
 }

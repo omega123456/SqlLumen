@@ -15,7 +15,7 @@ use crate::ai::harness::events::{
     OperationDetails, OperationKind, OperationState, OperationTerminal,
 };
 use crate::ai::harness::session::{ChatKey, ConnectedSessionId, TurnId};
-use crate::ai::tool_results::{Completeness, ResultSource, StoreText};
+use crate::ai::tool_results::{Completeness, ResultSource, Retention, StoreText};
 use crate::ai::tools::contracts::{
     AvailabilityScope, CapabilityProvider, ProviderOrigin, ToolInvocation, ToolKind, ToolOutcome,
     ToolPayload, ToolSpec, ToolStatus, ValidatedInput, ValidationRequest, canonical_key,
@@ -273,6 +273,7 @@ fn record(
         source,
         text: &text,
         completeness,
+        retention: Retention::StoreWhenLarge,
     });
     let mut outcome = ToolOutcome::completed(ToolPayload::Recorded(recorded));
     if completeness == Completeness::Incomplete {

@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use super::access::{ApprovalSnapshot, BoundValueDisplay, ChatAccessSnapshot};
 use super::context::{ChatContext, CompactionReason, CompactionRecord};
 use super::environment::TurnEnvironment;
+use super::instructions::SkillInvocation;
 use super::session::{CallIdentity, ChatId, ConnectedSessionId, OperationId, TurnId};
 use super::transcript::ReadSummary;
 use crate::ai::provider::ReasoningLevel;
@@ -141,6 +142,8 @@ pub enum AssistantEventPayload {
     },
     TurnStarted {
         question: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        skill: Option<SkillInvocation>,
     },
     ModelWaiting {
         round: usize,

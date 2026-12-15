@@ -1,3 +1,4 @@
+use sqllumen_lib::ai::harness::instructions::TurnPreparation;
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
@@ -44,6 +45,7 @@ fn long_turn(key: &ChatKey, characters: usize) -> StartTurnRequest {
         key: key.clone(),
         question: long_question(characters),
         model,
+        preparation: TurnPreparation::default(),
     }
 }
 
@@ -52,6 +54,7 @@ fn calibration_turn(key: &ChatKey) -> StartTurnRequest {
         key: key.clone(),
         question: long_question(CALIBRATED_QUESTION_CHARACTERS),
         model: settings_with_window(CALIBRATION_CONTEXT_WINDOW),
+        preparation: TurnPreparation::default(),
     }
 }
 

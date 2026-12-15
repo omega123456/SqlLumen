@@ -9,6 +9,7 @@ mod sessions;
 mod tools;
 mod turns;
 
+use sqllumen_lib::ai::harness::instructions::TurnPreparation;
 use std::sync::{Arc, LazyLock};
 
 use serde_json::Value;
@@ -71,6 +72,7 @@ pub fn start(harness: &AssistantHarness, key: &ChatKey, question: &str) -> Start
             key: key.clone(),
             question: question.to_string(),
             model: harness.settings(),
+            preparation: TurnPreparation::default(),
         })
         .expect("turn starts")
 }

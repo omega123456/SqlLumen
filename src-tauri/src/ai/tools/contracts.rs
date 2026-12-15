@@ -27,6 +27,7 @@ pub enum ToolKind {
     MemorySearch,
     DatabaseRead,
     SessionContext,
+    Skill,
     RemoteDiscovery,
     Remote,
 }

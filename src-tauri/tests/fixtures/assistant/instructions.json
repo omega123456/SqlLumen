@@ -1,0 +1,128 @@
+{
+  "globalInstructions": "Answer in British English.",
+  "groupInstructions": "Never suggest writes without a WHERE on the primary key.",
+  "connectionInstructions": "Money columns are integers in pence.",
+  "commercePreview": {
+    "entries": [
+      {
+        "scope": "global",
+        "ownerLabel": "Global",
+        "content": "Answer in British English."
+      },
+      {
+        "scope": "group",
+        "ownerLabel": "Production",
+        "content": "Never suggest writes without a WHERE on the primary key."
+      },
+      {
+        "scope": "connection",
+        "ownerLabel": "Commerce",
+        "content": "Money columns are integers in pence."
+      }
+    ],
+    "composed": "INSTRUCTIONS FROM THE USER\nThey apply in this order. When two conflict, follow the later one.\n\n[Global]\nAnswer in British English.\n\n[Group: Production]\nNever suggest writes without a WHERE on the primary key.\n\n[Connection: Commerce]\nMoney columns are integers in pence.",
+    "tokens": 77
+  },
+  "analyticsPreview": {
+    "entries": [
+      {
+        "scope": "global",
+        "ownerLabel": "Global",
+        "content": "Answer in British English."
+      }
+    ],
+    "composed": "INSTRUCTIONS FROM THE USER\nThey apply in this order. When two conflict, follow the later one.\n\n[Global]\nAnswer in British English.",
+    "tokens": 38
+  },
+  "effectiveSkillsForCommerce": {
+    "skills": [
+      {
+        "name": "explain-slow-query",
+        "ownerLabel": "Production",
+        "overriddenBy": null
+      },
+      {
+        "name": "monthly-revenue",
+        "ownerLabel": "Commerce",
+        "overriddenBy": null
+      },
+      {
+        "name": "pii-scan",
+        "ownerLabel": "Global",
+        "overriddenBy": null
+      }
+    ],
+    "overridden": [
+      {
+        "name": "explain-slow-query",
+        "ownerLabel": "Global",
+        "overriddenBy": "Group: Production"
+      }
+    ]
+  },
+  "effectiveSkillsForAnalytics": {
+    "skills": [
+      {
+        "name": "explain-slow-query",
+        "ownerLabel": "Global",
+        "overriddenBy": null
+      },
+      {
+        "name": "pii-scan",
+        "ownerLabel": "Global",
+        "overriddenBy": null
+      }
+    ],
+    "overridden": []
+  },
+  "invalidSkillNames": [
+    "Check Naming",
+    "check--naming",
+    "-check",
+    "remember",
+    "",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "duplicateSkillError": "A skill named /pii-scan already exists in this scope",
+  "checkNamingBody": "1. Read the columns of each table named.\n2. Flag table names that are plural or not snake_case.",
+  "userSkillExchange": {
+    "question": "Use the /check-naming skill.",
+    "skill": {
+      "name": "check-naming",
+      "scope": {
+        "scope": "connection",
+        "ownerLabel": "Commerce"
+      },
+      "content": "1. Read the columns of each table named.\n2. Flag table names that are plural or not snake_case."
+    }
+  },
+  "groupUpdate": {
+    "scopes": [
+      {
+        "scope": "group",
+        "ownerLabel": "Production"
+      }
+    ]
+  },
+  "pinnedSkillSection": "SKILLS LOADED EARLIER IN THIS CHAT\n[/check-naming]\n1. Read the columns of each table named.\n2. Flag table names that are plural or not snake_case.",
+  "loadSkillDefinition": {
+    "name": "load_skill",
+    "description": "Load the full instructions of a saved skill when one fits the request, then follow them. Available skills:\n- check-naming: Check tables against our naming rules.\n- pii-scan: Find columns that may hold personal data.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "check-naming",
+            "pii-scan"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

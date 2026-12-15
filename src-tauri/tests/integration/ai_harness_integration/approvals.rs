@@ -172,7 +172,11 @@ async fn rejected_reads_end_without_retry() {
         json!({ "terminal": "rejected" })
     );
     let denied_result = &committed["exchanges"][0]["turns"][1]["results"][0];
-    assert!(denied_result["message"].as_str().is_some_and(|text| !text.is_empty()));
+    assert!(
+        denied_result["message"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
     assert_eq!(tools.provider.invoked_tools(), vec![READ_TOOL.to_string()]);
 }
 

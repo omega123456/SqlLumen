@@ -180,6 +180,7 @@ describe('AiPanel', () => {
         chat: SQL_ANSWER_CHAT.chat,
         question: 'Retry question',
         attachment: null,
+        skill: null,
       },
     ])
   })

@@ -68,6 +68,7 @@ describe('AiChatInput messaging and context', () => {
           chat: TEST_CHAT_ID,
           question: 'line 1\nline 2',
           attachment: null,
+          skill: null,
         },
       ])
       expect(textarea.value).toBe('')
@@ -142,6 +143,7 @@ describe('AiChatInput messaging and context', () => {
         chat: TEST_CHAT_ID,
         question: 'SELECT * FROM users',
         attachment: null,
+        skill: null,
       },
     ])
   })

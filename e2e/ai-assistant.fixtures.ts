@@ -58,3 +58,12 @@ export const AI_ASSISTANT_E2E = {
     'Reserved for the replyMaximum reply length, including thinking4,096 tokens' +
     'Window size32,768 tokensReported by the model.Window size is set in AI settings.',
 }
+
+export const AI_SKILLS_E2E = {
+  menuQuery: '/check',
+  skillArguments: 'orders',
+  chip: '/check-naming',
+  userBubble: '/check-namingorders',
+  ranSkill: 'Ran skill /check-naming',
+  skillBody: 'Reply with a table: object, problem, suggested name.',
+}

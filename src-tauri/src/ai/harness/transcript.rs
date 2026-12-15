@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::context::CompactionRecord;
 use super::environment::CURRENT_CONTEXT_TOOL;
 use super::events::OperationRecord;
+use super::instructions::{InstructionsUpdate, LOAD_SKILL_TOOL, PinnedSkill, SkillInvocation};
 use super::prompt::{compose_system_prompt, render_result_stub};
 use crate::ai::provider::{ConversationItem, NativeToolCall};
 use crate::ai::tool_results::{Completeness, ResultReference};
@@ -13,6 +14,7 @@ use crate::ai::tools::contracts::ToolStatus;
 
 const BLOCK_SEPARATOR: &str = "\n\n";
 const CONTEXT_PAIR_MESSAGES: usize = 2;
+const SKILL_NAME_ARGUMENT: &str = "name";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,17 +84,38 @@ impl ContextReading {
             name: CURRENT_CONTEXT_TOOL.to_string(),
             arguments: Value::Object(serde_json::Map::new()),
         };
-        [
-            ConversationItem::Assistant {
-                text: None,
-                tool_calls: vec![call],
-            },
-            ConversationItem::ToolResult {
-                call_id: self.call_id.clone(),
-                content: self.content.clone(),
-            },
-        ]
+        synthetic_call_items(call, &self.content)
     }
+}
+
+fn synthetic_call_items(
+    call: NativeToolCall,
+    content: &str,
+) -> [ConversationItem; CONTEXT_PAIR_MESSAGES] {
+    let call_id = call.id.clone();
+    [
+        ConversationItem::Assistant {
+            text: None,
+            tool_calls: vec![call],
+        },
+        ConversationItem::ToolResult {
+            call_id,
+            content: content.to_string(),
+        },
+    ]
+}
+
+fn skill_arguments(name: &str) -> Value {
+    serde_json::json!({ SKILL_NAME_ARGUMENT: name })
+}
+
+fn skill_items(invocation: &SkillInvocation) -> [ConversationItem; CONTEXT_PAIR_MESSAGES] {
+    let call = NativeToolCall {
+        id: invocation.call_id.clone(),
+        name: LOAD_SKILL_TOOL.to_string(),
+        arguments: skill_arguments(&invocation.name),
+    };
+    synthetic_call_items(call, &invocation.content)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +151,10 @@ impl ReadSummary {
 pub struct Exchange {
     pub question: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill: Option<SkillInvocation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions_update: Option<InstructionsUpdate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<ContextReading>,
     pub turns: Vec<TranscriptTurn>,
     pub read_summary: ReadSummary,
@@ -146,11 +173,25 @@ impl Exchange {
             .flat_map(ContextReading::items)
             .collect()
     }
+
+    fn skill_items(&self) -> Vec<ConversationItem> {
+        self.skill.iter().flat_map(skill_items).collect()
+    }
+
+    fn loaded_skills(&self) -> Vec<PinnedSkill> {
+        let invoked = self.skill.iter().map(|invocation| PinnedSkill {
+            name: invocation.name.clone(),
+            body: invocation.content.clone(),
+        });
+        let loaded = self.turns.iter().flat_map(loaded_skills_in_turn);
+        invoked.chain(loaded).collect()
+    }
 }
 
 pub struct ConversationInput<'a> {
     pub system_prompt: &'a str,
     pub summary: Option<&'a str>,
+    pub pinned_skills: &'a [PinnedSkill],
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -167,6 +208,8 @@ impl Transcript {
     pub fn push_exchange(&mut self, question: String) {
         self.exchanges.push(Exchange {
             question,
+            skill: None,
+            instructions_update: None,
             context: None,
             turns: Vec::new(),
             read_summary: ReadSummary::default(),
@@ -178,6 +221,25 @@ impl Transcript {
         if let Some(exchange) = self.exchanges.last_mut() {
             exchange.context = Some(reading);
         }
+    }
+
+    pub fn attach_skill(&mut self, invocation: SkillInvocation) {
+        if let Some(exchange) = self.exchanges.last_mut() {
+            exchange.skill = Some(invocation);
+        }
+    }
+
+    pub fn attach_instructions_update(&mut self, update: InstructionsUpdate) {
+        if let Some(exchange) = self.exchanges.last_mut() {
+            exchange.instructions_update = Some(update);
+        }
+    }
+
+    pub fn loaded_skills(&self) -> Vec<PinnedSkill> {
+        self.exchanges
+            .iter()
+            .flat_map(Exchange::loaded_skills)
+            .collect()
     }
 
     pub fn record_compaction(&mut self, record: CompactionRecord) {
@@ -252,12 +314,13 @@ impl Transcript {
 
     pub fn to_conversation(&self, input: &ConversationInput<'_>) -> Vec<ConversationItem> {
         let mut items = vec![ConversationItem::System {
-            text: compose_system_prompt(input.system_prompt, input.summary),
+            text: compose_system_prompt(input),
         }];
         for exchange in &self.exchanges {
             items.push(ConversationItem::User {
                 text: exchange.question.clone(),
             });
+            items.extend(exchange.skill_items());
             items.extend(exchange.context_items());
             items.extend(exchange.turns.iter().flat_map(turn_items));
         }
@@ -280,6 +343,7 @@ impl Transcript {
             .collect();
         for exchange in &self.exchanges[..span] {
             blocks.push(format!("USER:\n{}", exchange.question));
+            blocks.extend(exchange.skill.iter().map(skill_block));
             blocks.extend(exchange.context.iter().map(context_block));
             blocks.extend(exchange.turns.iter().flat_map(turn_blocks));
         }
@@ -354,11 +418,49 @@ fn exchange_message_count(exchange: &Exchange) -> usize {
         .context
         .as_ref()
         .map_or(0, |_| CONTEXT_PAIR_MESSAGES);
-    1 + context_messages + turn_messages
+    let skill_messages = exchange.skill.as_ref().map_or(0, |_| CONTEXT_PAIR_MESSAGES);
+    1 + skill_messages + context_messages + turn_messages
 }
 
 fn context_block(reading: &ContextReading) -> String {
     format!("DATABASE CONTEXT AT SEND TIME:\n{}", reading.content)
+}
+
+fn skill_block(invocation: &SkillInvocation) -> String {
+    format!(
+        "SKILL /{} RUN BY THE USER:\n{}",
+        invocation.name, invocation.content
+    )
+}
+
+fn loaded_skill_name(call: &ToolCallRecord) -> Option<String> {
+    let is_skill_call = call.tool == LOAD_SKILL_TOOL;
+    if !is_skill_call {
+        return None;
+    }
+    let name = call.arguments.get(SKILL_NAME_ARGUMENT)?.as_str()?;
+    Some(name.to_string())
+}
+
+fn is_intact_completion(result: &ToolResultRecord) -> bool {
+    result.intact && result.status == ToolStatus::Completed
+}
+
+fn loaded_skills_in_turn(turn: &TranscriptTurn) -> Vec<PinnedSkill> {
+    let TranscriptTurn::ToolRound { calls, results, .. } = turn else {
+        return Vec::new();
+    };
+    calls
+        .iter()
+        .filter_map(|call| {
+            let name = loaded_skill_name(call)?;
+            let result = results
+                .iter()
+                .find(|candidate| candidate.call_id == call.call_id)?;
+            let body = is_intact_completion(result).then(|| result.content.clone())?;
+            Some(PinnedSkill { name, body })
+        })
+        .collect()
 }
 
 fn turn_message_count(turn: &TranscriptTurn) -> usize {

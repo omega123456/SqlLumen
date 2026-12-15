@@ -1,20 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useConnectionStore } from '../../../stores/connection-store'
+import { useHydratedConnections } from '../use-hydrated-connections'
 import { logFrontend } from '../../../lib/app-log-commands'
 import { EMPTY_MEMORY_STORE, loadAllMemories, type MemoryStore } from './memory-store'
-
-function useHydratedConnections() {
-  const savedConnections = useConnectionStore((state) => state.savedConnections)
-  const connectionGroups = useConnectionStore((state) => state.connectionGroups)
-  const fetchSavedConnections = useConnectionStore((state) => state.fetchSavedConnections)
-  useEffect(() => {
-    const hasNoConnectionData = savedConnections.length === 0 && connectionGroups.length === 0
-    if (hasNoConnectionData) {
-      void fetchSavedConnections()
-    }
-  }, [savedConnections.length, connectionGroups.length, fetchSavedConnections])
-  return { savedConnections, connectionGroups }
-}
 
 export function useMemoryStore() {
   const { savedConnections, connectionGroups } = useHydratedConnections()

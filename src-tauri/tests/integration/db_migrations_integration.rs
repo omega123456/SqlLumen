@@ -8,6 +8,9 @@ mod embedded_main {
     embed_migrations!("migrations/main");
 }
 
+const LATEST_MAIN_MIGRATION: i32 = 18;
+const MAIN_MIGRATION_COUNT: i64 = 18;
+
 #[test]
 fn test_run_migrations_creates_refinery_history_table() {
     let mut conn = unmigrated_test_conn();
@@ -168,7 +171,10 @@ fn test_v17_maps_enable_reasoning_and_deletes_obsolete_ai_settings() {
     run_migrations(&mut conn).expect("V17 should apply");
 
     let all = sqllumen_lib::db::settings::get_all_settings(&conn).expect("read settings");
-    assert_eq!(all.get("ai.reasoningLevel").map(String::as_str), Some("none"));
+    assert_eq!(
+        all.get("ai.reasoningLevel").map(String::as_str),
+        Some("none")
+    );
     assert_eq!(all.get("ai.temperature").map(String::as_str), Some("0.4"));
     for deleted in [
         "ai.enableReasoning",
@@ -204,21 +210,21 @@ fn test_run_migrations_is_idempotent() {
         second.is_empty(),
         "second run applies nothing on an up-to-date DB"
     );
-    assert_eq!(history_count(&conn), 17);
+    assert_eq!(history_count(&conn), MAIN_MIGRATION_COUNT);
 }
 
 #[test]
-fn test_cutover_fresh_install_applies_all_17() {
+fn test_cutover_fresh_install_applies_every_migration() {
     let mut conn = unmigrated_test_conn();
     let applied = run_migrations(&mut conn).expect("fresh install should run all migrations");
 
-    assert_eq!(applied, (1..=17).collect::<Vec<i32>>());
-    assert_eq!(history_count(&conn), 17);
+    assert_eq!(applied, (1..=LATEST_MAIN_MIGRATION).collect::<Vec<i32>>());
+    assert_eq!(history_count(&conn), MAIN_MIGRATION_COUNT);
     assert!(!table_exists(&conn, "_migrations"));
 }
 
 #[test]
-fn test_cutover_partial_legacy_upgrade_fakes_1_to_12_and_applies_13_to_17() {
+fn test_cutover_partial_legacy_upgrade_fakes_1_to_12_and_applies_the_rest() {
     let mut conn = unmigrated_test_conn();
 
     embedded_main::migrations::runner()
@@ -257,10 +263,14 @@ fn test_cutover_partial_legacy_upgrade_fakes_1_to_12_and_applies_13_to_17() {
 
     assert_eq!(
         applied,
-        vec![13, 14, 15, 16, 17],
-        "only 13 to 17 applied for real"
+        (13..=LATEST_MAIN_MIGRATION).collect::<Vec<i32>>(),
+        "only 13 onwards applied for real"
     );
-    assert_eq!(history_count(&conn), 17, "history fully populated");
+    assert_eq!(
+        history_count(&conn),
+        MAIN_MIGRATION_COUNT,
+        "history fully populated"
+    );
     assert!(!table_exists(&conn, "_migrations"), "legacy table dropped");
 
     let sentinel: String = conn
@@ -307,10 +317,10 @@ fn test_cutover_fully_current_legacy_fakes_all_and_applies_only_post_legacy() {
 
     assert_eq!(
         applied,
-        vec![15, 16, 17],
+        (15..=LATEST_MAIN_MIGRATION).collect::<Vec<i32>>(),
         "only the post-legacy migrations applied"
     );
-    assert_eq!(history_count(&conn), 17);
+    assert_eq!(history_count(&conn), MAIN_MIGRATION_COUNT);
     assert!(!table_exists(&conn, "_migrations"));
 }
 
@@ -324,7 +334,7 @@ fn test_cutover_already_on_refinery_drops_stray_legacy() {
     let applied = run_migrations(&mut conn).expect("should succeed and drop the stray");
 
     assert!(applied.is_empty());
-    assert_eq!(history_count(&conn), 17);
+    assert_eq!(history_count(&conn), MAIN_MIGRATION_COUNT);
     assert!(!table_exists(&conn, "_migrations"), "stray dropped");
 }
 
@@ -344,8 +354,8 @@ fn test_cutover_empty_legacy_runs_all() {
 
     let applied = run_migrations(&mut conn).expect("empty/garbage legacy should run all");
 
-    assert_eq!(applied, (1..=17).collect::<Vec<i32>>());
-    assert_eq!(history_count(&conn), 17);
+    assert_eq!(applied, (1..=LATEST_MAIN_MIGRATION).collect::<Vec<i32>>());
+    assert_eq!(history_count(&conn), MAIN_MIGRATION_COUNT);
     assert!(!table_exists(&conn, "_migrations"));
 }
 

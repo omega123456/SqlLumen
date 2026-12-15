@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import {
+  BookOpenText,
   Database,
   FileText,
   MagnifyingGlass,
@@ -36,6 +37,7 @@ interface InputFields {
   table: string | null
   startLine: number | null
   endLine: number | null
+  name: string | null
 }
 
 function quoted(text: string | null): string {
@@ -72,6 +74,7 @@ const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
   result_read_lines: { icon: FileText, describe: (input) => `Read lines${lineRange(input)}` },
   result_read_bytes: { icon: FileText, describe: () => 'Read part of a stored result' },
   result_read_chunk: { icon: FileText, describe: () => 'Read the next part of a stored result' },
+  load_skill: { icon: BookOpenText, describe: (input) => `Loaded skill /${input.name ?? ''}` },
   search_remote_tools: {
     icon: Wrench,
     describe: (input) => `Searched external tools${quoted(input.query)}`,
@@ -112,6 +115,7 @@ export function inputFields(input: unknown): InputFields {
     table: textField(record, 'table'),
     startLine: numberField(record, 'start_line'),
     endLine: numberField(record, 'end_line'),
+    name: textField(record, 'name'),
   }
 }
 

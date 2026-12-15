@@ -1,5 +1,6 @@
 import type { PaletteTypeFilter } from '../../types/schema'
 import type { CommandPaletteFilterPillValue } from './palette-types'
+import { matchSlashItems } from '../../lib/slash-match'
 
 interface SlashKeywordOption {
   value: PaletteTypeFilter
@@ -38,52 +39,59 @@ export interface SlashOption {
   kind: 'keyword' | 'database'
 }
 
-function isKeywordOptionMatch(option: SlashKeywordOption, normalizedQuery: string): boolean {
-  if (normalizedQuery.length === 0) {
-    return true
+const ALIAS_SEPARATOR = ' '
+const NO_DESCRIPTION = ''
+
+interface MatchableKeyword {
+  name: string
+  description: string
+  option: SlashKeywordOption
+}
+
+interface MatchableDatabase {
+  name: string
+  description: string
+}
+
+function keywordMatchables(): MatchableKeyword[] {
+  return KEYWORD_OPTIONS.map((option) => ({
+    name: option.aliases.join(ALIAS_SEPARATOR),
+    description: option.label,
+    option: option,
+  }))
+}
+
+function keywordSlashOption(option: SlashKeywordOption): SlashOption {
+  return {
+    id: `keyword-${option.value}`,
+    pill: { kind: 'object-type', value: option.value, label: option.label },
+    meta: option.alias,
+    kind: 'keyword',
   }
-  if (option.aliases.some((alias) => alias.includes(normalizedQuery))) {
-    return true
+}
+
+function databaseSlashOption(database: string): SlashOption {
+  return {
+    id: `database-${database}`,
+    pill: { kind: 'database', value: database, label: database },
+    meta: '/db',
+    kind: 'database',
   }
-  return option.label.toLowerCase().includes(normalizedQuery)
 }
 
 export function buildSlashOptions(
   slashQuery: string,
   databases: ReadonlyArray<string>
 ): SlashOption[] {
-  const normalizedQuery = slashQuery.trim().toLowerCase()
-  const keywordOptions = KEYWORD_OPTIONS.filter((option) =>
-    isKeywordOptionMatch(option, normalizedQuery)
-  ).map((option) => ({
-    id: `keyword-${option.value}`,
-    pill: {
-      kind: 'object-type' as const,
-      value: option.value,
-      label: option.label,
-    },
-    meta: option.alias,
-    kind: 'keyword' as const,
+  const keywordOptions = matchSlashItems(keywordMatchables(), slashQuery).map((match) =>
+    keywordSlashOption(match.item.option)
+  )
+  const databaseItems: MatchableDatabase[] = databases.map((database) => ({
+    name: database,
+    description: NO_DESCRIPTION,
   }))
-
-  const databaseOptions = databases
-    .filter((database) => {
-      if (normalizedQuery.length === 0) {
-        return true
-      }
-
-      return database.toLowerCase().includes(normalizedQuery)
-    })
-    .map((database) => ({
-      id: `database-${database}`,
-      pill: {
-        kind: 'database' as const,
-        value: database,
-        label: database,
-      },
-      meta: '/db',
-      kind: 'database' as const,
-    }))
-
+  const databaseOptions = matchSlashItems(databaseItems, slashQuery).map((match) =>
+    databaseSlashOption(match.item.name)
+  )
   return [...keywordOptions, ...databaseOptions]
 }

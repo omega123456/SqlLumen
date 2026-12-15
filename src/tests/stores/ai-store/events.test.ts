@@ -30,6 +30,7 @@ import {
   SEQUENCE_TEN,
   SESSION_A_SNAPSHOT,
   SUMMARISED_RECORD,
+  SKILL_INVOCATION_FIXTURE,
   assistantEvent,
 } from './store.fixtures'
 
@@ -143,7 +144,14 @@ describe('ai-store/events', () => {
   })
 
   it('shows summarising, records live summary markers and patches the chat context', () => {
-    applyAssistantEvent(assistantEvent(SEQUENCE_FIVE, { kind: 'turnStarted', question: 'Why?' }))
+    applyAssistantEvent(
+      assistantEvent(SEQUENCE_FIVE, {
+        kind: 'turnStarted',
+        question: 'Why?',
+        skill: SKILL_INVOCATION_FIXTURE,
+      })
+    )
+    expect(useAssistantStore.getState().liveTurns[CHAT_1].skill).toEqual(SKILL_INVOCATION_FIXTURE)
     applyAssistantEvent(
       assistantEvent(SEQUENCE_SIX, { kind: 'compactionStarted', reason: 'providerOverflow' })
     )

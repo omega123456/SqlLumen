@@ -1,7 +1,9 @@
 #![warn(clippy::min_ident_chars)]
 
 pub mod ai;
+pub mod ai_instructions;
 pub mod ai_memory;
+pub mod assistant_scope;
 pub mod commands;
 pub mod credentials;
 pub mod db;

@@ -243,7 +243,12 @@ fn statement_builder_covers_joins_aggregates_filters_and_previews() {
     let built = build_statement(&parsed, &verified);
     let sql = &built.review.statement;
     assert!(sql.contains("JOIN `shop`.`orders` AS s1"));
-    assert!(sql.contains(" OR ") && sql.contains("GROUP BY") && sql.contains("ORDER BY") && sql.contains("LEFT("));
+    assert!(
+        sql.contains(" OR ")
+            && sql.contains("GROUP BY")
+            && sql.contains("ORDER BY")
+            && sql.contains("LEFT(")
+    );
     assert!(matches!(built.logged(), LoggedStatement::Bound(_)));
 
     let plain = ReadRequest::parse(&json!({

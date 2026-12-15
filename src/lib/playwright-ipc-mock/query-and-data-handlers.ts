@@ -1,5 +1,14 @@
 import type { ExecuteQueryRequest } from '../query-commands'
 import {
+  mockDeleteAiSkill,
+  mockListAiInstructions,
+  mockListAiSkills,
+  mockListEffectiveSkills,
+  mockPreviewAiInstructions,
+  mockSaveAiInstructions,
+  mockSaveAiSkill,
+} from './mock-assistant-instructions'
+import {
   appendResultRowFixture,
   fetchTablePageFixture,
   getAiModelsFixture,
@@ -218,6 +227,8 @@ export const AI_PAYLOAD_HANDLERS = {
   move_memory: (payload) => getMovedMemoryFixture(payload),
   delete_memory: returnNull,
   search_memories: returnEmptyList,
+  save_ai_instructions: mockSaveAiInstructions,
+  save_ai_skill: mockSaveAiSkill,
 } satisfies Partial<PayloadCommandHandlers>
 
 export const AI_ARGUMENT_HANDLERS = {
@@ -239,6 +250,11 @@ export const AI_ARGUMENT_HANDLERS = {
   list_group_memories: (argument) => getGroupMemoriesFixture(argument.groupId),
   list_connection_memories: (argument) => getConnectionMemoriesFixture(argument.connectionId),
   reembed_all_memories: returnNull,
+  list_ai_instructions: mockListAiInstructions,
+  preview_ai_instructions: (argument) => mockPreviewAiInstructions(argument.connectionId),
+  list_ai_skills: mockListAiSkills,
+  delete_ai_skill: (argument) => mockDeleteAiSkill(argument.id),
+  list_effective_skills: (argument) => mockListEffectiveSkills(argument.connectionId),
 } satisfies Partial<ArgumentCommandHandlers>
 
 export const SESSION_SNAPSHOT_PAYLOAD_HANDLERS = {

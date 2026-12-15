@@ -30,6 +30,16 @@ import {
   NEXT_THOUGHT,
   NEXT_ANSWER,
 } from './AiChatMessages.fixtures'
+import {
+  SKILL_CHAT,
+  LIVE_SKILL_TURN,
+  SKILL_RUNNERS,
+  SKILL_BUBBLES,
+  INSTRUCTIONS_MARKER_TEXT,
+  OPEN_SKILL_BODIES,
+  ASSISTANT_SKILL_BODY,
+  FAILED_SKILL_EVIDENCE,
+} from './AiChatMessages.skills.fixtures'
 
 beforeEach(() => {
   silenceConsole()
@@ -192,5 +202,29 @@ describe('AiChatMessages', () => {
     const summary = screen.getByTestId('ai-read-summary')
     expect(summary.textContent).toBe(MIXED_LABEL)
     expect(screen.getByTestId('ai-message-assistant')).toAppearBefore(summary)
+  })
+
+  it('shows skill chips, skill runs with their instructions and the instructions-updated marker', async () => {
+    const user = userEvent.setup()
+    useAssistantStore.setState({ liveTurns: { [SKILL_CHAT.chat]: LIVE_SKILL_TURN } })
+
+    render(<AiChatMessages chat={SKILL_CHAT} onSuggestionFill={vi.fn()} />)
+
+    expect(
+      screen.getAllByTestId('ai-user-skill-bubble').map((bubble) => bubble.textContent)
+    ).toEqual(SKILL_BUBBLES)
+    const runs = screen.getAllByTestId('ai-skill-run')
+    expect(runs.map((run) => run.getAttribute('data-by'))).toEqual(SKILL_RUNNERS)
+    expect(screen.getAllByTestId('ai-skill-run-body').map((body) => body.textContent)).toEqual(
+      OPEN_SKILL_BODIES
+    )
+    expect(runs[1]).toHaveTextContent('Assistant chose skill /explain-slow-queryProduction')
+    expect(screen.getByTestId('ai-instructions-updated')).toHaveTextContent(
+      INSTRUCTIONS_MARKER_TEXT
+    )
+    expect(screen.getByTestId('ai-tool-evidence')).toHaveTextContent(FAILED_SKILL_EVIDENCE)
+
+    await user.click(within(runs[1]).getByTestId('ai-skill-run-toggle'))
+    expect(within(runs[1]).getByTestId('ai-skill-run-body')).toHaveTextContent(ASSISTANT_SKILL_BODY)
   })
 })

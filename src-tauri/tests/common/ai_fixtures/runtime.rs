@@ -1,3 +1,4 @@
+use sqllumen_lib::ai::harness::instructions::TurnPreparation;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -230,6 +231,7 @@ impl AssistantHarness {
             key: key.clone(),
             question: question.to_string(),
             model: self.settings(),
+            preparation: TurnPreparation::default(),
         })
         .await
     }

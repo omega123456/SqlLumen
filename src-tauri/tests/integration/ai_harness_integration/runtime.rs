@@ -11,7 +11,7 @@ use sqllumen_lib::ai::harness::session::{
 use sqllumen_lib::ai::harness::{AssistantRuntime, AssistantRuntimeParts};
 use sqllumen_lib::ai::provider::HttpModelProviderFactory;
 use sqllumen_lib::ai::tool_results::{
-    CleanupReport, Completeness, ResultSource, RetainedForm, StoreText,
+    CleanupReport, Completeness, ResultSource, RetainedForm, Retention, StoreText,
 };
 use sqllumen_lib::ai::tools::{ToolKind, ToolStatus};
 
@@ -62,6 +62,7 @@ fn storage_initialisation_reports_cleanup_and_unsafe_roots_disable_large_results
             source: ResultSource::tool(READ_TOOL),
             text: &"x".repeat(LARGE_TEXT_BYTES),
             completeness: Completeness::Complete,
+            retention: Retention::StoreWhenLarge,
         });
     assert_eq!(unavailable.form, RetainedForm::Unavailable);
     let message = render_tool_message(ToolStatus::Completed, None, Some(&unavailable));

@@ -55,6 +55,12 @@ function emptyLiveTurn(turnId: string, question: string): LiveTurn {
   return { turnId: turnId, question: question, phase: null, entries: [] }
 }
 
+function startedLiveTurn(turnId: string, payload: PayloadOf<'turnStarted'>): LiveTurn {
+  const started = emptyLiveTurn(turnId, payload.question)
+  if (!payload.skill) return started
+  return { ...started, skill: payload.skill }
+}
+
 function liveTurnChange(
   context: EventContext<unknown>,
   update: (live: LiveTurn) => LiveTurn
@@ -190,9 +196,7 @@ const EVENT_HANDLERS: EventHandlers = {
         })
       : {},
   turnStarted: (context) =>
-    liveTurnChange(context, () =>
-      emptyLiveTurn(context.event.turn ?? '', context.payload.question)
-    ),
+    liveTurnChange(context, () => startedLiveTurn(context.event.turn ?? '', context.payload)),
   modelWaiting: (context) =>
     liveTurnChange(context, (live) => ({ ...live, phase: context.payload.phase })),
   textDelta: (context) =>

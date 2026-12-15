@@ -256,3 +256,10 @@ export const REPORTED_CONTEXT: ChatContext = {
   },
   compaction: SUMMARISED_RECORD,
 }
+
+export const SKILL_INVOCATION_FIXTURE = {
+  callId: 'call-skill-1',
+  name: 'check-naming',
+  scope: { scope: 'connection' as const, ownerLabel: 'Commerce' },
+  content: 'Flag plural table names.',
+}

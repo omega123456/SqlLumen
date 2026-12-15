@@ -24,20 +24,23 @@ use super::hooks::{
     PostRoundDecision, PreToolContext, PreToolDecision, SAFETY_REASON_CODE, SafetyRequest,
     join_notices,
 };
+use super::instructions::{
+    InstructionsFingerprint, InstructionsUpdate, ResolvedSkill, SkillInvocation, TurnPreparation,
+};
 use super::prompt::{
     SystemPromptInput, render_denial, render_final_answer_notice, render_system_prompt,
     render_tool_message,
 };
 use super::session::{CallId, CallIdentity, ChatKey, TurnCommit, TurnId, TurnSeed};
-use super::transcript::{
-    ConversationInput, ReadSummary, ToolCallRecord, ToolResultRecord, TranscriptTurn,
-};
+use super::transcript::{ReadSummary, ToolCallRecord, ToolResultRecord, TranscriptTurn};
 use crate::ai::provider::capabilities::{NativeToolSupport, probe_native_tool_support};
 use crate::ai::provider::{
     ModelProvider, ModelSettings, NativeToolCall, ProviderError, ProviderErrorKind, ProviderRound,
     RoundDelta, RoundOutput, RoundRequest, ToolChoice, ToolDefinition,
 };
-use crate::ai::tool_results::{ChatResults, Completeness, RecordedResult, ResultSource, StoreText};
+use crate::ai::tool_results::{
+    ChatResults, Completeness, RecordedResult, ResultSource, Retention, StoreText,
+};
 use crate::ai::tools::{
     AvailabilityScope, CatalogueEntry, RemainingBudget, ToolCatalogue, ToolInvocation, ToolKind,
     ToolOutcome, ToolPayload, ToolStatus, ValidatedInput, ValidationRequest,
@@ -70,6 +73,7 @@ pub(super) struct TurnLaunch {
     pub model: ModelSettings,
     pub seed: TurnSeed,
     pub connection_label: String,
+    pub preparation: TurnPreparation,
 }
 
 pub(super) async fn run_turn(launch: TurnLaunch) -> TurnSummary {
@@ -113,14 +117,33 @@ struct TurnRunner {
     exchange_started: bool,
     ledger: EvidenceLedger,
     seen_evidence: HashSet<String>,
+    instructions: TurnInstructions,
+    skill: Option<ResolvedSkill>,
+}
+
+struct TurnInstructions {
+    current: InstructionsFingerprint,
+    previous: Option<InstructionsFingerprint>,
+    update: Option<InstructionsUpdate>,
+}
+
+impl TurnInstructions {
+    fn committed(&self, exchange_kept: bool) -> Option<InstructionsFingerprint> {
+        if exchange_kept {
+            return Some(self.current.clone());
+        }
+        self.previous.clone()
+    }
 }
 
 impl TurnRunner {
     fn new(launch: TurnLaunch) -> Self {
         let provider = launch.runtime.models.create(&launch.model);
+        let preparation = launch.preparation;
         let system_prompt = render_system_prompt(&SystemPromptInput {
             connection_label: &launch.connection_label,
             round_limit: launch.runtime.limits.round_limit,
+            instructions: preparation.instructions.composed.as_deref(),
         });
         let scope = EventScope {
             session: launch.key.session.clone(),
@@ -139,7 +162,14 @@ impl TurnRunner {
             state: CompactionState {
                 transcript: launch.seed.transcript,
                 summary: launch.seed.summary,
+                pinned_skills: launch.seed.pinned_skills,
             },
+            instructions: TurnInstructions {
+                current: preparation.instructions.fingerprint,
+                previous: launch.seed.previous_instructions,
+                update: launch.seed.instructions_update,
+            },
+            skill: preparation.skill,
             context: launch.seed.context,
             hooks: HookSet::standard(),
             call_ids: HashSet::new(),
@@ -157,9 +187,37 @@ impl TurnRunner {
         self.runtime.events.publish(&self.scope, payload);
     }
 
+    fn skill_invocation(&mut self) -> Option<SkillInvocation> {
+        let skill = self.skill.clone()?;
+        let call_id = self.unique_call_id(CallId::generate().as_str());
+        Some(SkillInvocation {
+            call_id,
+            name: skill.name,
+            scope: skill.scope,
+            content: skill.body,
+        })
+    }
+
+    fn start_exchange(&mut self, skill: Option<SkillInvocation>) {
+        let transcript = &mut self.state.transcript;
+        transcript.push_exchange(self.question.clone());
+        if let Some(invocation) = skill {
+            transcript.attach_skill(invocation);
+        }
+        if let Some(update) = self.instructions.update.take() {
+            transcript.attach_instructions_update(update);
+        }
+        if let Some(environment) = &self.environment {
+            transcript.attach_context(environment.reading.clone());
+        }
+        self.exchange_started = true;
+    }
+
     async fn run(&mut self) -> TurnSummary {
+        let skill = self.skill_invocation();
         self.publish(AssistantEventPayload::TurnStarted {
             question: self.question.clone(),
+            skill: skill.clone(),
         });
         if let Some(summary) = self.ensure_native_tools().await {
             return self.finish(summary);
@@ -168,13 +226,7 @@ impl TurnRunner {
         if self.cancellation.is_cancelled() {
             return self.finish(self.summary(TurnEnding::plain(TurnOutcome::Stopped, 0)));
         }
-        self.state.transcript.push_exchange(self.question.clone());
-        self.exchange_started = true;
-        if let Some(environment) = &self.environment {
-            self.state
-                .transcript
-                .attach_context(environment.reading.clone());
-        }
+        self.start_exchange(skill);
         let round_limit = self.runtime.limits.round_limit.max(1);
         let mut step = RoundStep::Continue;
         let mut round = 0;
@@ -261,13 +313,16 @@ impl TurnRunner {
             final_round: summary.final_round,
             reads: read_summary,
         });
-        self.settle_transcript(summary.outcome);
+        let discarded = self.settle_transcript(summary.outcome);
+        let exchange_kept = self.exchange_started && !discarded;
         let commit = TurnCommit {
             key: self.key.clone(),
             turn: self.turn.clone(),
             transcript: self.state.transcript.clone(),
             summary: self.state.summary.clone(),
             context: self.context,
+            instructions: self.instructions.committed(exchange_kept),
+            pinned_skills: self.state.pinned_skills.clone(),
         };
         if let Err(error) = self.runtime.sessions.commit_turn(commit) {
             tracing::debug!(error = %error, "assistant turn finished after its chat changed");
@@ -281,7 +336,7 @@ impl TurnRunner {
         summary
     }
 
-    fn settle_transcript(&mut self, outcome: TurnOutcome) {
+    fn settle_transcript(&mut self, outcome: TurnOutcome) -> bool {
         let keeps_exchange = !matches!(outcome, TurnOutcome::Failed | TurnOutcome::SetupRequired);
         let exchange_is_empty = self
             .state
@@ -297,6 +352,7 @@ impl TurnRunner {
         if discard {
             self.state.transcript.pop_exchange();
         }
+        discard
     }
 
     fn permissions(&self) -> Option<PermissionSnapshot> {
@@ -563,10 +619,10 @@ impl TurnRunner {
     ) -> Result<RoundOutput, ProviderError> {
         let round = plan.round;
         let definitions = plan.definitions;
-        let conversation = self.state.transcript.to_conversation(&ConversationInput {
-            system_prompt: &self.system_prompt,
-            summary: self.state.summary.as_deref(),
-        });
+        let conversation = self
+            .state
+            .transcript
+            .to_conversation(&self.state.conversation_input(&self.system_prompt));
         let uncalibrated_tokens = estimate_request_tokens(&conversation, definitions);
         let estimated_tokens = self.context.estimator().calibrate(uncalibrated_tokens);
         let request = RoundRequest {
@@ -899,7 +955,17 @@ impl TurnRunner {
             input,
             operation,
         } = settled;
-        let recorded = self.recorded_payload(&record.tool, &outcome.payload);
+        let kind = context
+            .catalogue
+            .get(&record.tool)
+            .map(|entry| entry.spec.kind);
+        let recorded = self.recorded_payload(
+            &PayloadSource {
+                tool: &record.tool,
+                kind,
+            },
+            &outcome.payload,
+        );
         let content = render_tool_message(
             outcome.status,
             outcome.message.as_deref(),
@@ -914,10 +980,7 @@ impl TurnRunner {
         }));
         let observation = Observation::from_call(&ObservedCall {
             tool: &record.tool,
-            kind: context
-                .catalogue
-                .get(&record.tool)
-                .map(|entry| entry.spec.kind),
+            kind,
             input: input.as_ref(),
             outcome: &outcome,
         });
@@ -943,16 +1006,33 @@ impl TurnRunner {
         }
     }
 
-    fn recorded_payload(&self, tool: &str, payload: &ToolPayload) -> Option<RecordedResult> {
+    fn recorded_payload(
+        &self,
+        source: &PayloadSource<'_>,
+        payload: &ToolPayload,
+    ) -> Option<RecordedResult> {
         match payload {
             ToolPayload::Empty => None,
             ToolPayload::Recorded(recorded) => Some(recorded.clone()),
             ToolPayload::Text(text) => Some(self.results.store_text(StoreText {
-                source: ResultSource::tool(tool),
+                source: ResultSource::tool(source.tool),
                 text: &text.text,
                 completeness: text.completeness,
+                retention: retention_for(source.kind),
             })),
         }
+    }
+}
+
+struct PayloadSource<'a> {
+    tool: &'a str,
+    kind: Option<ToolKind>,
+}
+
+fn retention_for(kind: Option<ToolKind>) -> Retention {
+    match kind {
+        Some(ToolKind::Skill) => Retention::Inline,
+        _ => Retention::StoreWhenLarge,
     }
 }
 

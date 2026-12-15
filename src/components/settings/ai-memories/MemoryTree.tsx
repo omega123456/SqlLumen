@@ -18,6 +18,7 @@ import type { MemoryOwner } from '../memory/memory-section-model'
 import { useMemoryAddForm } from '../memory/use-memory-add-form'
 import { useMemoryDropTarget } from '../memory/use-memory-drop-target'
 import { SavedMemory } from './SavedMemory'
+import { SCOPE_CARD, ScopeCardHeaderContent } from '../ScopeCardHeader'
 import type { MemoryStore } from './memory-store'
 import type { MemoryMove } from './use-memory-actions'
 import type { MemoryDragState } from './use-memory-drag-state'
@@ -127,7 +128,7 @@ function AddMemory({ section, handlers }: MemoryCardProps) {
 
 function MemoryCard(props: MemoryCardProps) {
   const { section, handlers } = props
-  const { key, owner, title, description, icon: ScopeIcon, memories } = section
+  const { key, owner, title, description, icon, memories } = section
   const [expanded, setExpanded] = useState(owner.scope === 'global')
   const bodyId = useId()
   const drop = useMemoryDropTarget({ ...handlers.dragState, sectionKey: key, owner: owner })
@@ -135,7 +136,7 @@ function MemoryCard(props: MemoryCardProps) {
   const count = memories.length === 1 ? '1 memory' : `${memories.length} memories`
   return (
     <div
-      className="rounded-card border border-light-stroke-card bg-light-surface-container-high dark:border-dark-stroke-card dark:bg-dark-surface-container-high"
+      className={SCOPE_CARD}
       data-testid={`ai-memory-section-${key}`}
       data-drop-state={drop.isDragOver ? 'dropTarget' : 'idle'}
       onDragOver={drop.handleDragOver}
@@ -154,17 +155,17 @@ function MemoryCard(props: MemoryCardProps) {
         ])}
         onClick={() => setExpanded(!expanded)}
       >
-        <ScopeIcon size={20} className="shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 wrap-anywhere">
-          <span className="block text-body">{title}</span>
-          <span className="block text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {description}
-          </span>
-        </span>
-        <span className="text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          {count}
-        </span>
-        <Caret size={14} aria-hidden />
+        <ScopeCardHeaderContent
+          heading={{ icon: icon, title: title, description: description }}
+          aside={
+            <>
+              <span className="text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {count}
+              </span>
+              <Caret size={14} aria-hidden />
+            </>
+          }
+        />
       </Button>
       {drop.isDragOver && <MemoryDropSkeleton sectionKey={key} />}
       <div id={bodyId} hidden={!expanded}>

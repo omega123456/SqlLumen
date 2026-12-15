@@ -16,6 +16,7 @@ import {
   type RecordedResult,
   type SessionDirectoryEntry,
   type SessionSnapshot,
+  type SkillInvocation,
   type ToolStatus,
   type TurnOutcome,
 } from '../../lib/ai-commands'
@@ -24,6 +25,9 @@ import { toErrorMessage } from '../../lib/error-message'
 import { filterRecord, withoutKey } from '../../lib/record-utils'
 import { INITIAL_ACTIVITY_FEED, type ActivityFeedStatus } from './activity-sections'
 import { INITIAL_PANE_LAYOUT, type PaneLayout } from './pane-layout'
+import type { SlashMenuItem } from '../../lib/slash-commands'
+
+export type ComposerCommand = SlashMenuItem
 
 export type LiveToolState = ToolStatus | 'running'
 
@@ -50,6 +54,7 @@ export type WaitingPhase = ModelPhase | 'summarising'
 export interface LiveTurn {
   turnId: string
   question: string
+  skill?: SkillInvocation
   phase: WaitingPhase | null
   entries: LiveEntry[]
   readSummary?: ReadSummary
@@ -86,6 +91,7 @@ export interface AttachedSelection {
 export interface AssistantStoreState {
   connections: Record<string, ConnectionAssistant>
   drafts: Record<string, string>
+  composerCommands: Record<string, ComposerCommand>
   liveTurns: Record<string, LiveTurn>
   outcomes: Record<string, ChatOutcome>
   evidence: Record<string, RecordedResult>
@@ -106,6 +112,7 @@ export function initialAssistantState(): AssistantStoreState {
   return {
     connections: {},
     drafts: {},
+    composerCommands: {},
     liveTurns: {},
     outcomes: {},
     evidence: {},
@@ -331,6 +338,7 @@ export interface QuestionSubmission {
   connectionId: string
   chatId: string
   question: string
+  skill?: string
 }
 
 function takePendingAttachment(connectionId: string): AttachedSelection | null {
@@ -349,7 +357,7 @@ function recordChatAttachment(chatId: string, attachment: AttachedSelection | nu
 }
 
 export async function askQuestion(submission: QuestionSubmission): Promise<boolean> {
-  const { connectionId, chatId, question } = submission
+  const { connectionId, chatId, question, skill } = submission
   const key = chatKeyFor(connectionId, chatId)
   if (!key) return false
   const attachment = takePendingAttachment(connectionId)
@@ -360,8 +368,12 @@ export async function askQuestion(submission: QuestionSubmission): Promise<boole
       chat: key.chat,
       question: question,
       attachment: attachment ? { tabId: attachment.tabId, sql: attachment.sql } : null,
+      skill: skill ?? null,
     })
     recordChatAttachment(chatId, attachment)
+    useAssistantStore.setState((state) => ({
+      composerCommands: withoutKey(state.composerCommands, connectionId),
+    }))
     applySnapshot({ connectionId: connectionId, snapshot: sent.snapshot })
     return true
   } catch (error) {
@@ -400,6 +412,7 @@ export function forgetConnection(connectionId: string): void {
       connections: withoutKey(state.connections, connectionId),
       connectionErrors: withoutKey(state.connectionErrors, connectionId),
       drafts: withoutKey(state.drafts, connectionId),
+      composerCommands: withoutKey(state.composerCommands, connectionId),
       pendingAttachments: withoutKey(state.pendingAttachments, connectionId),
       liveTurns: filterRecord(state.liveTurns, keepChat),
       outcomes: filterRecord(state.outcomes, keepChat),

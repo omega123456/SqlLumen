@@ -1,9 +1,9 @@
 import { useCallback, useState, type RefObject } from 'react'
-import { askQuestion } from '../../../stores/ai-store/sessions'
+import { askQuestion, type ComposerCommand } from '../../../stores/ai-store/sessions'
+import { setComposerCommand } from '../../../stores/ai-store/composer-commands'
 import {
   executeRemember,
   isEmptyRememberInvocation,
-  parseSlashInvocation,
   shouldAskForRememberScope,
   type SlashInvocation,
 } from '../../../lib/slash-commands'
@@ -11,6 +11,8 @@ import { showErrorToast } from '../../../stores/toast-store'
 import type { MemoryScope } from '../../../lib/ai-memory-commands'
 import { logFrontend } from '../../../lib/app-log-commands'
 import { toErrorMessage } from '../../../lib/error-message'
+import type { SlashMenuItem } from '../../../lib/slash-commands'
+import { resolveSendIntent, type QuestionSubmission } from './send-intent'
 
 function logRejectedSlashCommand(invocation: SlashInvocation, error: unknown): void {
   const commandName = invocation.command.name
@@ -108,31 +110,48 @@ function useSlashInvocationRunner({
 export interface ChatSendOptions extends SlashInvocationRunnerOptions {
   chatId: string | null
   canSend: boolean
+  command: ComposerCommand | null
+  items: readonly SlashMenuItem[]
+}
+
+function restoreComposer(connectionId: string, command: ComposerCommand | null): void {
+  if (command) setComposerCommand(connectionId, command)
+}
+
+function useQuestionSender({ chatId, connectionId, draft, command }: ChatSendOptions) {
+  const { value, clearInput, setValue } = draft
+  return useCallback(
+    (submission: QuestionSubmission) => {
+      if (!connectionId) return
+      if (!chatId) return
+      clearInput()
+      void askQuestion({
+        connectionId: connectionId,
+        chatId: chatId,
+        question: submission.question,
+        skill: submission.skill,
+      }).then((sent) => {
+        if (sent) return
+        setValue(value)
+        restoreComposer(connectionId, command)
+      })
+    },
+    [chatId, connectionId, clearInput, setValue, value, command]
+  )
 }
 
 export function useChatSend(options: ChatSendOptions) {
-  const { chatId, connectionId, canSend, draft } = options
-  const { value, clearInput } = draft
+  const { canSend, draft, command, items } = options
   const runSlashInvocation = useSlashInvocationRunner(options)
+  const sendQuestion = useQuestionSender(options)
 
   return useCallback(() => {
-    const trimmed = value.trim()
-    if (!trimmed) return
     if (!canSend) return
-
-    const slashInvocation = parseSlashInvocation(trimmed)
-    if (slashInvocation) {
-      runSlashInvocation(slashInvocation)
+    const intent = resolveSendIntent({ text: draft.value.trim(), command: command, items: items })
+    if (intent.kind === 'command') {
+      runSlashInvocation(intent.invocation)
       return
     }
-    if (!connectionId) return
-    if (!chatId) return
-
-    clearInput()
-    void askQuestion({ connectionId: connectionId, chatId: chatId, question: trimmed }).then(
-      (sent) => {
-        if (!sent) draft.setValue(trimmed)
-      }
-    )
-  }, [value, connectionId, canSend, chatId, clearInput, runSlashInvocation, draft])
+    if (intent.kind === 'ask') sendQuestion(intent.submission)
+  }, [canSend, draft.value, command, items, runSlashInvocation, sendQuestion])
 }

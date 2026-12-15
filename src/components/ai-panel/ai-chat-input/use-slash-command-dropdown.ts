@@ -1,120 +1,130 @@
-import {
-  useCallback,
-  useState,
-  type Dispatch,
-  type KeyboardEvent,
-  type RefObject,
-  type SetStateAction,
-} from 'react'
-import { filterCommands, type SlashCommand } from '../../../lib/slash-commands'
+import { useCallback, useMemo, useState, type KeyboardEvent } from 'react'
+import type { SlashMenuItem } from '../../../lib/slash-commands'
+import { matchSlashItems, type SlashMatch } from '../../../lib/slash-match'
 import { isPlainEnterKey } from '../../../lib/input-events'
 
-const NO_HIGHLIGHT = -1
+const SLASH_PREFIX = '/'
+const ARGUMENT_SEPARATOR = ' '
+const FIRST_INDEX = 0
 
 type DropdownKeyAction = 'next' | 'previous' | 'select' | 'close'
 
+interface MenuState {
+  query: string
+  highlightedIndex: number
+}
+
+function isSlashPrefix(text: string): boolean {
+  const startsWithSlash = text.startsWith(SLASH_PREFIX)
+  return startsWithSlash && !text.includes(ARGUMENT_SEPARATOR)
+}
+
+function menuStateFor(text: string): MenuState | null {
+  if (!isSlashPrefix(text)) return null
+  return { query: text.slice(SLASH_PREFIX.length), highlightedIndex: FIRST_INDEX }
+}
+
 function resolveDropdownKeyAction(
   event: KeyboardEvent<HTMLTextAreaElement>,
-  highlightedIndex: number
+  hasMatches: boolean
 ): DropdownKeyAction | null {
+  if (event.key === 'Escape') return 'close'
+  if (!hasMatches) return null
   if (event.key === 'ArrowDown') return 'next'
   if (event.key === 'ArrowUp') return 'previous'
-  if (event.key === 'Escape') return 'close'
-  if (highlightedIndex < 0) return null
   if (event.key === 'Tab') return 'select'
   if (isPlainEnterKey(event)) return 'select'
   return null
 }
 
-function nextHighlightIndex(previous: number, commandCount: number): number {
-  return previous < commandCount - 1 ? previous + 1 : 0
+function orderBySection(matches: SlashMatch<SlashMenuItem>[]): SlashMatch<SlashMenuItem>[] {
+  const commands = matches.filter((match) => match.item.kind === 'command')
+  const skills = matches.filter((match) => match.item.kind === 'skill')
+  return [...commands, ...skills]
 }
 
-function previousHighlightIndex(previous: number, commandCount: number): number {
-  return previous > 0 ? previous - 1 : commandCount - 1
+function wrappedIndex(index: number, count: number): number {
+  return (index + count) % count
 }
 
 export interface SlashCommandDropdownOptions {
-  textareaRef: RefObject<HTMLTextAreaElement | null>
-  setValue: Dispatch<SetStateAction<string>>
+  items: readonly SlashMenuItem[]
+  onPick: (item: SlashMenuItem) => void
 }
 
-function useSlashCommandDropdownState() {
-  const [showDropdown, setShowDropdown] = useState(false)
-  const [filteredCommands, setFilteredCommands] = useState<SlashCommand[]>([])
-  const [highlightedIndex, setHighlightedIndex] = useState(NO_HIGHLIGHT)
-
-  const updateDropdown = useCallback((text: string) => {
-    const isSlashCommandPrefix = text.startsWith('/') && !text.includes(' ')
-    const commands = isSlashCommandPrefix ? filterCommands(text.slice(1)) : []
-    setFilteredCommands(commands)
-    setShowDropdown(commands.length > 0)
-    setHighlightedIndex(NO_HIGHLIGHT)
-  }, [])
-
-  const resetDropdown = useCallback(() => {
-    setShowDropdown(false)
-    setFilteredCommands([])
-    setHighlightedIndex(NO_HIGHLIGHT)
-  }, [])
-
-  return {
-    showDropdown,
-    filteredCommands,
-    highlightedIndex,
-    setShowDropdown,
-    setHighlightedIndex,
-    updateDropdown,
-    resetDropdown,
-  }
+export interface SlashCommandDropdown {
+  showDropdown: boolean
+  query: string
+  matches: SlashMatch<SlashMenuItem>[]
+  highlightedIndex: number
+  highlightedItem: SlashMenuItem | undefined
+  setHighlightedIndex: (index: number) => void
+  updateDropdown: (text: string) => void
+  selectCommand: (item: SlashMenuItem) => void
+  handleDropdownKey: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean
 }
 
-export function useSlashCommandDropdown({ textareaRef, setValue }: SlashCommandDropdownOptions) {
-  const dropdownState = useSlashCommandDropdownState()
-  const { showDropdown, filteredCommands, highlightedIndex } = dropdownState
-  const { setShowDropdown, setHighlightedIndex, resetDropdown } = dropdownState
+export function useSlashCommandDropdown({
+  items,
+  onPick,
+}: SlashCommandDropdownOptions): SlashCommandDropdown {
+  const [menu, setMenu] = useState<MenuState | null>(null)
+  const matches = useMemo(
+    () => (menu ? orderBySection(matchSlashItems(items, menu.query)) : []),
+    [items, menu]
+  )
+  const highlightedIndex = menu?.highlightedIndex ?? FIRST_INDEX
+  const highlightedItem = matches[highlightedIndex]?.item
+
+  const updateDropdown = useCallback((text: string) => setMenu(menuStateFor(text)), [])
+
+  const setHighlightedIndex = useCallback((index: number) => {
+    setMenu((current) => (current ? { ...current, highlightedIndex: index } : current))
+  }, [])
 
   const selectCommand = useCallback(
-    (command: SlashCommand) => {
-      const newValue = `/${command.name} `
-      setValue(newValue)
-      resetDropdown()
-      requestAnimationFrame(() => {
-        const element = textareaRef.current
-        if (element) {
-          element.focus()
-          element.setSelectionRange(newValue.length, newValue.length)
-        }
-      })
+    (item: SlashMenuItem) => {
+      setMenu(null)
+      onPick(item)
     },
-    [resetDropdown, setValue, textareaRef]
+    [onPick]
   )
 
   const runDropdownKeyAction = useCallback(
     (action: DropdownKeyAction) => {
-      const commandCount = filteredCommands.length
-      const dropdownKeyActions: Record<DropdownKeyAction, () => void> = {
-        next: () => setHighlightedIndex((previous) => nextHighlightIndex(previous, commandCount)),
-        previous: () =>
-          setHighlightedIndex((previous) => previousHighlightIndex(previous, commandCount)),
-        select: () => selectCommand(filteredCommands[highlightedIndex]),
-        close: () => setShowDropdown(false),
+      const count = matches.length
+      const actions: Record<DropdownKeyAction, () => void> = {
+        next: () => setHighlightedIndex(wrappedIndex(highlightedIndex + 1, count)),
+        previous: () => setHighlightedIndex(wrappedIndex(highlightedIndex - 1, count)),
+        select: () => selectCommand(matches[highlightedIndex].item),
+        close: () => setMenu(null),
       }
-      dropdownKeyActions[action]()
+      actions[action]()
     },
-    [filteredCommands, highlightedIndex, selectCommand, setHighlightedIndex, setShowDropdown]
+    [highlightedIndex, matches, selectCommand, setHighlightedIndex]
   )
 
   const handleDropdownKey = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
-      const dropdownAction = showDropdown ? resolveDropdownKeyAction(event, highlightedIndex) : null
-      if (!dropdownAction) return false
+      if (!menu) return false
+      const action = resolveDropdownKeyAction(event, matches.length > 0)
+      if (!action) return false
       event.preventDefault()
-      runDropdownKeyAction(dropdownAction)
+      runDropdownKeyAction(action)
       return true
     },
-    [highlightedIndex, runDropdownKeyAction, showDropdown]
+    [matches.length, menu, runDropdownKeyAction]
   )
 
-  return { ...dropdownState, selectCommand, handleDropdownKey }
+  return {
+    showDropdown: menu !== null,
+    query: menu?.query ?? '',
+    matches: matches,
+    highlightedIndex: highlightedIndex,
+    highlightedItem: highlightedItem,
+    setHighlightedIndex: setHighlightedIndex,
+    updateDropdown: updateDropdown,
+    selectCommand: selectCommand,
+    handleDropdownKey: handleDropdownKey,
+  }
 }

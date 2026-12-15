@@ -21,6 +21,8 @@ import {
   type WaitingPhase,
 } from '../../stores/ai-store/sessions'
 import { CompactionMarker } from './CompactionMarker'
+import { InstructionsUpdatedMarker } from './InstructionsUpdatedMarker'
+import { SkillEvidence, UserSkillBubble } from './SkillEvidence'
 import { AiMessageBubble } from './AiMessageBubble'
 import { AiWelcomeState } from './AiWelcomeState'
 import { QueryReview } from './QueryReview'
@@ -58,8 +60,16 @@ export interface AiChatMessagesProps {
 type EntryRenderer = (entry: TimelineEntry, onTriggerDiff?: (sql: string) => void) => ReactNode
 
 const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
-  user: (entry) =>
-    entry.kind === 'user' ? <AiMessageBubble role="user" content={entry.text} /> : null,
+  user: (entry) => {
+    if (entry.kind !== 'user') return null
+    if (entry.skill) return <UserSkillBubble name={entry.skill} text={entry.text} />
+    return <AiMessageBubble role="user" content={entry.text} />
+  },
+  skillRun: (entry) => (entry.kind === 'skillRun' ? <SkillEvidence run={entry.run} /> : null),
+  instructionsUpdate: (entry) =>
+    entry.kind === 'instructionsUpdate' ? (
+      <InstructionsUpdatedMarker scopes={entry.scopes} />
+    ) : null,
   assistant: (entry, onTriggerDiff) =>
     entry.kind === 'assistant' ? (
       <AiMessageBubble

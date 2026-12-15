@@ -42,3 +42,18 @@ export const AI_CONTEXT_TONE_TEXT = {
   warning: 'text-light-warning dark:text-dark-warning',
   error: 'text-light-error dark:text-dark-error',
 } as const
+
+export const AI_COMPOSER_MENU_POPUP =
+  'absolute bottom-full left-0 z-10 mb-1.5 flex w-full animate-fade-in flex-col overflow-hidden rounded-overlay border border-light-stroke-flyout bg-light-surface-container-high shadow-light-flyout window-blurred:animate-fade-in-paused dark:border-dark-stroke-flyout dark:bg-dark-surface-container-high dark:shadow-dark-flyout'
+
+export const AI_COMPOSER_KEYCAP =
+  'inline-flex h-5 min-w-5 items-center justify-center rounded-key-badge border border-light-outline-variant bg-light-surface-container px-1 font-mono text-size-key-hint text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface'
+
+export const AI_SLASH_ICON_TILE_STATE = {
+  active:
+    'flex size-8 shrink-0 items-center justify-center rounded-control bg-light-primary-a12 text-light-primary dark:bg-dark-primary-a12 dark:text-dark-primary',
+  idle: 'flex size-8 shrink-0 items-center justify-center rounded-control bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant',
+} as const
+
+export const AI_SKILL_PILL =
+  'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-pill bg-light-primary-a12 pr-1 pl-2.5 text-size-row font-semibold text-light-primary dark:bg-dark-primary-a12 dark:text-dark-primary'

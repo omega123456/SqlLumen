@@ -9,12 +9,15 @@ use crate::ai::harness::access::{
     ChatAccessSnapshot, REQUIRE_APPROVAL_SETTING, StoredAccessSettings,
 };
 use crate::ai::harness::budget::DEFAULT_CONTEXT_WINDOW_TOKENS;
-use crate::ai::harness::session::{AttachmentOrigin, ChatId, ChatKey, ConnectedSessionId, TurnId};
+use crate::ai::harness::session::{
+    AttachmentOrigin, ChatId, ChatKey, ConnectedSessionId, SessionError, TurnId,
+};
 use crate::ai::harness::{AssistantRuntime, SessionSnapshot, StartTurnRequest};
+use crate::ai::provider::ModelSettings;
 use crate::ai::provider::thinking::{
     DEFAULT_REASONING_LEVEL, ReasoningLevel, Thinking, parse_budget_override,
 };
-use crate::ai::provider::ModelSettings;
+use crate::ai_instructions::{PreparationRequest, turn_preparation};
 use crate::commands::helpers::{lock_connection, lock_db};
 use crate::db::settings::{get_setting, set_setting};
 use crate::state::AppState;
@@ -58,6 +61,8 @@ pub struct SendTurnRequest {
     pub chat: ChatId,
     pub question: String,
     pub attachment: Option<TurnAttachment>,
+    #[serde(default)]
+    pub skill: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -228,14 +233,29 @@ fn record_attachment(state: &AppState, request: &SendTurnRequest) -> Result<(), 
         .map_err(session_error)
 }
 
+fn session_profile_id(state: &AppState, session: &ConnectedSessionId) -> Result<String, String> {
+    state
+        .assistant
+        .session_info(session)
+        .map(|info| info.profile_id)
+        .ok_or_else(|| session_error(SessionError::UnknownSession))
+}
+
 pub fn assistant_send_turn_impl(
     state: &AppState,
     request: SendTurnRequest,
 ) -> Result<SentTurn, String> {
-    let model = {
-        let connection = lock_db(state)?;
-        load_model_settings(&connection)?
-    };
+    let profile_id = session_profile_id(state, &request.session)?;
+    let connection = lock_db(state)?;
+    let model = load_model_settings(&connection)?;
+    let preparation = turn_preparation(
+        &connection,
+        &PreparationRequest {
+            profile_id: &profile_id,
+            skill: request.skill.as_deref(),
+        },
+    )?;
+    drop(connection);
     record_attachment(state, &request)?;
     let started = state.assistant.start_turn(StartTurnRequest {
         key: ChatKey {
@@ -244,6 +264,7 @@ pub fn assistant_send_turn_impl(
         },
         question: compose_question(&request.question, request.attachment.as_ref()),
         model,
+        preparation,
     })?;
     drop(started.completion);
     let snapshot = state

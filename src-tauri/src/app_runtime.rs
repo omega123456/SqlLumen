@@ -6,6 +6,7 @@ use crate::ai::mcp::Mcp;
 use crate::ai::provider::HttpModelProviderFactory;
 use crate::ai::tools::CapabilityProvider;
 use crate::ai::tools::database::DatabaseProvider;
+use crate::ai::tools::skills::SkillProvider;
 use crate::logging::LoggingInit;
 use crate::mysql::registry::ConnectionRegistry;
 use crate::mysql::result_cache::{ResultCache, SysinfoMemorySnapshot};
@@ -204,6 +205,7 @@ fn build_assistant_services(wiring: AssistantWiring<'_>) -> AssistantServices {
     let database_tools = Arc::new(DatabaseProvider::desktop(wiring.app.clone()));
     runtime.register_provider(Arc::clone(&database_tools) as Arc<dyn CapabilityProvider>);
     runtime.set_clock_source(database_tools);
+    runtime.register_provider(Arc::new(SkillProvider::desktop(wiring.app.clone())));
     let mcp = open_mcp(wiring.database);
     if let Some(remote) = &mcp {
         runtime.register_provider(Arc::new(remote.clone()) as Arc<dyn CapabilityProvider>);

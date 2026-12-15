@@ -10,6 +10,7 @@ pub mod environment;
 pub mod events;
 pub mod evidence;
 pub mod hooks;
+pub mod instructions;
 pub mod prompt;
 mod runner;
 pub mod session;
@@ -31,6 +32,7 @@ use self::environment::{ClockSource, CurrentContextProvider};
 use self::events::{
     AssistantEventPayload, EventPublisher, EventScope, EventSink, OperationBoard, OperationSnapshot,
 };
+use self::instructions::{ResolvedSkill, TurnPreparation};
 use self::session::{
     AttachmentOrigin, ChatId, ChatKey, Clock, ConnectedSessionId, ConnectedSessionInfo, NewChat,
     OperationId, PoolGenerationSource, SessionError, SessionRegistry, TurnId, TurnStart,
@@ -149,6 +151,7 @@ pub struct StartTurnRequest {
     pub key: ChatKey,
     pub question: String,
     pub model: ModelSettings,
+    pub preparation: TurnPreparation,
 }
 
 pub struct StartedTurn {
@@ -156,9 +159,15 @@ pub struct StartedTurn {
     pub completion: tokio::task::JoinHandle<TurnSummary>,
 }
 
-pub fn validate_question(question: &str) -> Result<String, String> {
+pub fn validate_question(question: &str, skill: Option<&ResolvedSkill>) -> Result<String, String> {
     let trimmed = question.trim();
-    if trimmed.is_empty() {
+    let is_blank = trimmed.is_empty();
+    if let Some(run_skill) = skill
+        && is_blank
+    {
+        return Ok(run_skill.default_question());
+    }
+    if is_blank {
         return Err("Ask a question first".to_string());
     }
     if trimmed.chars().count() > QUESTION_CHARACTER_LIMIT {
@@ -483,14 +492,19 @@ impl AssistantRuntime {
         })
     }
 
+    pub fn session_info(&self, session: &ConnectedSessionId) -> Option<ConnectedSessionInfo> {
+        self.sessions.info(session)
+    }
+
     pub fn start_turn(self: &Arc<Self>, request: StartTurnRequest) -> Result<StartedTurn, String> {
-        let question = validate_question(&request.question)?;
+        let question = validate_question(&request.question, request.preparation.skill.as_ref())?;
         let turn = TurnId::generate();
         let seed = self
             .sessions
             .begin_turn(TurnStart {
                 key: request.key.clone(),
                 turn: turn.clone(),
+                instructions: request.preparation.instructions.fingerprint.clone(),
             })
             .map_err(|error| error.to_string())?;
         self.title_untitled_chat(&request.key, &question);
@@ -510,6 +524,7 @@ impl AssistantRuntime {
             model,
             seed,
             connection_label,
+            preparation: request.preparation,
         };
         let completion = tokio::spawn(runner::run_turn(launch));
         Ok(StartedTurn { turn, completion })

@@ -238,7 +238,7 @@ fn instructions_fit_their_token_budgets() {
     use sqllumen_lib::ai::harness::budget::estimate_tokens;
     use sqllumen_lib::ai::harness::environment::current_context_definition;
     use sqllumen_lib::ai::harness::prompt::{SystemPromptInput, render_system_prompt};
-    const SYSTEM_PROMPT_TOKENS: usize = 450;
+    const SYSTEM_PROMPT_TOKENS: usize = 500;
     const TOOL_DESCRIPTION_TOKENS: usize = 80;
     const READ_EXAMPLE_TOKENS: usize = 160;
     const READ_TOOL: &str = "read_data";
@@ -266,6 +266,7 @@ fn instructions_fit_their_token_budgets() {
     let prompt = render_system_prompt(&SystemPromptInput {
         connection_label: CONNECTION,
         round_limit: sqllumen_lib::ai::harness::budget::DEFAULT_ROUND_LIMIT,
+        instructions: None,
     });
 
     assert!(estimate_tokens(&prompt) <= SYSTEM_PROMPT_TOKENS);

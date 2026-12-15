@@ -110,6 +110,7 @@ describe('ai-store/sessions', () => {
           tabId: ATTACHED_SELECTION_FIXTURE.tabId,
           sql: ATTACHED_SELECTION_FIXTURE.sql,
         },
+        skill: null,
       },
     ])
     expect(useAssistantStore.getState().pendingAttachments[CONN_A]).toBeUndefined()

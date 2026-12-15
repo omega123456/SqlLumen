@@ -1,4 +1,7 @@
 import type { ChatKeyRequest } from '../lib/ipc/requests'
+import type { InstructionsUpdate, SkillInvocation } from './assistant-instructions'
+
+export type * from './assistant-instructions'
 
 export interface AiModelInfo {
   id: string
@@ -136,6 +139,8 @@ export interface ChatContext {
 export interface Exchange {
   readSummary?: ReadSummary
   question: string
+  skill?: SkillInvocation
+  instructionsUpdate?: InstructionsUpdate
   turns: TranscriptTurn[]
   compaction?: CompactionRecord
 }
@@ -292,6 +297,7 @@ export interface SendTurnRequest {
   chat: string
   question: string
   attachment: TurnAttachment | null
+  skill: string | null
 }
 
 export interface SentTurn {
@@ -341,7 +347,7 @@ export type AssistantEventPayload =
   | { kind: 'chatDeleted' }
   | { kind: 'accessChanged'; access: ChatAccessSnapshot }
   | { kind: 'reasoningChanged'; reasoning: ReasoningLevel | null }
-  | { kind: 'turnStarted'; question: string }
+  | { kind: 'turnStarted'; question: string; skill?: SkillInvocation }
   | { kind: 'modelWaiting'; round: number; phase: ModelPhase }
   | { kind: 'thinkingDelta'; round: number; text: string }
   | { kind: 'textDelta'; round: number; text: string }

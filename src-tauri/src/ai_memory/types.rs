@@ -20,23 +20,7 @@ pub struct MemoryMove<'a> {
     pub embedding: &'a [f32],
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MemoryScope {
-    Connection,
-    Group,
-    Global,
-}
-
-impl MemoryScope {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            MemoryScope::Connection => "connection",
-            MemoryScope::Group => "group",
-            MemoryScope::Global => "global",
-        }
-    }
-}
+pub use crate::assistant_scope::AssistantScope as MemoryScope;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

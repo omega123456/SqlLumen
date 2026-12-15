@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 use super::budget::{ContextBudgets, TokenEstimator};
 use super::context::CompactionReason;
 use super::events::CompactionMode;
+use super::instructions::PinnedSkill;
 use super::prompt::SUMMARY_HEADINGS;
 use super::transcript::{ConversationInput, Transcript};
 use crate::ai::provider::{
@@ -42,6 +43,38 @@ pub enum CompactionOutcome {
 pub struct CompactionState {
     pub transcript: Transcript,
     pub summary: Option<String>,
+    pub pinned_skills: Vec<PinnedSkill>,
+}
+
+impl CompactionState {
+    pub fn conversation_input<'a>(&'a self, system_prompt: &'a str) -> ConversationInput<'a> {
+        ConversationInput {
+            system_prompt,
+            summary: self.summary.as_deref(),
+            pinned_skills: &self.pinned_skills,
+        }
+    }
+
+    fn pin_lost_skills(&mut self, loaded_before: &[PinnedSkill]) {
+        let still_loaded: BTreeSet<String> = self
+            .transcript
+            .loaded_skills()
+            .into_iter()
+            .map(|skill| skill.name)
+            .collect();
+        let lost = loaded_before
+            .iter()
+            .filter(|skill| !still_loaded.contains(&skill.name));
+        for skill in lost {
+            self.pin(skill);
+        }
+    }
+
+    fn pin(&mut self, skill: &PinnedSkill) {
+        self.pinned_skills
+            .retain(|pinned| pinned.name != skill.name);
+        self.pinned_skills.push(skill.clone());
+    }
 }
 
 pub struct CompactionContext<'a> {
@@ -64,10 +97,9 @@ pub struct CompactionReport {
 }
 
 pub fn fits_budget(context: &CompactionContext<'_>, state: &CompactionState) -> bool {
-    let conversation = state.transcript.to_conversation(&ConversationInput {
-        system_prompt: context.system_prompt,
-        summary: state.summary.as_deref(),
-    });
+    let conversation = state
+        .transcript
+        .to_conversation(&state.conversation_input(context.system_prompt));
     context
         .estimator
         .request_tokens(&conversation, context.definitions)
@@ -87,7 +119,7 @@ pub async fn shrink(
     state: &mut CompactionState,
 ) -> CompactionReport {
     let baseline = Baseline::of(state);
-    let summarised = summarise_earlier_exchanges(context, state).await;
+    let summarised = summarise_earlier_exchanges(context, state, &baseline.loaded_skills).await;
     if summarised == SummaryAttempt::Cancelled {
         return baseline.report(
             state,
@@ -102,7 +134,7 @@ pub async fn shrink(
         };
         return baseline.report(state, step);
     }
-    let step = trimming_step(trim_until_fit(context, state));
+    let step = trimming_step(trim_until_fit(context, state, &baseline.loaded_skills));
     baseline.report(state, step)
 }
 
@@ -136,6 +168,7 @@ fn trimming_step(fits_after_trimming: bool) -> CompactionStep {
 struct Baseline {
     messages_before: usize,
     evidence_before: usize,
+    loaded_skills: Vec<PinnedSkill>,
 }
 
 impl Baseline {
@@ -143,6 +176,7 @@ impl Baseline {
         Self {
             messages_before: state.transcript.message_count(),
             evidence_before: state.transcript.evidence_size(),
+            loaded_skills: state.transcript.loaded_skills(),
         }
     }
 
@@ -157,18 +191,27 @@ impl Baseline {
     }
 }
 
-fn trim_until_fit(context: &CompactionContext<'_>, state: &mut CompactionState) -> bool {
+fn shrink_transcript_once(transcript: &mut Transcript) -> bool {
+    transcript.stub_oldest_intact_result()
+        || transcript.drop_oldest_exchange()
+        || transcript.drop_oldest_current_turn()
+}
+
+fn trim_until_fit(
+    context: &CompactionContext<'_>,
+    state: &mut CompactionState,
+    loaded_before: &[PinnedSkill],
+) -> bool {
     let mut shrank_once = false;
     loop {
         if shrank_once && fits_budget(context, state) {
             return true;
         }
-        let shrank = state.transcript.stub_oldest_intact_result()
-            || state.transcript.drop_oldest_exchange()
-            || state.transcript.drop_oldest_current_turn();
+        let shrank = shrink_transcript_once(&mut state.transcript);
         if !shrank {
             return shrank_once && fits_budget(context, state);
         }
+        state.pin_lost_skills(loaded_before);
         shrank_once = true;
     }
 }
@@ -183,6 +226,7 @@ enum SummaryAttempt {
 async fn summarise_earlier_exchanges(
     context: &CompactionContext<'_>,
     state: &mut CompactionState,
+    loaded_before: &[PinnedSkill],
 ) -> SummaryAttempt {
     let Some(earlier_text) = state
         .transcript
@@ -238,6 +282,7 @@ async fn summarise_earlier_exchanges(
     };
     state.transcript.drop_earlier_exchanges();
     state.summary = Some(summary);
+    state.pin_lost_skills(loaded_before);
     SummaryAttempt::Applied
 }
 

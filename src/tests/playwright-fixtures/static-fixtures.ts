@@ -20,6 +20,8 @@ import type {
   TableDesignerSchema,
 } from '../../types/schema'
 import { AI_CHAT_FIXTURE, type PlaywrightAiChatFixture } from './ai-chat'
+import { AI_INSTRUCTIONS, AI_SKILLS } from './ai-skills'
+import type { AiSkill, StoredInstructions } from '../../lib/ai-instructions-commands'
 import { APP_INFO, PLAYWRIGHT_PLATFORM } from './app-info'
 import { AI_DEFAULT_SETTINGS, DEFAULT_APP_SETTINGS } from './app-settings'
 import {
@@ -85,6 +87,8 @@ export interface PlaywrightStaticFixtures {
   favorites: FavoriteEntry[]
   createdFavoriteId: number
   aiChat: PlaywrightAiChatFixture
+  aiInstructions: StoredInstructions[]
+  aiSkills: AiSkill[]
   schemaIndexStatus: SchemaIndexStatus
 }
 
@@ -125,5 +129,7 @@ export const DEFAULT_STATIC_FIXTURES: PlaywrightStaticFixtures = {
   favorites: FAVORITES,
   createdFavoriteId: CREATED_FAVORITE_ID,
   aiChat: AI_CHAT_FIXTURE,
+  aiInstructions: AI_INSTRUCTIONS,
+  aiSkills: AI_SKILLS,
   schemaIndexStatus: SCHEMA_INDEX_STATUS,
 }

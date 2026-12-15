@@ -123,5 +123,6 @@ pub fn send_request(key: &ChatKey, question: &str) -> SendTurnRequest {
         chat: key.chat.clone(),
         question: question.to_string(),
         attachment: None,
+        skill: None,
     }
 }

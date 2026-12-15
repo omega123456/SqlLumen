@@ -11,5 +11,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; Icon?: typ
   { id: 'ai-connection', label: 'Connection & models' },
   { id: 'ai-tools', label: 'Tools (MCP)' },
   { id: 'ai-memories', label: 'Memories' },
+  { id: 'ai-instructions', label: 'Instructions' },
+  { id: 'ai-skills', label: 'Skills' },
   { id: 'updates', label: 'Updates', Icon: ArrowsClockwise },
 ]

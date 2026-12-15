@@ -14,6 +14,8 @@ import { LoggingSettings } from './LoggingSettings'
 import { ShortcutsSettings } from './ShortcutsSettings'
 import { AiSettings } from './AiSettings'
 import { AiMemoriesSettings } from './AiMemoriesSettings'
+import { AiInstructionsSettings } from './AiInstructionsSettings'
+import { AiSkillsSettings } from './AiSkillsSettings'
 import { McpServers } from './ai-settings/McpServers'
 import { UpdatesSettings } from './UpdatesSettings'
 import { useSettingsStore } from '../../stores/settings-store'
@@ -33,6 +35,8 @@ const SETTINGS_SECTION_CONTENT: Record<SettingsSection, ComponentType> = {
   'ai-connection': () => <AiSettings page="ai-connection" />,
   'ai-tools': McpServers,
   'ai-memories': AiMemoriesSettings,
+  'ai-instructions': AiInstructionsSettings,
+  'ai-skills': AiSkillsSettings,
   updates: UpdatesSettings,
 }
 
@@ -118,8 +122,15 @@ interface SettingsFooterProps {
   onCancel: () => void
 }
 
+const IMMEDIATE_SECTIONS: ReadonlySet<SettingsSection> = new Set<SettingsSection>([
+  'ai-tools',
+  'ai-memories',
+  'ai-instructions',
+  'ai-skills',
+])
+
 function appliesImmediately(section: SettingsSection) {
-  return section === 'ai-tools' || section === 'ai-memories'
+  return IMMEDIATE_SECTIONS.has(section)
 }
 
 function SettingsFooter({ onSave, onCancel }: SettingsFooterProps) {

@@ -107,3 +107,76 @@ export const MCP_DESTINATION_FIXTURE = {
   endpoint: 'https://runbooks.example.org/mcp',
   authentication: { kind: 'bearer' as const },
 }
+
+export const MOCK_EFFECTIVE_SKILL_NAMES = [
+  'connection:check-naming',
+  'connection:explain-slow-query',
+  'global:migration-review',
+  'global:pii-scan',
+]
+
+export const MOCK_OVERRIDDEN = [
+  {
+    skill: {
+      id: 3,
+      scope: 'global',
+      groupId: null,
+      connectionId: null,
+      name: 'explain-slow-query',
+      description: 'Explain a slow query.',
+      argumentHint: 'query',
+      invocation: 'both',
+      body: 'Explain the plan.',
+      createdAt: '2026-12-14T09:00:00.000000+00:00',
+      updatedAt: '2026-12-14T09:00:00.000000+00:00',
+    },
+    ownerLabel: 'Global',
+    overriddenBy: 'Connection: Sample MySQL',
+  },
+]
+
+export const MOCK_PREVIEW = {
+  entries: [
+    {
+      scope: 'global',
+      ownerLabel: 'Global',
+      content:
+        'Answer in British English.\nPrefer CTEs to nested subqueries.\nAlways show the SQL you ran.',
+    },
+    {
+      scope: 'connection',
+      ownerLabel: 'Sample MySQL',
+      content:
+        'Money columns are integers in pence; divide by 100 for pounds.\norders.status uses the codes in order_status.',
+    },
+  ],
+  composed:
+    'INSTRUCTIONS FROM THE USER\nThey apply in this order. When two conflict, follow the later one.\n\n[Global]\nAnswer in British English.\nPrefer CTEs to nested subqueries.\nAlways show the SQL you ran.\n\n[Connection: Sample MySQL]\nMoney columns are integers in pence; divide by 100 for pounds.\norders.status uses the codes in order_status.',
+  tokens: 95,
+}
+
+export const MOCK_SAVED_SKILL = {
+  id: null,
+  scope: 'group',
+  ownerId: 'grp-production',
+  name: 'lock-check',
+  description: 'Check for locks.',
+  argumentHint: '',
+  invocation: 'both',
+  body: 'Look at locks.',
+}
+
+export const MOCK_SKILL_QUESTION = 'Use the /check-naming skill.'
+
+export const MOCK_GLOBAL_TEXT = 'Be brief.'
+
+export const MOCK_GLOBAL_PREVIEW = {
+  entries: [{ scope: 'global', ownerLabel: 'Global', content: MOCK_GLOBAL_TEXT }],
+  composed:
+    'INSTRUCTIONS FROM THE USER\nThey apply in this order. When two conflict, follow the later one.\n\n[Global]\nBe brief.',
+  tokens: 33,
+}
+
+export const MOCK_DELETED_SKILL_ID = 1
+
+export const MOCK_REMAINING_SKILL_IDS = [2, 3, 4, 5]

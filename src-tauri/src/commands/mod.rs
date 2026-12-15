@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod ai_instructions;
 pub mod ai_memory;
 pub mod app_info;
 pub mod connection_groups;

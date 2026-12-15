@@ -73,6 +73,7 @@ fn kind_label(kind: Option<ToolKind>) -> &'static str {
         ToolKind::MemorySearch => "memory_search",
         ToolKind::DatabaseRead => "database_read",
         ToolKind::SessionContext => "session_context",
+        ToolKind::Skill => "skill",
         ToolKind::RemoteDiscovery | ToolKind::Remote => REMOTE_KIND_LABEL,
     }
 }

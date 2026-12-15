@@ -4,6 +4,7 @@ use sqllumen_lib::ai::harness::budget::{
     DEFAULT_MAX_CALLS_PER_ROUND, DEFAULT_ROUND_LIMIT, HarnessLimits,
 };
 use sqllumen_lib::ai::harness::events::{AssistantEventPayload, TurnOutcome};
+use sqllumen_lib::ai::harness::instructions::TurnPreparation;
 use sqllumen_lib::ai::provider::{
     ConversationItem, ModelSettings, ProviderError, ProviderErrorKind,
 };
@@ -259,6 +260,7 @@ async fn one_turn_per_chat_while_other_chats_proceed() {
         key: busy.clone(),
         question: QUESTION.to_string(),
         model: harness.settings(),
+        preparation: TurnPreparation::default(),
     });
     let other_summary = harness.ask(&other, QUESTION).await;
     harness.runtime.stop_turn(&busy).expect("chat exists");
@@ -272,7 +274,8 @@ async fn one_turn_per_chat_while_other_chats_proceed() {
 }
 
 #[tokio::test]
-async fn thinking_persists_on_committed_turns_is_excluded_from_model_history_and_coalesces_deltas() {
+async fn thinking_persists_on_committed_turns_is_excluded_from_model_history_and_coalesces_deltas()
+{
     let tools = tool_harness(vec![search_tool(SEARCH_REPLY)]);
     let key = tools.harness.open_chat();
     let call = native_call("call_think", SEARCH_TOOL, json!({ "query": "shipment" }));
@@ -306,9 +309,7 @@ async fn thinking_persists_on_committed_turns_is_excluded_from_model_history_and
         .events()
         .into_iter()
         .filter_map(|event| match event.payload {
-            AssistantEventPayload::ThinkingDelta { round, text } => {
-                Some((round, "thinking", text))
-            }
+            AssistantEventPayload::ThinkingDelta { round, text } => Some((round, "thinking", text)),
             AssistantEventPayload::TextDelta { round, text } => Some((round, "text", text)),
             _ => None,
         })

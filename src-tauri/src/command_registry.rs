@@ -142,6 +142,13 @@ macro_rules! registered_command_handler {
             commands::ai_memory::move_memory,
             commands::ai_memory::search_memories,
             commands::ai_memory::reembed_all_memories,
+            commands::ai_instructions::list_ai_instructions,
+            commands::ai_instructions::save_ai_instructions,
+            commands::ai_instructions::preview_ai_instructions,
+            commands::ai_instructions::list_ai_skills,
+            commands::ai_instructions::save_ai_skill,
+            commands::ai_instructions::delete_ai_skill,
+            commands::ai_instructions::list_effective_skills,
         ]
     };
 }

@@ -61,6 +61,14 @@ import type {
   SaveMemoryRequest,
   SearchMemoriesRequest,
 } from '../ai-memory-commands'
+import type {
+  AiSkill,
+  EffectiveSkills,
+  InstructionsPreview,
+  SaveInstructionsRequest,
+  SaveSkillRequest,
+  StoredInstructions,
+} from '../ai-instructions-commands'
 import type { FrontendLogLevel } from '../app-log-commands'
 import type {
   ConnectionGroupChanges,
@@ -163,6 +171,9 @@ export interface PayloadCommandMap {
   move_memory: Command<MoveMemoryRequest, AiMemory>
   search_memories: Command<SearchMemoriesRequest, AiMemory[]>
 
+  save_ai_instructions: Command<SaveInstructionsRequest, StoredInstructions[]>
+  save_ai_skill: Command<SaveSkillRequest, AiSkill>
+
   update_connection_group: Command<ConnectionGroupChanges, void>
   update_connection: Command<{ id: string; data: UpdateConnectionInput }, void>
   open_connection: Command<{ profileId: string; password: string | null }, OpenConnectionResult>
@@ -262,6 +273,12 @@ export interface ArgumentCommandMap {
   list_group_memories: Command<{ groupId: string }, AiMemory[]>
   list_connection_memories: Command<ConnectionArgument, AiMemory[]>
   reembed_all_memories: Command<NoArguments, void>
+
+  list_ai_instructions: Command<NoArguments, StoredInstructions[]>
+  preview_ai_instructions: Command<ConnectionArgument, InstructionsPreview>
+  list_ai_skills: Command<NoArguments, AiSkill[]>
+  delete_ai_skill: Command<{ id: number }, void>
+  list_effective_skills: Command<ConnectionArgument, EffectiveSkills>
 
   get_app_info: Command<NoArguments, AppInfo>
 

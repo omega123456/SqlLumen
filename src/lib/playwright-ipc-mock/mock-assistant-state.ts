@@ -11,6 +11,7 @@ import type {
   OperationSnapshot,
   ReadSummary,
   SessionSnapshot,
+  SkillInvocation,
   TranscriptTurn,
 } from '../ai-commands'
 import { getStaticFixture } from '../../tests/playwright-fixtures'
@@ -28,6 +29,7 @@ export interface MockTurn {
   chat: ChatSnapshot
   turn: string
   question: string
+  skill?: SkillInvocation
   pendingThinking: string | null
   rounds: TranscriptTurn[]
   readSummary: ReadSummary
@@ -175,6 +177,7 @@ export function finishTurn(mockTurn: MockTurn, answer: string | null): void {
   const turns: TranscriptTurn[] = answerTurn ? [...mockTurn.rounds, answerTurn] : mockTurn.rounds
   mockTurn.chat.transcript.exchanges.push({
     question: mockTurn.question,
+    ...(mockTurn.skill ? { skill: mockTurn.skill } : {}),
     turns: turns,
     readSummary: mockTurn.readSummary,
   })

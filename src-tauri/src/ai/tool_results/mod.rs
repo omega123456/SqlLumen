@@ -101,10 +101,17 @@ pub struct RecordedResult {
     pub message: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retention {
+    StoreWhenLarge,
+    Inline,
+}
+
 pub struct StoreText<'a> {
     pub source: ResultSource,
     pub text: &'a str,
     pub completeness: Completeness,
+    pub retention: Retention,
 }
 
 #[derive(Clone)]
@@ -126,7 +133,9 @@ impl ChatResults {
     }
 
     pub fn store_text(&self, request: StoreText<'_>) -> RecordedResult {
-        if request.text.len() <= INLINE_LIMIT_BYTES {
+        let fits_inline = request.text.len() <= INLINE_LIMIT_BYTES;
+        let stays_inline = fits_inline || request.retention == Retention::Inline;
+        if stays_inline {
             return inline_result(request);
         }
         let mut staged = self.begin(request.source);

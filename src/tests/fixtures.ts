@@ -296,6 +296,13 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   delete_memory: () => null,
   search_memories: () => [],
   reembed_all_memories: () => null,
+  list_ai_instructions: () => [],
+  save_ai_instructions: () => [],
+  preview_ai_instructions: () => ({ entries: [], composed: null, tokens: 0 }),
+  list_ai_skills: () => [],
+  save_ai_skill: () => null,
+  delete_ai_skill: () => null,
+  list_effective_skills: () => ({ skills: [], overridden: [] }),
 
   create_session_snapshot: () => 1,
   list_session_snapshots: () => structuredClone(DEFAULT_SESSION_SNAPSHOT_SUMMARIES),

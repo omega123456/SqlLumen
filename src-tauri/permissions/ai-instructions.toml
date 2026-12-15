@@ -1,0 +1,41 @@
+[[permission]]
+identifier = "allow-list-ai-instructions"
+description = "Enables the list_ai_instructions command."
+commands.allow = ["list_ai_instructions"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-save-ai-instructions"
+description = "Enables the save_ai_instructions command."
+commands.allow = ["save_ai_instructions"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-preview-ai-instructions"
+description = "Enables the preview_ai_instructions command."
+commands.allow = ["preview_ai_instructions"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-list-ai-skills"
+description = "Enables the list_ai_skills command."
+commands.allow = ["list_ai_skills"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-save-ai-skill"
+description = "Enables the save_ai_skill command."
+commands.allow = ["save_ai_skill"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-delete-ai-skill"
+description = "Enables the delete_ai_skill command."
+commands.allow = ["delete_ai_skill"]
+commands.deny = []
+
+[[permission]]
+identifier = "allow-list-effective-skills"
+description = "Enables the list_effective_skills command."
+commands.allow = ["list_effective_skills"]
+commands.deny = []

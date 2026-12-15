@@ -7,7 +7,8 @@ use std::sync::{Arc, LazyLock};
 
 use serde_json::Value;
 use sqllumen_lib::ai::tool_results::{
-    ChatResults, ChatStore, Completeness, RecordedResult, ResultRoot, ResultSource, StoreText,
+    ChatResults, ChatStore, Completeness, RecordedResult, ResultRoot, ResultSource, Retention,
+    StoreText,
 };
 use tempfile::TempDir;
 
@@ -64,6 +65,7 @@ pub fn store(results: &ChatResults, text: &str) -> RecordedResult {
         source: ResultSource::tool(SOURCE_TOOL),
         text,
         completeness: Completeness::Complete,
+        retention: Retention::StoreWhenLarge,
     })
 }
 

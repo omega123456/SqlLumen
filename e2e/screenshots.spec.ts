@@ -62,6 +62,11 @@ import {
   captureDiffOverlayAIProposedSQLChangeReview,
   captureDateTimePickerFormViewCalendarPopupOpen,
 } from './screenshots/history-ai-and-pickers'
+import {
+  captureInstructionsSettings,
+  captureSkillsSettings,
+  captureSlashMenu,
+} from './screenshots/ai-instructions-and-skills'
 
 test.beforeEach(async ({ page }) => {
   await installFixedScreenshotDate(page)
@@ -262,6 +267,18 @@ for (const theme of SCREENSHOT_THEMES) {
 
     test('AI panel — with messages', async ({ page }) => {
       await captureAIPanelMessages(page, theme)
+    })
+
+    test('AI panel — / menu with commands and skills', async ({ page }) => {
+      await captureSlashMenu(page, theme)
+    })
+
+    test('SettingsDialog — AI instructions', async ({ page }) => {
+      await captureInstructionsSettings(page, theme)
+    })
+
+    test('SettingsDialog — AI skills', async ({ page }) => {
+      await captureSkillsSettings(page, theme)
     })
 
     test('AI workspace rail — visible when AI enabled', async ({ page }) => {

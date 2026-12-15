@@ -194,8 +194,11 @@ async fn chat_reasoning_override_stays_within_one_chat_and_routes_into_turn() {
         None
     );
 
-    assistant_send_turn_impl(&commands.state, send_request(&first, &fixture_text("question")))
-        .expect("turn starts");
+    assistant_send_turn_impl(
+        &commands.state,
+        send_request(&first, &fixture_text("question")),
+    )
+    .expect("turn starts");
     assert!(commands.wait_for_idle(&first).await);
     let created = commands
         .harness

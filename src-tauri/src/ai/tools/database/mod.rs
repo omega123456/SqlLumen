@@ -52,13 +52,14 @@ pub mod statement;
 use crate::ai::harness::environment::{ClockRequest, ClockSource, DatabaseClock};
 use crate::ai::provider::ToolDefinition;
 use crate::ai::tools::contracts::*;
+use crate::ai::tools::state_source::StateSource;
 use crate::mysql::registry::PoolLease;
 use crate::state::AppState;
 use coordinator::{Context, Coordinator, Failure};
 use futures::future::BoxFuture;
 use read_request::ReadRequest;
 use serde_json::Value;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use tauri::Manager;
 
 const DIRECT: &str = "search_schema";
@@ -67,12 +68,6 @@ const DETAILS: &str = "inspect_table";
 const MEMORY: &str = "search_memories";
 const READ: &str = "read_data";
 const SEARCH_LIMIT: usize = 100;
-
-#[derive(Clone)]
-enum StateSource {
-    Desktop(tauri::AppHandle),
-    Shared(Weak<AppState>),
-}
 
 #[derive(Clone)]
 pub struct DatabaseProvider {
@@ -90,20 +85,15 @@ impl DatabaseProvider {
 
     pub fn shared(state: &Arc<AppState>) -> Self {
         Self {
-            state: StateSource::Shared(Arc::downgrade(state)),
+            state: StateSource::shared(state),
             coordinator: Arc::default(),
         }
     }
 
     fn semantic_available(&self, scope: &AvailabilityScope<'_>) -> bool {
-        match &self.state {
-            StateSource::Desktop(app) => {
-                semantic_search::available(&app.state::<AppState>(), scope)
-            }
-            StateSource::Shared(state) => state
-                .upgrade()
-                .is_some_and(|state| semantic_search::available(&state, scope)),
-        }
+        self.state
+            .read(|state| semantic_search::available(state, scope))
+            .unwrap_or(false)
     }
 
     async fn dispatch(

@@ -1,3 +1,4 @@
+import { mockUserSkill } from './mock-assistant-instructions'
 import type {
   AccessDefaults,
   ChatAccessRequest,
@@ -95,7 +96,11 @@ export function mockSetAccessDefaults(defaults: AccessDefaults): AccessDefaults 
 }
 
 function runTurnScript(mockTurn: MockTurn): void {
-  emitAssistant(mockTurn, { kind: 'turnStarted', question: mockTurn.question })
+  emitAssistant(mockTurn, {
+    kind: 'turnStarted',
+    question: mockTurn.question,
+    ...(mockTurn.skill ? { skill: mockTurn.skill } : {}),
+  })
   if (readMockWindowFlag('__mockAiError__')) {
     failTurn(mockTurn)
     return
@@ -134,19 +139,41 @@ function titleFrom(question: string): string {
     : `${firstLine.slice(0, CHAT_TITLE_LIMIT)}…`
 }
 
+function requestedSkill(request: SendTurnRequest) {
+  if (!request.skill) return undefined
+  const openedProfileId = getStaticFixture('savedConnection').id
+  const skill = mockUserSkill(openedProfileId, request.skill)
+  if (!skill) throw new Error(`No skill named /${request.skill} for this connection`)
+  return {
+    callId: nextId('call'),
+    name: skill.name,
+    scope: skill.scope,
+    content: skill.body,
+  }
+}
+
+function questionFor(request: SendTurnRequest): string {
+  const question = request.question.trim()
+  if (question) return question
+  return request.skill ? `Use the /${request.skill} skill.` : question
+}
+
 export function mockSendTurn(request: SendTurnRequest) {
   const connectionId = connectionOfSession(request.session)
   const chat = chatOf(request)
   if (chat.activeTurn) throw new Error('The chat is already answering a question')
+  const skill = requestedSkill(request)
+  const question = questionFor(request)
   const turn = nextId('turn')
   const untitled = chat.title === NEW_CHAT_TITLE && chat.transcript.exchanges.length === 0
-  if (untitled) chat.title = titleFrom(request.question)
+  if (untitled) chat.title = titleFrom(question)
   chat.activeTurn = turn
   const mockTurn: MockTurn = {
     connectionId: connectionId,
     chat: chat,
     turn: turn,
-    question: request.question,
+    question: question,
+    ...(skill ? { skill: skill } : {}),
     pendingThinking: null,
     rounds: [],
     readSummary: { successful: 0, limited: 0, unsuccessful: 0 },

@@ -22,6 +22,8 @@ export type SettingsSection =
   | 'ai-connection'
   | 'ai-tools'
   | 'ai-memories'
+  | 'ai-instructions'
+  | 'ai-skills'
   | 'updates'
 
 export interface ShortcutBinding {

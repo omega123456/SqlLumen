@@ -1,4 +1,5 @@
 pub mod ai_fixtures;
+pub mod ai_instructions_fixtures;
 pub mod blob_step_helpers;
 pub mod column_definition_patch;
 pub mod editor_session_fixtures;

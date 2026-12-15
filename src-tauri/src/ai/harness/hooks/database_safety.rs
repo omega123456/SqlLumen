@@ -341,6 +341,7 @@ fn declared_operation(kind: ToolKind) -> Option<AllowedOperation> {
         ToolKind::DatabaseRead => Some(AllowedOperation::StructuredRead),
         ToolKind::ResultInspection
         | ToolKind::MemorySearch
+        | ToolKind::Skill
         | ToolKind::RemoteDiscovery
         | ToolKind::Remote => None,
     }

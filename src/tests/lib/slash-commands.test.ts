@@ -5,7 +5,8 @@ import { resetSettingsStore, settingsWith } from '../helpers/settings-test-utils
 import {
   SLASH_COMMANDS,
   listCommands,
-  filterCommands,
+  slashMenuItems,
+  parseSkillInvocation,
   findCommand,
   executeRemember,
   resolveRememberScope,
@@ -13,6 +14,12 @@ import {
   isEmptyRememberInvocation,
   shouldAskForRememberScope,
 } from '../../lib/slash-commands'
+
+import {
+  COMMERCE_MENU_SKILLS,
+  COMMERCE_SKILLS,
+  REMEMBER_MENU_ITEM,
+} from '../helpers/ai-instructions-fixtures'
 
 const SESSION_ID = 'session-1'
 const REMEMBER_SCOPE_SETTING = 'ai.rememberScope'
@@ -40,12 +47,22 @@ describe('slash-commands', () => {
     expect(listCommands().map((command) => command.name)).toContain('remember')
   })
 
-  it('filterCommands("rem") returns /remember', () => {
-    expect(filterCommands('rem').map((command) => command.name)).toEqual(['remember'])
+  it('lists built-in commands first and only the skills the user can run', () => {
+    expect(slashMenuItems(COMMERCE_SKILLS.skills)).toEqual([
+      REMEMBER_MENU_ITEM,
+      ...COMMERCE_MENU_SKILLS,
+    ])
   })
 
-  it('filterCommands("xyz") returns empty array', () => {
-    expect(filterCommands('xyz')).toEqual([])
+  it('parses a typed skill invocation only for listed skills', () => {
+    const items = slashMenuItems(COMMERCE_SKILLS.skills)
+    expect(parseSkillInvocation('/check-naming  orders ', items)).toEqual({
+      name: 'check-naming',
+      question: 'orders',
+    })
+    expect(parseSkillInvocation('/remember orders', items)).toBeNull()
+    expect(parseSkillInvocation('/pii-scan', items)).toBeNull()
+    expect(parseSkillInvocation('check-naming', items)).toBeNull()
   })
 
   it('findCommand("remember") returns the command', () => {
@@ -56,10 +73,6 @@ describe('slash-commands', () => {
 
   it('findCommand("unknown") returns undefined', () => {
     expect(findCommand('unknown')).toBeUndefined()
-  })
-
-  it('case-insensitive filtering works', () => {
-    expect(filterCommands('REM').map((command) => command.name)).toEqual(['remember'])
   })
 
   it('executes /remember with trimmed args and shows success toast', async () => {

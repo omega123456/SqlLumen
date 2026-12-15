@@ -68,6 +68,7 @@ export const SAMPLE_SEND_TURN_REQUEST: SendTurnRequest = {
   chat: 'chat-1',
   question: 'Count failed deliveries',
   attachment: { tabId: 'tab-1', sql: 'SELECT * FROM deliveries' },
+  skill: null,
 }
 
 export const SAMPLE_SENT_TURN: SentTurn = {
