@@ -1,4 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useLayoutEffect, useMemo, useState } from 'react'
+import {
+  useStickToBottom,
+  type ScrollToBottomOptions,
+  type StickToBottomOptions,
+} from 'use-stick-to-bottom'
 import { Brain, CaretRight, CaretDown } from '@phosphor-icons/react'
 import { Button } from '../common/Button'
 import { FOCUS_RING } from '../../lib/focus-ring'
@@ -6,7 +11,6 @@ import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
 import { StreamingCursor } from './StreamingCursor'
 
 const THINKING_CHUNK_LINES = 16
-const BOTTOM_TOLERANCE_PX = 8
 
 function splitThinkingChunks(content: string): string[] {
   if (content === '') return []
@@ -44,49 +48,24 @@ const ThinkingChunk = memo(function ThinkingChunk({ text, showCursor }: Thinking
   )
 })
 
-interface AutoScrollOptions {
-  contentRef: RefObject<HTMLDivElement | null>
-  content: string
-  streaming: boolean
-  isExpanded: boolean
-}
+const FOLLOW_STREAM: StickToBottomOptions = { initial: 'instant', resize: 'instant' }
 
-function useThinkingAutoScroll({
-  contentRef,
-  content,
-  streaming,
-  isExpanded,
-}: AutoScrollOptions): void {
-  const followingRef = useRef(true)
+const STAY_IN_PLACE: StickToBottomOptions = { initial: false, resize: 'instant' }
 
-  useEffect(() => {
-    const contentElement = contentRef.current
-    const tracksScroll = streaming && isExpanded && contentElement !== null
-    if (!tracksScroll) return
+const JUMP_TO_LATEST: ScrollToBottomOptions = { animation: 'instant', ignoreEscapes: true }
 
-    followingRef.current = true
-    const handleScroll = () => {
-      const remaining =
-        contentElement.scrollHeight - contentElement.clientHeight - contentElement.scrollTop
-      followingRef.current = remaining <= BOTTOM_TOLERANCE_PX
-    }
+function useFollowStreamingThinking(followsStream: boolean) {
+  const { scrollRef, contentRef, scrollToBottom, stopScroll } = useStickToBottom(
+    followsStream ? FOLLOW_STREAM : STAY_IN_PLACE
+  )
 
-    contentElement.addEventListener('scroll', handleScroll, { passive: true })
-    return () => contentElement.removeEventListener('scroll', handleScroll)
-  }, [contentRef, streaming, isExpanded])
+  useLayoutEffect(() => {
+    if (!followsStream) return
+    scrollToBottom(JUMP_TO_LATEST)
+    return stopScroll
+  }, [followsStream, scrollToBottom, stopScroll])
 
-  useEffect(() => {
-    const contentElement = contentRef.current
-    const shouldScroll = streaming && isExpanded && contentElement !== null
-    if (!shouldScroll) return
-
-    const frameId = requestAnimationFrame(() => {
-      if (followingRef.current) {
-        contentElement.scrollTop = contentElement.scrollHeight
-      }
-    })
-    return () => cancelAnimationFrame(frameId)
-  }, [contentRef, content, streaming, isExpanded])
+  return { scrollRef, contentRef }
 }
 
 function useThinkingExpansion(streaming: boolean) {
@@ -122,15 +101,12 @@ export const ThinkingBlock = memo(function ThinkingBlock({
 }: ThinkingBlockProps) {
   const streaming = Boolean(isStreaming)
   const { isExpanded, toggle } = useThinkingExpansion(streaming)
-  const contentRef = useRef<HTMLDivElement>(null)
-  const chunks = useMemo(() => (isExpanded ? splitThinkingChunks(content) : []), [content, isExpanded])
-
-  useThinkingAutoScroll({
-    contentRef: contentRef,
-    content: content,
-    streaming: streaming,
-    isExpanded: isExpanded,
-  })
+  const followsStream = streaming && isExpanded
+  const { scrollRef, contentRef } = useFollowStreamingThinking(followsStream)
+  const chunks = useMemo(
+    () => (isExpanded ? splitThinkingChunks(content) : []),
+    [content, isExpanded]
+  )
 
   return (
     <div
@@ -154,20 +130,22 @@ export const ThinkingBlock = memo(function ThinkingBlock({
       </Button>
       {isExpanded && (
         <div
-          ref={contentRef}
+          ref={scrollRef}
           className={joinClassNames([
             'max-h-75 overflow-y-auto bg-light-surface-container-lowest px-3 py-2 font-mono text-size-caption leading-body wrap-anywhere text-light-on-surface-variant dark:bg-dark-surface-container-lowest dark:text-dark-on-surface-variant',
             SCROLLBAR,
           ])}
           data-testid="thinking-block-content"
         >
-          {chunks.map((chunk, index) => (
-            <ThinkingChunk
-              key={index}
-              text={chunk}
-              showCursor={streaming && index === chunks.length - 1}
-            />
-          ))}
+          <div ref={contentRef}>
+            {chunks.map((chunk, index) => (
+              <ThinkingChunk
+                key={index}
+                text={chunk}
+                showCursor={streaming && index === chunks.length - 1}
+              />
+            ))}
+          </div>
         </div>
       )}
     </div>

@@ -1,4 +1,9 @@
-import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useMemo, type ReactNode } from 'react'
+import {
+  useStickToBottom,
+  type ScrollToBottomOptions,
+  type StickToBottomOptions,
+} from 'use-stick-to-bottom'
 import { useShallow } from 'zustand/react/shallow'
 import type {
   ApprovalSnapshot,
@@ -177,47 +182,23 @@ function useTimeline(chat: ChatSnapshot): {
   return { committed: committed, live: live }
 }
 
-const BOTTOM_TOLERANCE_PX = 2
+const FOLLOW_INSTANTLY: StickToBottomOptions = { initial: 'instant', resize: 'instant' }
 
-function useScrollToLatest({ chat, activeTurn }: ChatSnapshot) {
-  const viewportRef = useRef<HTMLDivElement>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
-  const following = useRef(true)
+const JUMP_TO_LATEST: ScrollToBottomOptions = { animation: 'instant', ignoreEscapes: true }
+
+function useFollowLatest({ chat, activeTurn }: ChatSnapshot) {
+  const { scrollRef, contentRef, scrollToBottom } = useStickToBottom(FOLLOW_INSTANTLY)
 
   useLayoutEffect(() => {
-    const viewport = viewportRef.current
-    const content = contentRef.current
-    const missingElements = !viewport || !content
-    if (missingElements) return
-
-    following.current = true
-    viewport.scrollTop = viewport.scrollHeight
-
-    const trackScroll = () => {
-      const remaining = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop
-      following.current = remaining <= BOTTOM_TOLERANCE_PX
-    }
-
-    const observer = new ResizeObserver(() => {
-      if (following.current) viewport.scrollTop = viewport.scrollHeight
-    })
-    viewport.addEventListener('scroll', trackScroll, { passive: true })
-    observer.observe(viewport)
-    observer.observe(content)
-    return () => {
-      viewport.removeEventListener('scroll', trackScroll)
-      observer.disconnect()
-    }
-  }, [chat])
+    scrollToBottom(JUMP_TO_LATEST)
+  }, [chat, scrollToBottom])
 
   useLayoutEffect(() => {
     if (activeTurn === null) return
-    following.current = true
-    const viewport = viewportRef.current
-    if (viewport) viewport.scrollTop = viewport.scrollHeight
-  }, [activeTurn])
+    scrollToBottom(JUMP_TO_LATEST)
+  }, [activeTurn, scrollToBottom])
 
-  return { viewportRef, contentRef }
+  return { scrollRef, contentRef }
 }
 
 interface TimelineRowProps {
@@ -244,12 +225,12 @@ export const AiChatMessages = memo(function AiChatMessages({
   onSuggestionFill,
 }: AiChatMessagesProps) {
   const { committed, live } = useTimeline(chat)
-  const { viewportRef, contentRef } = useScrollToLatest(chat)
+  const { scrollRef, contentRef } = useFollowLatest(chat)
   const isAnswering = chat.activeTurn !== null
   const isEmpty = committed.length === 0 && live.length === 0
   return (
     <div
-      ref={viewportRef}
+      ref={scrollRef}
       className={joinClassNames([
         'flex flex-1 flex-col overflow-y-auto p-3.5 select-text contain-layout contain-style',
         SCROLLBAR,

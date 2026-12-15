@@ -11,6 +11,8 @@ import {
 } from './helpers'
 import { AI_ASSISTANT_E2E, STREAM_STAGES, streamingAnswer } from './ai-assistant.fixtures'
 
+const READER_WHEEL_DELTA_PX = 10_000
+
 function aiPanel(page: Page) {
   return page.getByTestId('ai-panel')
 }
@@ -84,23 +86,28 @@ test.describe('AI Assistant', () => {
       await setWindowStoreState(page, '__aiStore__', streamingAnswer(selectedChatId, text))
       await expect(log.getByTestId('ai-message-assistant')).toHaveText(text)
     }
+    const readerScrolls = async (deltaY: number) => {
+      await log.hover()
+      await page.mouse.wheel(0, deltaY)
+    }
+    const scrollHandlersSettle = () =>
+      page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
+      )
 
     await stream(STREAM_STAGES.initial)
     await expect(cursor).toBeInViewport({ ratio: 1 })
     await stream(STREAM_STAGES.growing)
     await expect(cursor).toBeInViewport({ ratio: 1 })
 
-    await log.evaluate((element) => {
-      element.scrollTop = 0
-    })
+    await readerScrolls(-READER_WHEEL_DELTA_PX)
     await expect(cursor).not.toBeInViewport()
     await stream(STREAM_STAGES.paused)
     await expect(log).toHaveJSProperty('scrollTop', 0)
 
-    await log.evaluate((element) => {
-      element.scrollTop = element.scrollHeight
-    })
+    await readerScrolls(READER_WHEEL_DELTA_PX)
     await expect(cursor).toBeInViewport({ ratio: 1 })
+    await scrollHandlersSettle()
     await stream(STREAM_STAGES.resumed)
     await expect(cursor).toBeInViewport({ ratio: 1 })
   })

@@ -1,14 +1,37 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThinkingBlock } from '../../../components/ai-panel/ThinkingBlock'
 import { silenceConsole } from '../../helpers/console-test-utils'
 
 const STREAMING_SCROLL_HEIGHT_PX = 480
+const STREAMING_SCROLL_TARGET_PX = 479
+const STREAMING_CONTENT_HEIGHT_PX = 460
+
+let reportResize: ResizeObserverCallback = () => {}
+
+class CapturingResizeObserver implements ResizeObserver {
+  constructor(callback: ResizeObserverCallback) {
+    reportResize = callback
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+function reportContentHeight(height: number) {
+  const entry = { contentRect: { height: height } } as ResizeObserverEntry
+  act(() => reportResize([entry], new CapturingResizeObserver(() => {})))
+}
 
 beforeEach(() => {
   silenceConsole()
   vi.clearAllMocks()
+  vi.stubGlobal('ResizeObserver', CapturingResizeObserver)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('ThinkingBlock', () => {
@@ -61,20 +84,16 @@ describe('ThinkingBlock', () => {
   })
 
   it('auto-scrolls to the bottom while streaming new reasoning text', async () => {
-    const { rerender } = render(<ThinkingBlock content="step 1" isStreaming={true} />)
+    render(<ThinkingBlock content="step 1" isStreaming={true} />)
     const contentElement = screen.getByTestId('thinking-block-content')
-
     Object.defineProperty(contentElement, 'scrollHeight', {
       configurable: true,
       value: STREAMING_SCROLL_HEIGHT_PX,
     })
 
-    contentElement.scrollTop = 0
-
-    rerender(<ThinkingBlock content="step 1\nstep 2" isStreaming={true} />)
-
+    reportContentHeight(STREAMING_CONTENT_HEIGHT_PX)
     await waitFor(() => {
-      expect(contentElement.scrollTop).toBe(STREAMING_SCROLL_HEIGHT_PX)
+      expect(contentElement.scrollTop).toBe(STREAMING_SCROLL_TARGET_PX)
     })
   })
 
