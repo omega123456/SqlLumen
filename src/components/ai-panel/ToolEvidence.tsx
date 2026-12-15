@@ -9,9 +9,10 @@ import {
   ASSISTANT_SNIPPET_HEADER,
 } from '../../lib/class-names-assistant'
 import {
+  DEFAULT_TOOL_ICON,
+  TOOL_ICONS,
   describeEvidence,
   isLargeResult,
-  presentationFor,
   resultSizeLabel,
   shortExcerpt,
   type EvidenceItem,
@@ -31,7 +32,7 @@ function ResultExcerpt({ result }: { result: RecordedResult }) {
 }
 
 export const ToolEvidence = memo(function ToolEvidence({ item }: { item: EvidenceItem }) {
-  const Icon = presentationFor(item.tool).icon
+  const Icon = TOOL_ICONS[item.tool] ?? DEFAULT_TOOL_ICON
   return (
     <div className="flex flex-col gap-2" data-testid="ai-tool-evidence" data-state={item.state}>
       <div className={ASSISTANT_META}>

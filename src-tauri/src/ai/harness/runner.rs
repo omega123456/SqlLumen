@@ -640,6 +640,8 @@ impl TurnRunner {
             let record = ToolCallRecord {
                 call_id: call.id.clone(),
                 tool: call.name.clone(),
+                label: decision.label(),
+                target: decision.target(),
                 arguments: call.arguments.clone(),
                 canonical_key: decision.canonical_key(),
             };
@@ -647,6 +649,7 @@ impl TurnRunner {
                 call_id: call.id.clone(),
                 round: context.round,
                 tool: call.name.clone(),
+                label: decision.label(),
                 target: decision.target(),
                 input: call.arguments.clone(),
             });
@@ -1074,6 +1077,10 @@ impl CallDecision {
 
     fn target(&self) -> Option<String> {
         self.input().and_then(|input| input.target.clone())
+    }
+
+    fn label(&self) -> Option<String> {
+        self.input().and_then(|input| input.label.clone())
     }
 
     fn accepted(&self, tool: &str) -> Option<AcceptedCall> {

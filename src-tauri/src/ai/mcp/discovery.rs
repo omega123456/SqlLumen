@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use rmcp::model::{PaginatedRequestParams, Tool};
 use serde_json::{Value, json};
@@ -9,13 +10,14 @@ use uuid::Uuid;
 
 use super::credentials::Access;
 use super::transport::{self, DEADLINE, Listener, Service};
-use super::{Mcp, McpError, McpResult, Server, State};
+use super::{Core, Mcp, McpError, McpResult, Server, State};
 use crate::ai::harness::session::ChatKey;
 use crate::ai::provider::ToolDefinition;
 use crate::ai::tool_results::{INLINE_LIMIT_BYTES, KIB, longest_utf8_prefix};
 use crate::ai::tools::contracts::{
     SearchMatching, SearchRequest, ToolKind, ToolOutcome, ToolSpec, ValidatedInput,
 };
+use crate::timestamps::log_timestamp;
 
 const MAX_TOOLS: usize = 1024;
 const MAX_DEFINITION: usize = 64 * KIB;
@@ -24,6 +26,8 @@ const MAX_CURSOR: usize = 4 * KIB;
 const MAX_MATCHES: usize = 5;
 const MAX_DESCRIPTION: usize = 512;
 const MAX_QUERY: usize = 512;
+const MAX_NAMED_SERVERS: usize = 5;
+const SERVER_LIST_SEPARATOR: &str = ", ";
 pub(super) const SEARCH: &str = "search_remote_tools";
 
 pub(super) struct Catalogue {
@@ -41,9 +45,35 @@ pub(super) struct RemoteTool {
     pub definition: ToolDefinition,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Staleness {
+    ToolListChanged,
+    SessionClosed,
+    TokenExpired,
+}
+
 impl Catalogue {
     pub fn current(&self) -> bool {
-        !self.changed.is_cancelled() && !self.service.is_closed() && !self.access.expired()
+        self.staleness().is_none()
+    }
+
+    pub fn staleness(&self) -> Option<Staleness> {
+        if self.changed.is_cancelled() {
+            return Some(Staleness::ToolListChanged);
+        }
+        if self.service.is_closed() {
+            return Some(Staleness::SessionClosed);
+        }
+        if self.access.expired() {
+            return Some(Staleness::TokenExpired);
+        }
+        None
+    }
+
+    fn token_expiry(&self) -> Option<String> {
+        let deadline = self.access.expires?;
+        let timestamp = jiff::Timestamp::from_second(deadline).ok()?;
+        Some(log_timestamp(timestamp))
     }
 }
 
@@ -144,13 +174,44 @@ impl Mcp {
     }
 
     pub(super) fn rediscover(&self, id: Uuid, generation: Uuid) {
+        self.spawn_refresh(id, Some(generation));
+    }
+
+    pub fn reconnect_enabled(&self) {
+        let reconnectable = self.state().reconnectable();
+        for id in reconnectable {
+            self.spawn_refresh(id, None);
+        }
+    }
+
+    fn spawn_refresh(&self, id: Uuid, expected: Option<Uuid>) {
         let owner = self.clone();
         self.0.network.runtime.spawn(async move {
-            let _reported = owner
-                .refresh_generation(id, Some(generation))
-                .await
-                .map_err(McpError::report);
+            owner.refresh_in_background(id, expected).await;
         });
+    }
+
+    fn schedule_renewal(&self, id: Uuid, catalogue: &Catalogue) {
+        let Some(delay) = catalogue.access.renewal_delay() else {
+            return;
+        };
+        let renewal = Renewal {
+            id,
+            generation: catalogue.generation,
+            delay,
+        };
+        let owner = Arc::downgrade(&self.0);
+        self.0.network.runtime.spawn(renew_after(owner, renewal));
+    }
+
+    async fn refresh_in_background(&self, id: Uuid, expected: Option<Uuid>) {
+        let Err(error) = self.refresh_generation(id, expected).await else {
+            return;
+        };
+        if error == McpError::Invalidated {
+            return;
+        }
+        self.0.network.report(error);
     }
 
     async fn refresh_generation(&self, id: Uuid, expected: Option<Uuid>) -> McpResult<()> {
@@ -189,6 +250,7 @@ impl Mcp {
 
     async fn finish_refresh(&self, server: Server, generation: Uuid) -> McpResult<()> {
         let id = server.id;
+        let name = server.destination.name.clone();
         let result = tokio::time::timeout(DEADLINE, self.discover(server, generation))
             .await
             .unwrap_or(Err(McpError::TimedOut));
@@ -198,12 +260,23 @@ impl Mcp {
         }
         state.refreshing.remove(&id);
         let catalogue = result.inspect_err(|error| {
-            state.failures.insert(id, error.report());
+            state.failures.insert(id, self.0.network.report(*error));
         })?;
         if !catalogue.current() {
             return Err(McpError::IncompleteDiscovery);
         }
-        state.catalogues.insert(id, Arc::new(catalogue));
+        self.0.network.diagnose(|| {
+            tracing::info!(
+                server = %name,
+                tools = catalogue.tools.len(),
+                token_expires_at = catalogue.token_expiry(),
+                "MCP tool catalogue ready"
+            )
+        });
+        let catalogue = Arc::new(catalogue);
+        state.catalogues.insert(id, catalogue.clone());
+        drop(state);
+        self.schedule_renewal(id, &catalogue);
         Ok(())
     }
 
@@ -231,13 +304,19 @@ impl Mcp {
     }
 }
 
-pub(super) fn search_spec() -> ToolSpec {
+pub(super) struct ConnectedServer {
+    pub name: String,
+    pub tools: usize,
+}
+
+pub(super) fn search_spec(connected: &[ConnectedServer]) -> ToolSpec {
+    let servers = connected_servers_sentence(connected);
     ToolSpec {
         kind: ToolKind::RemoteDiscovery,
         definition: ToolDefinition {
             name: SEARCH.into(),
             description: format!(
-                "Find remote tools. Each space-separated query term must occur as a case-insensitive substring of the server, tool name or description. Up to {MAX_MATCHES} matches replace the previous selection. Next round, use a listed tool or narrow the query."
+                "Find remote tools. Each space-separated query term must be a case-insensitive substring of the server, tool name or description. Up to {MAX_MATCHES} matches replace the previous selection. Next round, call a listed tool or narrow the query. {servers}"
             ),
             parameters: json!({
                 "type": "object",
@@ -249,6 +328,28 @@ pub(super) fn search_spec() -> ToolSpec {
             }),
         },
     }
+}
+
+fn connected_servers_sentence(connected: &[ConnectedServer]) -> String {
+    let named: Vec<String> = connected
+        .iter()
+        .take(MAX_NAMED_SERVERS)
+        .map(|server| format!("{} ({})", server.name, tool_count(server.tools)))
+        .collect();
+    let mut sentence = format!("Connected servers: {}", named.join(SERVER_LIST_SEPARATOR));
+    let unnamed = connected.len().saturating_sub(MAX_NAMED_SERVERS);
+    if unnamed > 0 {
+        sentence.push_str(&format!(" and {unnamed} more"));
+    }
+    sentence.push('.');
+    sentence
+}
+
+fn tool_count(count: usize) -> String {
+    if count == 1 {
+        return "1 tool".into();
+    }
+    format!("{count} tools")
 }
 
 pub(super) fn search_input(arguments: &Value) -> McpResult<ValidatedInput> {
@@ -288,21 +389,68 @@ impl State {
         }
     }
 
+    pub fn report_stale_catalogues(&self) {
+        let enabled = self.servers.values().filter(|server| server.enabled);
+        for server in enabled {
+            self.report_staleness(server);
+        }
+    }
+
+    fn report_staleness(&self, server: &Server) {
+        let name = &server.destination.name;
+        let Some(catalogue) = self.catalogues.get(&server.id) else {
+            tracing::info!(server = %name, "MCP server has no tool catalogue; refresh its tools");
+            return;
+        };
+        let Some(reason) = catalogue.staleness() else {
+            return;
+        };
+        tracing::info!(server = %name, ?reason, "MCP tools hidden from the assistant");
+    }
+
     pub fn available(&self) -> impl Iterator<Item = (&Server, &Arc<Catalogue>, &RemoteTool)> {
+        self.servers.values().flat_map(|server| {
+            self.offered(server)
+                .map(move |(catalogue, tool)| (server, catalogue, tool))
+        })
+    }
+
+    fn reconnectable(&self) -> Vec<Uuid> {
         self.servers
             .values()
             .filter(|server| server.enabled)
-            .filter_map(|server| {
-                let catalogue = self.catalogues.get(&server.id)?;
-                catalogue.current().then_some((server, catalogue))
+            .filter(|server| server.credential.is_some())
+            .map(|server| server.id)
+            .collect()
+    }
+
+    pub fn connected_servers(&self) -> Vec<ConnectedServer> {
+        self.servers
+            .values()
+            .map(|server| ConnectedServer {
+                name: server.destination.name.clone(),
+                tools: self.offered(server).count(),
             })
-            .flat_map(|(server, catalogue)| {
-                catalogue
-                    .tools
-                    .values()
-                    .filter(|tool| !server.disabled_tools.contains(&tool.name))
-                    .map(move |tool| (server, catalogue, tool))
-            })
+            .filter(|connected| connected.tools > 0)
+            .collect()
+    }
+
+    fn offered<'state>(
+        &'state self,
+        server: &'state Server,
+    ) -> impl Iterator<Item = (&'state Arc<Catalogue>, &'state RemoteTool)> {
+        let current = self
+            .catalogues
+            .get(&server.id)
+            .filter(|catalogue| catalogue.current());
+        let offered = current.filter(|_| server.enabled);
+        offered.into_iter().flat_map(move |catalogue| {
+            catalogue
+                .tools
+                .values()
+                .filter(|tool| !server.disabled_tools.contains(&tool.name))
+                .map(move |tool| (catalogue, tool))
+        })
     }
 
     pub fn selected(
@@ -326,6 +474,22 @@ impl State {
 struct Refresh {
     expected: Option<Uuid>,
     generation: Uuid,
+}
+
+struct Renewal {
+    id: Uuid,
+    generation: Uuid,
+    delay: Duration,
+}
+
+async fn renew_after(owner: Weak<Core>, renewal: Renewal) {
+    tokio::time::sleep(renewal.delay).await;
+    let Some(core) = owner.upgrade() else {
+        return;
+    };
+    Mcp(core)
+        .refresh_in_background(renewal.id, Some(renewal.generation))
+        .await;
 }
 
 pub(super) fn search(

@@ -75,9 +75,17 @@ pub enum OperationTerminal {
     Abandoned,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OperationKind {
+    Query,
+    RemoteCall,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperationDetails {
+    pub kind: OperationKind,
     pub label: String,
     pub target: Option<String>,
     pub statement: Option<String>,
@@ -149,6 +157,7 @@ pub enum AssistantEventPayload {
         call_id: String,
         round: usize,
         tool: String,
+        label: Option<String>,
         target: Option<String>,
         input: Value,
     },

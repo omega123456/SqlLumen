@@ -27,7 +27,17 @@ impl Remote {
         }
     }
 
+    fn delegate(&self, authorization_server: Option<&str>) {
+        *self.authorization_server.lock().unwrap() = authorization_server.map(str::to_owned);
+    }
+
     fn registration(&self) -> Reply {
+        if self.current() == "unregistered" {
+            return Reply {
+                status: "400 Bad Request",
+                ..Reply::json(&AUTH["denied"])
+            };
+        }
         let records = self.records.lock().unwrap();
         let request = records
             .iter()
@@ -41,10 +51,15 @@ impl Remote {
 
     fn metadata(&self) -> Reply {
         let resource = format!("{}/mcp", self.origin);
-        let mut body = json!({"resource":resource,"authorization_servers":[self.origin]});
+        let authorization_server = self
+            .authorization_server
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| self.origin.clone());
+        let mut body = json!({"resource":resource,"authorization_servers":[authorization_server]});
         match self.current() {
             "other" => body["resource"] = json!(format!("{}/other", self.origin)),
-            "foreign" => body["authorization_servers"] = json!(["http://127.0.0.1:1"]),
             "redirect" => {
                 return Reply {
                     headers: format!("Location: {}/redirected\r\n", self.origin),
@@ -60,6 +75,7 @@ impl Remote {
     fn token(&self) -> Reply {
         match self.current() {
             "renew" => Reply::json(&AUTH["renewed"]),
+            "short" => Reply::json(&AUTH["short"]),
             "expired" => Reply::json(&AUTH["expired"]),
             "revoked" => Reply {
                 status: "400 Bad Request",
@@ -179,6 +195,15 @@ async fn browser_login_registration_refresh_and_revocation() {
     );
 }
 
+fn initialize_params(remote: &Remote) -> Value {
+    let records = remote.records.lock().unwrap();
+    let init = records
+        .iter()
+        .find(|record| record.rpc["method"] == "initialize")
+        .unwrap();
+    init.rpc["params"].clone()
+}
+
 fn assert_header(remote: &Remote, header: &str, value: &Value) {
     let records = remote.records.lock().unwrap();
     let init = records
@@ -186,6 +211,37 @@ fn assert_header(remote: &Remote, header: &str, value: &Value) {
         .find(|record| record.rpc["method"] == "initialize")
         .unwrap();
     assert_eq!(init.headers[header], *value);
+}
+
+fn initialize_authorizations(remote: &Remote) -> Value {
+    let records = remote.records.lock().unwrap();
+    records
+        .iter()
+        .filter(|record| record.rpc["method"] == "initialize")
+        .map(|record| json!(record.headers["authorization"]))
+        .collect()
+}
+
+async fn wait_for_initializations(remote: &Remote, count: usize) {
+    while initialize_authorizations(remote).as_array().unwrap().len() < count {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn short_lived_token_is_renewed_before_it_expires() {
+    let fixture = oauth().await;
+    fixture.remote.mode("short");
+    login(&fixture, "ok").await.unwrap();
+    fixture.owner.enable(fixture.id, true).unwrap();
+    fixture.owner.refresh(fixture.id).await.unwrap();
+    fixture.remote.mode("renew");
+    let expected = &AUTH["renewedInitializations"];
+    let count = expected.as_array().unwrap().len();
+    tokio::time::timeout(WAIT, wait_for_initializations(&fixture.remote, count))
+        .await
+        .unwrap();
+    assert_eq!(initialize_authorizations(&fixture.remote), *expected);
 }
 
 #[tokio::test]
@@ -213,13 +269,49 @@ async fn expired_preregistered_grant_refreshes_before_initialization() {
 }
 
 #[tokio::test]
-async fn callback_denial_and_bad_state_do_not_exchange_codes() {
+async fn advertised_authorization_server_on_another_origin_is_followed_and_pinned() {
+    let fixture = oauth().await;
+    let issuer = Remote::host().await;
+    fixture.remote.delegate(Some(&issuer.remote.origin));
+    login(&fixture, "ok").await.unwrap();
+    assert_eq!(fixture.remote.paths(), AUTH["delegated"]["resource"]);
+    assert_eq!(issuer.remote.paths(), AUTH["delegated"]["issuer"]);
+    fixture.remote.delegate(None);
+    assert_eq!(
+        fixture.owner.refresh_token(fixture.id).await,
+        Err(McpError::InvalidMetadata)
+    );
+    assert!(!fixture.owner.servers()[0].has_credential);
+}
+
+#[tokio::test]
+async fn configured_issuer_refuses_an_advertised_authorization_server_elsewhere() {
+    let pinned = Remote::host().await;
+    let advertised = Remote::host().await;
+    let fixture = Fixture::new(Authentication::OAuth {
+        issuer: Some(pinned.remote.origin.clone()),
+        client_id: None,
+    })
+    .await;
+    fixture.remote.delegate(Some(&advertised.remote.origin));
+    assert_eq!(login(&fixture, "ok").await, Err(McpError::InvalidMetadata));
+    assert_eq!(advertised.remote.paths(), json!([]));
+    assert_eq!(pinned.remote.paths(), json!([]));
+}
+
+#[tokio::test]
+async fn refused_registration_callback_denial_and_bad_state_do_not_exchange_codes() {
     let fixture = oauth().await;
     assert_eq!(
         login(&fixture, "deny").await,
         Err(McpError::AuthorizationDenied)
     );
     assert_eq!(login(&fixture, "bad").await, Err(McpError::InvalidCallback));
+    fixture.remote.mode("unregistered");
+    assert_eq!(
+        login(&fixture, "ok").await,
+        Err(McpError::RegistrationUnavailable)
+    );
     assert!(
         !fixture
             .remote
@@ -235,7 +327,7 @@ async fn callback_denial_and_bad_state_do_not_exchange_codes() {
 #[tokio::test]
 async fn metadata_is_origin_bound_and_stream_limited() {
     let fixture = oauth().await;
-    for mode in ["other", "foreign", "redirect", "large"] {
+    for mode in ["other", "redirect", "large"] {
         fixture.remote.mode(mode);
         assert_eq!(login(&fixture, "ok").await, Err(McpError::InvalidMetadata));
     }
@@ -254,6 +346,10 @@ async fn metadata_is_origin_bound_and_stream_limited() {
 async fn destination_change_resets_trust_and_never_persists_secrets() {
     let fixture = Fixture::connected().await;
     assert_header(&fixture.remote, "authorization", &AUTH["header"]);
+    assert_eq!(
+        initialize_params(&fixture.remote)["protocolVersion"],
+        TRANSPORT["requestedVersion"]
+    );
     let mut destination = fixture.owner.servers()[0].destination.clone();
     let settings = get_all_settings(&fixture.database.lock().unwrap()).unwrap();
     let secret = text(&TRANSPORT["secret"]);
@@ -301,7 +397,7 @@ async fn keyring_failures_are_closed_and_api_key_uses_its_own_header() {
 }
 
 #[test]
-fn production_rejects_unsafe_destinations() {
+fn production_rejects_unsafe_destinations_and_accepts_private_networks() {
     let owner = Mcp::new(Arc::new(Mutex::new(test_db_fk_enabled()))).unwrap();
     for endpoint in AUTH["invalid"].as_array().unwrap() {
         let destination = Destination {
@@ -313,5 +409,13 @@ fn production_rejects_unsafe_destinations() {
             owner.configure(None, destination),
             Err(McpError::InvalidDestination)
         );
+    }
+    for endpoint in AUTH["private"].as_array().unwrap() {
+        let destination = Destination {
+            name: text(&TRANSPORT["name"]),
+            endpoint: text(endpoint),
+            authentication: Authentication::Bearer,
+        };
+        assert!(owner.configure(None, destination).is_ok());
     }
 }

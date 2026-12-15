@@ -111,6 +111,7 @@ export function makeOperationSnapshot(overrides?: Partial<OperationSnapshot>): O
     operationId: 'op-1',
     identity: makeCallIdentity(),
     details: {
+      kind: 'query',
       label: 'Read deliveries',
       target: '`shop`.`deliveries`',
       statement: 'SELECT `id`, `status` FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',

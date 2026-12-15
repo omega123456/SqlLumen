@@ -48,6 +48,7 @@ const ERROR_LABELS: Record<McpErrorCode, string> = {
   authorizationDenied: 'Sign-in was denied. Try signing in again.',
   invalidCallback: 'The sign-in callback was invalid. Try signing in again.',
   invalidMetadata: 'The sign-in metadata could not be verified.',
+  registrationUnavailable: 'The sign-in server needs a client ID. Add the server again with one.',
   unavailable: 'The server is unavailable.',
   incompleteDiscovery: 'The tool list was incomplete. Refresh the tools.',
   invalidArguments: 'A tool call did not match the current tool schema.',

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sqllumen_lib::ai::harness::access::{AccessBoard, ApprovalError};
 use sqllumen_lib::ai::harness::events::{
     AssistantEvent, AssistantEventPayload, EventPublisher, EventSink, OperationBoard,
-    OperationDetails, SilentEventSink, ToolEventParts, ToolEventPublisher,
+    OperationDetails, OperationKind, SilentEventSink, ToolEventParts, ToolEventPublisher,
 };
 use sqllumen_lib::ai::harness::hooks::HookSet;
 use sqllumen_lib::ai::harness::prompt::render_tool_message;
@@ -35,6 +35,8 @@ fn earlier_conversation() -> Transcript {
         calls: vec![ToolCallRecord {
             call_id: "call_doc".to_string(),
             tool: "fetch_document".to_string(),
+            label: None,
+            target: None,
             arguments: json!({ "document": "handbook" }),
             canonical_key: Some("{\"document\":\"handbook\"}".to_string()),
         }],
@@ -210,6 +212,7 @@ fn operation_lists_are_ordered_and_publishers_keep_their_identity() {
         environment: None,
     });
     let details = OperationDetails {
+        kind: OperationKind::Query,
         label: "read_rows".to_string(),
         target: None,
         statement: None,

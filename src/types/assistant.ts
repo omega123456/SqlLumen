@@ -73,6 +73,8 @@ export interface RecordedResult {
 export interface ToolCallRecord {
   callId: string
   tool: string
+  label?: string
+  target?: string
   arguments: unknown
   canonicalKey: string | null
 }
@@ -196,7 +198,10 @@ export type OperationTerminal =
   | { terminal: 'invalidated'; reason: string }
   | { terminal: 'abandoned' }
 
+export type OperationKind = 'query' | 'remoteCall'
+
 export interface OperationDetails {
+  kind: OperationKind
   label: string
   target: string | null
   statement: string | null
@@ -319,6 +324,7 @@ export type AssistantEventPayload =
       callId: string
       round: number
       tool: string
+      label: string | null
       target: string | null
       input: unknown
     }
@@ -375,6 +381,7 @@ export type McpErrorCode =
   | 'authorizationDenied'
   | 'invalidCallback'
   | 'invalidMetadata'
+  | 'registrationUnavailable'
   | 'unavailable'
   | 'incompleteDiscovery'
   | 'invalidArguments'

@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState, type ComponentType } from 'react'
 import { differenceInSeconds, secondsToMilliseconds } from 'date-fns'
 import { Copy, Database, Stop } from '@phosphor-icons/react'
 import type {
   ApprovalSnapshot,
+  OperationKind,
   OperationSnapshot,
   OperationState,
   OperationTerminal,
@@ -68,8 +69,11 @@ function operationStateLabel(state: OperationState): string {
   return STATE_LABELS[state.state]
 }
 
-function terminalLabel(terminal: OperationTerminal, deadlineSeconds: number): string {
-  if (terminal.terminal === 'timedOut') return `Timed out after ${deadlineSeconds} s`
+type DeadlineSeconds = number | null
+
+function terminalLabel(terminal: OperationTerminal, deadlineSeconds: DeadlineSeconds): string {
+  const namesDeadline = terminal.terminal === 'timedOut' && deadlineSeconds !== null
+  if (namesDeadline) return `Timed out after ${deadlineSeconds} s`
   if (terminal.terminal === 'failed')
     return `${TERMINAL_LABELS.failed}${LABEL_SEPARATOR}${terminal.message}`
   if (terminal.terminal === 'invalidated') {
@@ -113,7 +117,7 @@ function targetOf({ approval, operation }: ReviewSource): string {
 function stateLabel(
   props: QueryReviewProps,
   elapsed: number | null,
-  deadlineSeconds: number
+  deadlineSeconds: DeadlineSeconds
 ): string {
   if (props.finished) return terminalLabel(props.finished.terminal, deadlineSeconds)
   const state = props.operation?.state
@@ -132,7 +136,7 @@ async function copyStatement(statement: string): Promise<void> {
 }
 
 function ReviewActions(
-  props: QueryReviewProps & { elapsed: number | null; deadlineSeconds: number }
+  props: QueryReviewProps & { elapsed: number | null; deadlineSeconds: DeadlineSeconds }
 ) {
   const { approval, operation, finished, elapsed, deadlineSeconds } = props
   if (finished) return null
@@ -177,12 +181,15 @@ function StopAction({
 }: {
   operation: OperationSnapshot
   elapsed: number | null
-  deadlineSeconds: number
+  deadlineSeconds: DeadlineSeconds
 }) {
   const label = STOP_LABELS[operation.state.state]
   if (!label) return null
-  const tracksDeadline = operation.state.state === 'running' && elapsed !== null
-  const remaining = tracksDeadline ? deadlineSeconds - (elapsed ?? 0) : 0
+  const remaining = remainingSeconds({
+    operation: operation,
+    elapsed: elapsed,
+    deadlineSeconds: deadlineSeconds,
+  })
   const showsRemaining = remaining > 0
   return (
     <div className={ASSISTANT_SNIPPET_FOOTER}>
@@ -220,12 +227,46 @@ function BoundValues({ approval, operation }: ReviewSource) {
   )
 }
 
-export const QueryReview = memo(function QueryReview(props: QueryReviewProps) {
-  const { approval, showTarget = true } = props
-  const deadlineSeconds = parseDeadlineSeconds(useSettingValue(READ_TIMEOUT_SETTING_KEY))
+function remainingSeconds({
+  operation,
+  elapsed,
+  deadlineSeconds,
+}: {
+  operation: OperationSnapshot
+  elapsed: number | null
+  deadlineSeconds: DeadlineSeconds
+}): number {
+  const isRunning = operation.state.state === 'running'
+  if (!isRunning) return 0
+  if (elapsed === null) return 0
+  if (deadlineSeconds === null) return 0
+  return deadlineSeconds - elapsed
+}
+
+function useRunningSeconds(props: QueryReviewProps): number | null {
   const isRunning = !props.finished && props.operation?.state.state === 'running'
   const runningSince = isRunning ? (props.stateSince ?? null) : null
-  const elapsed = useSecondsSince(runningSince)
+  return useSecondsSince(runningSince)
+}
+
+function RemoteCallReview(props: QueryReviewProps) {
+  const elapsed = useRunningSeconds(props)
+  return (
+    <div className={ASSISTANT_SNIPPET} data-testid="ai-remote-call-review">
+      <div className={ASSISTANT_SNIPPET_HEADER}>
+        <strong className="font-semibold" role="status" aria-live="polite">
+          {stateLabel(props, elapsed, null)}
+        </strong>
+      </div>
+      <ReviewActions {...props} elapsed={elapsed} deadlineSeconds={null} />
+    </div>
+  )
+}
+
+function SqlReview(props: QueryReviewProps) {
+  const { approval, showTarget = true } = props
+  const deadlineSeconds = parseDeadlineSeconds(useSettingValue(READ_TIMEOUT_SETTING_KEY))
+  const elapsed = useRunningSeconds(props)
   const statement = statementOf(props)
   const highlightedStatement = useMemo(
     () => SqlSyntaxHighlighter.highlightSql(statement, SQL_HIGHLIGHT_CLASS_NAMES),
@@ -258,4 +299,14 @@ export const QueryReview = memo(function QueryReview(props: QueryReviewProps) {
       {approval && <p className={ASSISTANT_SUBTLE_TEXT}>{approval.request.limits}</p>}
     </div>
   )
+}
+
+const REVIEWS: Record<OperationKind, ComponentType<QueryReviewProps>> = {
+  query: SqlReview,
+  remoteCall: RemoteCallReview,
+}
+
+export const QueryReview = memo(function QueryReview(props: QueryReviewProps) {
+  const Review = REVIEWS[props.operation?.details.kind ?? 'query']
+  return <Review {...props} />
 })

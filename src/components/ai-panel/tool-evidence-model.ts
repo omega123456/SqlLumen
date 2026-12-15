@@ -17,6 +17,8 @@ const ELLIPSIS = ' …'
 export interface EvidenceItem {
   callId: string
   tool: string
+  label: string | null
+  target: string | null
   input: unknown
   state: LiveToolState
   message: string | null
@@ -113,12 +115,24 @@ export function inputFields(input: unknown): InputFields {
   }
 }
 
-export function presentationFor(tool: string): ToolPresentation {
-  return TOOL_PRESENTATIONS[tool] ?? { icon: Wrench, describe: () => `Used ${tool}` }
+export const DEFAULT_TOOL_ICON: ComponentType<IconProps> = Wrench
+
+export const TOOL_ICONS: Record<string, ComponentType<IconProps>> = Object.fromEntries(
+  Object.entries(TOOL_PRESENTATIONS).map(([tool, presentation]) => [tool, presentation.icon])
+)
+
+function onTarget(target: string | null): string {
+  return target ? ` on ${target}` : ''
+}
+
+function describeCall(item: EvidenceItem): string {
+  const presentation = TOOL_PRESENTATIONS[item.tool]
+  if (presentation) return presentation.describe(inputFields(item.input))
+  return `Used ${item.label ?? item.tool}${onTarget(item.target)}`
 }
 
 export function describeEvidence(item: EvidenceItem): string {
-  const description = presentationFor(item.tool).describe(inputFields(item.input))
+  const description = describeCall(item)
   const suffix = STATE_SUFFIXES[item.state]
   const explainsOutcome = item.state !== 'completed' && Boolean(item.message)
   const reason = explainsOutcome ? `: ${item.message}` : ''

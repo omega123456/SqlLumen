@@ -32,6 +32,7 @@ export function requestRead(mockTurn: MockTurn): void {
     callId: step.callId,
     round: mockTurn.rounds.length + 1,
     tool: step.tool,
+    label: null,
     target: step.target,
     input: step.input,
   })
@@ -39,6 +40,7 @@ export function requestRead(mockTurn: MockTurn): void {
     operationId: nextId('operation'),
     identity: identity,
     details: {
+      kind: 'query',
       label: step.tool,
       target: step.target,
       statement: fixture.approval.statement,

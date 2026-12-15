@@ -2,6 +2,7 @@ import type {
   ApprovalSnapshot,
   ChatSnapshot,
   ModelPhase,
+  OperationDetails,
   OperationRecord,
   OperationSnapshot,
   ReadSummary,
@@ -51,6 +52,8 @@ function evidenceForCall(
   return {
     callId: call.callId,
     tool: call.tool,
+    label: call.label ?? null,
+    target: call.target ?? null,
     input: call.arguments,
     state: result?.status ?? 'cancelled',
     message: result?.message ?? null,
@@ -78,6 +81,10 @@ function committedOperationSnapshot(
   }
 }
 
+function keepsReviewAfterFinish(details: OperationDetails): boolean {
+  return details.kind === 'query'
+}
+
 function committedReviewForCall(
   call: ToolCallRecord,
   result: ToolResultRecord | undefined,
@@ -85,6 +92,7 @@ function committedReviewForCall(
 ): TimelineEntry | null {
   const operation = result?.operation
   if (!operation) return null
+  if (!keepsReviewAfterFinish(operation.details)) return null
   const snapshot = committedOperationSnapshot(call.callId, context.chatId, operation)
   return {
     kind: 'review',
@@ -266,6 +274,7 @@ function finishedReviewEntries(
 ): TimelineEntry[] {
   return finishedOperations
     .filter((finished) => finished.operation.identity.turn === live.turnId)
+    .filter((finished) => keepsReviewAfterFinish(finished.operation.details))
     .map((finished) => ({
       kind: 'review',
       key: reviewKey(finished.operation.identity.call),

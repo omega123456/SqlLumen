@@ -71,6 +71,7 @@ fn make_read<'a>(
 
 fn begin_op(invocation: &ToolInvocation) -> OperationHandle {
     invocation.events.begin_operation(OperationDetails {
+        kind: OperationKind::Query,
         label: "Read shop.deliveries".into(),
         target: Some("shop.deliveries".into()),
         statement: Some("SELECT id FROM shop.deliveries".into()),

@@ -1,3 +1,6 @@
+use std::time::Duration;
+
+use jiff::{SignedDuration, Timestamp};
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use rmcp::transport::auth::StoredCredentials;
 use serde::{Deserialize, Serialize};
@@ -9,6 +12,8 @@ use crate::timestamps::unix_seconds_now;
 
 const API_KEY_HEADER: &str = "x-api-key";
 const MAX_HEADER_BYTES: usize = 8192;
+const RENEWAL_FRACTION_DIVISOR: i32 = 2;
+pub(super) const RENEWAL_MARGIN: SignedDuration = SignedDuration::from_mins(1);
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Grant {
@@ -51,6 +56,23 @@ impl Access {
     pub fn expired(&self) -> bool {
         self.expires
             .is_some_and(|deadline| deadline <= unix_seconds_now())
+    }
+
+    pub fn expires_within(&self, margin: SignedDuration) -> bool {
+        self.remaining()
+            .is_some_and(|remaining| remaining <= margin)
+    }
+
+    pub fn renewal_delay(&self) -> Option<Duration> {
+        let remaining = self.remaining()?;
+        let before_margin = remaining.saturating_sub(RENEWAL_MARGIN);
+        let halfway = remaining / RENEWAL_FRACTION_DIVISOR;
+        Duration::try_from(before_margin.max(halfway)).ok()
+    }
+
+    fn remaining(&self) -> Option<SignedDuration> {
+        let deadline = Timestamp::from_second(self.expires?).ok()?;
+        Some(deadline.duration_since(Timestamp::now()))
     }
 }
 

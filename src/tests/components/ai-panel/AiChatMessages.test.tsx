@@ -84,6 +84,8 @@ describe('AiChatMessages', () => {
 
     const evidenceItems = screen.getAllByTestId('ai-tool-evidence')
     expect(evidenceItems[1]).toHaveTextContent('Writes are not permitted.')
+    expect(evidenceItems[2]).toHaveTextContent('Used codemap_trace on forge-mcp')
+    expect(screen.queryByTestId('ai-remote-call-review')).not.toBeInTheDocument()
     expect(screen.getAllByTestId('ai-message-assistant')[1]).toHaveTextContent(
       'There are 42 failed deliveries.'
     )

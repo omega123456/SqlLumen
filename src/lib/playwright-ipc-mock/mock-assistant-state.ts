@@ -203,6 +203,7 @@ export function runToolStep(mockTurn: MockTurn, stepName: StepName): void {
     callId: step.callId,
     round: mockTurn.rounds.length + 1,
     tool: step.tool,
+    label: null,
     target: step.target,
     input: step.input,
   })

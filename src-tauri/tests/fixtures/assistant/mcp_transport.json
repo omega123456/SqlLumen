@@ -1,6 +1,7 @@
 {
   "name":"Handbook",
   "secret":"fixture-secret-token",
+  "requestedVersion":"2025-11-25",
   "initialize":{"protocolVersion":"2025-11-25","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"fixture","version":"1"}},
   "call":{"content":[{"type":"text","text":"found"}]},
   "error":{"content":[{"type":"text","text":"fixture-secret-token"}],"isError":true},

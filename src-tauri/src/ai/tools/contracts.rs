@@ -89,6 +89,7 @@ pub struct ValidatedInput {
     pub canonical: Value,
     pub canonical_key: String,
     pub target: Option<String>,
+    pub label: Option<String>,
     pub search: Option<SearchRequest>,
 }
 
@@ -99,7 +100,15 @@ impl ValidatedInput {
             canonical,
             canonical_key,
             target: None,
+            label: None,
             search: None,
+        }
+    }
+
+    pub fn with_label(self, label: impl Into<String>) -> Self {
+        Self {
+            label: Some(label.into()),
+            ..self
         }
     }
 

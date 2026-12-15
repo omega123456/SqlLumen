@@ -1,12 +1,19 @@
 {
-  "invalid":["http://example.org","https://user:secret@example.org","https://example.org/?token=secret","https://example.org/#secret","https://127.0.0.1","https://[::ffff:127.0.0.1]","https://169.254.169.254","https://192.168.1.1","https://localhost"],
+  "invalid":["http://example.org","https://user:secret@example.org","https://example.org/?token=secret","https://example.org/#secret","https://127.0.0.1","https://[::ffff:127.0.0.1]","https://169.254.169.254","https://[fe80::1]","https://localhost"],
+  "private":["https://10.212.14.187/mcp","https://172.16.0.5/mcp","https://192.168.1.1/mcp","https://100.100.1.1/mcp","https://[fd00::1]/mcp"],
   "registration":{"client_id":"fixture-client"},
   "token":{"token_type":"Bearer","access_token":"oauth-secret-access","refresh_token":"oauth-secret-refresh","expires_in":3600},
   "expired":{"token_type":"Bearer","access_token":"oauth-secret-access","refresh_token":"oauth-secret-refresh","expires_in":0},
+  "short":{"token_type":"Bearer","access_token":"oauth-secret-access","refresh_token":"oauth-secret-refresh","expires_in":2},
+  "renewedInitializations":["Bearer oauth-secret-access","Bearer new-secret-access"],
   "renewed":{"token_type":"Bearer","access_token":"new-secret-access","expires_in":3600},
   "denied":{"error":"invalid_grant"},
   "header":"Bearer fixture-secret-token",
   "oauthHeader":"Bearer new-secret-access",
   "method":"S256","code":"fixture-code","client":"fixture-client","badState":"invalid-state","error":"access_denied",
+  "delegated":{
+    "resource":["/mcp","/.well-known/oauth-protected-resource/mcp"],
+    "issuer":["/.well-known/oauth-authorization-server","/register","/token"]
+  },
   "requests":["/mcp","/.well-known/oauth-protected-resource/mcp","/.well-known/oauth-authorization-server","/register","/token","/mcp","/.well-known/oauth-protected-resource/mcp","/.well-known/oauth-authorization-server","/token"]
 }

@@ -214,7 +214,10 @@ fn build_assistant_services(wiring: AssistantWiring<'_>) -> AssistantServices {
 
 fn open_mcp(database: &SharedConnection) -> Option<Mcp> {
     match Mcp::new(Arc::clone(database)) {
-        Ok(mcp) => Some(mcp),
+        Ok(mcp) => {
+            mcp.reconnect_enabled();
+            Some(mcp)
+        }
         Err(error) => {
             tracing::warn!(reason = ?error, "remote MCP tools are unavailable");
             None

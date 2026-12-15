@@ -1,11 +1,11 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::{Method, Request, Url, header::HeaderMap};
 use rmcp::transport::auth::{
-    AuthorizationManager, AuthorizationMetadataSource, AuthorizationRequest, AuthorizationSession,
-    CredentialStore, InMemoryCredentialStore, OAuthHttpClient, OAuthHttpClientFuture,
-    OAuthHttpRequest,
+    AuthError, AuthorizationManager, AuthorizationMetadata, AuthorizationMetadataSource,
+    AuthorizationRequest, AuthorizationSession, CredentialStore, InMemoryCredentialStore,
+    OAuthHttpClient, OAuthHttpClientFuture, OAuthHttpRequest,
 };
 use tauri::http::Response;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
-use super::credentials::{self, Access, Grant, Secret};
+use super::credentials::{self, Access, Grant, RENEWAL_MARGIN, Secret};
 use super::transport::{DEADLINE, Network};
 use super::{Authentication, Mcp, McpError, McpResult, Server};
 use crate::ai::tool_results::KIB;
@@ -26,10 +26,34 @@ const BROWSER_TIMEOUT: Duration = Duration::from_mins(5);
 const CALLBACK_PATH: &str = "/oauth/callback";
 const CALLBACK_REPLY: &[u8] = b"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: text/plain\r\nReferrer-Policy: no-referrer\r\n\r\nReturn to SqlLumen to check sign-in.";
 
+#[derive(Clone)]
+struct TrustedIssuer(Arc<OnceLock<Url>>);
+
+impl TrustedIssuer {
+    fn new(pinned: Option<Url>) -> Self {
+        let issuer = pinned.map(OnceLock::from).unwrap_or_default();
+        Self(Arc::new(issuer))
+    }
+
+    fn is_settled(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    fn accepts(&self, url: &Url) -> bool {
+        self.0
+            .get()
+            .is_some_and(|issuer| issuer.origin() == url.origin())
+    }
+
+    fn settle(&self, discovered: Url) -> &Url {
+        self.0.get_or_init(|| discovered)
+    }
+}
+
 struct Adapter {
     network: Network,
     resource: Url,
-    issuer: Url,
+    issuer: TrustedIssuer,
 }
 
 impl OAuthHttpClient for Adapter {
@@ -48,30 +72,59 @@ impl OAuthHttpClient for Adapter {
 impl Adapter {
     async fn send(&self, request: Request) -> McpResult<Response<Vec<u8>>> {
         let url = self.network.url(request.url().as_str())?;
-        let discovery = request.method() == Method::GET && url.origin() == self.resource.origin();
-        if !discovery && url.origin() != self.issuer.origin() {
-            return Err(McpError::InvalidDestination);
+        let method = request.method().clone();
+        if !self.allows(&method, &url) {
+            return Err(refused_origin(&self.network, &method, &url));
         }
         let client = self.network.client(&url, HeaderMap::new()).await?;
         let response = client
             .execute(request)
             .await
-            .map_err(|_| McpError::Unavailable)?;
-        bounded_response(response).await
+            .map_err(|error| self.request_failed(&url, error))?;
+        bounded_response(&self.network, response).await
+    }
+
+    fn request_failed(&self, url: &Url, error: reqwest::Error) -> McpError {
+        let error = error.without_url();
+        self.network.diagnose(|| {
+            tracing::warn!(host = url.host_str(), %error, "MCP OAuth request failed");
+        });
+        McpError::Unavailable
+    }
+
+    fn allows(&self, method: &Method, url: &Url) -> bool {
+        if self.issuer.accepts(url) {
+            return true;
+        }
+        if method != Method::GET {
+            return false;
+        }
+        let resource_metadata = url.origin() == self.resource.origin();
+        if resource_metadata {
+            return true;
+        }
+        !self.issuer.is_settled()
     }
 }
 
-async fn bounded_response(mut response: reqwest::Response) -> McpResult<Response<Vec<u8>>> {
+async fn bounded_response(
+    network: &Network,
+    mut response: reqwest::Response,
+) -> McpResult<Response<Vec<u8>>> {
+    let status = response.status();
+    let host = response.url().host_str().map(str::to_owned);
     let too_large = response
         .content_length()
         .is_some_and(|bytes| bytes > OAUTH_BYTES as u64);
-    let rejected = response.status().is_redirection() || too_large;
+    let rejected = status.is_redirection() || too_large;
     if rejected {
+        network.diagnose(|| tracing::warn!(host, %status, too_large, "MCP OAuth response refused"));
         return Err(McpError::InvalidMetadata);
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| McpError::Unavailable)? {
         if chunk.len() > OAUTH_BYTES - body.len() {
+            network.diagnose(|| tracing::warn!(host, "MCP OAuth response body is too large"));
             return Err(McpError::InvalidMetadata);
         }
         body.extend_from_slice(&chunk);
@@ -85,13 +138,34 @@ async fn bounded_response(mut response: reqwest::Response) -> McpResult<Response
 async fn validate_endpoint(network: &Network, authority: &Url, endpoint: &str) -> McpResult<()> {
     let url = network.url(endpoint)?;
     if url.origin() != authority.origin() {
+        network.diagnose(
+            || tracing::warn!(endpoint, %authority, "MCP OAuth endpoint off issuer origin"),
+        );
         return Err(McpError::InvalidMetadata);
     }
     network.resolve(&url).await?;
     Ok(())
 }
 
+async fn validate_endpoints(
+    network: &Network,
+    authority: &Url,
+    metadata: &AuthorizationMetadata,
+) -> McpResult<()> {
+    let endpoints = [
+        metadata.issuer.as_ref(),
+        Some(&metadata.authorization_endpoint),
+        Some(&metadata.token_endpoint),
+        metadata.registration_endpoint.as_ref(),
+    ];
+    for endpoint in endpoints.into_iter().flatten() {
+        validate_endpoint(network, authority, endpoint).await?;
+    }
+    Ok(())
+}
+
 struct Authorization {
+    network: Network,
     manager: AuthorizationManager,
     store: InMemoryCredentialStore,
     token_endpoint: String,
@@ -104,46 +178,48 @@ impl Authorization {
             return Err(McpError::Authentication);
         };
         let resource = network.url(&server.destination.endpoint)?;
-        let authority = network.url(issuer.as_deref().unwrap_or(resource.as_str()))?;
+        let pinned = issuer
+            .as_deref()
+            .map(|expected| network.url(expected))
+            .transpose()?;
+        let trusted_issuer = TrustedIssuer::new(pinned);
         let adapter = Adapter {
             network: network.clone(),
             resource: resource.clone(),
-            issuer: authority.clone(),
+            issuer: trusted_issuer.clone(),
         };
         let mut manager =
             AuthorizationManager::new_with_oauth_http_client(resource, Arc::new(adapter))
                 .await
-                .map_err(|_| McpError::Authentication)?;
+                .map_err(|error| oauth_failure(&network, &error, McpError::Authentication))?;
         let resolution = manager
             .resolve_metadata()
             .await
-            .map_err(|_| McpError::InvalidMetadata)?;
+            .map_err(|error| oauth_failure(&network, &error, McpError::InvalidMetadata))?;
+        let source = resolution.source;
         if !matches!(
-            resolution.source,
+            source,
             AuthorizationMetadataSource::ProtectedResourceMetadata
         ) {
-            return Err(McpError::InvalidMetadata);
+            return Err(unexpected_metadata_source(&network, source));
         }
         let metadata = resolution.metadata;
-        let actual = metadata.issuer.clone().ok_or(McpError::InvalidMetadata)?;
+        let actual = metadata
+            .issuer
+            .clone()
+            .ok_or_else(|| missing_issuer(&network))?;
         let changed = issuer.as_ref().is_some_and(|expected| expected != &actual);
         if changed {
-            return Err(McpError::InvalidMetadata);
+            return Err(issuer_mismatch(&network, issuer.as_deref(), &actual));
         }
-        let endpoints = [
-            Some(&actual),
-            Some(&metadata.authorization_endpoint),
-            Some(&metadata.token_endpoint),
-            metadata.registration_endpoint.as_ref(),
-        ];
-        for endpoint in endpoints.into_iter().flatten() {
-            validate_endpoint(&network, &authority, endpoint).await?;
-        }
+        let authority = trusted_issuer.settle(network.url(&actual)?);
+        validate_endpoints(&network, authority, &metadata).await?;
         let token_endpoint = metadata.token_endpoint.clone();
         let store = InMemoryCredentialStore::new();
         manager.set_metadata(metadata);
         manager.set_credential_store(store.clone());
         Ok(Self {
+            network,
             manager,
             store,
             token_endpoint,
@@ -155,7 +231,12 @@ impl Authorization {
         let changed = self.token_endpoint != grant.token_endpoint
             || grant.credentials.issuer.as_ref() != Some(&self.issuer);
         if changed {
-            return Err(McpError::InvalidMetadata);
+            let signed_in_with = grant.credentials.issuer.as_deref();
+            return Err(issuer_changed_since_sign_in(
+                &self.network,
+                signed_in_with,
+                &self.issuer,
+            ));
         }
         self.store
             .save(grant.credentials)
@@ -180,7 +261,7 @@ impl Authorization {
         self.manager
             .refresh_token()
             .await
-            .map_err(|_| McpError::Authentication)?;
+            .map_err(|error| oauth_failure(&self.network, &error, McpError::Authentication))?;
         saved_grant(self.store, grant.resource, self.token_endpoint).await
     }
 
@@ -202,7 +283,7 @@ impl Authorization {
         }
         let session = AuthorizationSession::new(self.manager, request)
             .await
-            .map_err(|_| McpError::Authentication)?;
+            .map_err(|(_, error)| session_failure(&self.network, &error))?;
         let url = session.get_authorization_url();
         let resource = resource(url)?;
         let state = query_parameter(url, "state")?;
@@ -219,9 +300,57 @@ impl Authorization {
         session
             .handle_callback_url(callback.as_str())
             .await
-            .map_err(|_| McpError::InvalidCallback)?;
+            .map_err(|error| oauth_failure(&self.network, &error, McpError::InvalidCallback))?;
         saved_grant(self.store, resource, self.token_endpoint).await
     }
+}
+
+fn refused_origin(network: &Network, method: &Method, url: &Url) -> McpError {
+    let host = url.host_str();
+    network.diagnose(|| tracing::warn!(%method, host, "MCP OAuth request outside trusted origins"));
+    McpError::InvalidDestination
+}
+
+fn unexpected_metadata_source(network: &Network, source: AuthorizationMetadataSource) -> McpError {
+    network.diagnose(|| {
+        tracing::warn!(
+            ?source,
+            "MCP OAuth metadata not from the protected resource"
+        )
+    });
+    McpError::InvalidMetadata
+}
+
+fn missing_issuer(network: &Network) -> McpError {
+    network.diagnose(|| tracing::warn!("MCP OAuth metadata names no issuer"));
+    McpError::InvalidMetadata
+}
+
+fn issuer_mismatch(network: &Network, expected: Option<&str>, actual: &str) -> McpError {
+    network
+        .diagnose(|| tracing::warn!(expected, actual, "MCP OAuth issuer differs from configured"));
+    McpError::InvalidMetadata
+}
+
+fn issuer_changed_since_sign_in(
+    network: &Network,
+    signed_in_with: Option<&str>,
+    discovered: &str,
+) -> McpError {
+    network.diagnose(|| tracing::warn!(signed_in_with, discovered, "MCP OAuth issuer changed"));
+    McpError::InvalidMetadata
+}
+
+fn oauth_failure(network: &Network, error: &AuthError, reported: McpError) -> McpError {
+    network.diagnose(|| tracing::warn!(%error, ?reported, "MCP OAuth step failed"));
+    reported
+}
+
+fn session_failure(network: &Network, error: &AuthError) -> McpError {
+    if matches!(error, AuthError::RegistrationFailed(_)) {
+        return oauth_failure(network, error, McpError::RegistrationUnavailable);
+    }
+    oauth_failure(network, error, McpError::Authentication)
 }
 
 fn resource(authorization: &str) -> McpResult<String> {
@@ -371,7 +500,7 @@ impl Mcp {
         let _guard = self.0.renewal.lock().await;
         let secret = credentials::load(server)?;
         let access = secret.access(&server.destination.authentication)?;
-        if !access.expired() {
+        if !access.expires_within(RENEWAL_MARGIN) {
             return Ok(access);
         }
         self.renew(server, secret).await
@@ -408,7 +537,9 @@ impl Mcp {
                 ..server.clone()
             };
             self.replace(&mut state, disconnected)?;
-            state.failures.insert(server.id, error.report());
+            state
+                .failures
+                .insert(server.id, self.0.network.report(error));
             credentials::remove(server)?;
         }
         saved

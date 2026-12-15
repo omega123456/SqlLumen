@@ -38,6 +38,14 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
                 arguments: { sources: [{ database: 'shop', table: 'secrets' }] },
                 canonicalKey: 'read_data:shop.secrets',
               },
+              {
+                callId: 'call-remote-1',
+                tool: 'mcp_f5624bdd_90',
+                label: 'codemap_trace',
+                target: 'forge-mcp',
+                arguments: { service: 'bookings' },
+                canonicalKey: 'mcp_f5624bdd_90:bookings',
+              },
             ],
             results: [
               {
@@ -49,6 +57,7 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
                 operation: {
                   operationId: 'op-committed-1',
                   details: {
+                    kind: 'query',
                     label: 'read_data',
                     target: '`shop`.`deliveries`',
                     statement: 'SELECT COUNT(*) FROM `shop`.`deliveries` WHERE `status` = ?',
@@ -70,6 +79,27 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
                 reference: null,
                 completeness: 'complete',
                 intact: false,
+              },
+              {
+                callId: 'call-remote-1',
+                tool: 'mcp_f5624bdd_90',
+                canonicalKey: 'mcp_f5624bdd_90:bookings',
+                status: 'completed',
+                content: 'Bookings flow through the reservation service.',
+                operation: {
+                  operationId: 'op-committed-remote',
+                  details: {
+                    kind: 'remoteCall',
+                    label: 'codemap_trace',
+                    target: 'forge-mcp',
+                    statement: null,
+                    boundValues: [],
+                  },
+                  terminal: { terminal: 'completed' },
+                },
+                reference: null,
+                completeness: 'complete',
+                intact: true,
               },
             ],
           },
@@ -143,6 +173,7 @@ export const EARLIER_OPERATION = makeOperationSnapshot({
 const READ_CALL = {
   tool: 'read_data',
   input: null,
+  label: null,
   target: null,
   message: null,
   result: null,

@@ -11,7 +11,9 @@ use uuid::Uuid;
 use super::discovery::{Catalogue, SEARCH, search_input, search_spec};
 use super::transport::{DEADLINE, failure};
 use super::{Mcp, McpError, McpResult, State};
-use crate::ai::harness::events::{OperationDetails, OperationState, OperationTerminal};
+use crate::ai::harness::events::{
+    OperationDetails, OperationKind, OperationState, OperationTerminal,
+};
 use crate::ai::harness::session::{ChatKey, ConnectedSessionId, TurnId};
 use crate::ai::tool_results::{Completeness, ResultSource, StoreText};
 use crate::ai::tools::contracts::{
@@ -33,11 +35,13 @@ impl CapabilityProvider for Mcp {
 
     fn tools(&self, scope: &AvailabilityScope<'_>) -> Vec<ToolSpec> {
         let state = self.state();
-        if state.available().next().is_none() {
+        state.report_stale_catalogues();
+        let connected = state.connected_servers();
+        if connected.is_empty() {
             return Vec::new();
         }
         let key = chat(scope);
-        let mut specs = vec![search_spec()];
+        let mut specs = vec![search_spec(&connected)];
         let names = state.selections.get(&key).into_iter().flatten();
         for (_, _, tool) in names.filter_map(|name| state.selected(&key, name).ok()) {
             specs.push(ToolSpec {
@@ -155,7 +159,8 @@ impl Mcp {
         let (server, _, tool) = state.selected(&chat(request.scope), request.tool)?;
         validate(&tool.definition.parameters, request.arguments)?;
         Ok(ValidatedInput::new(request.arguments.clone())
-            .with_target(server.destination.name.clone()))
+            .with_target(server.destination.name.clone())
+            .with_label(tool.name.clone()))
     }
 
     async fn run(&self, invocation: ToolInvocation) -> McpResult<ToolOutcome> {
@@ -171,6 +176,7 @@ impl Mcp {
         }
         let pending = self.state().pending(key, &invocation)?;
         let operation = invocation.events.begin_operation(OperationDetails {
+            kind: OperationKind::RemoteCall,
             label: pending.name.clone(),
             target: invocation.input.target.clone(),
             statement: None,

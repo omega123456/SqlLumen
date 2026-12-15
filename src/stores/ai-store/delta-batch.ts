@@ -13,11 +13,11 @@ export function isDeltaEvent(event: AssistantEvent): event is DeltaEvent {
 function canCoalesceDelta(previous: DeltaEvent | undefined, next: DeltaEvent): boolean {
   if (!previous) return false
   const sameScope =
-    previous.session === next.session &&
-    previous.chat === next.chat &&
-    previous.turn === next.turn
+    previous.session === next.session && previous.chat === next.chat && previous.turn === next.turn
   if (!sameScope) return false
-  return previous.payload.kind === next.payload.kind && previous.payload.round === next.payload.round
+  return (
+    previous.payload.kind === next.payload.kind && previous.payload.round === next.payload.round
+  )
 }
 
 export interface FlushedDeltaBatch {

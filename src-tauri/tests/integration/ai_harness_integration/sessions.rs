@@ -5,8 +5,8 @@ use jiff::SignedDuration;
 use serde_json::{Value, json};
 use sqllumen_lib::ai::harness::events::{
     ASSISTANT_EVENT_NAME, AssistantEventPayload, EventPublisher, EventScope, EventSink,
-    OperationBoard, OperationDetails, OperationState, OperationTerminal, TauriEventSink,
-    ToolEventParts, ToolEventPublisher,
+    OperationBoard, OperationDetails, OperationKind, OperationState, OperationTerminal,
+    TauriEventSink, ToolEventParts, ToolEventPublisher,
 };
 use sqllumen_lib::ai::harness::session::{
     AttachmentOrigin, CallId, CallIdentity, ChatId, ChatKey, ConnectedSessionId, SessionError,
@@ -165,6 +165,7 @@ fn call_identity() -> CallIdentity {
 
 fn details() -> OperationDetails {
     OperationDetails {
+        kind: OperationKind::Query,
         label: "read_rows".to_string(),
         target: Some("shop.deliveries".to_string()),
         statement: Some("SELECT 1".to_string()),

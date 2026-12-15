@@ -55,6 +55,7 @@ function emitLiveStreamSequence(): void {
       callId: CALL_1,
       round: 1,
       tool: 'handbook_read_document',
+      label: null,
       target: null,
       input: { document: 'delivery-codes' },
     })
@@ -65,6 +66,7 @@ function emitLiveStreamSequence(): void {
       callId: 'call-denied',
       round: 1,
       tool: 'read_data',
+      label: null,
       target: null,
       input: null,
     })
@@ -112,6 +114,7 @@ describe('ai-store/events', () => {
           callId: CALL_1,
           tool: 'handbook_read_document',
           input: { document: 'delivery-codes' },
+          label: null,
           target: null,
           state: 'completed',
           message: null,
@@ -124,6 +127,7 @@ describe('ai-store/events', () => {
           callId: 'call-denied',
           tool: 'read_data',
           input: null,
+          label: null,
           target: null,
           state: 'denied',
           message: 'Writes are never allowed',
@@ -247,9 +251,7 @@ describe('ai-store/events', () => {
     expect(useAssistantStore.getState().lastSequence).toBe(seqNotice)
 
     setStateSpy.mockClear()
-    receiveAssistantEvent(
-      assistantEvent(seqNotice + 1, { kind: 'textDelta', round: 1, text: '!' })
-    )
+    receiveAssistantEvent(assistantEvent(seqNotice + 1, { kind: 'textDelta', round: 1, text: '!' }))
     flushPendingDeltas()
     expect(setStateSpy).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
     expect(useAssistantStore.getState().liveTurns[CHAT_1].entries).toContainEqual({

@@ -69,6 +69,7 @@ export const RUNNING_OPERATION: OperationSnapshot = makeOperationSnapshot({
   operationId: 'op-running',
   identity: PENDING_APPROVAL.request.identity,
   details: {
+    kind: 'query',
     label: 'Read deliveries',
     target: '`shop`.`deliveries`',
     statement: PENDING_APPROVAL.request.statement,
@@ -76,6 +77,18 @@ export const RUNNING_OPERATION: OperationSnapshot = makeOperationSnapshot({
   },
   state: { state: 'running' },
 })
+
+export const REMOTE_RUNNING_OPERATION: OperationSnapshot = {
+  ...RUNNING_OPERATION,
+  operationId: 'op-remote',
+  details: {
+    kind: 'remoteCall',
+    label: 'codemap_trace',
+    target: 'forge-mcp',
+    statement: null,
+    boundValues: [],
+  },
+}
 
 export const QUEUED_OPERATION: OperationSnapshot = {
   ...RUNNING_OPERATION,
@@ -118,6 +131,8 @@ export const LARGE_HANDBOOK_RESULT: RecordedResult = makeRecordedResult({
 export const HANDBOOK_EVIDENCE: EvidenceItem = {
   callId: 'call-doc',
   tool: 'handbook_read_document',
+  label: null,
+  target: null,
   input: { document: 'delivery-codes' },
   state: 'completed',
   message: null,
@@ -127,6 +142,8 @@ export const HANDBOOK_EVIDENCE: EvidenceItem = {
 export const LINE_READ_EVIDENCE: EvidenceItem = {
   callId: 'call-lines',
   tool: 'result_read_lines',
+  label: null,
+  target: null,
   input: { start_line: 418, end_line: 426 },
   state: 'completed',
   message: null,
@@ -139,6 +156,8 @@ export const SMALL_BYTE_SAMPLE = 512
 export const DENIED_READ_EVIDENCE: EvidenceItem = {
   callId: 'call-denied',
   tool: 'read_data',
+  label: null,
+  target: null,
   input: {},
   state: 'denied',
   message: 'Writes are never allowed',

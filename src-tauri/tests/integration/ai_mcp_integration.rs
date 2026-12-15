@@ -24,6 +24,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use crate::common::{ensure_fake_backend_once, test_db_fk_enabled};
@@ -163,13 +164,7 @@ struct Fixture {
     id: Uuid,
     chat: Chat,
     remote: Arc<Remote>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    _task: AbortOnDropHandle<()>,
 }
 
 impl Fixture {
@@ -177,9 +172,8 @@ impl Fixture {
         ensure_fake_backend_once();
         let database = Arc::new(Mutex::new(test_db_fk_enabled()));
         let owner = Mcp::for_loopback_tests(database.clone()).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
-        let endpoint = format!("{origin}/mcp");
+        let Hosted { remote, task } = Remote::host().await;
+        let endpoint = format!("{}/mcp", remote.origin);
         let id = owner
             .configure(
                 None,
@@ -190,18 +184,13 @@ impl Fixture {
                 },
             )
             .unwrap();
-        let remote = Arc::new(Remote {
-            origin,
-            ..Remote::default()
-        });
-        let task = tokio::spawn(remote.clone().listen(listener));
         Self {
             database,
             owner,
             id,
             chat: Chat::new(),
             remote,
-            task,
+            _task: task,
         }
     }
 
@@ -228,9 +217,15 @@ impl Fixture {
     }
 }
 
+struct Hosted {
+    remote: Arc<Remote>,
+    task: AbortOnDropHandle<()>,
+}
+
 #[derive(Default)]
 struct Remote {
     origin: String,
+    authorization_server: Mutex<Option<String>>,
     records: Mutex<Vec<Request>>,
     pages: Mutex<Vec<Value>>,
     mode: Mutex<&'static str>,
@@ -247,6 +242,19 @@ struct Request {
 }
 
 impl Remote {
+    async fn host() -> Hosted {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let remote = Arc::new(Remote {
+            origin: format!("http://{}", listener.local_addr().unwrap()),
+            ..Remote::default()
+        });
+        let task = tokio::spawn(remote.clone().listen(listener));
+        Hosted {
+            remote,
+            task: AbortOnDropHandle::new(task),
+        }
+    }
+
     fn mode(&self, mode: &'static str) {
         *self.mode.lock().unwrap() = mode;
     }

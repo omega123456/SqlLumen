@@ -63,6 +63,8 @@ pub fn transcript_with(record: ToolResultRecord) -> Transcript {
         calls: vec![ToolCallRecord {
             call_id: record.call_id.clone(),
             tool: record.tool.clone(),
+            label: None,
+            target: None,
             arguments: json!({}),
             canonical_key: record.canonical_key.clone(),
         }],

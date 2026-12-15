@@ -50,3 +50,9 @@ export const NEW_SERVER_DESTINATION = {
   endpoint: 'https://runbooks.example.org/mcp',
   authentication: { kind: 'bearer' as const },
 }
+
+export const PREREGISTERED_OAUTH_DESTINATION = {
+  name: 'Forge gateway',
+  endpoint: 'https://gateway.example.org/mcp',
+  authentication: { kind: 'oAuth' as const, issuer: null, clientId: 'gateway-client' },
+}

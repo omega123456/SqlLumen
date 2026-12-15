@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use sqllumen_lib::ai::harness::access::{
     ApprovalOutcome, ApprovalRequest, ApprovalWait, GrantCheck, PermissionSnapshot,
 };
-use sqllumen_lib::ai::harness::events::{OperationDetails, OperationState, OperationTerminal};
+use sqllumen_lib::ai::harness::events::{
+    OperationDetails, OperationKind, OperationState, OperationTerminal,
+};
 use sqllumen_lib::ai::harness::session::CallIdentity;
 use sqllumen_lib::ai::provider::ToolDefinition;
 use sqllumen_lib::ai::tools::{
@@ -175,6 +177,7 @@ pub fn approval_request(identity: &CallIdentity) -> ApprovalRequest {
 
 async fn run_approved_read(invocation: ToolInvocation) -> ToolOutcome {
     let operation = invocation.events.begin_operation(OperationDetails {
+        kind: OperationKind::Query,
         label: invocation.tool.clone(),
         target: Some(APPROVAL_TARGET.to_string()),
         statement: Some(APPROVAL_STATEMENT.to_string()),

@@ -60,15 +60,30 @@ async fn reconnect_and_restart_keep_exceptions_and_admit_new_namespaced_tools() 
     fixture
         .remote
         .pages(vec![json!({"tools":[CATALOGUE["new"]]})]);
-    owner.refresh(fixture.id).await.unwrap();
+    owner.reconnect_enabled();
+    tokio::time::timeout(WAIT, wait_until_connected(&owner))
+        .await
+        .unwrap();
     fixture.remote.pages(vec![
         json!({"tools":[CATALOGUE["new"]],"nextCursor":CATALOGUE["cursor"]}),
         json!({"tools":[CATALOGUE["tool"]]}),
     ]);
     owner.refresh(fixture.id).await.unwrap();
     assert_eq!(json!(owner.servers()[0].tools), CATALOGUE["summaries"]);
+    let permissions = fixture.chat.access.current().unwrap();
+    let search = owner.tools(&fixture.chat.scope(&permissions)).remove(0);
+    assert_eq!(
+        search.definition.description,
+        CATALOGUE["searchDescription"]
+    );
     let native = fixture.chat.select(&owner, "all").await;
     assert_ne!(native, SEARCH);
+}
+
+async fn wait_until_connected(owner: &Mcp) {
+    while !owner.servers()[0].connected {
+        tokio::task::yield_now().await;
+    }
 }
 
 #[tokio::test]

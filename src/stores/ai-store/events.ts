@@ -126,6 +126,7 @@ function denyTool(live: LiveTurn, denied: PayloadOf<'toolCallDenied'>): LiveTurn
       callId: denied.callId,
       tool: denied.tool,
       input: null,
+      label: null,
       target: null,
       state: 'denied',
       message: denied.reason,
@@ -182,6 +183,7 @@ const EVENT_HANDLERS: EventHandlers = {
           callId: context.payload.callId,
           tool: context.payload.tool,
           input: context.payload.input,
+          label: context.payload.label,
           target: context.payload.target,
           state: 'running',
           message: null,
@@ -278,8 +280,7 @@ function computeEventChange(state: AssistantStoreState, event: AssistantEvent): 
   const connectionId = connectionForSession(event.session)
   if (isAlreadyApplied(state, event, connectionId)) return {}
   const handler = EVENT_HANDLERS[event.payload.kind] as
-    | ((context: EventContext<AssistantEventPayload>) => StateChange)
-    | undefined
+    ((context: EventContext<AssistantEventPayload>) => StateChange) | undefined
   if (!handler) return {}
   return handler({
     state: state,
@@ -353,9 +354,7 @@ export function receiveAssistantEvent(event: AssistantEvent): void {
   const sequenceChanged = nextSequence !== state.lastSequence
   const hasChange = sequenceChanged || Object.keys(change).length > 0
   if (hasChange) {
-    useAssistantStore.setState(
-      sequenceChanged ? { ...change, lastSequence: nextSequence } : change
-    )
+    useAssistantStore.setState(sequenceChanged ? { ...change, lastSequence: nextSequence } : change)
   }
   refreshAfter(event)
   if (missedEvents) void refreshAllConnections()

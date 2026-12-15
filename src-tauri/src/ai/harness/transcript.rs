@@ -18,6 +18,10 @@ const CONTEXT_PAIR_MESSAGES: usize = 2;
 pub struct ToolCallRecord {
     pub call_id: String,
     pub tool: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
     pub arguments: Value,
     pub canonical_key: Option<String>,
 }

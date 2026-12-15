@@ -3,7 +3,9 @@ use super::read_policy::Verified;
 use super::read_request::ReadRequest;
 use super::statement::{Statement, StatementInput};
 use crate::ai::harness::access::{ApprovalGrant, ApprovalOutcome, ApprovalWait, GrantCheck};
-use crate::ai::harness::events::{OperationDetails, OperationState, OperationTerminal};
+use crate::ai::harness::events::{
+    OperationDetails, OperationKind, OperationState, OperationTerminal,
+};
 use crate::ai::harness::session::{ChatId, OperationId};
 use crate::ai::tools::contracts::{ToolInvocation, ToolOutcome, ToolStatus};
 use crate::mysql::registry::{ConnectionRegistry, PoolLease};
@@ -200,6 +202,7 @@ impl Coordinator {
         })
         .map_err(|_| Failure::Denied)?;
         let details = OperationDetails {
+            kind: OperationKind::Query,
             label: format!("Read {}", statement.review.target),
             target: Some(statement.review.target.clone()),
             statement: Some(statement.review.statement.clone()),

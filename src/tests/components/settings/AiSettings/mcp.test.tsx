@@ -10,6 +10,7 @@ import {
   FAILED_SIGN_IN_SERVER,
   NEW_SERVER_DESTINATION,
   OAUTH_SERVER,
+  PREREGISTERED_OAUTH_DESTINATION,
 } from './assistant.fixtures'
 
 beforeEach(() => {
@@ -107,6 +108,7 @@ describe('AiSettings — McpServers', () => {
     await user.type(screen.getByLabelText('HTTPS endpoint'), NEW_SERVER_DESTINATION.endpoint)
     await user.click(screen.getByLabelText('Authentication'))
     await user.click(screen.getByRole('option', { name: 'Bearer token' }))
+    expect(screen.queryByLabelText('Client ID (optional)')).not.toBeInTheDocument()
     await user.click(screen.getByTestId('mcp-add-server-button'))
 
     await waitFor(() => {
@@ -136,6 +138,30 @@ describe('AiSettings — McpServers', () => {
     await waitFor(() => {
       expect(ipc.calls('assistant_remove_mcp_server')).toEqual([{ serverId: BEARER_SERVER.id }])
       expect(screen.queryByTestId('mcp-server-card')).not.toBeInTheDocument()
+    })
+  })
+
+  it('adds an OAuth server with a pre-registered client ID and leaves a blank authorization server to discovery', async () => {
+    const user = userEvent.setup()
+    ipc.override('assistant_mcp_servers', () => [])
+    ipc.override('assistant_configure_mcp_server', () => [OAUTH_SERVER])
+
+    render(<McpServers aiEnabled={true} />)
+
+    const { authentication } = PREREGISTERED_OAUTH_DESTINATION
+    await user.type(screen.getByLabelText('Server name'), PREREGISTERED_OAUTH_DESTINATION.name)
+    await user.type(
+      screen.getByLabelText('HTTPS endpoint'),
+      PREREGISTERED_OAUTH_DESTINATION.endpoint
+    )
+    await user.type(screen.getByLabelText('Client ID (optional)'), ` ${authentication.clientId} `)
+    await user.type(screen.getByLabelText('Authorization server (optional)'), '   ')
+    await user.click(screen.getByTestId('mcp-add-server-button'))
+
+    await waitFor(() => {
+      expect(ipc.payloads('assistant_configure_mcp_server')).toEqual([
+        { serverId: null, destination: PREREGISTERED_OAUTH_DESTINATION },
+      ])
     })
   })
 })

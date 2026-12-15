@@ -131,6 +131,7 @@ export const OPERATION_1_SNAPSHOT: OperationSnapshot = {
   operationId: OP_1,
   identity: APPROVAL_1_SNAPSHOT.request.identity,
   details: {
+    kind: 'query',
     label: 'Read deliveries',
     target: '`shop`.`deliveries`',
     statement: APPROVAL_1_SNAPSHOT.request.statement,
@@ -150,6 +151,7 @@ export const OPERATION_B_SNAPSHOT: OperationSnapshot = {
     poolGeneration: 1,
   },
   details: {
+    kind: 'query',
     label: 'Read invoices',
     target: '`billing`.`invoices`',
     statement: 'SELECT `id` FROM `billing`.`invoices` LIMIT 100',

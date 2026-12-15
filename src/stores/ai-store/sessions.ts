@@ -30,6 +30,7 @@ export interface LiveToolCall {
   callId: string
   tool: string
   input: unknown
+  label: string | null
   target: string | null
   state: LiveToolState
   message: string | null

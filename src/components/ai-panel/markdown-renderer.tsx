@@ -41,11 +41,7 @@ function MarkdownCode({ className, children, ...rest }: ComponentPropsWithoutRef
   const language = match?.[1]
 
   return (
-    <AiCodeBlock
-      language={language}
-      onTriggerDiff={onTriggerDiff}
-      showDiffButton={showDiffButton}
-    >
+    <AiCodeBlock language={language} onTriggerDiff={onTriggerDiff} showDiffButton={showDiffButton}>
       {children}
     </AiCodeBlock>
   )
