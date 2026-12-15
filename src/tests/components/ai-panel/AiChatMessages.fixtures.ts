@@ -1,4 +1,4 @@
-import type { ChatSnapshot } from '../../../lib/ai-commands'
+import type { ChatSnapshot, CompactionRecord } from '../../../lib/ai-commands'
 import type { LiveTurn } from '../../../stores/ai-store/sessions'
 import { makeChatSnapshot, makeOperationSnapshot } from '../../helpers/ai-test-utils'
 import {
@@ -232,6 +232,27 @@ export const FINISHED_ANSWER = assistantEvent(6, {
   readSummary: MIXED_READS,
 })
 
+const OLDER_SUMMARY_RECORD: CompactionRecord = {
+  mode: 'summarised',
+  reason: 'budget',
+  messagesBefore: 4,
+  messagesAfter: 1,
+}
+
+export const OVERFLOW_SUMMARY_RECORD: CompactionRecord = {
+  mode: 'summarised',
+  reason: 'providerOverflow',
+  messagesBefore: 6,
+  messagesAfter: 2,
+}
+
+const TRIMMED_RECORD: CompactionRecord = {
+  mode: 'trimmed',
+  reason: 'budget',
+  messagesBefore: 5,
+  messagesAfter: 3,
+}
+
 export const COMPACTED_CHAT = makeChatSnapshot({
   summary: 'Earlier deliveries discussion',
   transcript: {
@@ -240,6 +261,7 @@ export const COMPACTED_CHAT = makeChatSnapshot({
         question: 'Explain the filter',
         turns: [{ kind: 'assistantText', text: 'It excludes pending deliveries.' }],
         readSummary: { successful: 0, limited: 0, unsuccessful: 0 },
+        compaction: OLDER_SUMMARY_RECORD,
       },
       {
         question: 'Count failures',
@@ -250,11 +272,13 @@ export const COMPACTED_CHAT = makeChatSnapshot({
         question: 'Check the total',
         turns: [{ kind: 'assistantText', text: ANSWER_TEXT }],
         readSummary: MIXED_READS,
+        compaction: OVERFLOW_SUMMARY_RECORD,
       },
       {
         question: 'List the reasons',
         turns: [{ kind: 'assistantText', text: 'Only the first page is available.' }],
         readSummary: { successful: 1, limited: 1, unsuccessful: 0 },
+        compaction: TRIMMED_RECORD,
       },
     ],
   },
@@ -265,3 +289,24 @@ export const COMPACTED_LABELS = [
   MIXED_LABEL,
   'Database reads: 1 successful (1 limited)',
 ]
+
+export const COMPACTED_MARKERS = [
+  'Earlier messages summarised4 → 1 messages',
+  'Earlier messages summarised6 → 2 messagesThe model rejected the request as too long.View summary',
+  'Shortened without a summary5 → 3 messages' +
+    'Older tool results were cut to one line and the oldest exchanges were dropped.',
+]
+
+export const MARKERS_WITH_LIVE_ENTRY = [
+  COMPACTED_MARKERS[0],
+  `${COMPACTED_MARKERS[1]}Earlier deliveries discussion`,
+  COMPACTED_MARKERS[2],
+  'Earlier messages summarised6 → 2 messagesThe model rejected the request as too long.',
+]
+
+export const SUMMARISING_TURN: LiveTurn = {
+  turnId: TURN_1,
+  question: 'Keep going',
+  phase: 'summarising',
+  entries: [],
+}

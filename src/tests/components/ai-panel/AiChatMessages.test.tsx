@@ -11,6 +11,10 @@ import {
   COMMITTED_HISTORY_CHAT,
   COMPACTED_CHAT,
   COMPACTED_LABELS,
+  COMPACTED_MARKERS,
+  MARKERS_WITH_LIVE_ENTRY,
+  OVERFLOW_SUMMARY_RECORD,
+  SUMMARISING_TURN,
   FINISHED_ANSWER,
   MIXED_LABEL,
   EMPTY_CHAT,
@@ -91,11 +95,40 @@ describe('AiChatMessages', () => {
     )
   })
 
-  it('restores read summaries when the snapshot no longer has tool rounds', async () => {
+  it('restores read summaries and summary markers when the snapshot no longer has tool rounds', async () => {
+    const user = userEvent.setup()
     render(<AiChatMessages chat={COMPACTED_CHAT} onSuggestionFill={vi.fn()} />)
 
     const summaries = await screen.findAllByTestId('ai-read-summary')
     expect(summaries.map((summary) => summary.textContent)).toEqual(COMPACTED_LABELS)
+    const markers = screen.getAllByTestId('ai-compaction-marker')
+    expect(markers.map((marker) => marker.textContent)).toEqual(COMPACTED_MARKERS)
+    expect(screen.getAllByTestId('ai-message-user')[2]).toAppearBefore(markers[1])
+    const toggle = screen.getByTestId('ai-compaction-summary-toggle')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByTestId('ai-compaction-summary')).toHaveTextContent(
+      'Earlier deliveries discussion'
+    )
+
+    act(() => {
+      useAssistantStore.setState({ liveTurns: { [COMPACTED_CHAT.chat]: SUMMARISING_TURN } })
+    })
+    expect(screen.getByTestId('ai-turn-waiting')).toHaveTextContent('Summarising earlier messages…')
+    act(() => {
+      useAssistantStore.setState({
+        liveTurns: {
+          [COMPACTED_CHAT.chat]: {
+            ...SUMMARISING_TURN,
+            phase: null,
+            entries: [{ kind: 'compaction', record: OVERFLOW_SUMMARY_RECORD }],
+          },
+        },
+      })
+    })
+    const liveMarkers = screen.getAllByTestId('ai-compaction-marker')
+    expect(liveMarkers.map((marker) => marker.textContent)).toEqual(MARKERS_WITH_LIVE_ENTRY)
   })
 
   it('keeps reviews in call order and moves a single cursor to the latest model output', () => {

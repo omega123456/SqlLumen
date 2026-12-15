@@ -104,6 +104,13 @@
     ],
     "promptTokens": 321
   },
+  "expectedChatTextPromptTokens": 654,
+  "fallbackRequestFields": [
+    { "streamOptions": { "include_usage": true }, "enableThinking": true, "reasoningEffort": "medium" },
+    { "streamOptions": null, "enableThinking": true, "reasoningEffort": "medium" },
+    { "streamOptions": null, "enableThinking": null, "reasoningEffort": "medium" },
+    { "streamOptions": null, "enableThinking": null, "reasoningEffort": "medium" }
+  ],
   "chatTextChunks": [
     {
       "choices": [
@@ -132,6 +139,12 @@
           "finish_reason": "stop"
         }
       ]
+    },
+    {
+      "choices": [],
+      "usage": {
+        "prompt_tokens": 654
+      }
     }
   ],
   "expectedChatTextDeltas": [

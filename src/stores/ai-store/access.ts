@@ -13,6 +13,7 @@ import {
   useAssistantStore,
   type AssistantStoreState,
 } from './sessions'
+import { withChatPatch } from './chat-patch'
 
 export const ALLOW_SELECT_SETTING_KEY = 'ai.assistant.allowSelect'
 export const REQUIRE_APPROVAL_SETTING_KEY = 'ai.assistant.requireApproval'
@@ -82,14 +83,7 @@ export function withChatAccess(
   state: AssistantStoreState,
   { chatId, access }: ChatAccessUpdate
 ): Pick<AssistantStoreState, 'connections'> {
-  const connections = { ...state.connections }
-  for (const [connectionId, connection] of Object.entries(connections)) {
-    const chats = connection.snapshot.chats.map((chat) =>
-      chat.chat === chatId ? { ...chat, access: access } : chat
-    )
-    connections[connectionId] = { ...connection, snapshot: { ...connection.snapshot, chats } }
-  }
-  return { connections }
+  return withChatPatch(state, { chatId: chatId, patch: { access: access } })
 }
 
 export async function changeChatAccess(change: AccessChange): Promise<void> {

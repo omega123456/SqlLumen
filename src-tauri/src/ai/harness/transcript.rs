@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::context::CompactionRecord;
 use super::environment::CURRENT_CONTEXT_TOOL;
 use super::events::OperationRecord;
 use super::prompt::{compose_system_prompt, render_result_stub};
@@ -130,6 +131,8 @@ pub struct Exchange {
     pub context: Option<ContextReading>,
     pub turns: Vec<TranscriptTurn>,
     pub read_summary: ReadSummary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<CompactionRecord>,
 }
 
 impl Exchange {
@@ -167,12 +170,19 @@ impl Transcript {
             context: None,
             turns: Vec::new(),
             read_summary: ReadSummary::default(),
+            compaction: None,
         });
     }
 
     pub fn attach_context(&mut self, reading: ContextReading) {
         if let Some(exchange) = self.exchanges.last_mut() {
             exchange.context = Some(reading);
+        }
+    }
+
+    pub fn record_compaction(&mut self, record: CompactionRecord) {
+        if let Some(exchange) = self.exchanges.last_mut() {
+            exchange.compaction = Some(record);
         }
     }
 

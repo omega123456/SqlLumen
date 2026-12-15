@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::reasoning::ReasoningLadder;
 use super::{
     ConversationItem, DeltaCallback, HttpFailure, HttpRound, NativeToolCall, ProviderError,
     RoundDelta, RoundOutput, SseEvent, SseLineReader, ToolCallDraft, classify_http_failure,
@@ -13,13 +14,14 @@ use crate::ai::url::normalise_to_chat_completions_url;
 
 const DONE_MARKER: &str = "[DONE]";
 const FUNCTION_CALL_TYPE: &str = "function";
+const STREAM_OPTIONS_FIELD: &str = "stream_options";
 
 pub(super) async fn stream_round(
     round: &HttpRound<'_>,
     on_delta: DeltaCallback<'_>,
 ) -> Result<RoundOutput, ProviderError> {
     let url = normalise_to_chat_completions_url(&round.settings.endpoint);
-    let response = send_with_reasoning_retry(round, &url).await?;
+    let response = send_with_field_fallbacks(round, &url).await?;
     let mut stream = ChatStream::new(round.settings.thinking.is_on());
     let mut byte_stream = response.bytes_stream();
     while let Some(bytes) = next_stream_bytes(&mut byte_stream, round.cancellation).await? {
@@ -33,7 +35,12 @@ pub(super) async fn stream_round(
     stream.finish_at_end_of_stream()
 }
 
-fn chat_body(round: &HttpRound<'_>, reasoning_fields: Map<String, Value>) -> Map<String, Value> {
+struct RequestFields {
+    reasoning: Map<String, Value>,
+    sends_usage: bool,
+}
+
+fn chat_body(round: &HttpRound<'_>, fields: RequestFields) -> Map<String, Value> {
     let mut body = Map::new();
     body.insert("model".to_string(), json!(round.settings.model));
     body.insert(
@@ -48,6 +55,12 @@ fn chat_body(round: &HttpRound<'_>, reasoning_fields: Map<String, Value>) -> Map
         ),
     );
     body.insert("stream".to_string(), Value::Bool(true));
+    if fields.sends_usage {
+        body.insert(
+            STREAM_OPTIONS_FIELD.to_string(),
+            json!({ "include_usage": true }),
+        );
+    }
     body.insert("temperature".to_string(), json!(round.settings.temperature));
     body.insert(
         "max_tokens".to_string(),
@@ -66,7 +79,7 @@ fn chat_body(round: &HttpRound<'_>, reasoning_fields: Map<String, Value>) -> Map
             json!(round.request.tool_choice.wire_value()),
         );
     }
-    body.extend(reasoning_fields);
+    body.extend(fields.reasoning);
     body
 }
 
@@ -100,36 +113,103 @@ fn chat_tool_call(call: &NativeToolCall) -> Value {
     })
 }
 
-async fn send_with_reasoning_retry(
+#[derive(Clone, Copy)]
+struct FieldSelection {
+    reasoning_tier: usize,
+    sends_usage: bool,
+}
+
+enum Fallback {
+    DropUsage,
+    StepDownReasoning,
+    GiveUp,
+}
+
+struct RejectedRequest<'a> {
+    status: reqwest::StatusCode,
+    error_body: &'a str,
+    selection: FieldSelection,
+}
+
+fn next_fallback(ladder: &ReasoningLadder, rejected: &RejectedRequest<'_>) -> Fallback {
+    let is_bad_request = rejected.status == reqwest::StatusCode::BAD_REQUEST;
+    let is_retryable = is_bad_request && !is_context_exceeded_body(rejected.error_body);
+    if !is_retryable {
+        return Fallback::GiveUp;
+    }
+    if rejected.selection.sends_usage {
+        return Fallback::DropUsage;
+    }
+    if ladder.has_tier_below(rejected.selection.reasoning_tier) {
+        return Fallback::StepDownReasoning;
+    }
+    Fallback::GiveUp
+}
+
+fn without_usage(round: &HttpRound<'_>, selection: FieldSelection) -> FieldSelection {
+    tracing::warn!(
+        endpoint = %round.settings.endpoint,
+        model = %round.settings.model,
+        "chat completions endpoint returned 400; retrying without stream usage"
+    );
+    round.fallbacks.usage.stop_sending();
+    FieldSelection {
+        reasoning_tier: selection.reasoning_tier,
+        sends_usage: false,
+    }
+}
+
+fn with_lower_reasoning_tier(
+    round: &HttpRound<'_>,
+    ladder: &ReasoningLadder,
+    selection: FieldSelection,
+) -> FieldSelection {
+    let next_tier = ladder.step_down_from(round.settings.thinking, selection.reasoning_tier);
+    tracing::warn!(
+        endpoint = %round.settings.endpoint,
+        model = %round.settings.model,
+        previous_tier = selection.reasoning_tier,
+        next_tier,
+        "chat completions endpoint returned 400; stepping down reasoning tier"
+    );
+    FieldSelection {
+        reasoning_tier: next_tier,
+        sends_usage: selection.sends_usage,
+    }
+}
+
+async fn send_with_field_fallbacks(
     round: &HttpRound<'_>,
     url: &str,
 ) -> Result<reqwest::Response, ProviderError> {
     let thinking = round.settings.thinking;
-    let ladder = round.reasoning.for_thinking(thinking);
-    let mut tier = ladder.current_tier();
+    let ladder = round.fallbacks.reasoning.for_thinking(thinking);
+    let mut selection = FieldSelection {
+        reasoning_tier: ladder.current_tier(),
+        sends_usage: round.fallbacks.usage.is_sent(),
+    };
     loop {
-        let body = Value::Object(chat_body(round, ladder.fields(thinking, tier)));
+        let fields = RequestFields {
+            reasoning: ladder.fields(thinking, selection.reasoning_tier),
+            sends_usage: selection.sends_usage,
+        };
+        let body = Value::Object(chat_body(round, fields));
         let response = send_json(round, url, &body).await?;
         let status = response.status();
         if status.is_success() {
             return Ok(response);
         }
         let error_body = read_error_body(response).await;
-        let can_step_down = status == reqwest::StatusCode::BAD_REQUEST
-            && !is_context_exceeded_body(&error_body)
-            && ladder.has_tier_below(tier);
-        if !can_step_down {
-            return Err(chat_http_error(round, status, &error_body));
-        }
-        let next_tier = ladder.step_down_from(thinking, tier);
-        tracing::warn!(
-            endpoint = %round.settings.endpoint,
-            model = %round.settings.model,
-            previous_tier = tier,
-            next_tier,
-            "chat completions endpoint returned 400; stepping down reasoning tier"
-        );
-        tier = next_tier;
+        let rejected = RejectedRequest {
+            status,
+            error_body: &error_body,
+            selection,
+        };
+        selection = match next_fallback(ladder, &rejected) {
+            Fallback::DropUsage => without_usage(round, selection),
+            Fallback::StepDownReasoning => with_lower_reasoning_tier(round, ladder, selection),
+            Fallback::GiveUp => return Err(chat_http_error(round, status, &error_body)),
+        };
     }
 }
 

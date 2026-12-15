@@ -8,7 +8,6 @@ import { useShallow } from 'zustand/react/shallow'
 import type {
   ApprovalSnapshot,
   ChatSnapshot,
-  ModelPhase,
   OperationSnapshot,
   ReadSummary,
   RecordedResult,
@@ -19,7 +18,9 @@ import {
   useAssistantStore,
   type FinishedOperation,
   type OperationStateSince,
+  type WaitingPhase,
 } from '../../stores/ai-store/sessions'
+import { CompactionMarker } from './CompactionMarker'
 import { AiMessageBubble } from './AiMessageBubble'
 import { AiWelcomeState } from './AiWelcomeState'
 import { QueryReview } from './QueryReview'
@@ -27,9 +28,10 @@ import { HookNotice, ToolEvidence } from './ToolEvidence'
 import { StreamingCursor } from './StreamingCursor'
 import { committedEntries, liveEntries, type TimelineEntry } from './chat-timeline'
 
-const PHASE_LABELS: Record<ModelPhase, string> = {
+const PHASE_LABELS: Record<WaitingPhase, string> = {
   investigating: 'Investigating…',
   finalAnswer: 'Writing the answer…',
+  summarising: 'Summarising earlier messages…',
 }
 
 const WAITING_LABEL = 'Thinking…'
@@ -76,6 +78,10 @@ const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
       </p>
     ) : null,
   notice: (entry) => (entry.kind === 'notice' ? <HookNotice text={entry.text} /> : null),
+  compaction: (entry) =>
+    entry.kind === 'compaction' ? (
+      <CompactionMarker record={entry.record} summary={entry.summary} />
+    ) : null,
   review: (entry) =>
     entry.kind === 'review' ? (
       <QueryReview

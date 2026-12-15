@@ -19,6 +19,10 @@ pub enum ScriptedRound {
         text: Vec<String>,
         tool_calls: Vec<NativeToolCall>,
     },
+    Reported {
+        text: String,
+        prompt_tokens: usize,
+    },
     Fail(ProviderError),
     WaitForCancel,
 }
@@ -28,6 +32,13 @@ pub fn text_round(text: &str) -> ScriptedRound {
         thinking: Vec::new(),
         text: vec![text.to_string()],
         tool_calls: Vec::new(),
+    }
+}
+
+pub fn reported_text_round(text: &str, prompt_tokens: usize) -> ScriptedRound {
+    ScriptedRound::Reported {
+        text: text.to_string(),
+        prompt_tokens,
     }
 }
 
@@ -114,6 +125,18 @@ async fn play(
 ) -> Result<RoundOutput, ProviderError> {
     match scripted {
         ScriptedRound::Fail(error) => Err(error),
+        ScriptedRound::Reported {
+            text,
+            prompt_tokens,
+        } => {
+            (round.on_delta)(RoundDelta::Text(&text));
+            Ok(RoundOutput {
+                text,
+                thinking: String::new(),
+                tool_calls: Vec::new(),
+                prompt_tokens: Some(prompt_tokens),
+            })
+        }
         ScriptedRound::WaitForCancel => {
             round.cancellation.cancelled().await;
             Err(ProviderError::cancelled())

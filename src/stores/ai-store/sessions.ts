@@ -8,6 +8,7 @@ import {
   type ApprovalSnapshot,
   type ChatKey,
   type ChatSnapshot,
+  type CompactionRecord,
   type ModelPhase,
   type OperationSnapshot,
   type OperationTerminal,
@@ -42,11 +43,14 @@ export type LiveEntry =
   | { kind: 'thinking'; round: number; text: string }
   | { kind: 'tool'; call: LiveToolCall }
   | { kind: 'notice'; text: string }
+  | { kind: 'compaction'; record: CompactionRecord }
+
+export type WaitingPhase = ModelPhase | 'summarising'
 
 export interface LiveTurn {
   turnId: string
   question: string
-  phase: ModelPhase | null
+  phase: WaitingPhase | null
   entries: LiveEntry[]
   readSummary?: ReadSummary
 }

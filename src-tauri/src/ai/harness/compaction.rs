@@ -4,7 +4,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use tokio_util::sync::CancellationToken;
 
-use super::budget::{ContextBudgets, estimate_request_tokens};
+use super::budget::{ContextBudgets, TokenEstimator};
+use super::context::CompactionReason;
 use super::events::CompactionMode;
 use super::prompt::SUMMARY_HEADINGS;
 use super::transcript::{ConversationInput, Transcript};
@@ -48,6 +49,7 @@ pub struct CompactionContext<'a> {
     pub system_prompt: &'a str,
     pub definitions: &'a [ToolDefinition],
     pub budgets: ContextBudgets,
+    pub estimator: TokenEstimator,
     pub known_references: &'a BTreeSet<ResultReference>,
     pub cancellation: &'a CancellationToken,
 }
@@ -61,45 +63,30 @@ pub struct CompactionReport {
     pub evidence_replaced: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pressure {
-    FitBudget,
-    ProviderOverflow,
-}
-
-pub async fn compact_to_fit(
-    context: &CompactionContext<'_>,
-    state: &mut CompactionState,
-) -> CompactionReport {
-    compact(context, state, Pressure::FitBudget).await
-}
-
-pub async fn compact_for_overflow(
-    context: &CompactionContext<'_>,
-    state: &mut CompactionState,
-) -> CompactionReport {
-    compact(context, state, Pressure::ProviderOverflow).await
-}
-
 pub fn fits_budget(context: &CompactionContext<'_>, state: &CompactionState) -> bool {
     let conversation = state.transcript.to_conversation(&ConversationInput {
         system_prompt: context.system_prompt,
         summary: state.summary.as_deref(),
     });
-    estimate_request_tokens(&conversation, context.definitions)
+    context
+        .estimator
+        .request_tokens(&conversation, context.definitions)
         <= context.budgets.compaction_trigger
 }
 
-async fn compact(
+pub fn needs_compaction(
+    context: &CompactionContext<'_>,
+    state: &CompactionState,
+    reason: CompactionReason,
+) -> bool {
+    reason == CompactionReason::ProviderOverflow || !fits_budget(context, state)
+}
+
+pub async fn shrink(
     context: &CompactionContext<'_>,
     state: &mut CompactionState,
-    pressure: Pressure,
 ) -> CompactionReport {
     let baseline = Baseline::of(state);
-    let needs_shrink = pressure == Pressure::ProviderOverflow || !fits_budget(context, state);
-    if !needs_shrink {
-        return baseline.report(state, CompactionStep::unchanged(CompactionOutcome::Ready));
-    }
     let summarised = summarise_earlier_exchanges(context, state).await;
     if summarised == SummaryAttempt::Cancelled {
         return baseline.report(
@@ -216,7 +203,9 @@ async fn summarise_earlier_exchanges(
         tool_choice: ToolChoice::Auto,
         max_output_tokens: u32::try_from(context.budgets.summary_max_tokens()).unwrap_or(u32::MAX),
     };
-    let input_tokens = estimate_request_tokens(&request.conversation, &request.tools);
+    let input_tokens = context
+        .estimator
+        .request_tokens(&request.conversation, &request.tools);
     let total_tokens = input_tokens.saturating_add(context.budgets.summary_max_tokens());
     if total_tokens > context.budgets.context_window {
         return SummaryAttempt::Skipped;

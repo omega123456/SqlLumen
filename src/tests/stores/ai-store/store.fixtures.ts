@@ -4,11 +4,14 @@ import type {
   ApprovalSnapshot,
   AssistantEvent,
   ChatAccessSnapshot,
+  ChatContext,
   ChatSnapshot,
+  CompactionRecord,
   OperationSnapshot,
   RecordedResult,
   SessionSnapshot,
 } from '../../../lib/ai-commands'
+import { EMPTY_CHAT_CONTEXT } from '../../../lib/ai-commands'
 import type { AttachedSelection } from '../../../stores/ai-store/sessions'
 
 export const CONN_A = 'conn-a'
@@ -73,6 +76,7 @@ export const CHAT_1_SNAPSHOT: ChatSnapshot = {
   attachment: null,
   transcript: { exchanges: [] },
   summary: null,
+  context: EMPTY_CHAT_CONTEXT,
   results: [],
 }
 
@@ -233,4 +237,22 @@ export function assistantEvent(
     payload: payload,
     ...overrides,
   }
+}
+
+export const SUMMARISED_RECORD: CompactionRecord = {
+  mode: 'summarised',
+  reason: 'providerOverflow',
+  messagesBefore: 5,
+  messagesAfter: 1,
+}
+
+export const REPORTED_CONTEXT: ChatContext = {
+  usage: {
+    inputTokens: 1200,
+    summaryPointTokens: 28672,
+    replyReserveTokens: 4096,
+    contextWindowTokens: 32768,
+    estimated: false,
+  },
+  compaction: SUMMARISED_RECORD,
 }

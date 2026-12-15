@@ -9,6 +9,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use super::access::{ApprovalSnapshot, BoundValueDisplay, ChatAccessSnapshot};
+use super::context::{ChatContext, CompactionReason, CompactionRecord};
 use super::environment::TurnEnvironment;
 use super::session::{CallIdentity, ChatId, ConnectedSessionId, OperationId, TurnId};
 use super::transcript::ReadSummary;
@@ -172,15 +173,12 @@ pub enum AssistantEventPayload {
         round: usize,
         text: String,
     },
-    CompactionFinished {
-        mode: CompactionMode,
-        messages_before: usize,
-        messages_after: usize,
+    CompactionStarted {
+        reason: CompactionReason,
     },
-    ContextUsage {
-        input_tokens: usize,
-        context_window_tokens: usize,
-        estimated: bool,
+    CompactionFinished(CompactionRecord),
+    ContextChanged {
+        context: ChatContext,
     },
     ApprovalRequested {
         approval: ApprovalSnapshot,

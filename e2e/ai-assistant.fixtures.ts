@@ -52,4 +52,9 @@ export const AI_ASSISTANT_E2E = {
   askFirstOption: 'Ask before each read',
   askFirstLabel: 'Ask first',
   twoChats: 2,
+  contextLabel: 'Context 48%',
+  contextPanel:
+    'Context window48%Last input13,800 tokensSummary starts at28,672 tokens' +
+    'Reserved for the replyMaximum reply length, including thinking4,096 tokens' +
+    'Window size32,768 tokensReported by the model.Window size is set in AI settings.',
 }

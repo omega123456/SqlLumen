@@ -16,6 +16,7 @@ import type {
   SentTurn,
   SessionSnapshot,
 } from '../../lib/ai-commands'
+import { EMPTY_CHAT_CONTEXT } from '../../lib/ai-commands'
 
 export const OLLAMA_ENDPOINT = 'http://localhost:11434/v1'
 export const UNREACHABLE_ENDPOINT = 'http://localhost:9999/v1'
@@ -47,6 +48,7 @@ export const SAMPLE_SESSION_SNAPSHOT: SessionSnapshot = {
       attachment: null,
       transcript: { exchanges: [] },
       summary: null,
+      context: EMPTY_CHAT_CONTEXT,
       results: [],
     },
   ],

@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use sqllumen_lib::ai::harness::StartTurnRequest;
-use sqllumen_lib::ai::harness::budget::{BudgetInput, ContextBudgets, estimate_tokens};
+use sqllumen_lib::ai::harness::budget::{
+    BudgetInput, ContextBudgets, TokenCalibration, estimate_tokens,
+};
 use sqllumen_lib::ai::harness::compaction::{SummaryLimits, validate_summary};
 use sqllumen_lib::ai::harness::events::{AssistantEventPayload, CompactionMode, TurnOutcome};
 use sqllumen_lib::ai::harness::session::ChatKey;
@@ -13,12 +15,16 @@ use sqllumen_lib::ai::tool_results::ResultReference;
 
 use super::{fixture, fixture_text, transcript};
 use crate::common::ai_fixtures::{
-    AssistantHarness, ScriptedRound, TEST_CONTEXT_WINDOW, probe_round, settings_with_window,
-    text_round,
+    AssistantHarness, ScriptedRound, TEST_CONTEXT_WINDOW, event_kinds, probe_round,
+    reported_text_round, settings_with_window, text_round,
 };
 
 const SMALL_CONTEXT_WINDOW: usize = 4_096;
 const LONG_QUESTION_CHARACTERS: usize = 4_000;
+const CALIBRATION_CONTEXT_WINDOW: usize = 12_288;
+const CALIBRATED_QUESTION_CHARACTERS: usize = 7_700;
+const OVERSTATED_PROMPT_TOKENS: usize = 8_000;
+const SHORT_QUESTION: &str = "How many?";
 const OVERSIZED_QUESTION_CHARACTERS: usize = 7_900;
 const SUMMARY_WORD_LIMIT: usize = 40;
 const SHORT_ANSWER: &str = "Answer.";
@@ -41,16 +47,51 @@ fn long_turn(key: &ChatKey, characters: usize) -> StartTurnRequest {
     }
 }
 
+fn calibration_turn(key: &ChatKey) -> StartTurnRequest {
+    StartTurnRequest {
+        key: key.clone(),
+        question: long_question(CALIBRATED_QUESTION_CHARACTERS),
+        model: settings_with_window(CALIBRATION_CONTEXT_WINDOW),
+    }
+}
+
+fn compaction_records(harness: &AssistantHarness) -> Value {
+    let records: Vec<Value> = harness
+        .events
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            AssistantEventPayload::CompactionFinished(record) => {
+                Some(serde_json::to_value(record).expect("record serializes"))
+            }
+            _ => None,
+        })
+        .collect();
+    Value::Array(records)
+}
+
 fn compaction_modes(harness: &AssistantHarness) -> Vec<CompactionMode> {
     harness
         .events
         .events()
         .iter()
         .filter_map(|event| match &event.payload {
-            AssistantEventPayload::CompactionFinished { mode, .. } => Some(*mode),
+            AssistantEventPayload::CompactionFinished(record) => Some(record.mode),
             _ => None,
         })
         .collect()
+}
+
+fn compaction_event_kinds(harness: &AssistantHarness) -> Vec<String> {
+    event_kinds(&harness.events.events())
+        .into_iter()
+        .filter(|kind| kind.starts_with("compaction"))
+        .collect()
+}
+
+fn chat_context(harness: &AssistantHarness, key: &ChatKey) -> Value {
+    let snapshot = harness.runtime.snapshot(&key.session).expect("snapshot");
+    serde_json::to_value(snapshot.chats[0].context).expect("context serializes")
 }
 
 #[test]
@@ -86,6 +127,12 @@ fn budgets_follow_the_context_window_and_token_estimates() {
         "cappedCompactionTrigger": capped.compaction_trigger,
         "offReplyReserve": off.reply_reserve,
         "estimates": [estimate_tokens(""), estimate_tokens("seven c"), estimate_tokens("Größe")],
+        "calibrated": [
+            TokenCalibration { reported: 150, estimated: 100 }.apply(100),
+            TokenCalibration { reported: 900, estimated: 100 }.apply(100),
+            TokenCalibration { reported: 10, estimated: 100 }.apply(100),
+            TokenCalibration { reported: 10, estimated: 0 }.apply(100),
+        ],
     });
     assert_eq!(snapshot, fixture("budgets"));
 }
@@ -133,7 +180,18 @@ async fn long_history_is_summarised_before_the_next_round() {
         .await;
 
     assert_eq!(summary.outcome, TurnOutcome::Answered);
-    assert_eq!(compaction_modes(&harness), vec![CompactionMode::Summarised]);
+    assert_eq!(
+        compaction_records(&harness),
+        fixture("budgetSummaryRecords")
+    );
+    assert_eq!(
+        compaction_event_kinds(&harness),
+        ["compactionStarted", "compactionFinished"]
+    );
+    assert_eq!(
+        transcript(&harness, &key)["exchanges"][0]["compaction"],
+        fixture("budgetSummaryRecords")[0]
+    );
     let snapshot = harness.runtime.snapshot(&key.session).expect("snapshot");
     assert_eq!(
         snapshot.chats[0].summary,
@@ -179,7 +237,10 @@ async fn provider_overflow_compacts_and_retries_once() {
     assert!(!transcript.contains(&second));
 
     assert_eq!(summary.outcome, TurnOutcome::Answered);
-    assert_eq!(compaction_modes(&harness), vec![CompactionMode::Summarised]);
+    assert_eq!(
+        compaction_records(&harness),
+        fixture("overflowSummaryRecords")
+    );
     assert_eq!(harness.model.remaining(), NO_ROUNDS_LEFT);
 }
 
@@ -198,4 +259,31 @@ async fn a_question_that_cannot_fit_fails_with_a_clear_reason() {
         (TurnOutcome::Failed, Some(CONTEXT_FAILURE.to_string()))
     );
     assert_eq!(compaction_modes(&harness), vec![CompactionMode::Failed]);
+    assert_eq!(
+        chat_context(&harness, &key),
+        fixture("failedCompactionContext")
+    );
+
+    harness.model.push(text_round(SHORT_ANSWER));
+    harness.ask(&key, SHORT_QUESTION).await;
+    assert_eq!(chat_context(&harness, &key), fixture("recoveredContext"));
+}
+
+#[tokio::test]
+async fn reported_tokens_calibrate_the_summary_trigger() {
+    let harness = AssistantHarness::new();
+    let key = harness.open_chat();
+    harness.model.push_all(vec![
+        probe_round(),
+        reported_text_round(SHORT_ANSWER, OVERSTATED_PROMPT_TOKENS),
+        text_round(&fixture_text("validSummary")),
+        text_round(SHORT_ANSWER),
+    ]);
+    harness.ask_with(calibration_turn(&key)).await;
+    assert_eq!(chat_context(&harness, &key), fixture("reportedContext"));
+    let summary = harness.ask_with(calibration_turn(&key)).await;
+
+    assert_eq!(summary.outcome, TurnOutcome::Answered);
+    assert_eq!(compaction_modes(&harness), vec![CompactionMode::Summarised]);
+    assert_eq!(chat_context(&harness, &key), fixture("calibratedContext"));
 }

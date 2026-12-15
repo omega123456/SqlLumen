@@ -316,10 +316,14 @@ function pillOptionClassName(
   ])
 }
 
+export const FLYOUT_PANEL_SURFACE =
+  'flex flex-col p-1 rounded-overlay border border-light-stroke-flyout dark:border-dark-stroke-flyout bg-light-surface-container-high dark:bg-dark-surface-container-high shadow-light-flyout dark:shadow-dark-flyout outline-none'
+
 export function dropdownPanelClassName(isPortalInDialog: boolean): string {
   return joinClassNames([
     PANEL_POSITION_CLASSES[panelPosition(isPortalInDialog)],
-    'z-10040 flex flex-col p-1 list-none rounded-overlay border border-light-stroke-flyout dark:border-dark-stroke-flyout bg-light-surface-container-high dark:bg-dark-surface-container-high shadow-light-flyout dark:shadow-dark-flyout outline-none overflow-x-hidden overflow-y-auto',
+    'z-10040 list-none overflow-x-hidden overflow-y-auto',
+    FLYOUT_PANEL_SURFACE,
     SCROLLBAR,
   ])
 }

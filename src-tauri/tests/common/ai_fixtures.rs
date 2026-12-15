@@ -10,7 +10,10 @@ pub use capabilities::{
     APPROVED_TEXT, FakeBehaviour, FakeCapabilityProvider, FakeTool, RecordedInvocation,
     approval_request, fake_definition,
 };
-pub use model::{ScriptedModel, ScriptedRound, native_call, probe_round, text_round, tool_round};
+pub use model::{
+    ScriptedModel, ScriptedRound, native_call, probe_round, reported_text_round, text_round,
+    tool_round,
+};
 pub use runtime::{
     AssistantHarness, FakeClockSource, RecordingEventSink, TEST_CONNECTION_ID,
     TEST_CONNECTION_LABEL, TEST_CONTEXT_WINDOW, event_kinds, settings_with_window,

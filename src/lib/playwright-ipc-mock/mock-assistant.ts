@@ -9,6 +9,7 @@ import type {
   SendTurnRequest,
   SessionSnapshot,
 } from '../ai-commands'
+import { EMPTY_CHAT_CONTEXT } from '../ai-commands'
 import { getStaticFixture } from '../../tests/playwright-fixtures'
 import { readMockWindowFlag } from './mock-session-state'
 import { requestRead } from './mock-assistant-reads'
@@ -58,6 +59,7 @@ export function mockCreateChat({ session }: CreateChatRequest): SessionSnapshot 
     attachment: null,
     transcript: { exchanges: [] },
     summary: null,
+    context: EMPTY_CHAT_CONTEXT,
     results: [],
   })
   return mockSessionSnapshot(connectionId)

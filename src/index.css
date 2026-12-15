@@ -63,6 +63,7 @@
   --color-dark-fill-accent-tint: rgba(76, 194, 255, 0.15);
   --color-dark-on-surface: #ffffff;
   --color-dark-on-surface-variant: #cfcfcf;
+  --color-dark-on-surface-variant-a25: rgba(207, 207, 207, 0.25);
   --color-dark-outline: #9d9d9d;
   --color-dark-text-disabled: #717171;
   --color-dark-secondary: #cfcfcf;
@@ -169,6 +170,7 @@
   --color-light-fill-accent-tint: rgba(0, 103, 192, 0.11);
   --color-light-on-surface: #1b1b1b;
   --color-light-on-surface-variant: #5d5d5d;
+  --color-light-on-surface-variant-a25: rgba(93, 93, 93, 0.25);
   --color-light-outline: #6e6e6e;
   --color-light-text-disabled: #a3a3a3;
   --color-light-secondary: #5d5d5d;

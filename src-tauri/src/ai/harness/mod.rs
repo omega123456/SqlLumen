@@ -1,6 +1,7 @@
 pub mod access;
 pub mod budget;
 pub mod compaction;
+pub mod context;
 #[cfg(not(feature = "test-utils"))]
 mod diagnostics;
 #[cfg(feature = "test-utils")]
@@ -25,6 +26,7 @@ use self::access::{
     ApprovalError, ApprovalSnapshot, ChatAccessSnapshot,
 };
 use self::budget::HarnessLimits;
+use self::context::ChatContext;
 use self::environment::{ClockSource, CurrentContextProvider};
 use self::events::{
     AssistantEventPayload, EventPublisher, EventScope, EventSink, OperationBoard, OperationSnapshot,
@@ -103,6 +105,7 @@ pub struct ChatSnapshot {
     pub attachment: Option<AttachmentOrigin>,
     pub transcript: Transcript,
     pub summary: Option<String>,
+    pub context: ChatContext,
     pub results: Vec<StoredResultSummary>,
 }
 
@@ -630,6 +633,7 @@ fn chat_snapshot(chat: &session::Chat, access: &AccessBoard) -> ChatSnapshot {
         attachment: chat.attachment.clone(),
         transcript: chat.transcript.clone(),
         summary: chat.summary.clone(),
+        context: chat.context,
         results,
     }
 }

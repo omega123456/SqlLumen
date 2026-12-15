@@ -65,6 +65,10 @@ async fn chat_stream_streams_text_and_reasoning_without_tool_calls() {
     );
     assert_eq!(output.thinking, run.thinking_deltas.concat());
     assert_eq!(json!(output.text), fixture("expectedChatText"));
+    assert_eq!(
+        json!(output.prompt_tokens),
+        fixture("expectedChatTextPromptTokens")
+    );
 }
 
 #[tokio::test]
@@ -227,13 +231,13 @@ async fn disabled_reasoning_sends_off_fields_and_suppresses_thinking_deltas() {
 }
 
 #[tokio::test]
-async fn reasoning_steps_down_on_bad_request_and_keeps_working_tier_for_later_rounds() {
+async fn bad_requests_drop_stream_usage_then_step_down_reasoning_and_both_stick() {
     let server = MockServer::start().await;
     post_route(CHAT_COMPLETIONS_PATH)
         .respond_with(
             ResponseTemplate::new(BAD_REQUEST_STATUS).set_body_string(UNKNOWN_FIELD_ERROR),
         )
-        .up_to_n_times(1)
+        .up_to_n_times(2)
         .mount(&server)
         .await;
     post_route(CHAT_COMPLETIONS_PATH)
@@ -250,18 +254,24 @@ async fn reasoning_steps_down_on_bad_request_and_keeps_working_tier_for_later_ro
     let first = run_round_on_provider(provider.as_ref(), &request, &cancellation).await;
     let second = run_round_on_provider(provider.as_ref(), &request, &cancellation).await;
 
-    first.result.expect("first round succeeds after step-down");
+    first
+        .result
+        .expect("first round succeeds after both fallbacks");
     second
         .result
-        .expect("second round reuses sticky tier without 400");
+        .expect("second round reuses both fallbacks without 400");
     let bodies = request_bodies(&server).await;
-    assert_eq!(bodies.len(), 3);
-    assert_eq!(bodies[0]["enable_thinking"], json!(true));
-    assert_eq!(bodies[0]["reasoning_effort"], json!("medium"));
-    assert_eq!(bodies[1].get("enable_thinking"), None);
-    assert_eq!(bodies[1]["reasoning_effort"], json!("medium"));
-    assert_eq!(bodies[2].get("enable_thinking"), None);
-    assert_eq!(bodies[2]["reasoning_effort"], json!("medium"));
+    let sent_fields: Vec<Value> = bodies
+        .iter()
+        .map(|body| {
+            json!({
+                "streamOptions": body.get("stream_options"),
+                "enableThinking": body.get("enable_thinking"),
+                "reasoningEffort": body.get("reasoning_effort"),
+            })
+        })
+        .collect();
+    assert_eq!(json!(sent_fields), fixture("fallbackRequestFields"));
 }
 
 #[tokio::test]
@@ -271,7 +281,7 @@ async fn xhigh_steps_down_to_widely_supported_tier_first() {
         .respond_with(
             ResponseTemplate::new(BAD_REQUEST_STATUS).set_body_string("invalid reasoning_effort"),
         )
-        .up_to_n_times(1)
+        .up_to_n_times(2)
         .mount(&server)
         .await;
     post_route(CHAT_COMPLETIONS_PATH)
@@ -284,10 +294,10 @@ async fn xhigh_steps_down_to_widely_supported_tier_first() {
 
     run.result.expect("xhigh step-down succeeds");
     let bodies = request_bodies(&server).await;
-    assert_eq!(bodies.len(), 2);
-    assert_eq!(bodies[0]["reasoning_effort"], json!("xhigh"));
-    assert_eq!(bodies[1]["reasoning_effort"], json!("high"));
-    assert_eq!(bodies[1]["enable_thinking"], json!(true));
+    assert_eq!(bodies.len(), 3);
+    assert_eq!(bodies[1]["reasoning_effort"], json!("xhigh"));
+    assert_eq!(bodies[2]["reasoning_effort"], json!("high"));
+    assert_eq!(bodies[2]["enable_thinking"], json!(true));
 }
 
 #[tokio::test]

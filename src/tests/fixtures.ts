@@ -1,4 +1,5 @@
 import { getUnixTime } from 'date-fns'
+import { EMPTY_CHAT_CONTEXT } from '../lib/ai-commands'
 import {
   COMPLETED_COPY_PROGRESS,
   DEFAULT_COPYABLE_OBJECTS,
@@ -208,6 +209,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
         attachment: null,
         transcript: { exchanges: [] },
         summary: null,
+        context: EMPTY_CHAT_CONTEXT,
         results: [],
       },
     ],

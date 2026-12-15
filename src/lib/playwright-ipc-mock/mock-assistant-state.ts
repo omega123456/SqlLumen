@@ -189,8 +189,15 @@ export function finishTurn(mockTurn: MockTurn, answer: string | null): void {
   })
 }
 
+function reportAnswerContext(mockTurn: MockTurn): void {
+  const context = getStaticFixture('aiChat').answerContext
+  mockTurn.chat.context = context
+  emitAssistant(mockTurn, { kind: 'contextChanged', context: context })
+}
+
 export function streamAnswer(mockTurn: MockTurn, answer: string): void {
   emitAssistant(mockTurn, { kind: 'textDelta', round: mockTurn.rounds.length + 1, text: answer })
+  reportAnswerContext(mockTurn)
   later(() => finishTurn(mockTurn, answer))
 }
 

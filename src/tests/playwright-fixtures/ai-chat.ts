@@ -1,6 +1,7 @@
 import type {
   AccessDefaults,
   ApprovalRequest,
+  ChatContext,
   McpServerSnapshot,
   RecordedResult,
 } from '../../lib/ai-commands'
@@ -26,6 +27,7 @@ export interface PlaywrightAiChatFixture {
   approval: Omit<ApprovalRequest, 'identity'>
   readAnswer: string
   rejectedAnswer: string
+  answerContext: ChatContext
   signInError: string
   mcpServers: McpServerSnapshot[]
 }
@@ -35,6 +37,16 @@ const HANDBOOK_EXCERPT =
 
 export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
   connectionLabel: 'Commerce',
+  answerContext: {
+    usage: {
+      inputTokens: 13800,
+      summaryPointTokens: 28672,
+      replyReserveTokens: 4096,
+      contextWindowTokens: 32768,
+      estimated: false,
+    },
+    compaction: null,
+  },
   responseText:
     "Here's a query to help you:\n\n```sql\nSELECT * FROM users WHERE active = 1;\n```\n\nThis query filters for active users.",
   thinkingText: 'Checking which tables describe deliveries...',

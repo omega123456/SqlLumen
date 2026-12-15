@@ -23,7 +23,7 @@
     "turnStarted",
     "modelWaiting",
     "textDelta",
-    "contextUsage",
+    "contextChanged",
     "turnFinished"
   ],
   "toolCallLookalike": "<tool_call>{\"name\":\"schema_search\",\"arguments\":{\"query\":\"orders\"}}</tool_call>",
@@ -49,7 +49,7 @@
     "accessChanged",
     "turnStarted",
     "modelWaiting",
-    "contextUsage",
+    "contextChanged",
     "toolCallStarted",
     "operationUpdated",
     "approvalRequested",
@@ -59,7 +59,7 @@
     "toolCallFinished",
     "modelWaiting",
     "textDelta",
-    "contextUsage",
+    "contextChanged",
     "turnFinished"
   ],
   "accessBeforeDefaults": [
@@ -236,6 +236,7 @@
     "cappedReplyReserve": 1536,
     "cappedCompactionTrigger": 2560,
     "offReplyReserve": 512,
+    "calibrated": [150, 200, 50, 100],
     "estimates": [
       0,
       2,
@@ -398,5 +399,45 @@
     "emptySummary": "Candidate tables: none.\nInspected tables: none.\nDatabase reads: 0 successful, 0 limited, 0 unsuccessful.\nIncomplete results: 0.\nNo database read succeeded, so do not state any count or value as measured.",
     "stalledNotice": "The last rounds added no new evidence. Next, call inspect_table for shop.bookings.",
     "finalNotice": "Stop calling tools. Answer now from the evidence below. Name what is missing or incomplete.\nEVIDENCE SUMMARY:\nCandidate tables: shop.bookings.\nInspected tables: none.\nDatabase reads: 0 successful, 0 limited, 0 unsuccessful.\nIncomplete results: 0.\nNo database read succeeded, so do not state any count or value as measured."
+  },
+  "budgetSummaryRecords": [
+    { "mode": "summarised", "reason": "budget", "messagesBefore": 3, "messagesAfter": 1 }
+  ],
+  "overflowSummaryRecords": [
+    { "mode": "summarised", "reason": "providerOverflow", "messagesBefore": 3, "messagesAfter": 1 }
+  ],
+  "failedCompactionContext": {
+    "usage": null,
+    "compaction": { "mode": "failed", "reason": "budget", "messagesBefore": 1, "messagesAfter": 1 }
+  },
+  "recoveredContext": {
+    "usage": {
+      "inputTokens": 1255,
+      "summaryPointTokens": 57344,
+      "replyReserveTokens": 8192,
+      "contextWindowTokens": 65536,
+      "estimated": true
+    },
+    "compaction": null
+  },
+  "reportedContext": {
+    "usage": {
+      "inputTokens": 8000,
+      "summaryPointTokens": 10752,
+      "replyReserveTokens": 1536,
+      "contextWindowTokens": 12288,
+      "estimated": false
+    },
+    "compaction": null
+  },
+  "calibratedContext": {
+    "usage": {
+      "inputTokens": 7000,
+      "summaryPointTokens": 10752,
+      "replyReserveTokens": 1536,
+      "contextWindowTokens": 12288,
+      "estimated": true
+    },
+    "compaction": { "mode": "summarised", "reason": "budget", "messagesBefore": 3, "messagesAfter": 1 }
   }
 }

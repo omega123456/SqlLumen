@@ -1,5 +1,6 @@
 pub mod capabilities;
 mod chat;
+mod fallbacks;
 pub mod reasoning;
 pub mod thinking;
 
@@ -12,7 +13,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use self::reasoning::ReasoningLadders;
+use self::fallbacks::RequestFallbacks;
 pub use self::thinking::{ReasoningLevel, Thinking};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -230,7 +231,7 @@ impl ModelProviderFactory for HttpModelProviderFactory {
         Arc::new(HttpModelProvider {
             client: self.client.clone(),
             settings: settings.clone(),
-            reasoning: ReasoningLadders::default(),
+            fallbacks: RequestFallbacks::default(),
         })
     }
 }
@@ -238,13 +239,13 @@ impl ModelProviderFactory for HttpModelProviderFactory {
 pub struct HttpModelProvider {
     client: reqwest::Client,
     settings: ModelSettings,
-    reasoning: ReasoningLadders,
+    fallbacks: RequestFallbacks,
 }
 
 struct HttpRound<'a> {
     pub client: &'a reqwest::Client,
     pub settings: &'a ModelSettings,
-    pub reasoning: &'a ReasoningLadders,
+    pub fallbacks: &'a RequestFallbacks,
     pub request: &'a RoundRequest,
     pub cancellation: &'a CancellationToken,
 }
@@ -258,7 +259,7 @@ impl ModelProvider for HttpModelProvider {
             let http_round = HttpRound {
                 client: &self.client,
                 settings: &self.settings,
-                reasoning: &self.reasoning,
+                fallbacks: &self.fallbacks,
                 request: round.request,
                 cancellation: round.cancellation,
             };

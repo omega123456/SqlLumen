@@ -8,9 +8,10 @@ use super::AssistantRuntime;
 use super::access::{AccessWatch, PermissionSnapshot};
 use super::budget::{BudgetInput, ContextBudgets, estimate_request_tokens};
 use super::compaction::{
-    CompactionContext, CompactionOutcome, CompactionReport, CompactionState, compact_for_overflow,
-    compact_to_fit,
+    CompactionContext, CompactionOutcome, CompactionReport, CompactionState, needs_compaction,
+    shrink,
 };
+use super::context::{ChatContext, CompactionReason, CompactionRecord, RoundMeasurement};
 use super::diagnostics::{CallDiagnostics, ResultSizes, TurnDiagnostics, log_call, log_turn};
 use super::environment::{ClockRequest, EnvironmentCapture, EnvironmentModes, TurnEnvironment};
 use super::events::{
@@ -103,6 +104,7 @@ struct TurnRunner {
     results: ChatResults,
     cancellation: CancellationToken,
     state: CompactionState,
+    context: ChatContext,
     hooks: HookSet,
     call_ids: HashSet<String>,
     system_prompt: String,
@@ -138,6 +140,7 @@ impl TurnRunner {
                 transcript: launch.seed.transcript,
                 summary: launch.seed.summary,
             },
+            context: launch.seed.context,
             hooks: HookSet::standard(),
             call_ids: HashSet::new(),
             system_prompt,
@@ -264,6 +267,7 @@ impl TurnRunner {
             turn: self.turn.clone(),
             transcript: self.state.transcript.clone(),
             summary: self.state.summary.clone(),
+            context: self.context,
         };
         if let Err(error) = self.runtime.sessions.commit_turn(commit) {
             tracing::debug!(error = %error, "assistant turn finished after its chat changed");
@@ -479,7 +483,7 @@ impl TurnRunner {
 
     async fn model_round(&mut self, plan: &ModelRoundPlan<'_>) -> ModelAttempt {
         let budgets = self.budgets(plan.definitions);
-        if let Some(early) = self.compact(plan, CompactionPressure::FitBudget).await {
+        if let Some(early) = self.compact(plan, CompactionReason::Budget).await {
             return early;
         }
         self.publish(AssistantEventPayload::ModelWaiting {
@@ -492,10 +496,7 @@ impl TurnRunner {
         if !overflowed {
             return model_attempt(first);
         }
-        if let Some(early) = self
-            .compact(plan, CompactionPressure::ProviderOverflow)
-            .await
-        {
+        if let Some(early) = self.compact(plan, CompactionReason::ProviderOverflow).await {
             return early;
         }
         let retried = self.stream_round(plan, &budgets).await;
@@ -505,7 +506,7 @@ impl TurnRunner {
     async fn compact(
         &mut self,
         plan: &ModelRoundPlan<'_>,
-        pressure: CompactionPressure,
+        reason: CompactionReason,
     ) -> Option<ModelAttempt> {
         let known_references = self.state.transcript.references();
         let context = CompactionContext {
@@ -513,16 +514,16 @@ impl TurnRunner {
             system_prompt: &self.system_prompt,
             definitions: plan.definitions,
             budgets: self.budgets(plan.definitions),
+            estimator: self.context.estimator(),
             known_references: &known_references,
             cancellation: &self.cancellation,
         };
-        let report = match pressure {
-            CompactionPressure::ProviderOverflow => {
-                compact_for_overflow(&context, &mut self.state).await
-            }
-            CompactionPressure::FitBudget => compact_to_fit(&context, &mut self.state).await,
-        };
-        self.apply_compaction_report(&report);
+        if !needs_compaction(&context, &self.state, reason) {
+            return None;
+        }
+        self.publish(AssistantEventPayload::CompactionStarted { reason });
+        let report = shrink(&context, &mut self.state).await;
+        self.apply_compaction_report(&report, reason);
         match report.outcome {
             CompactionOutcome::Ready => None,
             CompactionOutcome::Cancelled => Some(ModelAttempt::Cancelled),
@@ -532,22 +533,31 @@ impl TurnRunner {
         }
     }
 
-    fn apply_compaction_report(&mut self, report: &CompactionReport) {
+    fn apply_compaction_report(&mut self, report: &CompactionReport, reason: CompactionReason) {
         if report.evidence_replaced {
             self.hooks.on_evidence_replaced();
         }
         let Some(mode) = report.mode else {
             return;
         };
-        self.publish(AssistantEventPayload::CompactionFinished {
+        let record = CompactionRecord {
             mode,
+            reason,
             messages_before: report.messages_before,
             messages_after: report.messages_after,
-        });
+        };
+        self.state.transcript.record_compaction(record);
+        self.update_context(self.context.after_compaction(record));
+        self.publish(AssistantEventPayload::CompactionFinished(record));
+    }
+
+    fn update_context(&mut self, context: ChatContext) {
+        self.context = context;
+        self.publish(AssistantEventPayload::ContextChanged { context });
     }
 
     async fn stream_round(
-        &self,
+        &mut self,
         plan: &ModelRoundPlan<'_>,
         budgets: &ContextBudgets,
     ) -> Result<RoundOutput, ProviderError> {
@@ -557,7 +567,8 @@ impl TurnRunner {
             system_prompt: &self.system_prompt,
             summary: self.state.summary.as_deref(),
         });
-        let estimated_tokens = estimate_request_tokens(&conversation, definitions);
+        let uncalibrated_tokens = estimate_request_tokens(&conversation, definitions);
+        let estimated_tokens = self.context.estimator().calibrate(uncalibrated_tokens);
         let request = RoundRequest {
             conversation,
             tools: definitions.to_vec(),
@@ -576,11 +587,13 @@ impl TurnRunner {
         };
         coalescer.flush();
         let output = output?;
-        self.publish(AssistantEventPayload::ContextUsage {
-            input_tokens: output.prompt_tokens.unwrap_or(estimated_tokens),
-            context_window_tokens: budgets.context_window,
-            estimated: output.prompt_tokens.is_none(),
-        });
+        let measurement = RoundMeasurement {
+            budgets,
+            reported_tokens: output.prompt_tokens,
+            estimated_tokens,
+            uncalibrated_tokens,
+        };
+        self.update_context(self.context.after_round(&measurement));
         Ok(output)
     }
 
@@ -1185,12 +1198,6 @@ impl ModelRoundPlan<'_> {
             ModelPhase::FinalAnswer => ToolChoice::None,
         }
     }
-}
-
-#[derive(Clone, Copy)]
-enum CompactionPressure {
-    FitBudget,
-    ProviderOverflow,
 }
 
 struct AdmittedCall<'a> {

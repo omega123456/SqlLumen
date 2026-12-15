@@ -1,7 +1,8 @@
 import type {
   ApprovalSnapshot,
   ChatSnapshot,
-  ModelPhase,
+  CompactionRecord,
+  Exchange,
   OperationDetails,
   OperationRecord,
   OperationSnapshot,
@@ -17,6 +18,7 @@ import {
   type LiveEntry,
   type LiveTurn,
   type OperationStateSince,
+  type WaitingPhase,
 } from '../../stores/ai-store/sessions'
 import type { EvidenceItem } from './tool-evidence-model'
 
@@ -26,6 +28,7 @@ export type TimelineEntry =
   | { kind: 'evidence'; key: string; item: EvidenceItem }
   | { kind: 'readSummary'; key: string; summary: ReadSummary }
   | { kind: 'notice'; key: string; text: string }
+  | { kind: 'compaction'; key: string; record: CompactionRecord; summary: string | null }
   | {
       kind: 'review'
       key: string
@@ -34,7 +37,7 @@ export type TimelineEntry =
       finished: FinishedOperation | null
       stateSince: number | null
     }
-  | { kind: 'waiting'; key: string; phase: ModelPhase | null }
+  | { kind: 'waiting'; key: string; phase: WaitingPhase | null }
 
 type EvidenceLookup = Record<string, RecordedResult>
 
@@ -152,13 +155,38 @@ const TURN_CONVERTERS: Record<TranscriptTurn['kind'], TurnConverter> = {
     turn.kind === 'userNotice' ? [{ kind: 'notice', key: context.keyPrefix, text: turn.text }] : [],
 }
 
+interface CompactionMarkerSource {
+  exchange: Exchange
+  key: string
+  summary: string | null
+}
+
+function compactionMarker({ exchange, key, summary }: CompactionMarkerSource): TimelineEntry[] {
+  if (!exchange.compaction) return []
+  return [{ kind: 'compaction', key: key, record: exchange.compaction, summary: summary }]
+}
+
+function isSummarisedExchange(exchange: Exchange): boolean {
+  return exchange.compaction?.mode === 'summarised'
+}
+
+function newestSummarisedExchangeIndex(exchanges: Exchange[]): number {
+  return exchanges.map(isSummarisedExchange).lastIndexOf(true)
+}
+
 export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): TimelineEntry[] {
+  const summarisedIndex = newestSummarisedExchangeIndex(chat.transcript.exchanges)
   return chat.transcript.exchanges.flatMap((exchange, exchangeIndex) => {
     const question: TimelineEntry = {
       kind: 'user',
       key: `exchange-${exchangeIndex}`,
       text: exchange.question,
     }
+    const marker = compactionMarker({
+      exchange: exchange,
+      key: `${question.key}-compaction`,
+      summary: exchangeIndex === summarisedIndex ? chat.summary : null,
+    })
     const turns = exchange.turns.flatMap((turn, turnIndex) =>
       TURN_CONVERTERS[turn.kind](turn, {
         chatId: chat.chat,
@@ -173,7 +201,7 @@ export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): 
         summary: exchange.readSummary,
       })
     }
-    return [question, ...turns]
+    return [question, ...marker, ...turns]
   })
 }
 
@@ -183,6 +211,9 @@ function liveEntry(entry: LiveEntry, index: number, streaming: boolean): Timelin
     return { kind: 'evidence', key: key, item: entry.call }
   }
   if (entry.kind === 'notice') return { kind: 'notice', key: key, text: entry.text }
+  if (entry.kind === 'compaction') {
+    return { kind: 'compaction', key: key, record: entry.record, summary: null }
+  }
   if (entry.kind === 'thinking') {
     return { kind: 'assistant', key: key, text: '', thinking: entry.text, streaming: streaming }
   }

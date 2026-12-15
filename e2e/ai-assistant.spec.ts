@@ -66,6 +66,14 @@ test.describe('AI Assistant', () => {
     await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toContainText(
       AI_ASSISTANT_E2E.question
     )
+    const contextMeter = aiPanel(page).getByTestId('ai-context-meter')
+    await expect(contextMeter).toHaveText(AI_ASSISTANT_E2E.contextLabel)
+    await contextMeter.click()
+    await expect(aiPanel(page).getByTestId('ai-context-panel')).toHaveText(
+      AI_ASSISTANT_E2E.contextPanel
+    )
+    await page.keyboard.press('Escape')
+    await expect(aiPanel(page).getByTestId('ai-context-panel')).toBeHidden()
 
     const reasoning = aiPanel(page).getByTestId('ai-reasoning')
     await expect(reasoning).toHaveText('Medium')

@@ -2,6 +2,7 @@ import {
   listenToAssistantEvents,
   type AssistantEvent,
   type AssistantEventPayload,
+  type CompactionRecord,
   type ToolCallFinished,
 } from '../../lib/ai-commands'
 import { logFrontend } from '../../lib/app-log-commands'
@@ -22,6 +23,7 @@ import {
   type LiveEntry,
   type LiveTurn,
 } from './sessions'
+import { withChatPatch } from './chat-patch'
 
 type PayloadOf<TKind extends AssistantEventPayload['kind']> = Extract<
   AssistantEventPayload,
@@ -135,6 +137,36 @@ function denyTool(live: LiveTurn, denied: PayloadOf<'toolCallDenied'>): LiveTurn
   })
 }
 
+function compactionRecordOf(payload: PayloadOf<'compactionFinished'>): CompactionRecord {
+  return {
+    mode: payload.mode,
+    reason: payload.reason,
+    messagesBefore: payload.messagesBefore,
+    messagesAfter: payload.messagesAfter,
+  }
+}
+
+function isFailedCompaction(payload: PayloadOf<'compactionFinished'>): boolean {
+  return payload.mode === 'failed'
+}
+
+function compactionFinishedChange(
+  context: EventContext<PayloadOf<'compactionFinished'>>
+): StateChange {
+  if (isFailedCompaction(context.payload)) return {}
+  const record = compactionRecordOf(context.payload)
+  return liveTurnChange(context, (live) => withEntry(live, { kind: 'compaction', record: record }))
+}
+
+function contextChange(context: EventContext<PayloadOf<'contextChanged'>>): StateChange {
+  const chatId = context.event.chat
+  if (!chatId) return {}
+  return withChatPatch(context.state, {
+    chatId: chatId,
+    patch: { context: context.payload.context },
+  })
+}
+
 function closedSessionChange(context: EventContext<unknown>): StateChange {
   const connectionId = connectionForSession(context.event.session)
   if (connectionId) forgetConnection(connectionId)
@@ -210,6 +242,10 @@ const EVENT_HANDLERS: EventHandlers = {
     liveTurnChange(context, (live) =>
       withEntry(live, { kind: 'notice', text: context.payload.text })
     ),
+  compactionStarted: (context) =>
+    liveTurnChange(context, (live) => ({ ...live, phase: 'summarising' })),
+  compactionFinished: compactionFinishedChange,
+  contextChanged: contextChange,
   approvalRequested: ({ state, payload }) => ({
     approvals: { ...state.approvals, [payload.approval.approvalId]: payload.approval },
   }),

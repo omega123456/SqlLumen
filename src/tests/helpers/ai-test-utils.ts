@@ -10,6 +10,7 @@ import type {
   RecordedResult,
   SessionSnapshot,
 } from '../../lib/ai-commands'
+import { EMPTY_CHAT_CONTEXT } from '../../lib/ai-commands'
 import { applySnapshot, type AttachedSelection } from '../../stores/ai-store/sessions'
 
 export const DEFAULT_ACCESS_DEFAULTS: AccessDefaults = {
@@ -58,6 +59,7 @@ export function makeChatSnapshot(overrides?: Partial<ChatSnapshot>): ChatSnapsho
     attachment: null,
     transcript: { exchanges: [] },
     summary: null,
+    context: EMPTY_CHAT_CONTEXT,
     results: [],
     ...overrides,
   }

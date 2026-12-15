@@ -13,6 +13,7 @@ import type {
   AuthenticateMcpServerRequest,
   ChatAccessRequest,
   ChatAccessSnapshot,
+  ChatContext,
   ChatKey,
   ChatReasoningRequest,
   ConfigureMcpServerRequest,
@@ -29,6 +30,8 @@ import type {
 export type * from '../types/assistant'
 
 export const ASSISTANT_EVENT_NAME = 'assistant-event'
+
+export const EMPTY_CHAT_CONTEXT: ChatContext = { usage: null, compaction: null }
 
 export interface ListAiModelsResult {
   models: AiModelInfo[]

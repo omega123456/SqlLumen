@@ -21,6 +21,7 @@ import { SlashCommandDropdown } from './SlashCommandDropdown'
 import { MemoryScopePicker } from './MemoryScopePicker'
 import { ChatAccess } from './ChatAccess'
 import { ChatReasoning } from './ChatReasoning'
+import { ContextMeter } from './ContextMeter'
 import type { SlashCommand } from '../../lib/slash-commands'
 import type { ChatSnapshot } from '../../lib/ai-commands'
 import { isMemoryScope } from '../../lib/ai-memory-commands'
@@ -164,10 +165,14 @@ interface ChatSettingsProps {
   chatId: string | null
 }
 
-function ChatSettings({ connectionId, chatId }: ChatSettingsProps) {
-  const chat = useAssistantStore((state) =>
+function useComposerChat({ connectionId, chatId }: ChatSettingsProps): ChatSnapshot | null {
+  return useAssistantStore((state) =>
     findChat(state.connections[connectionId]?.snapshot.chats, chatId)
   )
+}
+
+function ChatSettings({ connectionId, chatId }: ChatSettingsProps) {
+  const chat = useComposerChat({ connectionId: connectionId, chatId: chatId })
   if (!chat) return null
   return (
     <>
@@ -182,6 +187,12 @@ function ChatSettings({ connectionId, chatId }: ChatSettingsProps) {
       />
     </>
   )
+}
+
+function ChatContextMeter({ connectionId, chatId }: ChatSettingsProps) {
+  const chat = useComposerChat({ connectionId: connectionId, chatId: chatId })
+  if (!chat) return null
+  return <ContextMeter connectionId={connectionId} context={chat.context} />
 }
 
 export interface AiChatInputProps {
@@ -384,6 +395,7 @@ export function AiChatInput(props: AiChatInputProps) {
         <div className={AI_COMPOSER_FOOTER}>
           {!props.disabled && <ChatSettings connectionId={connectionId} chatId={chatId} />}
           <span className="flex-1" />
+          {!props.disabled && <ChatContextMeter connectionId={connectionId} chatId={chatId} />}
           <SendOrStopButton
             isGenerating={controller.isGenerating}
             canSend={controller.canSend}

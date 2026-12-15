@@ -23,11 +23,13 @@ import {
   OP_1,
   OPERATION_1_SNAPSHOT,
   RECORDED_RESULT_FIXTURE,
+  REPORTED_CONTEXT,
   SELECT_ON_ACCESS,
   SEQUENCE_FIVE,
   SEQUENCE_SIX,
   SEQUENCE_TEN,
   SESSION_A_SNAPSHOT,
+  SUMMARISED_RECORD,
   assistantEvent,
 } from './store.fixtures'
 
@@ -138,6 +140,35 @@ describe('ai-store/events', () => {
     ])
     expect(state.evidence[evidenceKey(CHAT_1, CALL_1)]).toEqual(RECORDED_RESULT_FIXTURE)
     expect(state.connections[CONN_A].snapshot.chats[0].access).toEqual(SELECT_ON_ACCESS)
+  })
+
+  it('shows summarising, records live summary markers and patches the chat context', () => {
+    applyAssistantEvent(assistantEvent(SEQUENCE_FIVE, { kind: 'turnStarted', question: 'Why?' }))
+    applyAssistantEvent(
+      assistantEvent(SEQUENCE_SIX, { kind: 'compactionStarted', reason: 'providerOverflow' })
+    )
+    expect(useAssistantStore.getState().liveTurns[CHAT_1].phase).toBe('summarising')
+
+    applyAssistantEvent(
+      assistantEvent(SEQUENCE_SIX, { kind: 'compactionFinished', ...SUMMARISED_RECORD })
+    )
+    applyAssistantEvent(
+      assistantEvent(SEQUENCE_SIX, {
+        kind: 'compactionFinished',
+        ...SUMMARISED_RECORD,
+        mode: 'failed',
+      })
+    )
+    applyAssistantEvent(
+      assistantEvent(SEQUENCE_SIX, { kind: 'contextChanged', context: REPORTED_CONTEXT })
+    )
+
+    const state = useAssistantStore.getState()
+    expect(state.liveTurns[CHAT_1].phase).toBeNull()
+    expect(state.liveTurns[CHAT_1].entries).toEqual([
+      { kind: 'compaction', record: SUMMARISED_RECORD },
+    ])
+    expect(state.connections[CONN_A].snapshot.chats[0].context).toEqual(REPORTED_CONTEXT)
   })
 
   it('tracks approvals, operation updates, finished operations and turn outcomes', () => {

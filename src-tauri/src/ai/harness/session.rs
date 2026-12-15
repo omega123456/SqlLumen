@@ -5,6 +5,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+use super::context::ChatContext;
 use super::transcript::Transcript;
 use crate::ai::provider::ReasoningLevel;
 use crate::ai::tool_results::ChatResults;
@@ -109,6 +110,7 @@ pub struct Chat {
     pub created_at: Timestamp,
     pub transcript: Transcript,
     pub summary: Option<String>,
+    pub context: ChatContext,
     pub active_turn: Option<ActiveTurn>,
     pub attachment: Option<AttachmentOrigin>,
     pub reasoning_override: Option<ReasoningLevel>,
@@ -166,6 +168,7 @@ pub struct TurnSeed {
     pub connection_id: String,
     pub transcript: Transcript,
     pub summary: Option<String>,
+    pub context: ChatContext,
     pub results: ChatResults,
     pub reasoning_override: Option<ReasoningLevel>,
     pub cancellation: CancellationToken,
@@ -176,6 +179,7 @@ pub struct TurnCommit {
     pub turn: TurnId,
     pub transcript: Transcript,
     pub summary: Option<String>,
+    pub context: ChatContext,
 }
 
 pub struct ClosedSession {
@@ -230,6 +234,7 @@ impl SessionRegistry {
             created_at: request.created_at,
             transcript: Transcript::default(),
             summary: None,
+            context: ChatContext::default(),
             active_turn: None,
             attachment: None,
             reasoning_override: None,
@@ -301,6 +306,7 @@ impl SessionRegistry {
             connection_id,
             transcript: chat.transcript.clone(),
             summary: chat.summary.clone(),
+            context: chat.context,
             results: chat.results.clone(),
             reasoning_override: chat.reasoning_override,
             cancellation,
@@ -336,6 +342,7 @@ fn apply_commit(chat: &mut Chat, commit: TurnCommit) -> Result<(), SessionError>
     }
     chat.transcript = commit.transcript;
     chat.summary = commit.summary;
+    chat.context = commit.context;
     chat.active_turn = None;
     Ok(())
 }

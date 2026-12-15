@@ -28,3 +28,17 @@ export const AI_COMPOSER_ROUND_STOP =
 
 export const AI_COMPOSER_QUIET_TEXT =
   'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+
+export const AI_CONTEXT_METER_TRIGGER =
+  'inline-flex h-control-sm shrink-0 cursor-pointer items-center gap-1 rounded-control bg-transparent px-1.5 font-body text-size-row whitespace-nowrap tabular-nums hover:bg-light-fill-subtle-hover aria-expanded:bg-light-fill-subtle-pressed dark:hover:bg-dark-fill-subtle-hover dark:aria-expanded:bg-dark-fill-subtle-pressed'
+
+export const AI_CONTEXT_METER_TOOLTIP =
+  'absolute right-0 bottom-full z-20 mb-1.5 rounded-control border border-light-stroke-flyout bg-light-surface-container-high px-2 py-1.25 text-caption whitespace-nowrap text-light-on-surface shadow-light-flyout dark:border-dark-stroke-flyout dark:bg-dark-surface-container-high dark:text-dark-on-surface dark:shadow-dark-flyout'
+
+export const AI_CONTEXT_METER_PANEL_POSITION = 'absolute right-0 bottom-full z-10 mb-2 w-72'
+
+export const AI_CONTEXT_TONE_TEXT = {
+  quiet: 'text-light-on-surface-variant dark:text-dark-on-surface-variant',
+  warning: 'text-light-warning dark:text-dark-warning',
+  error: 'text-light-error dark:text-dark-error',
+} as const

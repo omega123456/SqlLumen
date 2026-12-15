@@ -18,6 +18,9 @@ pub const BYTES_PER_TOKEN: usize = 3;
 pub const RESULT_HEADROOM_NUMERATOR: usize = 4;
 pub const RESULT_HEADROOM_DENOMINATOR: usize = 5;
 pub const PER_MESSAGE_OVERHEAD_TOKENS: usize = 4;
+pub const MIN_CALIBRATION_PERCENT: usize = 50;
+pub const MAX_CALIBRATION_PERCENT: usize = 200;
+const UNCHANGED_PERCENT: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HarnessLimits {
@@ -141,4 +144,46 @@ pub fn estimate_request_tokens(
     definitions: &[ToolDefinition],
 ) -> usize {
     estimate_conversation_tokens(conversation) + estimate_definitions_tokens(definitions)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TokenCalibration {
+    pub reported: usize,
+    pub estimated: usize,
+}
+
+impl TokenCalibration {
+    fn percent(&self) -> usize {
+        if self.estimated == 0 {
+            return UNCHANGED_PERCENT;
+        }
+        let measured = self.reported.saturating_mul(UNCHANGED_PERCENT) / self.estimated;
+        measured.clamp(MIN_CALIBRATION_PERCENT, MAX_CALIBRATION_PERCENT)
+    }
+
+    pub fn apply(&self, estimate: usize) -> usize {
+        estimate
+            .saturating_mul(self.percent())
+            .div_ceil(UNCHANGED_PERCENT)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TokenEstimator {
+    pub calibration: Option<TokenCalibration>,
+}
+
+impl TokenEstimator {
+    pub fn request_tokens(
+        &self,
+        conversation: &[ConversationItem],
+        definitions: &[ToolDefinition],
+    ) -> usize {
+        self.calibrate(estimate_request_tokens(conversation, definitions))
+    }
+
+    pub fn calibrate(&self, estimate: usize) -> usize {
+        self.calibration
+            .map_or(estimate, |calibration| calibration.apply(estimate))
+    }
 }

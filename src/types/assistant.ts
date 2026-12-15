@@ -109,10 +109,35 @@ export interface ReadSummary {
   unsuccessful: number
 }
 
+export type CompactionMode = 'summarised' | 'trimmed' | 'failed'
+
+export type CompactionReason = 'budget' | 'providerOverflow'
+
+export interface CompactionRecord {
+  mode: CompactionMode
+  reason: CompactionReason
+  messagesBefore: number
+  messagesAfter: number
+}
+
+export interface ContextUsage {
+  inputTokens: number
+  summaryPointTokens: number
+  replyReserveTokens: number
+  contextWindowTokens: number
+  estimated: boolean
+}
+
+export interface ChatContext {
+  usage: ContextUsage | null
+  compaction: CompactionRecord | null
+}
+
 export interface Exchange {
   readSummary?: ReadSummary
   question: string
   turns: TranscriptTurn[]
+  compaction?: CompactionRecord
 }
 
 export interface Transcript {
@@ -144,6 +169,7 @@ export interface ChatSnapshot {
   attachment: AttachmentOrigin | null
   transcript: Transcript
   summary: string | null
+  context: ChatContext
   results: StoredResultSummary[]
 }
 
@@ -331,13 +357,9 @@ export type AssistantEventPayload =
   | { kind: 'toolCallDenied'; callId: string; round: number; tool: string; reason: string }
   | ({ kind: 'toolCallFinished' } & ToolCallFinished)
   | { kind: 'hookNotice'; round: number; text: string }
-  | {
-      kind: 'compactionFinished'
-      mode: 'summarised' | 'trimmed' | 'failed'
-      messagesBefore: number
-      messagesAfter: number
-    }
-  | { kind: 'contextUsage'; inputTokens: number; contextWindowTokens: number; estimated: boolean }
+  | { kind: 'compactionStarted'; reason: CompactionReason }
+  | ({ kind: 'compactionFinished' } & CompactionRecord)
+  | { kind: 'contextChanged'; context: ChatContext }
   | { kind: 'approvalRequested'; approval: ApprovalSnapshot }
   | { kind: 'approvalResolved'; approvalId: string; resolution: string }
   | { kind: 'operationUpdated'; operation: OperationSnapshot }

@@ -5,6 +5,7 @@ import {
   useAssistantStore,
   type AssistantStoreState,
 } from './sessions'
+import { withChatPatch } from './chat-patch'
 
 export const REASONING_LEVEL_SETTING_KEY = 'ai.reasoningLevel'
 export const REASONING_BUDGET_SETTING_KEY = 'ai.reasoningBudgetTokens'
@@ -96,14 +97,7 @@ export function withChatReasoning(
   state: AssistantStoreState,
   { chatId, reasoning }: ChatReasoningUpdate
 ): Pick<AssistantStoreState, 'connections'> {
-  const connections = { ...state.connections }
-  for (const [connectionId, connection] of Object.entries(connections)) {
-    const chats = connection.snapshot.chats.map((chat) =>
-      chat.chat === chatId ? { ...chat, reasoning: reasoning } : chat
-    )
-    connections[connectionId] = { ...connection, snapshot: { ...connection.snapshot, chats } }
-  }
-  return { connections }
+  return withChatPatch(state, { chatId: chatId, patch: { reasoning: reasoning } })
 }
 
 export async function changeChatReasoning(change: ReasoningChange): Promise<void> {
