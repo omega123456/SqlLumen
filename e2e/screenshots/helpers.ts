@@ -17,7 +17,7 @@ import { STAGING_PROFILE } from './scenarios.fixtures'
 
 export const SCREENSHOT_THEMES = ['light', 'dark'] as const
 export const ORDERS_PROFILE_NAME = 'Orders primary'
-const FIXED_SCREENSHOT_DATE_ISO = '2026-06-08T12:00:00.000Z'
+export const FIXED_SCREENSHOT_DATE_ISO = '2026-06-08T12:00:00.000Z'
 const MAX_THEME_TOGGLE_ATTEMPTS = 6
 const DEFAULT_CLIP_PADDING_PX = 8
 

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiChatInput } from '../../../../components/ai-panel/AiChatInput'
+import { requestComposerFocus } from '../../../../stores/ai-store/activity'
 import { attachSelection } from '../../../../stores/ai-store/attachments'
 import { setDraft, useAssistantStore } from '../../../../stores/ai-store/sessions'
 import { ipc } from '../../../ipc-mock'
@@ -40,10 +41,13 @@ beforeEach(() => {
 })
 
 describe('AiChatInput messaging and context', () => {
-  it('renders an editable textarea, sends on Enter and inserts newline on Shift+Enter', async () => {
+  it('renders an editable textarea that takes a requested focus, sends on Enter and inserts newline on Shift+Enter', async () => {
     const user = userEvent.setup()
+    requestComposerFocus(TEST_CONNECTION_ID)
     renderInput()
 
+    expect(screen.getByTestId('ai-chat-textarea')).toHaveFocus()
+    expect(useAssistantStore.getState().pane.composerFocusConnection).toBeNull()
     expect(screen.getByTestId('ai-chat-input')).toBeInTheDocument()
     expect(screen.getByTestId('ai-send-button')).toBeDisabled()
     expect(screen.queryByTestId('ai-stop-button')).not.toBeInTheDocument()

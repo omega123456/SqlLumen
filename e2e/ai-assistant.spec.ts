@@ -189,13 +189,15 @@ test.describe('AI Assistant', () => {
     await entry.click()
     const activity = page.getByTestId('ai-activity-panel')
     await activity.getByTestId('ai-stop-operation').click()
-    await expect(activity.getByTestId('ai-query-review')).toContainText(
+    await expect(activity.getByTestId('ai-activity-item')).toContainText(
       AI_ASSISTANT_E2E.stopFailedLabel
     )
 
     await setWindowGlobal(page, '__mockAiStopFails__', false)
     await activity.getByTestId('ai-stop-operation').click()
-    await expect(activity.getByTestId('ai-activity-item')).toBeHidden()
+    await expect(activity.getByTestId('ai-activity-notice')).toContainText(
+      AI_ASSISTANT_E2E.emptyActivityLabel
+    )
     await page.keyboard.press('Escape')
     await expect(activity).toBeHidden()
     await expect(aiPanel(page).getByTestId('ai-tool-evidence').last()).toHaveText(

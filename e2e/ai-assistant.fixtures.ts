@@ -40,6 +40,7 @@ export const AI_ASSISTANT_E2E = {
   reviewedSummaries: ['Database reads: 1 successful', 'No successful database read (1 attempt)'],
   runningLabel: '1 running',
   stopFailedLabel: 'Stop failed',
+  emptyActivityLabel: 'No assistant work is waiting or running.',
   stoppedEvidence: 'Read data · stopped',
   documentTitle: 'Delivery codes',
   documentSize: '184 KiB · Temporary file',

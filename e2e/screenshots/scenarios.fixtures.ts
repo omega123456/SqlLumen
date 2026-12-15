@@ -102,3 +102,111 @@ export const DIFF_ATTACHED_CONTEXT = {
 export const AI_PANEL_NEW_CHAT = 'New chat'
 export const AI_PANEL_ASK_FIRST_OPTION = 'Ask before each read'
 export const AI_PANEL_READ_QUESTION = 'Count failures by reason.'
+
+const ACTIVITY_STAGING_CONNECTION = 'conn-staging'
+
+function activityIdentity(connectionId: string, chat: string, call: string) {
+  return {
+    session: `session-${connectionId}`,
+    connectionId: connectionId,
+    chat: chat,
+    turn: `turn-${call}`,
+    call: call,
+    poolGeneration: 1,
+  }
+}
+
+const DELIVERIES_STATEMENT =
+  'SELECT reason, COUNT(*) AS failures\nFROM shop.deliveries\nWHERE status = ?\n  AND created_at >= NOW() - INTERVAL 30 DAY\nGROUP BY reason\nORDER BY failures DESC\nLIMIT 50'
+
+function readDetails(target: string, statement: string) {
+  return {
+    kind: 'query',
+    label: 'Read data',
+    target: target,
+    statement: statement,
+    boundValues: [],
+  }
+}
+
+function activityDirectory(connectionId: string) {
+  return [
+    {
+      session: `session-${connectionId}`,
+      info: { connectionId: connectionId, profileId: 'prof-commerce', label: 'Commerce' },
+      chats: [
+        { chat: 'chat-deliveries', title: 'Why are deliveries failing?', activeTurn: 'turn' },
+        { chat: 'chat-revenue', title: 'Monthly revenue by region', activeTurn: 'turn' },
+      ],
+    },
+    {
+      session: `session-${ACTIVITY_STAGING_CONNECTION}`,
+      info: {
+        connectionId: ACTIVITY_STAGING_CONNECTION,
+        profileId: 'prof-staging',
+        label: 'Staging · reporting',
+      },
+      chats: [{ chat: 'chat-orphans', title: 'Find orphaned order items', activeTurn: 'turn' }],
+    },
+  ]
+}
+
+export function assistantActivityScenario(connectionId: string, nowMs: number) {
+  const approvalIdentity = activityIdentity(connectionId, 'chat-deliveries', 'call-approve')
+  const approval = {
+    approvalId: 'approval-deliveries',
+    fingerprint: 'fp-deliveries',
+    request: {
+      identity: approvalIdentity,
+      target: 'shop.deliveries',
+      statement: DELIVERIES_STATEMENT,
+      boundValues: [{ typeName: 'VARCHAR', value: 'failed' }],
+      limits: 'Read-only · up to 500 rows · stops after 60 s',
+    },
+  }
+  return {
+    approvals: { [approval.approvalId]: approval },
+    operations: {
+      'op-approve': {
+        operationId: 'op-approve',
+        identity: approvalIdentity,
+        details: readDetails('shop.deliveries', DELIVERIES_STATEMENT),
+        state: { state: 'awaitingApproval' },
+      },
+      'op-revenue': {
+        operationId: 'op-revenue',
+        identity: activityIdentity(connectionId, 'chat-revenue', 'call-revenue'),
+        details: readDetails(
+          'shop.orders',
+          "SELECT r.name AS region,\n       DATE_FORMAT(o.placed_at, '%Y-%m') AS month,\n       SUM(o.total) AS revenue\nFROM shop.orders o\nJOIN shop.regions r ON r.id = o.region_id\nGROUP BY region, month"
+        ),
+        state: { state: 'running' },
+      },
+      'op-orphans': {
+        operationId: 'op-orphans',
+        identity: activityIdentity(ACTIVITY_STAGING_CONNECTION, 'chat-orphans', 'call-orphans'),
+        details: readDetails(
+          'reporting.order_items',
+          'SELECT oi.id, oi.order_id\nFROM reporting.order_items oi\nLEFT JOIN reporting.orders o ON o.id = oi.order_id\nWHERE o.id IS NULL'
+        ),
+        state: { state: 'running' },
+      },
+      'op-sessions': {
+        operationId: 'op-sessions',
+        identity: activityIdentity(ACTIVITY_STAGING_CONNECTION, 'chat-orphans', 'call-sessions'),
+        details: readDetails(
+          'reporting.sessions',
+          'SELECT COUNT(*) FROM reporting.sessions WHERE ended_at IS NULL'
+        ),
+        state: { state: 'queued', position: 1 },
+      },
+    },
+    directory: activityDirectory(connectionId),
+    operationsSince: {
+      'op-approve': { state: 'awaitingApproval', since: nowMs - 4_000 },
+      'op-revenue': { state: 'running', since: nowMs - 23_000 },
+      'op-orphans': { state: 'running', since: nowMs - 49_000 },
+      'op-sessions': { state: 'queued', since: nowMs - 5_000 },
+    },
+  }
+}

@@ -28,7 +28,6 @@ export const TAB_1 = 'tab-1'
 export const TAB_2 = 'tab-2'
 export const CUSTOM_PANE_WIDTH = 512
 export const RESTORED_PANE_WIDTH = 460
-export const TWO_PENDING = 2
 export const DEBOUNCE_MS = 600
 export const SEQUENCE_FIVE = 5
 export const SEQUENCE_SIX = 6

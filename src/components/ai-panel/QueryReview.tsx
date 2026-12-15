@@ -1,5 +1,5 @@
-import { memo, useEffect, useMemo, useState, type ComponentType } from 'react'
-import { differenceInSeconds, secondsToMilliseconds } from 'date-fns'
+import { memo, type ComponentType } from 'react'
+import { differenceInSeconds } from 'date-fns'
 import { Copy, Database, Stop } from '@phosphor-icons/react'
 import type {
   ApprovalSnapshot,
@@ -8,7 +8,6 @@ import type {
   OperationState,
   OperationTerminal,
 } from '../../lib/ai-commands'
-import { logFrontendError } from '../../lib/app-log-commands'
 import {
   ASSISTANT_ACCENT_ICON,
   ASSISTANT_META,
@@ -18,27 +17,18 @@ import {
   ASSISTANT_SNIPPET_HEADER,
   ASSISTANT_SUBTLE_TEXT,
 } from '../../lib/class-names-assistant'
-import { SQL_HIGHLIGHT_CLASS_NAMES } from '../../lib/sql-highlight-class-names'
-import { SqlSyntaxHighlighter } from '../../lib/sql-syntax-highlighter'
 import { answerApproval, stopActivityOperation } from '../../stores/ai-store/activity'
 import type { FinishedOperation } from '../../stores/ai-store/sessions'
-import {
-  AI_READ_TIMEOUT_MAX,
-  AI_READ_TIMEOUT_MIN,
-  useSettingValue,
-} from '../../stores/settings-store'
 import { Button } from '../common/Button'
-
-const DEFAULT_READ_DEADLINE_SECONDS = 60
-const READ_TIMEOUT_SETTING_KEY = 'ai.assistant.readTimeoutSeconds'
-const ELAPSED_TICK_MS = secondsToMilliseconds(1)
-
-function parseDeadlineSeconds(raw: string): number {
-  const trimmed = raw.trim()
-  if (!/^\d+$/.test(trimmed)) return DEFAULT_READ_DEADLINE_SECONDS
-  const parsed = Number(trimmed)
-  return Math.min(AI_READ_TIMEOUT_MAX, Math.max(AI_READ_TIMEOUT_MIN, parsed))
-}
+import {
+  boundValuesOf,
+  copyStatement,
+  statementOf,
+  useClockNow,
+  useHighlightedSql,
+  useReadDeadlineSeconds,
+  type ReviewSource,
+} from './query-review-support'
 
 const STATE_LABELS: Record<OperationState['state'], string> = {
   awaitingApproval: 'Awaiting approval',
@@ -91,48 +81,41 @@ export interface QueryReviewProps {
 }
 
 function useSecondsSince(startedAt: number | null): number | null {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (startedAt === null) return
-    const timer = window.setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS)
-    return () => window.clearInterval(timer)
-  }, [startedAt])
+  const now = useClockNow(startedAt !== null)
   if (startedAt === null) return null
   return Math.max(0, differenceInSeconds(now, startedAt))
-}
-
-interface ReviewSource {
-  approval: ApprovalSnapshot | null
-  operation: OperationSnapshot | null
-}
-
-function statementOf({ approval, operation }: ReviewSource): string {
-  return approval?.request.statement ?? operation?.details.statement ?? ''
 }
 
 function targetOf({ approval, operation }: ReviewSource): string {
   return approval?.request.target ?? operation?.details.target ?? operation?.details.label ?? ''
 }
 
-function stateLabel(
-  props: QueryReviewProps,
-  elapsed: number | null,
-  deadlineSeconds: DeadlineSeconds
-): string {
+function stateLabel(props: QueryReviewProps, deadlineSeconds: DeadlineSeconds): string {
   if (props.finished) return terminalLabel(props.finished.terminal, deadlineSeconds)
   const state = props.operation?.state
   if (!state) return STATE_LABELS.awaitingApproval
-  const label = operationStateLabel(state)
-  const showsElapsed = state.state === 'running' && elapsed !== null
-  return showsElapsed ? `${label}${LABEL_SEPARATOR}${elapsed} s` : label
+  return operationStateLabel(state)
 }
 
-async function copyStatement(statement: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(statement)
-  } catch (error) {
-    logFrontendError('[assistant] Copying the reviewed SQL failed:', error)
-  }
+function elapsedSuffix(elapsed: number | null): string {
+  if (elapsed === null) return ''
+  return `${LABEL_SEPARATOR}${elapsed} s`
+}
+
+interface StateHeadingProps {
+  label: string
+  elapsed: number | null
+}
+
+function StateHeading({ label, elapsed }: StateHeadingProps) {
+  return (
+    <strong className="font-semibold">
+      <span role="status" aria-live="polite">
+        {label}
+      </span>
+      {elapsedSuffix(elapsed)}
+    </strong>
+  )
 }
 
 function ReviewActions(
@@ -196,7 +179,12 @@ function StopAction({
       <Button
         size="sm"
         disabled={operation.state.state === 'stopping'}
-        onClick={() => void stopActivityOperation(operation.operationId)}
+        onClick={() =>
+          void stopActivityOperation({
+            operationId: operation.operationId,
+            call: operation.identity.call,
+          })
+        }
         data-testid="ai-stop-operation"
       >
         <Stop size={14} aria-hidden />
@@ -207,8 +195,8 @@ function StopAction({
   )
 }
 
-function BoundValues({ approval, operation }: ReviewSource) {
-  const values = approval?.request.boundValues ?? operation?.details.boundValues ?? []
+function BoundValues(source: ReviewSource) {
+  const values = boundValuesOf(source)
   if (values.length === 0) return null
   return (
     <ol
@@ -254,9 +242,7 @@ function RemoteCallReview(props: QueryReviewProps) {
   return (
     <div className={ASSISTANT_SNIPPET} data-testid="ai-remote-call-review">
       <div className={ASSISTANT_SNIPPET_HEADER}>
-        <strong className="font-semibold" role="status" aria-live="polite">
-          {stateLabel(props, elapsed, null)}
-        </strong>
+        <StateHeading label={stateLabel(props, null)} elapsed={elapsed} />
       </div>
       <ReviewActions {...props} elapsed={elapsed} deadlineSeconds={null} />
     </div>
@@ -265,13 +251,10 @@ function RemoteCallReview(props: QueryReviewProps) {
 
 function SqlReview(props: QueryReviewProps) {
   const { approval, showTarget = true } = props
-  const deadlineSeconds = parseDeadlineSeconds(useSettingValue(READ_TIMEOUT_SETTING_KEY))
+  const deadlineSeconds = useReadDeadlineSeconds()
   const elapsed = useRunningSeconds(props)
   const statement = statementOf(props)
-  const highlightedStatement = useMemo(
-    () => SqlSyntaxHighlighter.highlightSql(statement, SQL_HIGHLIGHT_CLASS_NAMES),
-    [statement]
-  )
+  const highlightedStatement = useHighlightedSql(statement)
   return (
     <div className="flex flex-col gap-2" data-testid="ai-query-review">
       {showTarget && (
@@ -282,9 +265,7 @@ function SqlReview(props: QueryReviewProps) {
       )}
       <div className={ASSISTANT_SNIPPET}>
         <div className={ASSISTANT_SNIPPET_HEADER}>
-          <strong className="font-semibold" role="status" aria-live="polite">
-            {stateLabel(props, elapsed, deadlineSeconds)}
-          </strong>
+          <StateHeading label={stateLabel(props, deadlineSeconds)} elapsed={elapsed} />
           <Button variant="subtleMuted" size="xs" onClick={() => void copyStatement(statement)}>
             <Copy size={14} aria-hidden />
             Copy SQL

@@ -1,8 +1,8 @@
 import { formatCount } from '../../../lib/format-row-count'
 import type { ResultExportJob, SingleResultState, TabQueryState } from '../../../stores/query-store'
 import type { ExportFormat, ExportOptions } from '../../../types/schema'
-import { BYTES_PER_MEGABYTE, TWO_DIGIT_WIDTH } from '../../../lib/units'
-import { elapsedParts } from '../../../lib/elapsed-time'
+import { BYTES_PER_MEGABYTE } from '../../../lib/units'
+import { formatElapsedClock } from '../../../lib/elapsed-time'
 
 const ONE_DECIMAL_BELOW_MEGABYTES = 10
 
@@ -63,11 +63,6 @@ export function ignoredViewMessage(hasSort: boolean, filterCount: number): strin
   return `Your ${filters} will be ignored.`
 }
 
-function formatElapsed(elapsedMs: number): string {
-  const { totalMinutes, secondsOfMinute } = elapsedParts(elapsedMs)
-  return `${totalMinutes}:${secondsOfMinute.toString().padStart(TWO_DIGIT_WIDTH, '0')}`
-}
-
 function formatMegabytes(bytes: number): string {
   const megabytes = bytes / BYTES_PER_MEGABYTE
   return megabytes < ONE_DECIMAL_BELOW_MEGABYTES
@@ -79,7 +74,7 @@ export function exportProgressText(job: ResultExportJob): string {
   const rows = job.progress?.rowsWritten ?? 0
   const isBuildingWorkbook = job.format === 'xlsx' && rows === 0
   if (isBuildingWorkbook) return 'Building workbook…'
-  const elapsed = formatElapsed(job.progress?.elapsedMs ?? 0)
+  const elapsed = formatElapsedClock(job.progress?.elapsedMs ?? 0)
   if (job.format === 'xlsx') return `Rows written ${formatCount(rows)} · ${elapsed}`
   const bytes = job.progress?.bytesWritten ?? 0
   return `Rows written ${formatCount(rows)} · ${formatMegabytes(bytes)} MB · ${elapsed}`

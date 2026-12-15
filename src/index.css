@@ -492,6 +492,8 @@
   --animate-spin-1000ms-paused: spin 1s linear infinite paused;
   --animate-fade-in: fade-in 100ms ease;
   --animate-fade-in-paused: fade-in 100ms ease paused;
+  --animate-fade-out: fade-out 100ms ease forwards;
+  --animate-fade-out-paused: fade-out 100ms ease forwards paused;
   --animate-fade-in-delayed: fade-in 300ms ease 300ms forwards;
   --animate-fade-in-delayed-paused: fade-in 300ms ease 300ms forwards paused;
   --animate-skeleton-fade-in: fade-in 0.15s ease-out 0.15s forwards;
@@ -539,6 +541,15 @@
     }
     to {
       opacity: 1;
+    }
+  }
+
+  @keyframes fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
     }
   }
 

@@ -20,9 +20,9 @@ import {
 } from '../../lib/ai-commands'
 import { logFrontend } from '../../lib/app-log-commands'
 import { toErrorMessage } from '../../lib/error-message'
-import { withoutKey } from '../../lib/record-utils'
-
-export const DEFAULT_PANE_WIDTH_PX = 420
+import { filterRecord, withoutKey } from '../../lib/record-utils'
+import { INITIAL_ACTIVITY_FEED, type ActivityFeedStatus } from './activity-sections'
+import { INITIAL_PANE_LAYOUT, type PaneLayout } from './pane-layout'
 
 export type LiveToolState = ToolStatus | 'running'
 
@@ -68,12 +68,6 @@ export interface ConnectionAssistant {
   appliedThrough: number
 }
 
-export interface PaneLayout {
-  openConnections: Record<string, boolean>
-  activityOpen: boolean
-  widthPx: number
-}
-
 export interface AttachedSelection {
   tabId: string
   sql: string
@@ -100,7 +94,7 @@ export interface AssistantStoreState {
   chatAttachments: Record<string, AttachedSelection>
   pane: PaneLayout
   directory: SessionDirectoryEntry[]
-  activityError: string | null
+  activityFeed: ActivityFeedStatus
   lastSequence: number
 }
 
@@ -118,9 +112,9 @@ export function initialAssistantState(): AssistantStoreState {
     connectionErrors: {},
     pendingAttachments: {},
     chatAttachments: {},
-    pane: { openConnections: {}, activityOpen: false, widthPx: DEFAULT_PANE_WIDTH_PX },
+    pane: INITIAL_PANE_LAYOUT,
     directory: [],
-    activityError: null,
+    activityFeed: INITIAL_ACTIVITY_FEED,
     lastSequence: 0,
   }
 }
@@ -128,17 +122,6 @@ export function initialAssistantState(): AssistantStoreState {
 export const useAssistantStore = create<AssistantStoreState>()(() => initialAssistantState())
 
 export const evidenceKey = (chatId: string, callId: string): string => `${chatId}:${callId}`
-
-function filterRecord<TValue>(
-  items: Record<string, TValue>,
-  keep: (key: string, value: TValue) => boolean
-): Record<string, TValue> {
-  const kept: Record<string, TValue> = {}
-  for (const [key, value] of Object.entries(items)) {
-    if (keep(key, value)) kept[key] = value
-  }
-  return kept
-}
 
 function keepOtherSessions<TItem>(
   items: Record<string, TItem>,

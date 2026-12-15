@@ -1,204 +1,207 @@
-import { useEffect, useMemo, useRef } from 'react'
-import { useShallow } from 'zustand/react/shallow'
-import { CaretRight, ChatCircleText, ListChecks } from '@phosphor-icons/react'
+import { useRef, type ReactNode, type RefObject } from 'react'
+import { ListChecks, X } from '@phosphor-icons/react'
 import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
-import {
-  ASSISTANT_ACCENT_ICON,
-  ASSISTANT_META,
-  ASSISTANT_STATUS_ROW,
-  ASSISTANT_SUBTLE_TEXT,
-  ASSISTANT_SURFACE,
-} from '../../lib/class-names-assistant'
-import { FOCUS_RING } from '../../lib/focus-ring'
-import {
-  activityCounts,
-  activityGroups,
-  countsLabel,
-  dismissActivityError,
-  openActivity,
-  reviewInChat,
-  setActivityOpen,
-  type ActivityGroup,
-  type ActivityItem,
-} from '../../stores/ai-store/activity'
+import { ASSISTANT_ACCENT_ICON, ASSISTANT_SUBTLE_TEXT } from '../../lib/class-names-assistant'
+import { dismissActivityError, loadActivity } from '../../stores/ai-store/activity'
+import type {
+  ActivityItem,
+  ApprovalItem,
+  ProgressItem,
+} from '../../stores/ai-store/activity-sections'
 import { useAssistantStore } from '../../stores/ai-store/sessions'
 import { Button } from '../common/Button'
+import { IconButton } from '../common/IconButton'
 import { InfoBar } from '../common/InfoBar'
-import { AiPanelHeader } from './AiPanelHeader'
-import { QueryReview } from './QueryReview'
+import {
+  ACTIVITY_FLYOUT_ID,
+  closeActivityToTrigger,
+  useTriggerRightInset,
+} from './activity/activity-anchor'
+import { ApprovalRow, ProgressRow } from './activity/ActivityRows'
+import type { DisplayedRow } from './activity/displayed-rows'
+import type { RowClock } from './activity/progress-status'
+import { useActivityFlyout } from './activity/use-activity-flyout'
+import { useActivitySections } from './activity/use-activity-sections'
+import { useDisplayedRows } from './activity/use-displayed-rows'
+import { useClockNow, useReadDeadlineSeconds } from './query-review-support'
 
-const STATUS_ENTRY =
-  'group/activity flex shrink-0 cursor-pointer items-center gap-1 bg-transparent p-0 text-size-caption whitespace-nowrap text-light-on-surface-variant hover:text-light-primary dark:text-dark-on-surface-variant dark:hover:text-dark-primary'
+const FLYOUT =
+  'fixed bottom-8 z-40 flex max-h-lookup-dialog w-toast max-w-viewport-cap flex-col overflow-hidden rounded-overlay border border-light-stroke-flyout bg-light-surface-container-high text-body text-light-on-surface shadow-light-flyout motion-safe:animate-panel-in motion-safe:window-blurred:animate-panel-in-paused dark:border-dark-stroke-flyout dark:bg-dark-surface-container-high dark:text-dark-on-surface dark:shadow-dark-flyout'
 
-const MODAL_DIALOG_SELECTOR =
-  'dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]'
+const MUTED_TEXT = 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
 
-function hasOpenModalDialog(): boolean {
-  return document.querySelector(MODAL_DIALOG_SELECTOR) !== null
-}
+const HEADING_ID = 'assistant-activity-heading'
 
-function useActivitySlices() {
-  return useAssistantStore(
-    useShallow((state) => ({
-      approvals: state.approvals,
-      operations: state.operations,
-      operationsSince: state.operationsSince,
-      connections: state.connections,
-      directory: state.directory,
-    }))
+function FlyoutHeader({ headingRef }: { headingRef: RefObject<HTMLHeadingElement | null> }) {
+  return (
+    <div className="flex h-command-bar shrink-0 items-center gap-2 pr-1.5 pl-3.5">
+      <ListChecks size={16} className={ASSISTANT_ACCENT_ICON} aria-hidden />
+      <h2 ref={headingRef} id={HEADING_ID} tabIndex={-1} className="font-semibold outline-none">
+        Assistant activity
+      </h2>
+      <span className={joinClassNames(['flex-1 truncate text-meta', MUTED_TEXT])}>
+        All connections
+      </span>
+      <IconButton aria-label="Close assistant activity" onClick={closeActivityToTrigger}>
+        <X size={16} />
+      </IconButton>
+    </div>
   )
 }
 
-function useCounts() {
-  const slices = useActivitySlices()
-  return useMemo(() => activityCounts(slices), [slices])
-}
-
-export function AssistantActivityStatusEntry() {
-  const counts = useCounts()
-  const label = countsLabel(counts)
+function SectionHeading({ title, count }: { title: string; count: number }) {
   return (
-    <Button
-      variant="bare"
-      className={joinClassNames([STATUS_ENTRY, FOCUS_RING])}
-      aria-label={`Assistant activity: ${label}`}
-      onClick={() => void openActivity()}
-      data-testid="status-bar-assistant-activity"
+    <h3
+      className={joinClassNames([
+        'flex items-center gap-1.5 px-3 pt-2.5 pb-1 text-meta font-semibold',
+        MUTED_TEXT,
+      ])}
     >
-      <ListChecks size={12} aria-hidden />
-      <span>{label}</span>
-    </Button>
+      {title}
+      <span className="font-normal">{count}</span>
+    </h3>
   )
 }
 
-function ActivityRow({ group, item }: { group: ActivityGroup; item: ActivityItem }) {
+function FeedNotice({ message, hint }: { message: string; hint?: string }) {
   return (
-    <div className="flex flex-col gap-2" data-testid="ai-activity-item">
-      <Button
-        variant="bare"
-        className={joinClassNames([
-          ASSISTANT_META,
-          'cursor-pointer self-start bg-transparent p-0 hover:underline',
-          FOCUS_RING,
-        ])}
-        onClick={() => void reviewInChat({ connectionId: group.connectionId, chatId: item.chatId })}
-        aria-label={`Review in chat ${item.chatTitle}`}
-      >
-        <ChatCircleText size={14} className={ASSISTANT_ACCENT_ICON} aria-hidden />
-        <span className="truncate">
-          {item.chatTitle}
-          {item.operation?.details.target ? ` · ${item.operation.details.target}` : ''}
-        </span>
-      </Button>
-      <QueryReview
-        approval={item.approval}
-        operation={item.operation}
-        stateSince={item.stateSince}
-        showTarget={false}
+    <div className="flex flex-col gap-1 px-3 py-4" data-testid="ai-activity-notice">
+      <span>{message}</span>
+      {hint && <span className={ASSISTANT_SUBTLE_TEXT}>{hint}</span>}
+    </div>
+  )
+}
+
+function FeedError() {
+  const error = useAssistantStore((state) => state.activityFeed.error)
+  if (!error) return null
+  return (
+    <div className="px-2 pt-2">
+      <InfoBar
+        severity="error"
+        message={error}
+        actions={
+          <>
+            <Button size="sm" onClick={() => void loadActivity()}>
+              Retry
+            </Button>
+            <Button size="sm" onClick={dismissActivityError}>
+              Dismiss
+            </Button>
+          </>
+        }
       />
     </div>
   )
 }
 
-function ActivityGroupSection({ group }: { group: ActivityGroup }) {
+interface FlyoutRows {
+  needsYou: DisplayedRow<ApprovalItem>[]
+  inProgress: DisplayedRow<ProgressItem>[]
+}
+
+function EmptyFeed() {
+  const loaded = useAssistantStore((state) => state.activityFeed.loaded)
+  if (!loaded) return <FeedNotice message="Checking activity…" />
   return (
-    <section className="flex flex-col gap-3.5" aria-label={group.label}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-semibold">{group.label}</h3>
-        <span className={ASSISTANT_SUBTLE_TEXT}>
-          {group.runningCount} of {group.items.length} running
-        </span>
-      </div>
-      {group.items.map((item) => (
-        <ActivityRow key={item.key} group={group} item={item} />
-      ))}
+    <FeedNotice
+      message="No assistant work is waiting or running."
+      hint="Approvals and running queries from every connection appear here."
+    />
+  )
+}
+
+interface ActivitySectionProps<TItem extends ActivityItem> {
+  title: string
+  latest: TItem[]
+  rows: DisplayedRow<TItem>[]
+  renderRow: (row: DisplayedRow<TItem>) => ReactNode
+}
+
+function ActivitySection<TItem extends ActivityItem>({
+  title,
+  latest,
+  rows,
+  renderRow,
+}: ActivitySectionProps<TItem>) {
+  if (rows.length === 0) return null
+  return (
+    <section aria-label={title}>
+      <SectionHeading title={title} count={latest.length} />
+      {rows.map(renderRow)}
     </section>
   )
 }
 
-function ActivityBody() {
-  const slices = useActivitySlices()
-  const groups = useMemo(() => activityGroups(slices), [slices])
-  const error = useAssistantStore((state) => state.activityError)
+function hasNoRows(rows: FlyoutRows): boolean {
+  return rows.needsYou.length === 0 && rows.inProgress.length === 0
+}
+
+function ActivityList({ frozen }: { frozen: boolean }) {
+  const sections = useActivitySections()
+  const clock: RowClock = { now: useClockNow(true), deadlineSeconds: useReadDeadlineSeconds() }
+  const rows: FlyoutRows = {
+    needsYou: useDisplayedRows(sections.needsYou, frozen),
+    inProgress: useDisplayedRows(sections.inProgress, frozen),
+  }
   return (
     <div
-      className={joinClassNames(['flex flex-1 flex-col gap-3.5 overflow-y-auto p-3.5', SCROLLBAR])}
+      className={joinClassNames([
+        'flex min-h-0 flex-col overflow-y-auto border-t border-light-stroke-divider px-1 pb-1 dark:border-dark-stroke-divider',
+        SCROLLBAR,
+      ])}
       data-testid="ai-activity-list"
     >
-      {error && (
-        <InfoBar
-          severity="error"
-          message={error}
-          actions={
-            <Button size="sm" onClick={dismissActivityError}>
-              Dismiss
-            </Button>
-          }
-        />
-      )}
-      {groups.length === 0 && (
-        <p className={ASSISTANT_SUBTLE_TEXT}>No assistant work is waiting or running.</p>
-      )}
-      {groups.map((group) => (
-        <ActivityGroupSection key={group.connectionId} group={group} />
-      ))}
+      <FeedError />
+      {hasNoRows(rows) && <EmptyFeed />}
+      <ActivitySection
+        title="Needs you"
+        latest={sections.needsYou}
+        rows={rows.needsYou}
+        renderRow={(row) => (
+          <ApprovalRow key={row.item.key} row={row} showsConnection={sections.spansConnections} />
+        )}
+      />
+      <ActivitySection
+        title="In progress"
+        latest={sections.inProgress}
+        rows={rows.inProgress}
+        renderRow={(row) => (
+          <ProgressRow
+            key={row.item.key}
+            row={row}
+            showsConnection={sections.spansConnections}
+            clock={clock}
+          />
+        )}
+      />
     </div>
+  )
+}
+
+function ActivityFlyout() {
+  const panelRef = useRef<HTMLElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const rightInset = useTriggerRightInset()
+  const flyout = useActivityFlyout({ panelRef: panelRef, headingRef: headingRef })
+  return (
+    <section
+      ref={panelRef}
+      id={ACTIVITY_FLYOUT_ID}
+      aria-labelledby={HEADING_ID}
+      className={FLYOUT}
+      style={{ right: rightInset }}
+      data-testid="ai-activity-panel"
+      {...flyout.handlers}
+    >
+      <FlyoutHeader headingRef={headingRef} />
+      <ActivityList frozen={flyout.frozen} />
+    </section>
   )
 }
 
 export function AssistantActivity() {
   const isOpen = useAssistantStore((state) => state.pane.activityOpen)
-  const counts = useCounts()
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-  const panelRef = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    if (!isOpen) return
-    const opener = document.activeElement
-    returnFocusRef.current = opener instanceof HTMLElement ? opener : null
-    panelRef.current?.focus()
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      const handledElsewhere = event.defaultPrevented || hasOpenModalDialog()
-      if (handledElsewhere) return
-      setActivityOpen(false)
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => {
-      window.removeEventListener('keydown', closeOnEscape)
-      returnFocusRef.current?.focus()
-    }
-  }, [isOpen])
-
   if (!isOpen) return null
-  return (
-    <div
-      className="absolute inset-y-0 right-0 z-30 flex w-assistant-pane max-w-viewport-cap border-l border-light-stroke-divider shadow-light-flyout dark:border-dark-stroke-divider dark:shadow-dark-flyout"
-      role="dialog"
-      aria-label="Assistant activity"
-      data-testid="ai-activity-panel"
-    >
-      <section
-        ref={panelRef}
-        tabIndex={-1}
-        className={joinClassNames([ASSISTANT_SURFACE, 'flex-1 outline-none'])}
-      >
-        <AiPanelHeader
-          icon={<ListChecks size={16} weight="regular" />}
-          title="Assistant activity"
-          closeLabel="Close assistant activity"
-          onClose={() => setActivityOpen(false)}
-          testId="ai-activity-header"
-        />
-        <ActivityBody />
-        <div className={ASSISTANT_STATUS_ROW} role="status" aria-live="polite">
-          <ListChecks size={14} className={ASSISTANT_ACCENT_ICON} aria-hidden />
-          <span className="text-light-primary dark:text-dark-primary">
-            {countsLabel(counts)} · All connections
-          </span>
-          <CaretRight size={12} aria-hidden />
-        </div>
-      </section>
-    </div>
-  )
+  return <ActivityFlyout />
 }

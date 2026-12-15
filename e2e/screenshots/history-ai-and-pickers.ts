@@ -8,15 +8,22 @@ import {
   enableAiViaStore,
   mergeWindowStoreState,
   openTableDataTab,
+  setWindowStoreState,
 } from '../helpers'
 import { openQueryEditorTab, setActiveQueryContent } from '../query-editor-helpers'
-import { blurActiveElement, resetChromeScrollPositions, waitForAnimationsToFinish } from './helpers'
+import {
+  FIXED_SCREENSHOT_DATE_ISO,
+  blurActiveElement,
+  resetChromeScrollPositions,
+  waitForAnimationsToFinish,
+} from './helpers'
 import type { ThemeName } from '../helpers'
 import {
   AI_PANEL_NEW_CHAT,
   AI_PANEL_READ_QUESTION,
   AI_PANEL_ASK_FIRST_OPTION,
   DIFF_ATTACHED_CONTEXT,
+  assistantActivityScenario,
 } from './scenarios.fixtures'
 
 export async function captureHistoryFavoritesTabSplitPanelLayout(
@@ -117,6 +124,27 @@ export async function captureAIWorkspaceRailVisibleWhenAI(
     `ai-workspace-rail-${theme}.png`,
     { animations: 'disabled' }
   )
+}
+
+export async function captureAssistantActivityFlyout(page: Page, theme: ThemeName): Promise<void> {
+  await connectToSample(page)
+  await enableAiViaStore(page)
+  await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
+  const trigger = page.getByTestId('status-bar-assistant-activity')
+  await trigger.click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  const flyout = page.getByTestId('ai-activity-panel')
+  await expect(flyout.getByTestId('ai-activity-notice')).toContainText('No assistant work')
+  const scenario = assistantActivityScenario(
+    SAMPLE_SESSION_ID,
+    Date.parse(FIXED_SCREENSHOT_DATE_ISO)
+  )
+  await setWindowStoreState(page, '__aiStore__', scenario)
+  await expect(flyout.getByRole('region', { name: 'Needs you' })).toBeVisible()
+  await dismissAllToasts(page)
+  await expect(flyout).toHaveScreenshot(`assistant-activity-flyout-${theme}.png`, {
+    animations: 'disabled',
+  })
 }
 
 async function attachDiffContext(page: Page, queryTabId: string): Promise<void> {

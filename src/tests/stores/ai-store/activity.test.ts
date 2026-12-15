@@ -3,10 +3,8 @@ import { ipc } from '../../ipc-mock'
 import { useConnectionStore } from '../../../stores/connection-store'
 import {
   PANE_WIDTH_SETTING_KEY,
-  activityCounts,
-  activityGroups,
   answerApproval,
-  countsLabel,
+  clearComposerFocusRequest,
   dismissActivityError,
   isPaneOpen,
   loadActivity,
@@ -19,8 +17,8 @@ import {
   setPaneOpen,
   stopActivityOperation,
 } from '../../../stores/ai-store/activity'
+import { DEFAULT_PANE_WIDTH_PX } from '../../../stores/ai-store/pane-layout'
 import {
-  DEFAULT_PANE_WIDTH_PX,
   applySnapshot,
   resetAssistantStore,
   useAssistantStore,
@@ -39,8 +37,15 @@ import {
   RESTORED_PANE_WIDTH,
   SESSION_A_SNAPSHOT,
   SESSION_B_SNAPSHOT,
-  TWO_PENDING,
 } from './store.fixtures'
+import { INITIAL_ACTIVITY_FEED } from '../../../stores/ai-store/activity-sections'
+import {
+  FEED_WITH_LOAD_ERROR,
+  FEED_WITH_STOP_ERROR,
+  LOADED_FEED,
+  OP_1_STOP,
+  STALE_APPROVAL_ROW_ERRORS,
+} from './activity.fixtures'
 
 beforeEach(() => {
   resetAssistantStore()
@@ -51,49 +56,37 @@ afterEach(() => {
 })
 
 describe('ai-store/activity', () => {
-  it('computes counts, sorted groups and labels across connections', () => {
-    applySnapshot({ connectionId: CONN_A, snapshot: SESSION_A_SNAPSHOT })
-    applySnapshot({ connectionId: CONN_B, snapshot: SESSION_B_SNAPSHOT })
-    const state = useAssistantStore.getState()
-
-    const counts = activityCounts(state)
-    expect(counts).toEqual({ pending: TWO_PENDING, running: 1 })
-    expect(countsLabel(counts)).toBe('1 running · 2 pending')
-    expect(countsLabel({ pending: 0, running: 1 })).toBe('1 running')
-
-    const groups = activityGroups(state)
-    expect(groups.map((group) => [group.label, group.runningCount, group.items.length])).toEqual([
-      ['Billing', 0, TWO_PENDING],
-      ['Commerce', 1, 1],
-    ])
-  })
-
   it('loads activity, opens the panel, stops operations and handles errors', async () => {
     ipc.override('assistant_activity', () => ACTIVITY_SNAPSHOT_FIXTURE)
 
+    expect(useAssistantStore.getState().activityFeed).toEqual(INITIAL_ACTIVITY_FEED)
     await openActivity()
     expect(useAssistantStore.getState().pane.activityOpen).toBe(true)
     expect(useAssistantStore.getState().directory).toEqual(ACTIVITY_SNAPSHOT_FIXTURE.sessions)
-
-    ipc.override('assistant_stop_operation', () => false)
-    await stopActivityOperation(OP_1)
-    expect(ipc.calls('assistant_stop_operation')).toEqual([{ operationId: OP_1 }])
-    expect(ipc.calls('assistant_activity')).toEqual([{}, {}])
+    expect(useAssistantStore.getState().activityFeed).toEqual(LOADED_FEED)
 
     ipc.override('assistant_stop_operation', () => {
       throw new Error('Stop RPC failed')
     })
-    await stopActivityOperation(OP_1)
-    expect(useAssistantStore.getState().activityError).toBe('Stop RPC failed')
+    await stopActivityOperation(OP_1_STOP)
+    expect(useAssistantStore.getState().activityFeed).toEqual(FEED_WITH_STOP_ERROR)
 
-    dismissActivityError()
-    expect(useAssistantStore.getState().activityError).toBeNull()
+    ipc.override('assistant_stop_operation', () => false)
+    await stopActivityOperation(OP_1_STOP)
+    expect(ipc.calls('assistant_stop_operation')).toEqual([
+      { operationId: OP_1 },
+      { operationId: OP_1 },
+    ])
+    expect(ipc.calls('assistant_activity')).toEqual([{}, {}])
+    expect(useAssistantStore.getState().activityFeed).toEqual(LOADED_FEED)
 
     ipc.override('assistant_activity', () => {
       throw new Error('Load failed')
     })
     await loadActivity()
-    expect(useAssistantStore.getState().activityError).toBe('Load failed')
+    expect(useAssistantStore.getState().activityFeed).toEqual(FEED_WITH_LOAD_ERROR)
+    dismissActivityError()
+    expect(useAssistantStore.getState().activityFeed).toEqual(LOADED_FEED)
 
     setActivityOpen(false)
     expect(useAssistantStore.getState().pane.activityOpen).toBe(false)
@@ -119,12 +112,16 @@ describe('ai-store/activity', () => {
     expect(switchTab).toHaveBeenCalledWith(CONN_A)
     expect(isPaneOpen(useAssistantStore.getState(), CONN_A)).toBe(true)
     expect(useAssistantStore.getState().connections[CONN_A].selectedChatId).toBe(CHAT_1)
+    expect(useAssistantStore.getState().pane.composerFocusConnection).toBe(CONN_A)
+    clearComposerFocusRequest()
+    expect(useAssistantStore.getState().pane.composerFocusConnection).toBeNull()
 
     ipc.override('assistant_decide_approval', () => {
       throw new Error('Stale approval')
     })
     await answerApproval({ approval: APPROVAL_1_SNAPSHOT, decision: 'reject' })
     expect(useAssistantStore.getState().connectionErrors[CONN_A]).toBe('Stale approval')
+    expect(useAssistantStore.getState().activityFeed.rowErrors).toEqual(STALE_APPROVAL_ROW_ERRORS)
 
     switchTab.mockRestore()
   })

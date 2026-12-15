@@ -39,7 +39,7 @@ import {
 } from './status-bar/StatusIndicators'
 import { visibleRunTabId, type VisibleRun } from './status-bar/run-progress-model'
 import { useWorkspaceStore } from '../../stores/workspace-store'
-import { AssistantActivityStatusEntry } from '../ai-panel/AssistantActivity'
+import { AssistantActivityStatusEntry } from '../ai-panel/activity/ActivityTrigger'
 
 function ActivityRegion({ activity }: { activity: StatusActivity }) {
   return (

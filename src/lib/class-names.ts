@@ -9,6 +9,9 @@ export const SUBTLE_THIN_SCROLLBAR =
 export const PRIMARY_RING_SPINNER =
   'inline-block rounded-round border-2 border-light-primary-a30 border-t-light-primary animate-spin-700ms window-blurred:animate-spin-700ms-paused dark:border-dark-primary-a30 dark:border-t-dark-primary'
 
+export const COUNT_BADGE =
+  'flex h-3.5 min-w-3.5 items-center justify-center rounded-badge bg-light-primary font-mono text-size-caption font-semibold text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary'
+
 export const ELEVATED_SURFACE =
   'rounded-card bg-light-surface-container-high dark:bg-dark-surface-container-high shadow-light-elevated dark:shadow-dark-elevated'
 

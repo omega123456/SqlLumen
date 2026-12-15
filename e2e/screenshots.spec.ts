@@ -58,6 +58,7 @@ import {
   captureSettingsDialogAISection,
   captureAIPanelMessages,
   captureAIWorkspaceRailVisibleWhenAI,
+  captureAssistantActivityFlyout,
   captureDiffOverlayAIProposedSQLChangeReview,
   captureDateTimePickerFormViewCalendarPopupOpen,
 } from './screenshots/history-ai-and-pickers'
@@ -265,6 +266,10 @@ for (const theme of SCREENSHOT_THEMES) {
 
     test('AI workspace rail — visible when AI enabled', async ({ page }) => {
       await captureAIWorkspaceRailVisibleWhenAI(page, theme)
+    })
+
+    test('Assistant activity — flyout', async ({ page }) => {
+      await captureAssistantActivityFlyout(page, theme)
     })
 
     test('DiffOverlay — AI-proposed SQL change review', async ({ page }) => {

@@ -28,6 +28,7 @@ import { isPlainEnterKey } from '../../lib/input-events'
 import { useChatSend, useRememberScopePrompt } from './ai-chat-input/use-chat-send'
 import { useSlashCommandDropdown } from './ai-chat-input/use-slash-command-dropdown'
 import { useTextareaAutoHeight } from './ai-chat-input/use-textarea-auto-height'
+import { useComposerFocusRequest } from './ai-chat-input/use-composer-focus-request'
 
 const SLASH_COMMAND_HINT = '(/ for commands)'
 const PLACEHOLDER_HINT_GAP = '  '
@@ -229,6 +230,7 @@ function useAiChatInputController(
 ) {
   const { connectionId, chatId } = props
   const draft = useStoredDraft(connectionId, textareaRef)
+  useComposerFocusRequest(connectionId, textareaRef)
   const dropdown = useSlashCommandDropdown({ textareaRef: textareaRef, setValue: draft.setValue })
   const scopePrompt = useRememberScopePrompt({
     connectionId: connectionId,

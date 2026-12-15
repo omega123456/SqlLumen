@@ -105,7 +105,7 @@ export function IndexFlashIndicator({
   )
 }
 
-function StatusSpinner() {
+export function StatusSpinner() {
   return (
     <span
       className="inline-block size-2.5 rounded-round border-spinner border-light-primary-a30 border-t-light-primary motion-safe:animate-spin-700ms motion-safe:window-blurred:animate-spin-700ms-paused dark:border-dark-primary-a30 dark:border-t-dark-primary"

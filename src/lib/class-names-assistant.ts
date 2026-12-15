@@ -39,5 +39,4 @@ export const ASSISTANT_SETTING_HINT =
 export const ASSISTANT_SUBTLE_TEXT =
   'text-meta wrap-anywhere text-light-on-surface-variant dark:text-dark-on-surface-variant'
 
-export const ASSISTANT_STATUS_ROW =
-  'mt-auto flex shrink-0 items-center gap-2 border-t border-light-stroke-control-bottom px-3 py-1.5 text-meta dark:border-dark-stroke-control-bottom'
+export const ACTIVITY_ROW_INDENT = 'pl-5.5'

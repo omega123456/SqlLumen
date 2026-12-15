@@ -6,6 +6,7 @@ import {
   milliseconds,
   minutesToSeconds,
 } from 'date-fns'
+import { TWO_DIGIT_WIDTH } from './units'
 
 const ONE_SECOND_MS = milliseconds({ seconds: 1 })
 
@@ -35,6 +36,11 @@ export function formatElapsedTime(ms: number): string {
   if (hours > 0) return `${hours}h ${minutesOfHour}m ${secondsOfMinute}s`
   if (minutesOfHour > 0) return `${minutesOfHour}m ${secondsOfMinute}s`
   return `${secondsOfMinute}s`
+}
+
+export function formatElapsedClock(ms: number): string {
+  const { totalMinutes, secondsOfMinute } = elapsedParts(ms)
+  return `${totalMinutes}:${secondsOfMinute.toString().padStart(TWO_DIGIT_WIDTH, '0')}`
 }
 
 interface DurationUnits {

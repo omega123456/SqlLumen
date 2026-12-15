@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { COUNT_BADGE, joinClassNames } from '../../../lib/class-names'
 
 interface CountBadgeAnchorProps {
   badge: string | null
@@ -12,7 +13,10 @@ export function CountBadgeAnchor({ badge, badgeTestId, children }: CountBadgeAnc
       {children}
       {badge !== null && (
         <span
-          className="pointer-events-none absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-badge bg-light-primary px-0.5 font-mono text-size-caption font-semibold text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+          className={joinClassNames([
+            COUNT_BADGE,
+            'pointer-events-none absolute -top-1 -right-1 px-0.5',
+          ])}
           data-testid={badgeTestId}
         >
           {badge}
