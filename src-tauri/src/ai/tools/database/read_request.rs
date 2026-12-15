@@ -124,10 +124,59 @@ pub struct ReadRequest {
     pub limit: usize,
 }
 
+const ARRAY_ARGUMENTS: &[&str] = &[
+    "sources",
+    "projections",
+    "filters",
+    "joins",
+    "groupBy",
+    "orderBy",
+];
+const REQUIRED_ARGUMENTS: &[&str] = &["sources", "projections", "limit"];
+const COLUMN_EXAMPLE: &str = r#"{"source":0,"name":"id"}"#;
+
+fn invalid_column_path(arguments: &Value, field: &str) -> Option<String> {
+    let items = arguments.get(field)?.as_array()?;
+    let index = items
+        .iter()
+        .position(|item| Column::deserialize(&item["column"]).is_err())?;
+    Some(format!("{field}[{index}].column"))
+}
+
+fn read_format_error(arguments: &Value) -> String {
+    let invalid_array = ARRAY_ARGUMENTS
+        .iter()
+        .copied()
+        .find(|field| arguments.get(field).is_some_and(|value| !value.is_array()));
+    if let Some(field) = invalid_array {
+        return format!(
+            "Invalid {field}: expected a JSON array. Pass each argument separately, not inside a string. Always include sources, projections and limit."
+        );
+    }
+    let invalid_column = ["filters", "projections", "orderBy"]
+        .into_iter()
+        .find_map(|field| invalid_column_path(arguments, field));
+    if let Some(path) = invalid_column {
+        return format!(
+            "Invalid {path}: expected an object like {COLUMN_EXAMPLE}. Use the zero-based index in sources and the inspected column name."
+        );
+    }
+    let missing = REQUIRED_ARGUMENTS
+        .iter()
+        .copied()
+        .find(|field| arguments.get(field).is_none());
+    if let Some(field) = missing {
+        return format!(
+            "Missing {field}: pass sources, projections and limit as separate top-level arguments."
+        );
+    }
+    "Invalid structured read: check field names and types against the read_data schema. Use only the listed fields.".into()
+}
+
 impl ReadRequest {
     pub fn parse(arguments: &Value) -> Result<Self, String> {
         let request: Self =
-            serde_json::from_value(arguments.clone()).map_err(|_| "Invalid structured read")?;
+            serde_json::from_value(arguments.clone()).map_err(|_| read_format_error(arguments))?;
         request.validate_shape()?;
         request.validate_grouping()?;
         Ok(request)
@@ -209,7 +258,7 @@ pub fn table_schema() -> Value {
 pub fn schema() -> Value {
     let column = json!({"type":"object","additionalProperties":false,"required":["source","name"],"properties":{"source":{"type":"integer","minimum":0},"name":{"type":"string"}}});
     let literal = json!({"type":"object","additionalProperties":false,"required":["type","value"],"properties":{"type":{"enum":["text","integer","unsigned","number","boolean"]},"value":{"type":["string","number","boolean"]}}});
-    json!({"type":"object","additionalProperties":false,"required":["sources","projections","limit"],"properties":{
+    json!({"type":"object","additionalProperties":false,"required":REQUIRED_ARGUMENTS,"properties":{
         "sources":{"type":"array","items":table_schema(),"minItems":1,"maxItems":MAX_SOURCES},
         "projections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["column"],"properties":{"column":column,"aggregate":{"enum":["count","sum","min","max","average"]}}}},
         "joins":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["left","right"],"properties":{"left":column,"right":column}}},

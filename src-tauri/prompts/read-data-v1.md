@@ -1,5 +1,5 @@
-Run one bounded read-only SELECT built from exact names you inspected. The user may need to approve it. Returns up to 100 rows.
-count counts non-null values of its column: count a non-null key to count records. A join repeats rows, so count the key of the table you mean.
-For a day, use ge on its start and lt on the next day's start from current_context.
-Example, records created yesterday:
-{"sources":[{"database":"shop","table":"bookings"}],"projections":[{"column":{"source":0,"name":"id"},"aggregate":"count"}],"filters":[{"column":{"source":0,"name":"created_at"},"comparison":"ge","literal":{"type":"text","value":"2026-12-13 00:00:00"}},{"column":{"source":0,"name":"created_at"},"comparison":"lt","literal":{"type":"text","value":"2026-12-14 00:00:00"}}],"limit":1}
+Read up to 100 rows using inspected names. Approval may be required.
+Pass sources, projections and limit as separate required top-level arguments. Pass filters separately too. Use JSON arrays, never strings containing JSON.
+Every column reference, including filters and projections, must be an object like {"source":0,"name":"id"}. source is the zero-based index in sources. Never use a bare column name.
+Count non-null keys; joins repeat rows. Yesterday using current_context:
+{"sources":[{"database":"shop","table":"orders"}],"projections":[{"column":{"source":0,"name":"id"},"aggregate":"count"}],"filters":[{"column":{"source":0,"name":"created_at"},"comparison":"ge","literal":{"type":"text","value":"2026-12-13"}},{"column":{"source":0,"name":"created_at"},"comparison":"lt","literal":{"type":"text","value":"2026-12-14"}}],"limit":1}

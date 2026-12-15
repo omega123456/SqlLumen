@@ -31,6 +31,16 @@ async fn hook_and_executor_independently_refuse_controls_without_traffic() {
         );
     }
     harness.permissions(true, true);
+    for case in fixture["formatErrors"].as_array().unwrap() {
+        let arguments = &case["arguments"];
+        let error = ReadRequest::parse(arguments).err().unwrap();
+        assert_eq!(error, case["error"]);
+        let forged = harness.read(&harness.chat, arguments.clone());
+        assert_eq!(
+            harness.provider.execute(forged).await.status,
+            ToolStatus::Denied
+        );
+    }
     for patch in fixture["invalid"].as_array().unwrap() {
         let mut arguments = request();
         arguments
