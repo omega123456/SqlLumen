@@ -493,6 +493,10 @@ impl Mcp {
         let _guard = self.0.renewal.lock().await;
         let server = self.state().server(id)?.clone();
         self.renew(&server, credentials::load(&server)?).await?;
+        let mut state = self.state();
+        if let Some(old) = state.catalogues.remove(&id) {
+            state.retire(id, &old);
+        }
         Ok(())
     }
 
@@ -522,9 +526,6 @@ impl Mcp {
         let mut state = self.state();
         if state.server(server.id)? != server {
             return Err(McpError::Invalidated);
-        }
-        if let Some(old) = state.catalogues.remove(&server.id) {
-            state.retire(&old);
         }
         let saved = result.and_then(|renewed| {
             let access = renewed.access(&server.destination.authentication)?;

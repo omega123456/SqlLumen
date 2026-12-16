@@ -163,3 +163,36 @@ export const DENIED_READ_EVIDENCE: EvidenceItem = {
   message: 'Writes are never allowed',
   result: null,
 }
+
+export const COMPLETED_REMOTE_EVIDENCE: EvidenceItem = {
+  callId: 'call-remote-ok',
+  tool: 'call_remote_tool',
+  label: 'codemap_route',
+  target: 'forge-mcp',
+  input: { server: 'forge-mcp', tool: 'codemap_route', arguments: { path: '/bookings' } },
+  state: 'completed',
+  message: null,
+  result: null,
+}
+
+export const DENIED_REMOTE_EVIDENCE: EvidenceItem = {
+  callId: 'call-remote-denied',
+  tool: 'call_remote_tool',
+  label: null,
+  target: null,
+  input: { server: 'forge-mcp', tool: 'codemap_route', arguments: {} },
+  state: 'denied',
+  message: 'The arguments do not match the current MCP schema.',
+  result: null,
+}
+
+export const MALFORMED_REMOTE_EVIDENCE: EvidenceItem = {
+  callId: 'call-remote-malformed',
+  tool: 'call_remote_tool',
+  label: null,
+  target: null,
+  input: {},
+  state: 'denied',
+  message: 'The arguments do not match the current MCP schema.',
+  result: null,
+}

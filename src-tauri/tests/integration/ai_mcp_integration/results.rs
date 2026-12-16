@@ -44,7 +44,12 @@ async fn disable_invalidates_waiters_but_active_calls_complete() {
     let owner = &fixture.owner;
     fixture.remote.mode("blocked");
     let invocation = chat.call(owner).await;
-    let waiting = chat.invocation(owner, (&invocation.tool, &CATALOGUE["other"]));
+    let envelope = call_envelope(
+        &text(&TRANSPORT["name"]),
+        &text(&CATALOGUE["tool"]["name"]),
+        &CATALOGUE["other"],
+    );
+    let waiting = chat.invocation(owner, (CALL, &envelope));
     let active = tokio::spawn(owner.execute(invocation));
     tokio::time::timeout(WAIT, fixture.remote.accepted.notified())
         .await

@@ -222,10 +222,46 @@ fn initialize_authorizations(remote: &Remote) -> Value {
         .collect()
 }
 
-async fn wait_for_initializations(remote: &Remote, count: usize) {
-    while initialize_authorizations(remote).as_array().unwrap().len() < count {
+fn method_count(remote: &Remote, method: &str) -> usize {
+    let records = remote.records.lock().unwrap();
+    records
+        .iter()
+        .filter(|record| record.rpc["method"] == method)
+        .count()
+}
+
+fn call_authorizations(remote: &Remote) -> Value {
+    let records = remote.records.lock().unwrap();
+    records
+        .iter()
+        .filter(|record| record.rpc["method"] == "tools/call")
+        .map(|record| json!(record.headers["authorization"]))
+        .collect()
+}
+
+async fn wait_for_renewal_without_tool_flicker(
+    fixture: &Fixture,
+    count: usize,
+    expected_tools: &Value,
+) {
+    while initialize_authorizations(&fixture.remote)
+        .as_array()
+        .unwrap()
+        .len()
+        < count
+        || method_count(&fixture.remote, "tools/list") < count
+    {
+        assert_eq!(
+            fixture.chat.tool_definitions(&fixture.owner),
+            *expected_tools
+        );
         tokio::task::yield_now().await;
     }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        fixture.chat.tool_definitions(&fixture.owner),
+        *expected_tools
+    );
 }
 
 #[tokio::test]
@@ -235,13 +271,90 @@ async fn short_lived_token_is_renewed_before_it_expires() {
     login(&fixture, "ok").await.unwrap();
     fixture.owner.enable(fixture.id, true).unwrap();
     fixture.owner.refresh(fixture.id).await.unwrap();
+
+    let entry = fixture.chat.select(&fixture.owner, "byName").await;
+    let initial_tools = fixture.chat.tool_definitions(&fixture.owner);
     fixture.remote.mode("renew");
     let expected = &AUTH["renewedInitializations"];
     let count = expected.as_array().unwrap().len();
-    tokio::time::timeout(WAIT, wait_for_initializations(&fixture.remote, count))
+    tokio::time::timeout(
+        WAIT,
+        wait_for_renewal_without_tool_flicker(&fixture, count, &initial_tools),
+    )
+    .await
+    .unwrap();
+    assert_eq!(initialize_authorizations(&fixture.remote), *expected);
+
+    let envelope = call_envelope(
+        &text(&entry["server"]),
+        &text(&entry["name"]),
+        &CATALOGUE["arguments"],
+    );
+    let invocation = fixture.chat.invocation(&fixture.owner, (CALL, &envelope));
+    assert_eq!(
+        fixture.owner.execute(invocation).await.status,
+        ToolStatus::Completed
+    );
+    assert_eq!(
+        call_authorizations(&fixture.remote),
+        json!([AUTH["oauthHeader"]])
+    );
+}
+
+#[tokio::test]
+async fn proactive_renewal_invalidates_changed_tool_schema() {
+    let fixture = oauth().await;
+    fixture.remote.mode("short");
+    login(&fixture, "ok").await.unwrap();
+    fixture.owner.enable(fixture.id, true).unwrap();
+    fixture.owner.refresh(fixture.id).await.unwrap();
+
+    let entry = fixture.chat.select(&fixture.owner, "byName").await;
+    let initial_tools = fixture.chat.tool_definitions(&fixture.owner);
+    let mut changed = CATALOGUE["tool"].clone();
+    changed["description"] = json!("Changed schema description");
+    fixture.remote.pages(vec![json!({"tools": [changed]})]);
+    fixture.remote.mode("renew");
+
+    let count = AUTH["renewedInitializations"].as_array().unwrap().len();
+    tokio::time::timeout(
+        WAIT,
+        wait_for_renewal_without_tool_flicker(&fixture, count, &initial_tools),
+    )
+    .await
+    .unwrap();
+    let envelope = call_envelope(
+        &text(&entry["server"]),
+        &text(&entry["name"]),
+        &CATALOGUE["arguments"],
+    );
+    tokio::time::timeout(WAIT, wait_until_invalidated(&fixture, &envelope))
         .await
         .unwrap();
-    assert_eq!(initialize_authorizations(&fixture.remote), *expected);
+
+    let refreshed = fixture.chat.select(&fixture.owner, "byName").await;
+    assert_eq!(refreshed["description"], "Changed schema description");
+    let invocation = fixture.chat.invocation(&fixture.owner, (CALL, &envelope));
+    assert_eq!(
+        fixture.owner.execute(invocation).await.status,
+        ToolStatus::Completed
+    );
+}
+
+async fn wait_until_invalidated(fixture: &Fixture, envelope: &Value) {
+    loop {
+        let permissions = fixture.chat.access.current().unwrap();
+        let scope = fixture.chat.scope(&permissions);
+        let request = ValidationRequest {
+            tool: CALL,
+            arguments: envelope,
+            scope: &scope,
+        };
+        if fixture.owner.validate(&request) == Err(text(&TRANSPORT["invalid"])) {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
 }
 
 #[tokio::test]

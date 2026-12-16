@@ -8,10 +8,13 @@ import {
   shortExcerpt,
 } from '../../../components/ai-panel/tool-evidence-model'
 import {
+  COMPLETED_REMOTE_EVIDENCE,
   DENIED_READ_EVIDENCE,
+  DENIED_REMOTE_EVIDENCE,
   HANDBOOK_EVIDENCE,
   LARGE_HANDBOOK_RESULT,
   LINE_READ_EVIDENCE,
+  MALFORMED_REMOTE_EVIDENCE,
   MEGABYTE_SAMPLE,
   SMALL_BYTE_SAMPLE,
 } from './assistant.fixtures'
@@ -48,5 +51,12 @@ describe('ToolEvidence and HookNotice', () => {
     expect(resultSizeLabel(LARGE_HANDBOOK_RESULT)).toContain('184 KiB')
     expect(shortExcerpt('only one line')).toBe('only one line')
     expect(describeEvidence(LINE_READ_EVIDENCE)).toBe('Read lines 418–426')
+    expect(describeEvidence(COMPLETED_REMOTE_EVIDENCE)).toBe('Used codemap_route on forge-mcp')
+    expect(describeEvidence(DENIED_REMOTE_EVIDENCE)).toBe(
+      'Used codemap_route on forge-mcp · not allowed: The arguments do not match the current MCP schema.'
+    )
+    expect(describeEvidence(MALFORMED_REMOTE_EVIDENCE)).toBe(
+      'Used call_remote_tool · not allowed: The arguments do not match the current MCP schema.'
+    )
   })
 })

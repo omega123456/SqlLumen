@@ -40,11 +40,15 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
               },
               {
                 callId: 'call-remote-1',
-                tool: 'mcp_f5624bdd_90',
+                tool: 'call_remote_tool',
                 label: 'codemap_trace',
                 target: 'forge-mcp',
-                arguments: { service: 'bookings' },
-                canonicalKey: 'mcp_f5624bdd_90:bookings',
+                arguments: {
+                  server: 'forge-mcp',
+                  tool: 'codemap_trace',
+                  arguments: { service: 'bookings' },
+                },
+                canonicalKey: 'call_remote_tool:forge-mcp:codemap_trace:bookings',
               },
             ],
             results: [
@@ -82,8 +86,8 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
               },
               {
                 callId: 'call-remote-1',
-                tool: 'mcp_f5624bdd_90',
-                canonicalKey: 'mcp_f5624bdd_90:bookings',
+                tool: 'call_remote_tool',
+                canonicalKey: 'call_remote_tool:forge-mcp:codemap_trace:bookings',
                 status: 'completed',
                 content: 'Bookings flow through the reservation service.',
                 operation: {

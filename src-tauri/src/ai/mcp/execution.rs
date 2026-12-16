@@ -3,12 +3,14 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::discovery::{Catalogue, SEARCH, search_input, search_spec};
+use super::discovery::{
+    CALL, Catalogue, RemoteTarget, SEARCH, SelectedTool, call_spec, search_input, search_spec,
+};
 use super::transport::{DEADLINE, failure};
 use super::{Mcp, McpError, McpResult, State};
 use crate::ai::harness::events::{
@@ -17,7 +19,7 @@ use crate::ai::harness::events::{
 use crate::ai::harness::session::{ChatKey, ConnectedSessionId, TurnId};
 use crate::ai::tool_results::{Completeness, ResultSource, Retention, StoreText};
 use crate::ai::tools::contracts::{
-    AvailabilityScope, CapabilityProvider, ProviderOrigin, ToolInvocation, ToolKind, ToolOutcome,
+    AvailabilityScope, CapabilityProvider, ProviderOrigin, ToolInvocation, ToolOutcome,
     ToolPayload, ToolSpec, ToolStatus, ValidatedInput, ValidationRequest, canonical_key,
 };
 
@@ -33,23 +35,14 @@ impl CapabilityProvider for Mcp {
         ProviderOrigin::Remote
     }
 
-    fn tools(&self, scope: &AvailabilityScope<'_>) -> Vec<ToolSpec> {
+    fn tools(&self, _scope: &AvailabilityScope<'_>) -> Vec<ToolSpec> {
         let state = self.state();
         state.report_stale_catalogues();
         let connected = state.connected_servers();
         if connected.is_empty() {
             return Vec::new();
         }
-        let key = chat(scope);
-        let mut specs = vec![search_spec(&connected)];
-        let names = state.selections.get(&key).into_iter().flatten();
-        for (_, _, tool) in names.filter_map(|name| state.selected(&key, name).ok()) {
-            specs.push(ToolSpec {
-                kind: ToolKind::Remote,
-                definition: tool.definition.clone(),
-            });
-        }
-        specs
+        vec![search_spec(&connected), call_spec()]
     }
 
     fn validate(&self, request: &ValidationRequest<'_>) -> Result<ValidatedInput, String> {
@@ -89,18 +82,59 @@ struct Pending {
     key: ChatKey,
 }
 
+struct CallArguments<'args> {
+    server: &'args str,
+    tool: &'args str,
+    arguments: &'args Value,
+}
+
+fn parse_call_arguments(arguments: &Value) -> McpResult<CallArguments<'_>> {
+    let object = arguments.as_object().ok_or(McpError::InvalidArguments)?;
+    if object.len() != 3 {
+        return Err(McpError::InvalidArguments);
+    }
+    let server = object
+        .get("server")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .ok_or(McpError::InvalidArguments)?;
+    let tool = object
+        .get("tool")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .ok_or(McpError::InvalidArguments)?;
+    let inner = object
+        .get("arguments")
+        .filter(|value| value.is_object())
+        .ok_or(McpError::InvalidArguments)?;
+    Ok(CallArguments {
+        server,
+        tool,
+        arguments: inner,
+    })
+}
+
 impl State {
     fn pending(&mut self, key: ChatKey, invocation: &ToolInvocation) -> McpResult<Pending> {
-        let (server, catalogue, tool) = self.selected(&key, &invocation.tool)?;
+        let call = parse_call_arguments(&invocation.input.canonical)?;
+        let target = RemoteTarget {
+            server: call.server,
+            tool: call.tool,
+        };
+        let (server, catalogue, tool) = self.resolve_selected(&key, target)?;
+        let server_id = server.id;
+        let tool_name = tool.name.clone();
+        let catalogue = catalogue.clone();
+        let disabled = self
+            .waiters
+            .entry((server_id, tool_name.clone()))
+            .or_default()
+            .clone();
         Ok(Pending {
-            server: server.id,
-            name: tool.name.clone(),
-            catalogue: catalogue.clone(),
-            disabled: self
-                .waiters
-                .entry(invocation.tool.clone())
-                .or_default()
-                .clone(),
+            server: server_id,
+            name: tool_name,
+            catalogue,
+            disabled,
             key,
         })
     }
@@ -110,16 +144,23 @@ impl State {
         pending: &Pending,
         invocation: &ToolInvocation,
     ) -> McpResult<CallToolRequestParams> {
-        let (_, catalogue, tool) = self.selected(&pending.key, &invocation.tool)?;
+        let target = SelectedTool {
+            server: pending.server,
+            tool: &pending.name,
+        };
+        let (_, catalogue, tool) = self.selected_by_id(&pending.key, target)?;
         let stale = !Arc::ptr_eq(catalogue, &pending.catalogue)
             || pending.disabled.is_cancelled()
             || invocation.access.current().is_none();
         if stale {
             return Err(McpError::Invalidated);
         }
-        let arguments = &invocation.input.canonical;
-        validate(&tool.definition.parameters, arguments)?;
-        let object = arguments.as_object().ok_or(McpError::InvalidArguments)?;
+        let call = parse_call_arguments(&invocation.input.canonical)?;
+        validate(&tool.parameters, call.arguments)?;
+        let object = call
+            .arguments
+            .as_object()
+            .ok_or(McpError::InvalidArguments)?;
         let turn = &invocation.identity.turn;
         let history = self
             .dispatched
@@ -132,7 +173,7 @@ impl State {
             .chain_update(pending.server.as_bytes())
             .chain_update(&pending.name)
             .chain_update([0])
-            .chain_update(canonical_key(arguments))
+            .chain_update(canonical_key(call.arguments))
             .finalize();
         if !history.requests.insert(fingerprint.into()) {
             return Err(McpError::Invalidated);
@@ -155,12 +196,24 @@ impl Mcp {
         if request.tool == SEARCH {
             return search_input(request.arguments);
         }
+        if request.tool != CALL {
+            return Err(McpError::Invalidated);
+        }
+        let call = parse_call_arguments(request.arguments)?;
         let state = self.state();
-        let (server, _, tool) = state.selected(&chat(request.scope), request.tool)?;
-        validate(&tool.definition.parameters, request.arguments)?;
-        Ok(ValidatedInput::new(request.arguments.clone())
-            .with_target(server.destination.name.clone())
-            .with_label(tool.name.clone()))
+        let target = RemoteTarget {
+            server: call.server,
+            tool: call.tool,
+        };
+        let (server, _, tool) = state.resolve_selected(&chat(request.scope), target)?;
+        validate(&tool.parameters, call.arguments)?;
+        Ok(ValidatedInput::new(json!({
+            "server": server.destination.name,
+            "tool": tool.name,
+            "arguments": call.arguments,
+        }))
+        .with_target(server.destination.name.clone())
+        .with_label(tool.name.clone()))
     }
 
     async fn run(&self, invocation: ToolInvocation) -> McpResult<ToolOutcome> {
@@ -173,6 +226,9 @@ impl Mcp {
         };
         if invocation.tool == SEARCH {
             return super::discovery::search(&mut self.state(), key, &invocation);
+        }
+        if invocation.tool != CALL {
+            return Err(McpError::Invalidated);
         }
         let pending = self.state().pending(key, &invocation)?;
         let operation = invocation.events.begin_operation(OperationDetails {

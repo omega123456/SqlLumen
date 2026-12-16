@@ -93,13 +93,27 @@ struct Core {
     renewal: tokio::sync::Mutex<()>,
 }
 
+pub(super) type ToolKey = (Uuid, String);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RefreshMode {
+    Replace,
+    Renewal,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PendingRefresh {
+    pub generation: Uuid,
+    pub mode: RefreshMode,
+}
+
 #[derive(Default)]
 struct State {
     servers: BTreeMap<Uuid, Server>,
     catalogues: HashMap<Uuid, Arc<Catalogue>>,
-    selections: HashMap<ChatKey, Vec<String>>,
-    refreshing: HashMap<Uuid, Uuid>,
-    waiters: HashMap<String, CancellationToken>,
+    selections: HashMap<ChatKey, HashMap<ToolKey, [u8; 32]>>,
+    refreshing: HashMap<Uuid, PendingRefresh>,
+    waiters: HashMap<ToolKey, CancellationToken>,
     dispatched: HashMap<ChatKey, execution::DispatchHistory>,
     failures: HashMap<Uuid, McpError>,
     signing_in: HashMap<Uuid, Uuid>,
@@ -110,27 +124,75 @@ impl State {
         self.servers.get(&id).ok_or(McpError::Invalidated)
     }
 
-    fn retire(&mut self, catalogue: &Catalogue) {
+    fn retire(&mut self, server_id: Uuid, catalogue: &Catalogue) {
         catalogue.slot.close();
-        for tool in catalogue.tools.values() {
-            self.cancel_waiters(&tool.definition.name);
+        for name in catalogue.tools.keys() {
+            self.cancel_waiters(&(server_id, name.clone()));
         }
     }
 
-    fn cancel_waiters(&mut self, name: &str) {
-        if let Some(signal) = self.waiters.remove(name) {
+    fn cancel_waiters(&mut self, key: &ToolKey) {
+        if let Some(signal) = self.waiters.remove(key) {
             signal.cancel();
         }
     }
 
     fn invalidate(&mut self, id: Uuid) {
         if let Some(catalogue) = self.catalogues.remove(&id) {
-            self.retire(&catalogue);
+            self.retire(id, &catalogue);
         }
+        for selected in self.selections.values_mut() {
+            selected.retain(|(server_id, _), _| *server_id != id);
+        }
+        self.waiters
+            .retain(|(server_id, _), signal| keep_other_waiter(id, *server_id, signal));
         self.refreshing.remove(&id);
         self.signing_in.remove(&id);
         self.failures.remove(&id);
     }
+
+    fn swap_renewed(&mut self, id: Uuid, catalogue: Arc<Catalogue>) {
+        if let Some(previous) = self.catalogues.remove(&id) {
+            self.retire(id, &previous);
+        }
+        let disabled = self.servers.get(&id).map(|server| &server.disabled_tools);
+        let context = (id, disabled, &*catalogue);
+        for selected in self.selections.values_mut() {
+            selected.retain(|key, digest| keeps_renewed_selection(context, key, digest));
+        }
+        self.catalogues.insert(id, catalogue);
+        self.failures.remove(&id);
+    }
+}
+
+fn keep_other_waiter(invalidated: Uuid, server_id: Uuid, signal: &CancellationToken) -> bool {
+    if server_id == invalidated {
+        signal.cancel();
+        return false;
+    }
+    true
+}
+
+fn keeps_renewed_selection(
+    context: (
+        Uuid,
+        Option<&std::collections::BTreeSet<String>>,
+        &Catalogue,
+    ),
+    key: &ToolKey,
+    digest: &[u8; 32],
+) -> bool {
+    let (id, disabled, catalogue) = context;
+    let (server_id, name) = key;
+    if *server_id != id {
+        return true;
+    }
+    let blocked = disabled.is_some_and(|set| set.contains(name));
+    !blocked
+        && catalogue
+            .tools
+            .get(name)
+            .is_some_and(|tool| tool.schema_digest == *digest)
 }
 
 impl Mcp {

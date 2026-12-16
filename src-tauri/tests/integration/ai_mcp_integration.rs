@@ -42,11 +42,20 @@ static RESULTS: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../fixtures/assistant/mcp_results.json")).unwrap()
 });
 const SEARCH: &str = "search_remote_tools";
+const CALL: &str = "call_remote_tool";
 const WAIT: Duration = Duration::from_millis(1500);
 const FRAME: usize = 32 * KIB * KIB;
 
 fn text(value: &Value) -> String {
     value.as_str().unwrap().to_owned()
+}
+
+fn call_envelope(server: &str, tool: &str, arguments: &Value) -> Value {
+    json!({
+        "server": server,
+        "tool": tool,
+        "arguments": arguments,
+    })
 }
 
 struct Chat {
@@ -140,21 +149,52 @@ impl Chat {
         }
     }
 
-    async fn select(&self, owner: &Mcp, query: &str) -> String {
-        let invocation = self.invocation(owner, (SEARCH, &CATALOGUE[query]));
+    fn tool_definitions(&self, owner: &Mcp) -> Value {
+        let permissions = self.access.current().unwrap();
+        let specs: Vec<_> = owner
+            .tools(&self.scope(&permissions))
+            .into_iter()
+            .map(|spec| {
+                json!({
+                    "name": spec.definition.name,
+                    "description": spec.definition.description,
+                    "parameters": spec.definition.parameters,
+                })
+            })
+            .collect();
+        Value::Array(specs)
+    }
+
+    async fn search_raw(&self, owner: &Mcp, query: &Value) -> Value {
+        let invocation = self.invocation(owner, (SEARCH, query));
         let outcome = owner.execute(invocation).await;
         let ToolPayload::Text(result) = outcome.payload else {
             panic!("search failed")
         };
-        let matches: Value = serde_json::from_str(&result.text).unwrap();
-        let native = text(&matches["matches"][0]["tool"]);
-        assert_eq!(self.names(owner), vec![SEARCH.to_owned(), native.clone()]);
-        native
+        serde_json::from_str(&result.text).unwrap()
+    }
+
+    async fn select(&self, owner: &Mcp, query: &str) -> Value {
+        let found = self.search_raw(owner, &CATALOGUE[query]).await;
+        let entry = found["matches"][0].clone();
+        assert!(entry.get("tool").is_none());
+        assert!(entry["server"].is_string());
+        assert!(entry["name"].is_string());
+        assert!(entry["description"].is_string());
+        assert!(entry["shortened"].is_boolean());
+        assert!(entry["parameters"].is_object());
+        assert_eq!(json!(self.names(owner)), CATALOGUE["initial"]);
+        entry
     }
 
     async fn call(&self, owner: &Mcp) -> ToolInvocation {
-        let name = self.select(owner, "search").await;
-        self.invocation(owner, (&name, &CATALOGUE["arguments"]))
+        let entry = self.select(owner, "search").await;
+        let envelope = call_envelope(
+            &text(&entry["server"]),
+            &text(&entry["name"]),
+            &CATALOGUE["arguments"],
+        );
+        self.invocation(owner, (CALL, &envelope))
     }
 }
 

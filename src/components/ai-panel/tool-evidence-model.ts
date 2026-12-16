@@ -129,7 +129,20 @@ function onTarget(target: string | null): string {
   return target ? ` on ${target}` : ''
 }
 
+function nonEmptyText(record: Record<string, unknown>, key: string): string | null {
+  const value = textField(record, key)
+  return value || null
+}
+
+function describeRemoteCall(item: EvidenceItem): string {
+  const record = isRecord(item.input) ? item.input : {}
+  const tool = item.label ?? nonEmptyText(record, 'tool') ?? item.tool
+  const target = item.target ?? nonEmptyText(record, 'server')
+  return `Used ${tool}${onTarget(target)}`
+}
+
 function describeCall(item: EvidenceItem): string {
+  if (item.tool === 'call_remote_tool') return describeRemoteCall(item)
   const presentation = TOOL_PRESENTATIONS[item.tool]
   if (presentation) return presentation.describe(inputFields(item.input))
   return `Used ${item.label ?? item.tool}${onTarget(item.target)}`
