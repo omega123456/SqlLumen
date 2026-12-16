@@ -3,7 +3,6 @@ import type {
   ChatSnapshot,
   CompactionRecord,
   Exchange,
-  OperationDetails,
   OperationRecord,
   OperationSnapshot,
   ReadSummary,
@@ -13,6 +12,7 @@ import type {
   ToolCallRecord,
   ToolResultRecord,
   TranscriptTurn,
+  TurnEndRecord,
 } from '../../lib/ai-commands'
 import {
   evidenceKey,
@@ -22,10 +22,18 @@ import {
   type OperationStateSince,
   type WaitingPhase,
 } from '../../stores/ai-store/sessions'
+import {
+  finishedReviewEntries,
+  keepsReviewAfterFinish,
+  reviewEntries,
+  reviewKey,
+} from './chat-timeline-reviews'
 import { inputFields, type EvidenceItem } from './tool-evidence-model'
 import { isAssistantScope } from '../../lib/assistant-scope-display'
 
 export const LOAD_SKILL_TOOL = 'load_skill'
+
+const MEMORY_WRITE_TOOLS = new Set(['save_memory', 'edit_memory', 'delete_memory'])
 
 export type SkillRunner = 'you' | 'assistant'
 
@@ -99,10 +107,6 @@ function committedOperationSnapshot(
     details: operation.details,
     state: { state: 'running' },
   }
-}
-
-function keepsReviewAfterFinish(details: OperationDetails): boolean {
-  return details.kind === 'query'
 }
 
 function committedReviewForCall(
@@ -267,6 +271,20 @@ function recalledMemoriesEntry(
   return [{ kind: 'recalledMemories', key: `${key}-recalled-memories`, memories: memories }]
 }
 
+function turnEndEntries(
+  turnEnd: TurnEndRecord | undefined,
+  context: RoundContext
+): TimelineEntry[] {
+  const hasCalls = turnEnd !== undefined && turnEnd.calls.length > 0
+  if (!hasCalls) return []
+  return turnEnd.calls.flatMap((call) => {
+    const result = turnEnd.results.find((candidate) => candidate.callId === call.callId)
+    const hiddenDenied = result?.status === 'denied' && !MEMORY_WRITE_TOOLS.has(call.tool)
+    if (hiddenDenied) return []
+    return callEntriesFor(call, result, context)
+  })
+}
+
 export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): TimelineEntry[] {
   const summarisedIndex = newestSummarisedExchangeIndex(chat.transcript.exchanges)
   return chat.transcript.exchanges.flatMap((exchange, exchangeIndex) => {
@@ -281,6 +299,13 @@ export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): 
         chatId: chat.chat,
         evidence: evidence,
         keyPrefix: `exchange-${exchangeIndex}-turn-${turnIndex}`,
+      })
+    )
+    turns.push(
+      ...turnEndEntries(exchange.turnEnd, {
+        chatId: chat.chat,
+        evidence: evidence,
+        keyPrefix: `exchange-${exchangeIndex}-turn-end`,
       })
     )
     if (exchange.readSummary) {
@@ -380,52 +405,4 @@ export function liveEntries(source: ChatLiveSource): TimelineEntry[] {
   }
   if (waiting) entries.push({ kind: 'waiting', key: 'live-waiting', phase: live.phase })
   return [...question, ...restoredReviews, ...entries]
-}
-
-function reviewKey(callId: string): string {
-  return `review-${callId}`
-}
-
-type ReviewSource = Pick<ChatLiveSource, 'approvals' | 'operations' | 'operationsSince'>
-
-function reviewEntries({ approvals, operations, operationsSince }: ReviewSource): TimelineEntry[] {
-  const reviewedCalls = new Set(operations.map((operation) => operation.identity.call))
-  const operationReviews: TimelineEntry[] = operations.map((operation) => ({
-    kind: 'review',
-    key: reviewKey(operation.identity.call),
-    approval:
-      approvals.find((approval) => approval.request.identity.call === operation.identity.call) ??
-      null,
-    operation: operation,
-    finished: null,
-    stateSince: operationsSince[operation.operationId]?.since ?? null,
-  }))
-  const approvalReviews: TimelineEntry[] = approvals
-    .filter((approval) => !reviewedCalls.has(approval.request.identity.call))
-    .map((approval) => ({
-      kind: 'review',
-      key: reviewKey(approval.request.identity.call),
-      approval: approval,
-      operation: null,
-      finished: null,
-      stateSince: null,
-    }))
-  return [...operationReviews, ...approvalReviews]
-}
-
-function finishedReviewEntries(
-  finishedOperations: FinishedOperation[],
-  live: LiveTurn
-): TimelineEntry[] {
-  return finishedOperations
-    .filter((finished) => finished.operation.identity.turn === live.turnId)
-    .filter((finished) => keepsReviewAfterFinish(finished.operation.details))
-    .map((finished) => ({
-      kind: 'review',
-      key: reviewKey(finished.operation.identity.call),
-      approval: null,
-      operation: finished.operation,
-      finished: finished,
-      stateSince: null,
-    }))
 }

@@ -13,6 +13,7 @@ import type {
   SessionSnapshot,
   SkillInvocation,
   TranscriptTurn,
+  TurnEndRecord,
 } from '../ai-commands'
 import { getStaticFixture } from '../../tests/playwright-fixtures'
 import { emitMockEvent } from './mock-events'
@@ -32,6 +33,7 @@ export interface MockTurn {
   skill?: SkillInvocation
   pendingThinking: string | null
   rounds: TranscriptTurn[]
+  turnEnd?: TurnEndRecord
   readSummary: ReadSummary
 }
 
@@ -179,6 +181,7 @@ export function finishTurn(mockTurn: MockTurn, answer: string | null): void {
     question: mockTurn.question,
     ...(mockTurn.skill ? { skill: mockTurn.skill } : {}),
     turns: turns,
+    ...(mockTurn.turnEnd ? { turnEnd: mockTurn.turnEnd } : {}),
     readSummary: mockTurn.readSummary,
   })
   mockTurn.chat.activeTurn = null

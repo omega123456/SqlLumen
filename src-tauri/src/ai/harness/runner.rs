@@ -12,7 +12,9 @@ use super::compaction::{
     shrink,
 };
 use super::context::{ChatContext, CompactionReason, CompactionRecord, RoundMeasurement};
-use super::diagnostics::{CallDiagnostics, ResultSizes, TurnDiagnostics, log_call, log_turn};
+use super::diagnostics::{
+    CallDiagnostics, ResultSizes, TurnDiagnostics, log_call, log_turn, log_turn_end,
+};
 use super::environment::{ClockRequest, EnvironmentCapture, EnvironmentModes, TurnEnvironment};
 use super::events::{
     AssistantEventPayload, EventScope, ModelPhase, OperationRecord, ToolCallFinished,
@@ -20,9 +22,9 @@ use super::events::{
 };
 use super::evidence::{EvidenceLedger, LedgerEntry};
 use super::hooks::{
-    AcceptedCall, BatchResult, CandidateCall, HookSet, Observation, ObservedCall,
+    AcceptedCall, BatchResult, CandidateCall, HookPhase, HookSet, Observation, ObservedCall,
     PostRoundDecision, PreToolContext, PreToolDecision, SAFETY_REASON_CODE, SafetyRequest,
-    join_notices,
+    TurnEndContext, TurnEndPrompt, is_memory_write_tool, join_notices,
 };
 use super::instructions::{
     InstructionsFingerprint, InstructionsUpdate, ResolvedSkill, SkillInvocation, TurnPreparation,
@@ -33,7 +35,9 @@ use super::prompt::{
     render_tool_message,
 };
 use super::session::{CallId, CallIdentity, ChatKey, TurnCommit, TurnId, TurnSeed};
-use super::transcript::{ReadSummary, ToolCallRecord, ToolResultRecord, TranscriptTurn};
+use super::transcript::{
+    ReadSummary, ToolCallRecord, ToolResultRecord, TranscriptTurn, TurnEndRecord,
+};
 use crate::ai::provider::capabilities::{NativeToolSupport, probe_native_tool_support};
 use crate::ai::provider::{
     ModelProvider, ModelSettings, NativeToolCall, ProviderError, ProviderErrorKind, ProviderRound,
@@ -55,6 +59,9 @@ const CHAT_REMOVED_REASON: &str = "The chat was removed.";
 const EMPTY_ANSWER_REASON: &str = "The model returned an empty answer.";
 const UNKNOWN_TOOL_REASON_CODE: &str = "unknown_tool";
 const READS_OFF_REASON_CODE: &str = "reads_off";
+const TURN_END_NONE_HOOK: &str = "none";
+const TURN_END_NONE_ACK: &str = "NONE";
+const MEMORY_REVIEW_COMPLETE_ACK: &str = "Memory review complete.";
 const DELTA_COALESCE_WINDOW: Duration = Duration::from_millis(32);
 const DELTA_COALESCE_MAX_BYTES: usize = 4 * 1024;
 
@@ -256,7 +263,178 @@ impl TurnRunner {
                 self.summary(TurnEnding::plain(TurnOutcome::RoundLimit, round_limit))
             }
         };
+        let summary = self.run_turn_end(summary, round_limit).await;
         self.finish(summary)
+    }
+
+    async fn run_turn_end(&mut self, summary: TurnSummary, round_limit: usize) -> TurnSummary {
+        if self.cancellation.is_cancelled() {
+            log_turn_end(&self.turn, TURN_END_NONE_HOOK, "skipped:cancelled");
+            return summary;
+        }
+        let Some(permissions) = self.permissions() else {
+            log_turn_end(&self.turn, TURN_END_NONE_HOOK, "skipped:no_permissions");
+            return summary;
+        };
+        if summary.final_round >= round_limit {
+            log_turn_end(&self.turn, TURN_END_NONE_HOOK, "skipped:round_limit");
+            return summary;
+        }
+        let catalogue = self.catalogue(&permissions);
+        let offered_kinds: Vec<ToolKind> = catalogue.kinds().collect();
+        let turn_end_context = TurnEndContext {
+            transcript: &self.state.transcript,
+            outcome: summary.outcome,
+            has_earlier_summary: self.state.summary.is_some(),
+            offered_kinds: &offered_kinds,
+        };
+        let Some((hook, prompt)) = self.hooks.on_turn_end(&turn_end_context) else {
+            log_turn_end(&self.turn, TURN_END_NONE_HOOK, "skipped:gate");
+            return summary;
+        };
+        let run = TurnEndRun {
+            hook,
+            prompt,
+            review_round: summary.final_round + 1,
+            catalogue,
+            permissions,
+        };
+        self.execute_turn_end(run).await;
+        summary
+    }
+
+    async fn execute_turn_end(&mut self, run: TurnEndRun) {
+        let call_id = self.unique_call_id(CallId::generate().as_str());
+        self.state.transcript.attach_turn_end(TurnEndRecord {
+            hook: run.hook.to_string(),
+            tool: run.prompt.tool.to_string(),
+            call_id,
+            payload: run.prompt.payload,
+            calls: Vec::new(),
+            results: Vec::new(),
+            ack: String::new(),
+        });
+        let definitions = run.catalogue.definitions();
+        if self.needs_budget_compaction(&definitions) {
+            self.state.transcript.detach_turn_end();
+            log_turn_end(&self.turn, run.hook, "skipped:budget");
+            return;
+        }
+        let budgets = self.budgets(&definitions);
+        let plan = ModelRoundPlan {
+            round: run.review_round,
+            definitions: &definitions,
+            phase: run.prompt.phase,
+            mute_deltas: true,
+        };
+        self.publish(AssistantEventPayload::ModelWaiting {
+            round: plan.round,
+            phase: plan.phase,
+        });
+        let output = match self.stream_round(&plan, &budgets).await {
+            Ok(output) => output,
+            Err(error) => {
+                self.handle_turn_end_error(run.hook, &error);
+                return;
+            }
+        };
+        if self.cancellation.is_cancelled() {
+            self.state.transcript.detach_turn_end();
+            log_turn_end(&self.turn, run.hook, "skipped:cancelled");
+            return;
+        }
+        if output.tool_calls.is_empty() {
+            let ack =
+                non_empty_trimmed(output.text).unwrap_or_else(|| TURN_END_NONE_ACK.to_string());
+            self.state
+                .transcript
+                .update_turn_end(|record| record.ack = ack);
+            log_turn_end(&self.turn, run.hook, "none");
+            return;
+        }
+        let context = RoundContext {
+            round: run.review_round,
+            catalogue: run.catalogue,
+            permissions: run.permissions,
+            budgets,
+            phase: HookPhase::TurnEnd(run.hook),
+        };
+        self.execute_turn_end_calls(&context, output.tool_calls)
+            .await;
+    }
+
+    fn handle_turn_end_error(&mut self, hook: &str, error: &ProviderError) {
+        self.state.transcript.detach_turn_end();
+        match error.kind {
+            ProviderErrorKind::Cancelled => log_turn_end(&self.turn, hook, "skipped:cancelled"),
+            ProviderErrorKind::ContextExceeded => {
+                log_turn_end(&self.turn, hook, "skipped:context_exceeded")
+            }
+            _ => {
+                tracing::warn!(kind = ?error.kind, hook, "assistant turn-end hook round failed");
+                log_turn_end(&self.turn, hook, "failed");
+            }
+        }
+    }
+
+    async fn execute_turn_end_calls(
+        &mut self,
+        context: &RoundContext,
+        raw_calls: Vec<NativeToolCall>,
+    ) {
+        let calls: Vec<NativeToolCall> = raw_calls
+            .into_iter()
+            .map(|call| NativeToolCall {
+                id: self.unique_call_id(&call.id),
+                ..call
+            })
+            .collect();
+        let prepared = self.prepare_calls(context, &calls);
+        let call_records: Vec<ToolCallRecord> =
+            prepared.iter().map(|call| call.record.clone()).collect();
+        let executions = prepared
+            .into_iter()
+            .map(|call| self.settle_call(context, call));
+        let settled: Vec<SettledBatch> = futures::future::join_all(executions).await;
+        let mut results: Vec<ToolResultRecord> = Vec::with_capacity(settled.len());
+        for item in settled {
+            self.review_call(context, &item);
+            results.push(item.result.record);
+        }
+        let saved = results
+            .iter()
+            .filter(|result| {
+                result.status == ToolStatus::Completed && is_memory_write_tool(&result.tool)
+            })
+            .count();
+        self.state.transcript.update_turn_end(|record| {
+            record.calls = call_records;
+            record.results = results;
+            record.ack = MEMORY_REVIEW_COMPLETE_ACK.to_string();
+        });
+        let hook = match context.phase {
+            HookPhase::TurnEnd(reason) => reason,
+            HookPhase::Investigating => TURN_END_NONE_HOOK,
+        };
+        if saved > 0 {
+            log_turn_end(&self.turn, hook, &format!("saved:{saved}"));
+            return;
+        }
+        log_turn_end(&self.turn, hook, "none");
+    }
+
+    fn needs_budget_compaction(&self, definitions: &[ToolDefinition]) -> bool {
+        let known_references = self.state.transcript.references();
+        let context = CompactionContext {
+            provider: self.provider.as_ref(),
+            system_prompt: &self.system_prompt,
+            definitions,
+            budgets: self.budgets(definitions),
+            estimator: self.context.estimator(),
+            known_references: &known_references,
+            cancellation: &self.cancellation,
+        };
+        needs_compaction(&context, &self.state, CompactionReason::Budget)
     }
 
     fn summary(&self, ending: TurnEnding) -> TurnSummary {
@@ -441,6 +619,7 @@ impl TurnRunner {
             round,
             definitions: &definitions,
             phase: ModelPhase::Investigating,
+            mute_deltas: false,
         };
         let attempt = self.model_round(&plan).await;
         let output = match self.completed_output(attempt, round) {
@@ -458,6 +637,7 @@ impl TurnRunner {
             catalogue,
             permissions,
             budgets: self.budgets(&definitions),
+            phase: HookPhase::Investigating,
         };
         let decision = self.execute_tool_round(&context, output).await;
         if self.cancellation.is_cancelled() {
@@ -557,6 +737,7 @@ impl TurnRunner {
             round: final_round,
             definitions: &definitions,
             phase: ModelPhase::FinalAnswer,
+            mute_deltas: false,
         };
         match self.model_round(&plan).await {
             ModelAttempt::Completed(output) => {
@@ -660,7 +841,6 @@ impl TurnRunner {
         plan: &ModelRoundPlan<'_>,
         budgets: &ContextBudgets,
     ) -> Result<RoundOutput, ProviderError> {
-        let round = plan.round;
         let definitions = plan.definitions;
         let conversation = self
             .state
@@ -674,9 +854,9 @@ impl TurnRunner {
             tool_choice: plan.tool_choice(),
             max_output_tokens: u32::try_from(budgets.reply_reserve).unwrap_or(u32::MAX),
         };
-        let mut coalescer = DeltaCoalescer::new(self, round);
+        let mut sink = DeltaSink::new(self, plan);
         let output = {
-            let mut forward_delta = |delta: RoundDelta<'_>| coalescer.push(delta);
+            let mut forward_delta = |delta: RoundDelta<'_>| sink.push(delta);
             let provider_round = ProviderRound {
                 request: &request,
                 cancellation: &self.cancellation,
@@ -684,7 +864,7 @@ impl TurnRunner {
             };
             self.provider.stream_round(provider_round).await
         };
-        coalescer.flush();
+        sink.flush();
         let output = output?;
         let measurement = RoundMeasurement {
             budgets,
@@ -747,6 +927,7 @@ impl TurnRunner {
                 call,
                 position,
                 earlier_in_round: &accepted,
+                phase: context.phase,
             };
             let decision = self.admit(context, &admission);
             let record = ToolCallRecord {
@@ -832,6 +1013,7 @@ impl TurnRunner {
             transcript: &self.state.transcript,
             earlier_in_round: admission.earlier_in_round,
             limits: &self.runtime.limits,
+            phase: admission.phase,
         };
         let screening = self.hooks.screen_call(&candidate, &hook_context);
         match screening.decision {
@@ -1127,6 +1309,40 @@ fn non_empty(text: String) -> Option<String> {
     Some(text).filter(|value| !value.is_empty())
 }
 
+fn non_empty_trimmed(text: String) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+enum DeltaSink<'a> {
+    Forward(DeltaCoalescer<'a>),
+    Muted,
+}
+
+impl<'a> DeltaSink<'a> {
+    fn new(runner: &'a TurnRunner, plan: &ModelRoundPlan<'_>) -> Self {
+        if plan.mute_deltas {
+            return Self::Muted;
+        }
+        Self::Forward(DeltaCoalescer::new(runner, plan.round))
+    }
+
+    fn push(&mut self, delta: RoundDelta<'_>) {
+        if let Self::Forward(coalescer) = self {
+            coalescer.push(delta);
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Self::Forward(coalescer) = self {
+            coalescer.flush();
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DeltaKind {
     Text,
@@ -1201,12 +1417,22 @@ struct RoundContext {
     catalogue: ToolCatalogue,
     permissions: PermissionSnapshot,
     budgets: ContextBudgets,
+    phase: HookPhase,
+}
+
+struct TurnEndRun {
+    hook: &'static str,
+    prompt: TurnEndPrompt,
+    review_round: usize,
+    catalogue: ToolCatalogue,
+    permissions: PermissionSnapshot,
 }
 
 struct Admission<'a> {
     call: &'a NativeToolCall,
     position: usize,
     earlier_in_round: &'a [AcceptedCall],
+    phase: HookPhase,
 }
 
 enum CallDecision {
@@ -1345,12 +1571,13 @@ struct ModelRoundPlan<'a> {
     round: usize,
     definitions: &'a [ToolDefinition],
     phase: ModelPhase,
+    mute_deltas: bool,
 }
 
 impl ModelRoundPlan<'_> {
     fn tool_choice(&self) -> ToolChoice {
         match self.phase {
-            ModelPhase::Investigating => ToolChoice::Auto,
+            ModelPhase::Investigating | ModelPhase::ReviewingMemories => ToolChoice::Auto,
             ModelPhase::FinalAnswer => ToolChoice::None,
         }
     }

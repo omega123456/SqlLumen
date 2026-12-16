@@ -29,6 +29,8 @@ import {
   NEXT_ROUND,
   NEXT_THOUGHT,
   NEXT_ANSWER,
+  TURN_END_CHAT,
+  REVIEWING_MEMORIES_TURN,
 } from './AiChatMessages.fixtures'
 import {
   SKILL_CHAT,
@@ -308,5 +310,21 @@ describe('AiChatMessages', () => {
 
     await user.click(within(panels[0]).getByTestId('ai-recalled-memories-toggle'))
     expect(screen.queryByTestId('ai-recalled-memories-list')).not.toBeInTheDocument()
+  })
+
+  it('renders reviewingMemories label, orders committed turnEnd calls before readSummary, hides denied non-memory calls and omits no-op reviews', () => {
+    useAssistantStore.setState({
+      liveTurns: { [TURN_END_CHAT.chat]: REVIEWING_MEMORIES_TURN },
+    })
+
+    render(<AiChatMessages chat={TURN_END_CHAT} onSuggestionFill={vi.fn()} />)
+
+    const evidenceItems = screen.getAllByTestId('ai-tool-evidence')
+    expect(evidenceItems.map((el) => el.textContent)).toEqual([
+      'Saved memory “Itinerary holds bookings”Show',
+    ])
+    const readSummary = screen.getByTestId('ai-read-summary')
+    expect(evidenceItems[0]).toAppearBefore(readSummary)
+    expect(screen.getByTestId('ai-turn-waiting')).toHaveTextContent('Reviewing memories…')
   })
 })

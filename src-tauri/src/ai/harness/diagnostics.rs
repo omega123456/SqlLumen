@@ -62,6 +62,15 @@ pub fn log_turn(turn: &TurnDiagnostics<'_>) {
     );
 }
 
+pub fn log_turn_end(turn: &TurnId, hook: &str, decision: &str) {
+    tracing::info!(
+        turn = turn.as_str(),
+        hook,
+        decision,
+        "assistant turn-end hook"
+    );
+}
+
 fn kind_label(kind: Option<ToolKind>) -> &'static str {
     let Some(known) = kind else {
         return UNKNOWN_KIND_LABEL;

@@ -152,6 +152,16 @@ export interface RecalledMemoriesReading {
   content: string
 }
 
+export interface TurnEndRecord {
+  hook: string
+  tool: string
+  callId: string
+  payload: string
+  calls: ToolCallRecord[]
+  results: ToolResultRecord[]
+  ack: string
+}
+
 export interface Exchange {
   readSummary?: ReadSummary
   question: string
@@ -159,6 +169,7 @@ export interface Exchange {
   instructionsUpdate?: InstructionsUpdate
   recalledMemories?: RecalledMemoriesReading
   turns: TranscriptTurn[]
+  turnEnd?: TurnEndRecord
   compaction?: CompactionRecord
 }
 
@@ -344,7 +355,7 @@ export interface ApprovalDecisionInput {
   decision: ApprovalDecision
 }
 
-export type ModelPhase = 'investigating' | 'finalAnswer'
+export type ModelPhase = 'investigating' | 'finalAnswer' | 'reviewingMemories'
 
 export type TurnOutcome =
   'answered' | 'stopped' | 'failed' | 'setupRequired' | 'roundLimit' | 'evidenceExhausted'

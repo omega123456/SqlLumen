@@ -1,5 +1,6 @@
 mod call_cap;
 pub mod database_safety;
+mod memory_review;
 mod memory_write_cap;
 mod query_size;
 mod repeat_call;
@@ -12,6 +13,7 @@ mod zero_result_streak;
 use serde_json::Value;
 
 use super::budget::HarnessLimits;
+use super::events::{ModelPhase, TurnOutcome};
 use super::transcript::{ToolResultRecord, Transcript};
 use crate::ai::tools::contracts::{
     SearchRequest, ToolKind, ToolOutcome, ToolStatus, ValidatedInput,
@@ -19,6 +21,7 @@ use crate::ai::tools::contracts::{
 
 pub use call_cap::CallCapHook;
 pub use database_safety::{DatabaseSafetyHook, SafetyRequest};
+pub use memory_review::{MEMORY_REVIEW_REASON_CODE, MEMORY_REVIEW_TOOL, MemoryReviewHook};
 pub use memory_write_cap::{MAX_MEMORY_WRITES_PER_TURN, MemoryWriteCapHook, is_memory_write_tool};
 pub use query_size::{MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_TERMS, QuerySizeHook};
 pub use repeat_call::RepeatCallHook;
@@ -142,10 +145,37 @@ pub struct AcceptedCall {
     pub canonical_key: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookPhase {
+    Investigating,
+    TurnEnd(&'static str),
+}
+
 pub struct PreToolContext<'a> {
     pub transcript: &'a Transcript,
     pub earlier_in_round: &'a [AcceptedCall],
     pub limits: &'a HarnessLimits,
+    pub phase: HookPhase,
+}
+
+pub struct TurnEndContext<'a> {
+    pub transcript: &'a Transcript,
+    pub outcome: TurnOutcome,
+    pub has_earlier_summary: bool,
+    pub offered_kinds: &'a [ToolKind],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnEndPrompt {
+    pub tool: &'static str,
+    pub payload: String,
+    pub phase: ModelPhase,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TurnEndDecision {
+    Finish,
+    Continue(TurnEndPrompt),
 }
 
 pub const SAFETY_REASON_CODE: &str = "database_safety";
@@ -171,6 +201,10 @@ pub trait HarnessHook: Send + Sync {
     }
 
     fn on_evidence_replaced(&mut self) {}
+
+    fn on_turn_end(&mut self, _context: &TurnEndContext<'_>) -> TurnEndDecision {
+        TurnEndDecision::Finish
+    }
 }
 
 pub struct HookSet {
@@ -190,6 +224,7 @@ impl HookSet {
         Self::new(vec![
             Box::new(CallCapHook),
             Box::new(MemoryWriteCapHook),
+            Box::new(MemoryReviewHook),
             Box::new(RepeatCallHook),
             Box::new(SearchSyntaxHook),
             Box::new(QuerySizeHook),
@@ -252,6 +287,26 @@ impl HookSet {
         for hook in &mut self.optional {
             hook.on_evidence_replaced();
         }
+    }
+
+    /// First hook that asks to continue wins; called at most once per turn.
+    pub fn on_turn_end(
+        &mut self,
+        context: &TurnEndContext<'_>,
+    ) -> Option<(&'static str, TurnEndPrompt)> {
+        self.optional
+            .iter_mut()
+            .find_map(|hook| turn_end_choice(hook.as_mut(), context))
+    }
+}
+
+fn turn_end_choice(
+    hook: &mut dyn HarnessHook,
+    context: &TurnEndContext<'_>,
+) -> Option<(&'static str, TurnEndPrompt)> {
+    match hook.on_turn_end(context) {
+        TurnEndDecision::Continue(prompt) => Some((hook.reason_code(), prompt)),
+        TurnEndDecision::Finish => None,
     }
 }
 

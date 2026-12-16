@@ -3,12 +3,14 @@ use sqllumen_lib::ai::harness::StartTurnRequest;
 use sqllumen_lib::ai::harness::budget::{
     DEFAULT_MAX_CALLS_PER_ROUND, DEFAULT_ROUND_LIMIT, HarnessLimits,
 };
-use sqllumen_lib::ai::harness::events::{AssistantEventPayload, TurnOutcome};
+use sqllumen_lib::ai::harness::events::{AssistantEventPayload, ModelPhase, TurnOutcome};
+use sqllumen_lib::ai::harness::hooks::{MEMORY_REVIEW_TOOL, STALL_ANSWER_AFTER};
 use sqllumen_lib::ai::harness::instructions::TurnPreparation;
 use sqllumen_lib::ai::provider::{
     ConversationItem, ModelSettings, ProviderError, ProviderErrorKind,
 };
-use sqllumen_lib::ai::tools::{ProviderOrigin, ToolKind};
+use sqllumen_lib::ai::tools::memory::{READ_MEMORY_TOOL, SAVE_MEMORY_TOOL};
+use sqllumen_lib::ai::tools::{ProviderOrigin, ToolKind, ToolOutcome};
 
 use super::{
     SEARCH_TOOL, SLOW_TOOL, fixture, fixture_text, search_tool, start, tool_harness, transcript,
@@ -327,4 +329,292 @@ async fn thinking_persists_on_committed_turns_is_excluded_from_model_history_and
     let second_request = tools.harness.model.requests().pop().expect("second round");
     let serialized = format!("{:?}", second_request.conversation);
     assert!(!serialized.contains("Check schema"));
+}
+
+fn memory_save_tool() -> FakeTool {
+    FakeTool::new(
+        SAVE_MEMORY_TOOL,
+        ToolKind::MemoryWrite,
+        FakeBehaviour::Text(r#"{"saved":true,"id":42,"summary":"Shipment table"}"#.to_string()),
+    )
+}
+
+fn memory_read_tool() -> FakeTool {
+    FakeTool::new(
+        READ_MEMORY_TOOL,
+        ToolKind::MemoryRead,
+        FakeBehaviour::Text("[]".to_string()),
+    )
+}
+
+fn save_memory_call(id: &str) -> sqllumen_lib::ai::provider::NativeToolCall {
+    native_call(
+        id,
+        SAVE_MEMORY_TOOL,
+        json!({
+            "type": "domain",
+            "summary": "Shipment table",
+            "content": "Shipment status is in shop.deliveries."
+        }),
+    )
+}
+
+fn assert_review_prefix_and_payload(
+    answer_req: &sqllumen_lib::ai::provider::RoundRequest,
+    review_req: &sqllumen_lib::ai::provider::RoundRequest,
+) {
+    assert_eq!(review_req.tools, answer_req.tools);
+    assert_eq!(review_req.conversation[0], answer_req.conversation[0]);
+    assert_eq!(
+        review_req.conversation[..answer_req.conversation.len()],
+        answer_req.conversation[..]
+    );
+    let review_tail = &review_req.conversation[answer_req.conversation.len()..];
+    assert_eq!(review_tail.len(), 2);
+    let ConversationItem::Assistant { text, tool_calls } = &review_tail[0] else {
+        panic!("expected answer + synthetic memory_review call");
+    };
+    assert_eq!(text.as_deref(), Some(ANSWER));
+    assert_eq!(tool_calls[0].name, MEMORY_REVIEW_TOOL);
+    let ConversationItem::ToolResult { call_id, content } = &review_tail[1] else {
+        panic!("expected memory_review payload result");
+    };
+    assert_eq!(call_id, &tool_calls[0].id);
+    assert_eq!(
+        content,
+        r#"{"event":"turnEnd","review":"memory","writeLimit":3}"#
+    );
+}
+
+fn has_reviewing_waiting_event(
+    harness: &AssistantHarness,
+    chat: &sqllumen_lib::ai::harness::session::ChatId,
+) -> bool {
+    harness.events.events().into_iter().any(|event| {
+        event.chat.as_ref() == Some(chat)
+            && matches!(
+                event.payload,
+                AssistantEventPayload::ModelWaiting {
+                    phase: ModelPhase::ReviewingMemories,
+                    ..
+                }
+            )
+    })
+}
+
+fn has_review_deltas(harness: &AssistantHarness, round: usize) -> bool {
+    harness.events.events().into_iter().any(|event| {
+        matches!(
+            event.payload,
+            AssistantEventPayload::TextDelta { round: delta_round, .. }
+                | AssistantEventPayload::ThinkingDelta { round: delta_round, .. }
+                if delta_round == round
+        )
+    })
+}
+
+#[tokio::test]
+async fn memory_review_preserves_prefix_saves_memory_and_replays_cleanly() {
+    let tools = tool_harness(vec![search_tool(SEARCH_REPLY), memory_save_tool()]);
+    let key = tools.harness.open_chat();
+    let search = native_call("call_search", SEARCH_TOOL, json!({ "query": "shipment" }));
+    tools.harness.model.push_all(vec![
+        probe_round(),
+        tool_round(vec![search]),
+        text_round(ANSWER),
+        ScriptedRound::Reply {
+            thinking: vec!["Checking memory worthiness".to_string()],
+            text: vec!["Saving".to_string()],
+            tool_calls: vec![save_memory_call("call_save")],
+        },
+        text_round("Follow-up answer."),
+        text_round("NONE"),
+    ]);
+
+    let summary = tools.harness.ask(&key, QUESTION).await;
+    assert_eq!(
+        (summary.outcome, summary.final_round),
+        (TurnOutcome::Answered, SECOND_ROUND)
+    );
+    let requests = tools.harness.model.requests();
+    assert_review_prefix_and_payload(&requests[2], &requests[3]);
+    assert!(has_reviewing_waiting_event(&tools.harness, &key.chat));
+    assert!(!has_review_deltas(&tools.harness, 3));
+
+    let follow_up = tools.harness.ask(&key, "thanks!").await;
+    assert_eq!(follow_up.outcome, TurnOutcome::Answered);
+    let next_send = &tools.harness.model.requests()[4].conversation;
+    let ack_pos = next_send
+        .iter()
+        .position(|item| {
+            matches!(item, ConversationItem::Assistant { text: Some(body), tool_calls }
+                if body == "Memory review complete." && tool_calls.is_empty())
+        })
+        .expect("synthetic close ack present before follow-up");
+    assert_eq!(
+        next_send[ack_pos + 1],
+        ConversationItem::User {
+            text: "thanks!".to_string()
+        }
+    );
+    let stored = transcript(&tools.harness, &key);
+    assert_eq!(
+        stored["exchanges"][0]["turnEnd"]["calls"][0]["tool"],
+        json!(SAVE_MEMORY_TOOL)
+    );
+    assert_eq!(stored["exchanges"][1]["turnEnd"]["ack"], json!("NONE"));
+    assert_eq!(stored["exchanges"][1]["turnEnd"]["calls"], json!([]));
+}
+
+#[tokio::test]
+async fn memory_review_runs_on_forced_evidence_exhausted_answer() {
+    let reply = ToolOutcome::completed_text("shop.bookings").evidenced(vec!["shop.bookings".into()]);
+    let stalled_search = FakeTool::new(
+        SEARCH_TOOL,
+        ToolKind::SchemaSearch,
+        FakeBehaviour::Reply(Box::new(reply)),
+    );
+    let tools = tool_harness(vec![stalled_search, memory_save_tool()]);
+    let key = tools.harness.open_chat();
+    tools.harness.model.push(probe_round());
+    for idx in 0..=STALL_ANSWER_AFTER {
+        let call = native_call(
+            &format!("stall_{idx}"),
+            SEARCH_TOOL,
+            json!({ "query": format!("term {idx}") }),
+        );
+        tools.harness.model.push(tool_round(vec![call]));
+    }
+    tools.harness.model.push_all(vec![
+        text_round("Forced answer."),
+        tool_round(vec![save_memory_call("review_save")]),
+    ]);
+
+    let summary = tools.harness.ask(&key, QUESTION).await;
+    assert_eq!(summary.outcome, TurnOutcome::EvidenceExhausted);
+    let stored = transcript(&tools.harness, &key);
+    assert_eq!(
+        stored["exchanges"][0]["turnEnd"]["calls"][0]["tool"],
+        json!(SAVE_MEMORY_TOOL)
+    );
+}
+
+#[tokio::test]
+async fn memory_review_skips_when_gate_or_round_budget_fails() {
+    let tools = tool_harness(vec![
+        search_tool(SEARCH_REPLY),
+        memory_read_tool(),
+        memory_save_tool(),
+    ]);
+    let key_plain = tools.harness.open_chat();
+    tools
+        .harness
+        .model
+        .push_all(vec![probe_round(), text_round("Plain reply.")]);
+    let plain = tools.harness.ask(&key_plain, "Explain JOIN").await;
+    assert_eq!(plain.outcome, TurnOutcome::Answered);
+    assert!(transcript(&tools.harness, &key_plain)["exchanges"][0]["turnEnd"].is_null());
+
+    let key_mem_only = tools.harness.open_chat();
+    let read_call = native_call("call_read_mem", READ_MEMORY_TOOL, json!({ "ids": [1] }));
+    tools
+        .harness
+        .model
+        .push_all(vec![tool_round(vec![read_call]), text_round("Read memory.")]);
+    let mem_only = tools.harness.ask(&key_mem_only, "Check memory").await;
+    assert_eq!(mem_only.outcome, TurnOutcome::Answered);
+    assert!(transcript(&tools.harness, &key_mem_only)["exchanges"][0]["turnEnd"].is_null());
+
+    let key_inline = tools.harness.open_chat();
+    tools.harness.model.push_all(vec![
+        tool_round(vec![save_memory_call("inline_save")]),
+        text_round("Saved inline."),
+    ]);
+    let inline = tools.harness.ask(&key_inline, "Remember this").await;
+    assert_eq!(inline.outcome, TurnOutcome::Answered);
+    assert!(transcript(&tools.harness, &key_inline)["exchanges"][0]["turnEnd"].is_null());
+
+    let tight = HarnessLimits {
+        round_limit: SECOND_ROUND,
+        max_calls_per_round: DEFAULT_MAX_CALLS_PER_ROUND,
+    };
+    let tight_harness = AssistantHarness::with_limits(tight);
+    let provider = FakeCapabilityProvider::new(
+        ProviderOrigin::BuiltIn,
+        vec![search_tool(SEARCH_REPLY), memory_save_tool()],
+    );
+    tight_harness.runtime.register_provider(provider);
+    let key_tight = tight_harness.open_chat();
+    let search = native_call("call_tight", SEARCH_TOOL, json!({ "query": "tight" }));
+    tight_harness.model.push_all(vec![
+        probe_round(),
+        tool_round(vec![search]),
+        text_round(ANSWER),
+    ]);
+    let tight_summary = tight_harness.ask(&key_tight, QUESTION).await;
+    assert_eq!(
+        (tight_summary.outcome, tight_summary.final_round),
+        (TurnOutcome::Answered, SECOND_ROUND)
+    );
+    assert!(transcript(&tight_harness, &key_tight)["exchanges"][0]["turnEnd"].is_null());
+}
+
+#[tokio::test]
+async fn memory_review_denies_non_memory_calls_and_skips_after_round() {
+    let tools = tool_harness(vec![search_tool(SEARCH_REPLY), memory_save_tool()]);
+    let key = tools.harness.open_chat();
+    let search = native_call("call_s1", SEARCH_TOOL, json!({ "query": "deliveries" }));
+    let forbidden = native_call("call_bad", SEARCH_TOOL, json!({ "query": "forbidden" }));
+    tools.harness.model.push_all(vec![
+        probe_round(),
+        tool_round(vec![search]),
+        text_round(ANSWER),
+        tool_round(vec![forbidden]),
+    ]);
+
+    let summary = tools.harness.ask(&key, QUESTION).await;
+    assert_eq!(summary.outcome, TurnOutcome::Answered);
+    let stored = transcript(&tools.harness, &key);
+    assert_eq!(
+        stored["exchanges"][0]["turnEnd"]["results"][0]["status"],
+        json!("denied")
+    );
+    let has_hook_notice = tools
+        .harness
+        .events
+        .events()
+        .into_iter()
+        .any(|event| matches!(event.payload, AssistantEventPayload::HookNotice { .. }));
+    assert!(!has_hook_notice);
+}
+
+#[tokio::test]
+async fn memory_review_error_or_cancellation_keeps_answer_and_detaches_record() {
+    let tools = tool_harness(vec![search_tool(SEARCH_REPLY), memory_save_tool()]);
+    let key_fail = tools.harness.open_chat();
+    let search_fail = native_call("call_s2", SEARCH_TOOL, json!({ "query": "orders" }));
+    let failure = ProviderError::new(ProviderErrorKind::Server, SERVER_FAILURE);
+    tools.harness.model.push_all(vec![
+        probe_round(),
+        tool_round(vec![search_fail]),
+        text_round(ANSWER),
+        ScriptedRound::Fail(failure),
+    ]);
+    let failed_review = tools.harness.ask(&key_fail, QUESTION).await;
+    assert_eq!(failed_review.outcome, TurnOutcome::Answered);
+    assert!(transcript(&tools.harness, &key_fail)["exchanges"][0]["turnEnd"].is_null());
+
+    let key_cancel = tools.harness.open_chat();
+    let search_cancel = native_call("call_s3", SEARCH_TOOL, json!({ "query": "cancel" }));
+    tools.harness.model.push_all(vec![
+        tool_round(vec![search_cancel]),
+        text_round(ANSWER),
+        ScriptedRound::WaitForCancel,
+    ]);
+    let started = start(&tools.harness, &key_cancel, QUESTION);
+    wait_for(|| has_reviewing_waiting_event(&tools.harness, &key_cancel.chat)).await;
+    tools.harness.runtime.stop_turn(&key_cancel).expect("chat");
+    let cancelled_review = started.completion.await.expect("completes");
+    assert_eq!(cancelled_review.outcome, TurnOutcome::Answered);
+    assert!(transcript(&tools.harness, &key_cancel)["exchanges"][0]["turnEnd"].is_null());
 }

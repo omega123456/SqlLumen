@@ -289,3 +289,66 @@ fn drop_all_memory_vec_tables_removes_every_legacy_vector_table() {
         .unwrap();
     assert_eq!(remaining, 0);
 }
+
+#[test]
+fn repair_broken_memory_vec_tables_recovers_from_missing_chunks_and_checks_defensive_mode() {
+    let conn = common::test_db_with_vec();
+    storage::ensure_vec_table_for_scope(&conn, MemoryOwner::global(), 4).unwrap();
+    // Simulate a shadow table dropped before the vec0 virtual table.
+    conn.execute_batch("DROP TABLE ai_memory_vectors_global_chunks")
+        .unwrap();
+
+    // Confirm raw DROP TABLE fails with SQL logic error when _chunks is missing.
+    let drop_err = conn
+        .execute_batch("DROP TABLE IF EXISTS ai_memory_vectors_global")
+        .expect_err("dropping vec0 table without _chunks should fail");
+    let drop_msg = drop_err.to_string();
+    assert!(
+        drop_msg.contains("no such table") || drop_msg.contains("SQL logic error"),
+        "unexpected drop error: {drop_msg}"
+    );
+
+    // Defensive mode on: repair skips cleanly with 0 rather than failing.
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)
+        .unwrap();
+    assert_eq!(storage::repair_broken_memory_vec_tables(&conn).unwrap(), 0);
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, false)
+        .unwrap();
+
+    // Defensive mode off: repair removes broken virtual table and orphaned shadow tables.
+    assert_eq!(storage::repair_broken_memory_vec_tables(&conn).unwrap(), 1);
+    let remaining: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'ai_memory_vectors_global%'",
+            params![],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(remaining, 0);
+
+    // Recreating the vec0 table succeeds cleanly afterward.
+    let recreated = storage::ensure_vec_table_for_scope(&conn, MemoryOwner::global(), 4).unwrap();
+    assert_eq!(recreated, "ai_memory_vectors_global");
+}
+
+#[test]
+fn has_any_memories_without_vec_tables_checks_each_scope() {
+    let conn = common::test_db_with_vec();
+    let cid =
+        insert_connection(&conn, &common::new_connection_data("Main", None)).unwrap();
+    seed_memory(&conn, MemoryOwner::connection(&cid), "Connection rule");
+    seed_memory(&conn, MemoryOwner::global(), "Global rule");
+
+    // Only connection has a vec table; global is still missing.
+    storage::ensure_vec_table(&conn, &cid, 4).unwrap();
+    assert!(storage::has_any_memories_without_vec_tables(&conn).unwrap());
+
+    // Once global also has a vec table, all scopes are covered.
+    storage::ensure_vec_table_for_scope(&conn, MemoryOwner::global(), 4).unwrap();
+    assert!(!storage::has_any_memories_without_vec_tables(&conn).unwrap());
+
+    // If global's _chunks shadow table is missing, it is detected as missing.
+    conn.execute_batch("DROP TABLE ai_memory_vectors_global_chunks")
+        .unwrap();
+    assert!(storage::has_any_memories_without_vec_tables(&conn).unwrap());
+}

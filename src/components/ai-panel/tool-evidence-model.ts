@@ -12,6 +12,7 @@ import {
   type IconProps,
 } from '@phosphor-icons/react'
 import type { RecordedResult } from '../../lib/ai-commands'
+import type { MemoryType } from '../../lib/ai-memory-commands'
 import { BYTES_PER_KILOBYTE, BYTES_PER_MEGABYTE } from '../../lib/units'
 import type { LiveToolState } from '../../stores/ai-store/sessions'
 
@@ -206,6 +207,31 @@ export function shortExcerpt(excerpt: string): string {
   const lines = excerpt.split('\n')
   if (lines.length <= EXCERPT_LINE_LIMIT) return excerpt
   return `${lines.slice(0, EXCERPT_LINE_LIMIT).join('\n')}${ELLIPSIS}`
+}
+
+export interface MemoryWriteDetails {
+  memoryType: MemoryType | null
+  content: string | null
+}
+
+const VALID_MEMORY_TYPES = new Set<string>(['domain', 'schema', 'gotcha', 'preference'])
+
+function parseMemoryType(value: string | null): MemoryType | null {
+  const isKnownType = value !== null && VALID_MEMORY_TYPES.has(value)
+  if (!isKnownType) return null
+  return value as MemoryType
+}
+
+export function memoryWriteDetails(item: EvidenceItem): MemoryWriteDetails | null {
+  const isInspectableWrite = item.tool === 'save_memory' || item.tool === 'edit_memory'
+  const isCompletedWrite = isInspectableWrite && item.state === 'completed'
+  if (!isCompletedWrite) return null
+  const record = isRecord(item.input) ? item.input : {}
+  const memoryType = parseMemoryType(textField(record, 'type'))
+  const content = nonEmptyText(record, 'content')
+  const hasDetails = memoryType !== null || content !== null
+  if (!hasDetails) return null
+  return { memoryType: memoryType, content: content }
 }
 
 export function isLargeResult(result: RecordedResult | null): result is RecordedResult {

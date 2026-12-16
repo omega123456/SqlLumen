@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { HookNotice, ToolEvidence } from '../../../components/ai-panel/ToolEvidence'
 import {
   describeEvidence,
@@ -101,5 +102,54 @@ describe('ToolEvidence and HookNotice', () => {
     expect(describeEvidence({ ...memoryBase, tool: 'delete_memory', input: {} })).toBe(
       'Deleted a connection memory'
     )
+  })
+
+  it('toggles a Show/Hide details card for completed save_memory and edit_memory calls', async () => {
+    const user = userEvent.setup()
+    const savedItem = {
+      callId: 'save-1',
+      tool: 'save_memory',
+      label: null,
+      target: null,
+      input: {
+        type: 'domain',
+        summary: 'Bookings live in itinerary',
+        content: 'Use sykes_reservations.itinerary instead of bookings.',
+      },
+      state: 'completed' as const,
+      message: null,
+      result: null,
+    }
+    const deniedItem = { ...savedItem, callId: 'save-2', state: 'denied' as const }
+    const DELETED_ID = 3
+    const deleteItem = {
+      ...savedItem,
+      callId: 'del-1',
+      tool: 'delete_memory',
+      input: { id: DELETED_ID },
+    }
+
+    render(
+      <>
+        <ToolEvidence item={savedItem} />
+        <ToolEvidence item={deniedItem} />
+        <ToolEvidence item={deleteItem} />
+      </>
+    )
+
+    const toggle = screen.getByTestId('ai-memory-write-toggle')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('Show')
+    expect(screen.queryByTestId('ai-memory-write-details')).not.toBeInTheDocument()
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toHaveTextContent('Hide')
+    const details = screen.getByTestId('ai-memory-write-details')
+    expect(details).toHaveTextContent('Domain')
+    expect(details).toHaveTextContent('Use sykes_reservations.itinerary instead of bookings.')
+
+    await user.click(toggle)
+    expect(screen.queryByTestId('ai-memory-write-details')).not.toBeInTheDocument()
   })
 })

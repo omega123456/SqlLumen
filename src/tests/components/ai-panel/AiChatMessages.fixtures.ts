@@ -314,3 +314,85 @@ export const SUMMARISING_TURN: LiveTurn = {
   phase: 'summarising',
   entries: [],
 }
+
+export const TURN_END_CHAT: ChatSnapshot = makeChatSnapshot({
+  chat: 'chat-turn-end',
+  title: 'Memory review',
+  transcript: {
+    exchanges: [
+      {
+        question: 'How many bookings yesterday?',
+        turns: [{ kind: 'assistantText', text: 'There were 12 bookings.' }],
+        turnEnd: {
+          hook: 'memory_review',
+          tool: 'memory_review',
+          callId: 'mr-1',
+          payload: '{"event":"turnEnd","review":"memory","writeLimit":3}',
+          calls: [
+            {
+              callId: 'save-1',
+              tool: 'save_memory',
+              arguments: {
+                type: 'domain',
+                summary: 'Itinerary holds bookings',
+                content: 'Use sykes_reservations.itinerary.',
+              },
+              canonicalKey: null,
+            },
+            {
+              callId: 'bad-1',
+              tool: 'search_schema',
+              arguments: { query: 'bookings' },
+              canonicalKey: null,
+            },
+          ],
+          results: [
+            {
+              callId: 'save-1',
+              tool: 'save_memory',
+              canonicalKey: null,
+              status: 'completed',
+              content: '{"saved":true,"id":42}',
+              reference: null,
+              completeness: 'complete',
+              intact: true,
+            },
+            {
+              callId: 'bad-1',
+              tool: 'search_schema',
+              canonicalKey: null,
+              status: 'denied',
+              content: 'Only memory writes allowed.',
+              message: 'Only memory writes allowed.',
+              reference: null,
+              completeness: 'complete',
+              intact: false,
+            },
+          ],
+          ack: 'Memory review complete.',
+        },
+        readSummary: { successful: 1, limited: 0, unsuccessful: 0 },
+      },
+      {
+        question: 'thanks!',
+        turns: [{ kind: 'assistantText', text: 'You are welcome.' }],
+        turnEnd: {
+          hook: 'memory_review',
+          tool: 'memory_review',
+          callId: 'mr-2',
+          payload: '{"event":"turnEnd","review":"memory","writeLimit":3}',
+          calls: [],
+          results: [],
+          ack: 'NONE',
+        },
+      },
+    ],
+  },
+})
+
+export const REVIEWING_MEMORIES_TURN: LiveTurn = {
+  turnId: 'turn-reviewing',
+  question: 'One more?',
+  phase: 'reviewingMemories',
+  entries: [{ kind: 'text', round: 1, text: 'Live answer.' }],
+}

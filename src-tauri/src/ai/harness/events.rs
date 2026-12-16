@@ -26,6 +26,7 @@ pub const ASSISTANT_EVENT_NAME: &str = "assistant-event";
 pub enum ModelPhase {
     Investigating,
     FinalAnswer,
+    ReviewingMemories,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

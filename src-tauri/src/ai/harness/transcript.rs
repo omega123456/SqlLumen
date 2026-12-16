@@ -13,7 +13,9 @@ use super::prompt::{compose_system_prompt, render_result_stub};
 use crate::ai::provider::{ConversationItem, NativeToolCall};
 use crate::ai::tool_results::{Completeness, ResultReference};
 use crate::ai::tools::contracts::ToolStatus;
-use crate::ai::tools::memory::{READ_MEMORY_TOOL, SEARCH_MEMORIES_TOOL};
+use crate::ai::tools::memory::{
+    DELETE_MEMORY_TOOL, EDIT_MEMORY_TOOL, READ_MEMORY_TOOL, SAVE_MEMORY_TOOL, SEARCH_MEMORIES_TOOL,
+};
 
 const BLOCK_SEPARATOR: &str = "\n\n";
 const CONTEXT_PAIR_MESSAGES: usize = 2;
@@ -162,6 +164,18 @@ impl ReadSummary {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TurnEndRecord {
+    pub hook: String,
+    pub tool: String,
+    pub call_id: String,
+    pub payload: String,
+    pub calls: Vec<ToolCallRecord>,
+    pub results: Vec<ToolResultRecord>,
+    pub ack: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Exchange {
     pub question: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -173,6 +187,8 @@ pub struct Exchange {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recalled_memories: Option<RecalledMemoriesReading>,
     pub turns: Vec<TranscriptTurn>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_end: Option<TurnEndRecord>,
     pub read_summary: ReadSummary,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compaction: Option<CompactionRecord>,
@@ -236,9 +252,32 @@ impl Transcript {
             context: None,
             recalled_memories: None,
             turns: Vec::new(),
+            turn_end: None,
             read_summary: ReadSummary::default(),
             compaction: None,
         });
+    }
+
+    pub fn attach_turn_end(&mut self, record: TurnEndRecord) {
+        if let Some(exchange) = self.exchanges.last_mut() {
+            exchange.turn_end = Some(record);
+        }
+    }
+
+    pub fn detach_turn_end(&mut self) {
+        if let Some(exchange) = self.exchanges.last_mut() {
+            exchange.turn_end = None;
+        }
+    }
+
+    pub fn update_turn_end(&mut self, update: impl FnOnce(&mut TurnEndRecord)) {
+        if let Some(record) = self
+            .exchanges
+            .last_mut()
+            .and_then(|exchange| exchange.turn_end.as_mut())
+        {
+            update(record);
+        }
     }
 
     pub fn attach_context(&mut self, reading: ContextReading) {
@@ -262,11 +301,18 @@ impl Transcript {
     }
 
     pub fn memory_write_count_in_current_exchange(&self) -> usize {
-        self.current_results()
-            .filter(|result| {
-                result.status == ToolStatus::Completed && is_memory_write_tool(&result.tool)
-            })
-            .count()
+        let from_turns = self
+            .current_results()
+            .filter(|result| is_completed_memory_write(result))
+            .count();
+        let from_turn_end = self
+            .current_exchange()
+            .and_then(|exchange| exchange.turn_end.as_ref())
+            .into_iter()
+            .flat_map(|record| record.results.iter())
+            .filter(|result| is_completed_memory_write(result))
+            .count();
+        from_turns + from_turn_end
     }
 
     pub fn invalidate_memory_reads(&mut self) {
@@ -379,6 +425,7 @@ impl Transcript {
             items.extend(exchange.context_items());
             items.extend(exchange.recalled_memories_items());
             items.extend(exchange.turns.iter().flat_map(turn_items));
+            append_turn_end_items(&mut items, exchange.turn_end.as_ref());
         }
         items
     }
@@ -408,6 +455,7 @@ impl Transcript {
                     .map(recalled_memories_block),
             );
             blocks.extend(exchange.turns.iter().flat_map(turn_blocks));
+            blocks.extend(exchange.turn_end.iter().flat_map(turn_end_blocks));
         }
         Some(blocks.join(BLOCK_SEPARATOR))
     }
@@ -485,7 +533,96 @@ fn exchange_message_count(exchange: &Exchange) -> usize {
         .as_ref()
         .map_or(0, |_| CONTEXT_PAIR_MESSAGES);
     let skill_messages = exchange.skill.as_ref().map_or(0, |_| CONTEXT_PAIR_MESSAGES);
-    1 + skill_messages + context_messages + recalled_messages + turn_messages
+    let turn_end_messages = turn_end_message_count(exchange);
+    1 + skill_messages + context_messages + recalled_messages + turn_messages + turn_end_messages
+}
+
+fn is_completed_memory_write(result: &ToolResultRecord) -> bool {
+    result.status == ToolStatus::Completed && is_memory_write_tool(&result.tool)
+}
+
+fn append_turn_end_items(items: &mut Vec<ConversationItem>, record: Option<&TurnEndRecord>) {
+    let Some(record) = record else {
+        return;
+    };
+    let trigger = NativeToolCall {
+        id: record.call_id.clone(),
+        name: record.tool.clone(),
+        arguments: Value::Object(serde_json::Map::new()),
+    };
+    attach_trigger_call(items, trigger);
+    items.push(ConversationItem::ToolResult {
+        call_id: record.call_id.clone(),
+        content: record.payload.clone(),
+    });
+    if !record.calls.is_empty() {
+        items.extend(tool_round_items(&None, &record.calls, &record.results));
+    }
+    if !record.ack.is_empty() {
+        items.push(ConversationItem::Assistant {
+            text: Some(record.ack.clone()),
+            tool_calls: Vec::new(),
+        });
+    }
+}
+
+fn attach_trigger_call(items: &mut Vec<ConversationItem>, call: NativeToolCall) {
+    if let Some(ConversationItem::Assistant { tool_calls, .. }) = items.last_mut() {
+        tool_calls.push(call);
+        return;
+    }
+    items.push(ConversationItem::Assistant {
+        text: None,
+        tool_calls: vec![call],
+    });
+}
+
+fn ends_with_assistant_message(exchange: &Exchange) -> bool {
+    match exchange.turns.last() {
+        Some(TranscriptTurn::AssistantText { .. }) => true,
+        Some(TranscriptTurn::ToolRound { results, .. }) => results.is_empty(),
+        _ => false,
+    }
+}
+
+fn turn_end_message_count(exchange: &Exchange) -> usize {
+    let Some(record) = &exchange.turn_end else {
+        return 0;
+    };
+    let trigger_messages = match ends_with_assistant_message(exchange) {
+        true => 1,
+        false => CONTEXT_PAIR_MESSAGES,
+    };
+    let call_messages = match record.calls.is_empty() {
+        true => 0,
+        false => 1 + record.results.len(),
+    };
+    let ack_messages = usize::from(!record.ack.is_empty());
+    trigger_messages + call_messages + ack_messages
+}
+
+fn turn_end_blocks(record: &TurnEndRecord) -> Vec<String> {
+    record
+        .results
+        .iter()
+        .filter(|result| is_completed_memory_write(result))
+        .map(|result| {
+            format!(
+                "MEMORY REVIEW: {} — {}",
+                memory_write_verb(&result.tool),
+                result.content
+            )
+        })
+        .collect()
+}
+
+fn memory_write_verb(tool: &str) -> &'static str {
+    match tool {
+        SAVE_MEMORY_TOOL => "saved",
+        EDIT_MEMORY_TOOL => "edited",
+        DELETE_MEMORY_TOOL => "deleted",
+        _ => "updated",
+    }
 }
 
 fn context_block(reading: &ContextReading) -> String {

@@ -34,6 +34,7 @@ import { committedEntries, liveEntries, type TimelineEntry } from './chat-timeli
 const PHASE_LABELS: Record<WaitingPhase, string> = {
   investigating: 'Investigating…',
   finalAnswer: 'Writing the answer…',
+  reviewingMemories: 'Reviewing memories…',
   summarising: 'Summarising earlier messages…',
 }
 

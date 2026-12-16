@@ -37,24 +37,127 @@ pub fn vec_table_for_scope(scope: MemoryScope, owner_id: Option<&str>) -> Result
 }
 
 pub fn drop_all_memory_vec_tables(conn: &Connection) -> Result<usize> {
-    let mut stmt = conn.prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'ai_memory_vectors_%'",
-    )?;
-    let tables: Vec<String> = stmt
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>>>()?;
-    let mut dropped = 0;
-    for table in tables {
-        let is_safe = table
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '_');
-        if !is_safe {
-            continue;
+    let mut dropped = repair_broken_memory_vec_tables(conn)?;
+    let (virtual_tables, other_tables) = list_memory_vec_tables(conn)?;
+    for table in virtual_tables {
+        if drop_safe_table(conn, &table)? {
+            dropped += 1;
         }
-        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
-        dropped += 1;
+    }
+    for table in other_tables {
+        if table_exists(conn, &table)? && drop_safe_table(conn, &table)? {
+            dropped += 1;
+        }
     }
     Ok(dropped)
+}
+
+pub fn repair_broken_memory_vec_tables(conn: &Connection) -> Result<usize> {
+    let (virtual_tables, _) = list_memory_vec_tables(conn)?;
+    let mut broken = Vec::new();
+    for table in virtual_tables {
+        let chunks = format!("{table}_chunks");
+        if !table_exists(conn, &chunks)? {
+            broken.push(table);
+        }
+    }
+    if broken.is_empty() {
+        return Ok(0);
+    }
+    let defensive = conn.db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE)?;
+    if defensive {
+        tracing::warn!(
+            tables = ?broken,
+            "repair_broken_memory_vec_tables: SQLITE_DBCONFIG_DEFENSIVE is enabled, skipping repair"
+        );
+        return Ok(0);
+    }
+    let mut repaired = 0;
+    for table in broken {
+        if !is_safe_table_name(&table) {
+            continue;
+        }
+        remove_broken_virtual_table_entry(conn, &table)?;
+        drop_orphaned_shadow_tables(conn, &table)?;
+        repaired += 1;
+    }
+    Ok(repaired)
+}
+
+fn is_safe_table_name(table: &str) -> bool {
+    !table.is_empty()
+        && table
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_')
+}
+
+fn drop_safe_table(conn: &Connection, table: &str) -> Result<bool> {
+    if !is_safe_table_name(table) {
+        return Ok(false);
+    }
+    conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+    Ok(true)
+}
+
+fn list_memory_vec_tables(conn: &Connection) -> Result<(Vec<String>, Vec<String>)> {
+    let mut stmt = conn.prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name LIKE 'ai_memory_vectors_%'",
+    )?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<Result<Vec<_>>>()?;
+    let mut virtual_tables = Vec::new();
+    let mut other_tables = Vec::new();
+    for (name, sql) in rows {
+        let is_virtual = sql
+            .as_deref()
+            .is_some_and(|text| text.trim_start().to_ascii_uppercase().starts_with("CREATE VIRTUAL TABLE"));
+        if is_virtual {
+            virtual_tables.push(name);
+            continue;
+        }
+        other_tables.push(name);
+    }
+    Ok((virtual_tables, other_tables))
+}
+
+fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        params![name],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+fn remove_broken_virtual_table_entry(conn: &Connection, table: &str) -> Result<()> {
+    conn.execute_batch("PRAGMA writable_schema = ON;")?;
+    let delete_result = conn.execute(
+        "DELETE FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        params![table],
+    );
+    let reset_result = conn.execute_batch("PRAGMA writable_schema = RESET;");
+    delete_result?;
+    reset_result
+}
+
+fn drop_orphaned_shadow_tables(conn: &Connection, base_table: &str) -> Result<()> {
+    let prefix = format!("{base_table}_");
+    let mut stmt = conn.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?1",
+    )?;
+    let pattern = format!("{prefix}%");
+    let shadows: Vec<String> = stmt
+        .query_map(params![pattern], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>>>()?;
+    for shadow in shadows {
+        if shadow.starts_with(&prefix) {
+            drop_safe_table(conn, &shadow)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn insert_memory(conn: &Connection, write: &MemoryWrite<'_>) -> Result<i64, String> {
@@ -380,17 +483,36 @@ pub fn delete_memory_vector_scoped(
 }
 
 pub fn has_any_memories_without_vec_tables(conn: &Connection) -> Result<bool> {
-    let memory_count: i64 =
-        conn.query_row("SELECT COUNT(*) FROM ai_memories", [], |row| row.get(0))?;
-    if memory_count == 0 {
-        return Ok(false);
-    }
-    let vec_count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'ai_memory_vectors_%'",
-        [],
-        |row| row.get(0),
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT scope, group_id, connection_id FROM ai_memories",
     )?;
-    Ok(vec_count == 0)
+    let scopes = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>>>()?;
+    for (scope_text, group_id, connection_id) in scopes {
+        let Some(scope) = MemoryScope::parse(&scope_text) else {
+            continue;
+        };
+        let owner_id = match scope {
+            MemoryScope::Connection => connection_id.as_deref(),
+            MemoryScope::Group => group_id.as_deref(),
+            MemoryScope::Global => None,
+        };
+        let Ok(table) = vec_table_for_scope(scope, owner_id) else {
+            continue;
+        };
+        let chunks = format!("{table}_chunks");
+        if !table_exists(conn, &table)? || !table_exists(conn, &chunks)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn invalid_text(column: usize, text: &str) -> rusqlite::Error {

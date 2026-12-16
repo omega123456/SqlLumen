@@ -12,12 +12,15 @@ use sqllumen_lib::ai::harness::session::ChatKey;
 use sqllumen_lib::ai::provider::{
     ConversationItem, ProviderError, ProviderErrorKind, ReasoningLevel, Thinking,
 };
-use sqllumen_lib::ai::tool_results::ResultReference;
+use sqllumen_lib::ai::tool_results::{Completeness, ResultReference};
+use sqllumen_lib::ai::tools::memory::SAVE_MEMORY_TOOL;
+use sqllumen_lib::ai::tools::{ProviderOrigin, ToolKind, ToolStatus};
 
-use super::{fixture, fixture_text, transcript};
+use super::{SEARCH_TOOL, fixture, fixture_text, search_tool, transcript};
 use crate::common::ai_fixtures::{
-    AssistantHarness, ScriptedRound, TEST_CONTEXT_WINDOW, event_kinds, probe_round,
-    reported_text_round, settings_with_window, text_round,
+    AssistantHarness, FakeBehaviour, FakeCapabilityProvider, FakeTool, ScriptedRound,
+    TEST_CONTEXT_WINDOW, event_kinds, native_call, probe_round, reported_text_round,
+    settings_with_window, text_round, tool_round,
 };
 
 const SMALL_CONTEXT_WINDOW: usize = 4_096;
@@ -289,4 +292,117 @@ async fn reported_tokens_calibrate_the_summary_trigger() {
     assert_eq!(summary.outcome, TurnOutcome::Answered);
     assert_eq!(compaction_modes(&harness), vec![CompactionMode::Summarised]);
     assert_eq!(chat_context(&harness, &key), fixture("calibratedContext"));
+}
+
+#[tokio::test]
+async fn memory_review_skips_when_budget_needs_compaction_and_runs_after_summary_drop() {
+    let harness = AssistantHarness::new();
+    let save_tool = FakeTool::new(
+        SAVE_MEMORY_TOOL,
+        ToolKind::MemoryWrite,
+        FakeBehaviour::Text(r#"{"saved":true,"id":7}"#.to_string()),
+    );
+    let provider = FakeCapabilityProvider::new(
+        ProviderOrigin::BuiltIn,
+        vec![search_tool("shop.bookings"), save_tool],
+    );
+    harness.runtime.register_provider(provider);
+    let key = harness.open_chat();
+
+    // Budget guard: tight window where answer pushes past compaction trigger -> skip review with no compaction!
+    let search = native_call("call_big", SEARCH_TOOL, json!({ "query": "bookings" }));
+    harness.model.push_all(vec![
+        probe_round(),
+        tool_round(vec![search]),
+        text_round(&"x".repeat(LONG_QUESTION_CHARACTERS)),
+    ]);
+    let big_turn = StartTurnRequest {
+        key: key.clone(),
+        question: "How many bookings?".to_string(),
+        model: settings_with_window(SMALL_CONTEXT_WINDOW),
+        preparation: TurnPreparation::default(),
+    };
+    let first = harness.ask_with(big_turn).await;
+    assert_eq!(first.outcome, TurnOutcome::Answered);
+    assert!(compaction_event_kinds(&harness).is_empty());
+    assert!(transcript(&harness, &key)["exchanges"][0]["turnEnd"].is_null());
+
+    // Follow-up after summary drops earlier exchanges (summary present, exchanges.len() == 1) STILL triggers review!
+    let summary_key = harness.open_chat();
+    harness.model.push_all(vec![
+        text_round(SHORT_ANSWER),
+        text_round(&fixture_text("validSummary")),
+        text_round(SHORT_ANSWER),
+        text_round("NONE"),
+    ]);
+    harness
+        .ask_with(long_turn(&summary_key, LONG_QUESTION_CHARACTERS))
+        .await;
+    let second = harness
+        .ask_with(long_turn(&summary_key, LONG_QUESTION_CHARACTERS / 2))
+        .await;
+    assert_eq!(second.outcome, TurnOutcome::Answered);
+    let stored = transcript(&harness, &summary_key);
+    assert_eq!(stored["exchanges"].as_array().map(Vec::len), Some(ONE_EXCHANGE));
+    assert_eq!(stored["exchanges"][0]["turnEnd"]["ack"], json!("NONE"));
+}
+
+#[test]
+fn render_earlier_exchanges_includes_completed_memory_writes_and_skips_no_op_reviews() {
+    use sqllumen_lib::ai::harness::transcript::{
+        ToolCallRecord, ToolResultRecord, Transcript, TranscriptTurn, TurnEndRecord,
+    };
+
+    let mut transcript = Transcript::default();
+    transcript.push_exchange("First?".to_string());
+    transcript.push_turn(TranscriptTurn::AssistantText {
+        thinking: None,
+        text: "Answer 1.".to_string(),
+    });
+    transcript.attach_turn_end(TurnEndRecord {
+        hook: "memory_review".to_string(),
+        tool: "memory_review".to_string(),
+        call_id: "mr-1".to_string(),
+        payload: "{}".to_string(),
+        calls: vec![ToolCallRecord {
+            call_id: "s-1".to_string(),
+            tool: SAVE_MEMORY_TOOL.to_string(),
+            label: None,
+            target: None,
+            arguments: json!({}),
+            canonical_key: None,
+        }],
+        results: vec![ToolResultRecord {
+            call_id: "s-1".to_string(),
+            tool: SAVE_MEMORY_TOOL.to_string(),
+            canonical_key: None,
+            status: ToolStatus::Completed,
+            content: r#"{"saved":true,"id":42}"#.to_string(),
+            message: None,
+            operation: None,
+            reference: None,
+            completeness: Completeness::Complete,
+            intact: true,
+        }],
+        ack: "Memory review complete.".to_string(),
+    });
+    transcript.push_exchange("Second?".to_string());
+    transcript.push_turn(TranscriptTurn::AssistantText {
+        thinking: None,
+        text: "Answer 2.".to_string(),
+    });
+    transcript.attach_turn_end(TurnEndRecord {
+        hook: "memory_review".to_string(),
+        tool: "memory_review".to_string(),
+        call_id: "mr-2".to_string(),
+        payload: "{}".to_string(),
+        calls: Vec::new(),
+        results: Vec::new(),
+        ack: "NONE".to_string(),
+    });
+    transcript.push_exchange("Third?".to_string());
+
+    let rendered = transcript.render_earlier_exchanges(None).expect("rendered");
+    assert!(rendered.contains(r#"MEMORY REVIEW: saved — {"saved":true,"id":42}"#));
+    assert!(!rendered.contains("NONE"));
 }

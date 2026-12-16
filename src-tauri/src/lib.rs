@@ -126,6 +126,16 @@ pub fn initialize_database(app_data_dir: &Path) -> Result<Connection, String> {
         }
     }
 
+    match crate::ai_memory::storage::repair_broken_memory_vec_tables(&conn) {
+        Ok(repaired) if repaired > 0 => {
+            tracing::info!(repaired, "repaired broken memory vector tables on startup");
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::error!(error = ?error, "repairing broken memory vector tables failed");
+        }
+    }
+
     conn.execute_batch("PRAGMA foreign_keys = ON;")
         .map_err(|error| format!("failed to enable foreign key enforcement: {error}"))?;
 

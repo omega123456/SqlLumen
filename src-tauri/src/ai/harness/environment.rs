@@ -80,7 +80,7 @@ fn clock_value(clock: Option<&DatabaseClock>) -> Value {
     parsed.unwrap_or_else(|| json!(CLOCK_UNAVAILABLE))
 }
 
-fn escape_markup(text: &str) -> String {
+pub(super) fn escape_markup(text: &str) -> String {
     text.replace('<', MARKUP_OPEN_ESCAPE)
         .replace('>', MARKUP_CLOSE_ESCAPE)
 }

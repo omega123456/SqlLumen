@@ -1,10 +1,14 @@
 use serde_json::{Value, json};
 use sqllumen_lib::ai::harness::budget::HarnessLimits;
+use sqllumen_lib::ai::harness::events::{ModelPhase, TurnOutcome};
 use sqllumen_lib::ai::harness::hooks::{
-    AcceptedCall, BatchResult, CallCapHook, CandidateCall, HarnessHook, HookSet, PreToolContext,
-    PreToolDecision, QuerySizeHook, RepeatCallHook, SearchSyntaxHook, ZeroResultNarrowingHook,
+    AcceptedCall, BatchResult, CallCapHook, CandidateCall, HarnessHook, HookPhase, HookSet,
+    MEMORY_REVIEW_REASON_CODE, MEMORY_REVIEW_TOOL, MemoryReviewHook, PreToolContext,
+    PreToolDecision, QuerySizeHook, RepeatCallHook, SearchSyntaxHook, TurnEndContext,
+    TurnEndDecision, ZeroResultNarrowingHook,
 };
 use sqllumen_lib::ai::harness::transcript::Transcript;
+use sqllumen_lib::ai::tools::memory::SAVE_MEMORY_TOOL;
 use sqllumen_lib::ai::tools::{SearchMatching, ToolKind, ToolStatus, ValidatedInput};
 
 use super::{
@@ -55,6 +59,7 @@ fn decide_with_earlier(
         transcript: history.transcript,
         earlier_in_round: history.earlier_in_round,
         limits: &limits,
+        phase: HookPhase::Investigating,
     };
     hook.before_call(&call, &context)
 }
@@ -297,6 +302,7 @@ fn hook_set_runs_the_safety_policy_first() {
         transcript: &transcript,
         earlier_in_round: &[],
         limits: &limits,
+        phase: HookPhase::Investigating,
     };
 
     let decision = hooks.before_call(&call, &context);
@@ -307,4 +313,67 @@ fn hook_set_runs_the_safety_policy_first() {
     assert!(
         reason.starts_with("The database safety policy refused this request because committing")
     );
+}
+
+#[test]
+fn memory_review_hook_filters_calls_by_phase_and_checks_turn_end_gate() {
+    let mut hook = MemoryReviewHook;
+    let limits = HarnessLimits::default();
+    let mut transcript = Transcript::default();
+    transcript.push_exchange("hello".to_string());
+
+    let review_ctx = PreToolContext {
+        transcript: &transcript,
+        earlier_in_round: &[],
+        limits: &limits,
+        phase: HookPhase::TurnEnd(MEMORY_REVIEW_REASON_CODE),
+    };
+    let input = search_input("orders");
+    let args = json!({ "query": "orders" });
+    let search_call = CandidateCall {
+        tool: SEARCH_TOOL,
+        kind: ToolKind::SchemaSearch,
+        arguments: &args,
+        input: &input,
+        position: FIRST_POSITION,
+    };
+    assert!(matches!(
+        hook.before_call(&search_call, &review_ctx),
+        PreToolDecision::Deny(_)
+    ));
+    let save_call = CandidateCall {
+        tool: SAVE_MEMORY_TOOL,
+        kind: ToolKind::MemoryWrite,
+        arguments: &args,
+        input: &input,
+        position: FIRST_POSITION,
+    };
+    assert_eq!(
+        hook.before_call(&save_call, &review_ctx),
+        PreToolDecision::Allow
+    );
+
+    let follow_up_with_summary = TurnEndContext {
+        transcript: &transcript,
+        outcome: TurnOutcome::Answered,
+        has_earlier_summary: true,
+        offered_kinds: &[ToolKind::MemoryWrite],
+    };
+    let TurnEndDecision::Continue(prompt) = hook.on_turn_end(&follow_up_with_summary) else {
+        panic!("follow-up with summary must qualify for memory review");
+    };
+    assert_eq!(prompt.tool, MEMORY_REVIEW_TOOL);
+    assert_eq!(prompt.phase, ModelPhase::ReviewingMemories);
+    assert_eq!(
+        prompt.payload,
+        r#"{"event":"turnEnd","review":"memory","writeLimit":3}"#
+    );
+
+    let round_limit = TurnEndContext {
+        transcript: &transcript,
+        outcome: TurnOutcome::RoundLimit,
+        has_earlier_summary: true,
+        offered_kinds: &[ToolKind::MemoryWrite],
+    };
+    assert_eq!(hook.on_turn_end(&round_limit), TurnEndDecision::Finish);
 }

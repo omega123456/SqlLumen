@@ -119,7 +119,7 @@ impl CapabilityProvider for MemoryProvider {
                 MemoryToolSpec {
                     name: SAVE_MEMORY_TOOL,
                     kind: ToolKind::MemoryWrite,
-                    description: "Save a connection-only memory. Call when asked or after verifying a non-obvious discovery not in Saved Memories (concept-to-table mappings when names differ or decoys exist, joins, filters, gotchas). Never save results, raw column lists or guesses.",
+                    description: "Save a connection-only memory. Call when asked or during memory_review for a verified non-obvious fact not in Saved Memories (concept-to-table mappings when names differ or decoys exist, joins, filters, gotchas). Never save results, raw column lists or guesses.",
                 },
                 save_schema(),
             ),
