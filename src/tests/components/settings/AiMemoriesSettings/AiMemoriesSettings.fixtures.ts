@@ -19,8 +19,11 @@ export const GLOBAL_MEMORY: AiMemory = {
   scope: 'global',
   connectionId: null,
   groupId: null,
+  memoryType: 'preference',
+  summary: 'Always prefer CTEs over subqueries',
   content: 'Always prefer CTEs over subqueries',
   createdAt: 1745107200,
+  updatedAt: 1745107200,
   source: 'manual',
 }
 
@@ -29,8 +32,11 @@ export const GROUP_MEMORY: AiMemory = {
   scope: 'group',
   connectionId: null,
   groupId: 'grp-1',
+  memoryType: 'gotcha',
+  summary: 'All timestamps are UTC',
   content: 'All timestamps are UTC',
   createdAt: 1745107200,
+  updatedAt: 1745107200,
   source: 'manual',
 }
 
@@ -39,9 +45,12 @@ export const CONNECTION_MEMORY: AiMemory = {
   scope: 'connection',
   connectionId: TEST_CONNECTION_ID,
   groupId: null,
-  content: 'Users table has soft deletes',
+  memoryType: 'schema',
+  summary: 'Users table has soft deletes',
+  content: 'Filter WHERE deleted_at IS NULL on users',
   createdAt: 1745107200,
-  source: 'manual',
+  updatedAt: 1745110800,
+  source: 'assistant',
 }
 
 export const WORK_DBS_GROUP: ConnectionGroup = {
@@ -76,8 +85,11 @@ export const SIX_GROUP_MEMORIES: AiMemory[] = Array.from({ length: 6 }, (_, memo
   scope: 'group',
   connectionId: null,
   groupId: 'grp-1',
+  memoryType: 'domain',
+  summary: `note ${memoryIndex}`,
   content: `note ${memoryIndex}`,
   createdAt: 1,
+  updatedAt: 1,
   source: 'manual',
 }))
 
@@ -86,8 +98,11 @@ export const SAVED_GLOBAL_MEMORY: AiMemory = {
   scope: 'global',
   connectionId: null,
   groupId: null,
+  memoryType: 'domain',
+  summary: 'new note',
   content: 'new note',
   createdAt: 1745107200,
+  updatedAt: 1745107200,
   source: 'manual',
 }
 
@@ -96,8 +111,11 @@ export const SAVED_NO_SESSION_MEMORY: AiMemory = {
   scope: 'global',
   connectionId: null,
   groupId: null,
+  memoryType: 'domain',
+  summary: 'x',
   content: 'x',
   createdAt: 1,
+  updatedAt: 1,
   source: 'manual',
 }
 
@@ -106,8 +124,11 @@ export const SAVED_CONNECTION_MEMORY: AiMemory = {
   scope: 'connection',
   connectionId: TEST_CONNECTION_ID,
   groupId: null,
+  memoryType: 'domain',
+  summary: 'note',
   content: 'note',
   createdAt: 1,
+  updatedAt: 1,
   source: 'manual',
 }
 
@@ -116,8 +137,11 @@ export const SAVED_UNGROUPED_MEMORY: AiMemory = {
   scope: 'connection',
   connectionId: TEST_CONNECTION_ID,
   groupId: null,
+  memoryType: 'domain',
+  summary: 'x',
   content: 'x',
   createdAt: 1,
+  updatedAt: 1,
   source: 'manual',
 }
 
@@ -126,8 +150,11 @@ export const MOVED_TO_CONNECTION_MEMORY: AiMemory = {
   scope: 'connection',
   connectionId: TEST_CONNECTION_ID,
   groupId: null,
+  memoryType: 'domain',
+  summary: 'moved',
   content: 'moved',
   createdAt: 1,
+  updatedAt: 1,
   source: 'manual',
 }
 
@@ -136,8 +163,11 @@ export const MOVED_TO_SECOND_CONNECTION_MEMORY: AiMemory = {
   scope: 'connection',
   connectionId: 'conn-2',
   groupId: null,
+  memoryType: 'domain',
+  summary: 'moved',
   content: 'moved',
   createdAt: 1,
+  updatedAt: 1,
   source: 'manual',
 }
 
@@ -146,8 +176,11 @@ export const MOVED_TO_GLOBAL_MEMORY: AiMemory = {
   scope: 'global',
   connectionId: null,
   groupId: null,
+  memoryType: 'domain',
+  summary: 'moved',
   content: 'moved',
   createdAt: 1,
+  updatedAt: 1,
   source: 'manual',
 }
 
@@ -156,7 +189,10 @@ export const UNFOUND_MOVE_MEMORY: AiMemory = {
   scope: 'global',
   connectionId: null,
   groupId: null,
+  memoryType: 'domain',
+  summary: '',
   content: '',
   createdAt: 1,
+  updatedAt: 1,
   source: 'manual',
 }

@@ -4,10 +4,9 @@ import {
   listGlobalMemories,
   listGroupMemories,
 } from '../../../lib/ai-memory-commands'
-import type { AiMemory, MemoryScope } from '../../../lib/ai-memory-commands'
+import type { AiMemory } from '../../../lib/ai-memory-commands'
 import { logFrontend } from '../../../lib/app-log-commands'
-import { isConnectionOfProfile } from '../../../stores/connection-store'
-import type { ActiveConnection, ConnectionGroup, SavedConnection } from '../../../types/connection'
+import type { ConnectionGroup, SavedConnection } from '../../../types/connection'
 
 export interface MemoryStore {
   global: AiMemory[]
@@ -18,10 +17,6 @@ export interface MemoryStore {
 export const EMPTY_MEMORY_STORE: MemoryStore = { global: [], group: {}, connection: {} }
 
 const NO_MEMORIES: AiMemory[] = []
-
-function isConnectionInGroup(connection: ActiveConnection, groupId: string): boolean {
-  return connection.profile.groupId === groupId
-}
 
 function findMemoryById(memories: AiMemory[] | undefined, memoryId: AiMemory['id']) {
   return memories?.find((candidate) => candidate.id === memoryId)
@@ -41,28 +36,6 @@ export function findDraggedMemory(
     return findMemoryById(memories.connection[sourceConnectionId], payload.memoryId)
   }
   return undefined
-}
-
-interface SessionLookup {
-  activeConnections: Record<string, ActiveConnection>
-  scope: MemoryScope
-  ownerId?: string
-}
-
-export function resolveSessionIdForOwner({
-  activeConnections,
-  scope,
-  ownerId,
-}: SessionLookup): string | null {
-  const sessions = Object.entries(activeConnections)
-  if (scope === 'global') return sessions[0]?.[0] ?? null
-  if (ownerId === undefined) return null
-  if (scope === 'connection') {
-    const match = sessions.find(([, connection]) => isConnectionOfProfile(connection, ownerId))
-    return match?.[0] ?? null
-  }
-  const match = sessions.find(([, connection]) => isConnectionInGroup(connection, ownerId))
-  return match?.[0] ?? null
 }
 
 async function loadGlobalMemories(): Promise<AiMemory[]> {

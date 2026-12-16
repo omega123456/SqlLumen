@@ -63,6 +63,7 @@ export {
   getGroupMemoriesFixture,
   getConnectionMemoriesFixture,
   getSavedMemoryFixture,
+  getUpdatedMemoryFixture,
   getMovedMemoryFixture,
 } from './memory'
 

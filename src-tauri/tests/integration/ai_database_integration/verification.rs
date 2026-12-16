@@ -4,9 +4,7 @@ use sqllumen_lib::ai::harness::access::{ApprovalOutcome, EffectivePermissions};
 use sqllumen_lib::ai::tools::database::{
     coordinator::{Failure, resolve},
     execution::{MAX_BYTES, Output, RowShape, verify_session},
-    memory,
 };
-use sqllumen_lib::ai_memory::storage::{insert_global_memory, insert_group_memory, insert_memory};
 use sqllumen_lib::mysql::cell_values::{CellValue, DecodedRow};
 
 const READ_KEY: &str = "fixture-read";
@@ -126,17 +124,6 @@ async fn memory_search_session_check_and_provider_validation_work_without_live_m
     ]);
     assert!(verify_session(&bad_session, &lease).is_err());
 
-    {
-        let database = harness.state.db.lock().expect("db");
-        insert_global_memory(&database, "Use UTC for delivery timestamps").expect("global");
-        insert_group_memory(&database, "grp-1", "Group delivery SLA").expect("group");
-        insert_memory(&database, CONNECTION, "Deliveries table uses InnoDB").expect("conn");
-    }
-    let found = memory::search(&harness.state, &lease, "delivery")
-        .await
-        .expect("memory search");
-    assert!(!found.is_empty());
-
     let scope = AvailabilityScope {
         session: &harness.session,
         chat: &harness.chat,
@@ -148,11 +135,6 @@ async fn memory_search_session_check_and_provider_validation_work_without_live_m
     };
     let specs = harness.provider.tools(&scope);
     assert!(specs.iter().any(|spec| spec.definition.name == READ));
-    let mem_call = harness.call("search_memories", json!({"query": "delivery"}));
-    assert_eq!(
-        harness.provider.execute(mem_call).await.status,
-        ToolStatus::Completed
-    );
 
     let blank = ValidationRequest {
         tool: "search_schema",
@@ -499,21 +481,21 @@ async fn read_deadline_settings_and_provider_dispatch_guards_work_without_live_m
         Duration::from_secs(7)
     );
 
-    let mut stale = harness.call("search_memories", json!({"query": "x"}));
+    let mut stale = harness.call("search_schema", json!({"query": "x"}));
     stale.identity.pool_generation = Some(ExecutionPoolGeneration(999));
     assert_eq!(
         harness.provider.execute(stale).await.status,
         ToolStatus::Invalidated
     );
 
-    let mut unknown_conn = harness.call("search_memories", json!({"query": "x"}));
+    let mut unknown_conn = harness.call("search_schema", json!({"query": "x"}));
     unknown_conn.identity.connection_id = "missing-conn".into();
     assert_eq!(
         harness.provider.execute(unknown_conn).await.status,
         ToolStatus::Invalidated
     );
 
-    let mut wrong_kind = harness.call("search_memories", json!({"query": "x"}));
+    let mut wrong_kind = harness.call("search_schema", json!({"query": "x"}));
     wrong_kind.kind = ToolKind::DatabaseRead;
     assert_eq!(
         harness.provider.execute(wrong_kind).await.status,
@@ -537,6 +519,8 @@ fn harness_diagnostics_logs_all_tool_kinds_and_turn_outcomes() {
         Some(ToolKind::SchemaSearch),
         Some(ToolKind::SchemaMetadata),
         Some(ToolKind::MemorySearch),
+        Some(ToolKind::MemoryRead),
+        Some(ToolKind::MemoryWrite),
         Some(ToolKind::DatabaseRead),
         Some(ToolKind::SessionContext),
         Some(ToolKind::RemoteDiscovery),
@@ -679,49 +663,6 @@ fn direct_search_decoding_groups_hints_caps_columns_and_rejects_bad_ranks() {
     assert_eq!(columns.len(), 4);
 
     assert!(decode_rows(vec![row("orders", "c1", 99)]).is_err());
-}
-
-#[test]
-fn memory_render_shortens_hints_enforces_budget_and_marks_completeness() {
-    use sqllumen_lib::ai::tool_results::Completeness;
-
-    let rows = vec![
-        json!({"scope": "global", "content": "x".repeat(400), "shortened": false}),
-        json!({"scope": "connection", "content": "short hint", "shortened": false}),
-    ];
-    let tightened = memory::render(
-        rows.clone(),
-        RemainingBudget {
-            max_result_bytes: 120,
-        },
-    );
-    assert_eq!(tightened.status, ToolStatus::Completed);
-    let ToolPayload::Text(text) = tightened.payload else {
-        panic!("expected text");
-    };
-    assert_eq!(text.completeness, Completeness::Incomplete);
-
-    let failed = memory::render(
-        rows,
-        RemainingBudget {
-            max_result_bytes: 10,
-        },
-    );
-    assert_eq!(failed.status, ToolStatus::Failed);
-
-    let capped: Vec<Value> = (0..100)
-        .map(|idx| json!({"scope": "global", "content": format!("m{idx}"), "shortened": false}))
-        .collect();
-    let unknown = memory::render(
-        capped,
-        RemainingBudget {
-            max_result_bytes: usize::MAX,
-        },
-    );
-    let ToolPayload::Text(unknown_text) = unknown.payload else {
-        panic!("expected text");
-    };
-    assert_eq!(unknown_text.completeness, Completeness::Unknown);
 }
 
 #[tokio::test]

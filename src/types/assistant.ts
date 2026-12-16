@@ -1,4 +1,5 @@
 import type { ChatKeyRequest } from '../lib/ipc/requests'
+import type { MemoryScope, MemoryType } from '../lib/ai-memory-commands'
 import type { InstructionsUpdate, SkillInvocation } from './assistant-instructions'
 
 export type * from './assistant-instructions'
@@ -136,11 +137,27 @@ export interface ChatContext {
   compaction: CompactionRecord | null
 }
 
+export interface RecalledMemory {
+  id: number
+  scope: MemoryScope
+  memoryType: MemoryType
+  summary: string
+  content: string
+  updatedAt: number
+}
+
+export interface RecalledMemoriesReading {
+  callId: string
+  memories: RecalledMemory[]
+  content: string
+}
+
 export interface Exchange {
   readSummary?: ReadSummary
   question: string
   skill?: SkillInvocation
   instructionsUpdate?: InstructionsUpdate
+  recalledMemories?: RecalledMemoriesReading
   turns: TranscriptTurn[]
   compaction?: CompactionRecord
 }
@@ -348,6 +365,7 @@ export type AssistantEventPayload =
   | { kind: 'accessChanged'; access: ChatAccessSnapshot }
   | { kind: 'reasoningChanged'; reasoning: ReasoningLevel | null }
   | { kind: 'turnStarted'; question: string; skill?: SkillInvocation }
+  | { kind: 'memoriesRecalled'; memories: RecalledMemory[] }
   | { kind: 'modelWaiting'; round: number; phase: ModelPhase }
   | { kind: 'thinkingDelta'; round: number; text: string }
   | { kind: 'textDelta'; round: number; text: string }
@@ -391,68 +409,14 @@ export interface AssistantEvent {
   payload: AssistantEventPayload
 }
 
-export type McpAuthentication =
-  | { kind: 'bearer' }
-  | { kind: 'apiKey' }
-  | { kind: 'oAuth'; issuer: string | null; clientId: string | null }
-
-export interface McpDestination {
-  name: string
-  endpoint: string
-  authentication: McpAuthentication
-}
-
-export type McpErrorCode =
-  | 'invalidDestination'
-  | 'storage'
-  | 'authentication'
-  | 'authorizationDenied'
-  | 'invalidCallback'
-  | 'invalidMetadata'
-  | 'registrationUnavailable'
-  | 'unavailable'
-  | 'incompleteDiscovery'
-  | 'invalidArguments'
-  | 'invalidated'
-  | 'timedOut'
-  | 'unconfirmed'
-  | 'sessionExpired'
-  | 'remote'
-  | 'cancelled'
-
-export interface McpToolSummary {
-  name: string
-  description: string
-  enabled: boolean
-}
-
-export interface McpServerSnapshot {
-  id: string
-  destination: McpDestination
-  enabled: boolean
-  hasCredential: boolean
-  connected: boolean
-  tools: McpToolSummary[]
-  error: McpErrorCode | null
-}
-
-export interface ConfigureMcpServerRequest {
-  serverId: string | null
-  destination: McpDestination
-}
-
-export interface EnableMcpServerRequest {
-  serverId: string
-  enabled: boolean
-}
-
-export interface AuthenticateMcpServerRequest {
-  serverId: string
-  secret: string
-}
-
-export interface SelectMcpToolRequest {
-  serverId: string
-  name: string
-  enabled: boolean
-}
+export type {
+  AuthenticateMcpServerRequest,
+  ConfigureMcpServerRequest,
+  EnableMcpServerRequest,
+  McpAuthentication,
+  McpDestination,
+  McpErrorCode,
+  McpServerSnapshot,
+  McpToolSummary,
+  SelectMcpToolRequest,
+} from './assistant-mcp'

@@ -6,6 +6,7 @@ use crate::ai::mcp::Mcp;
 use crate::ai::provider::HttpModelProviderFactory;
 use crate::ai::tools::CapabilityProvider;
 use crate::ai::tools::database::DatabaseProvider;
+use crate::ai::tools::memory::MemoryProvider;
 use crate::ai::tools::skills::SkillProvider;
 use crate::logging::LoggingInit;
 use crate::mysql::registry::ConnectionRegistry;
@@ -109,6 +110,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(build_app_state(app.handle(), parts, logging_init));
     spawn_database_maintenance(app.state::<AppState>().inner());
     spawn_assistant_storage_cleanup(app.state::<AppState>().inner());
+    spawn_memory_reembed_if_needed(app.handle().clone());
     Ok(())
 }
 
@@ -205,6 +207,9 @@ fn build_assistant_services(wiring: AssistantWiring<'_>) -> AssistantServices {
     let database_tools = Arc::new(DatabaseProvider::desktop(wiring.app.clone()));
     runtime.register_provider(Arc::clone(&database_tools) as Arc<dyn CapabilityProvider>);
     runtime.set_clock_source(database_tools);
+    let memory_tools = Arc::new(MemoryProvider::desktop(wiring.app.clone()));
+    runtime.register_provider(Arc::clone(&memory_tools) as Arc<dyn CapabilityProvider>);
+    runtime.set_memory_recall_source(memory_tools);
     runtime.register_provider(Arc::new(SkillProvider::desktop(wiring.app.clone())));
     let mcp = open_mcp(wiring.database);
     if let Some(remote) = &mcp {
@@ -237,6 +242,34 @@ fn spawn_assistant_storage_cleanup(state: &AppState) {
             "assistant result storage ready"
         ),
         Err(error) => tracing::warn!(error = %error, "assistant result storage is unavailable"),
+    });
+}
+
+fn spawn_memory_reembed_if_needed(app_handle: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let state = app_handle.state::<AppState>();
+        let needs_reembed = match state.db.lock() {
+            Ok(conn) => {
+                let missing_vecs =
+                    crate::ai_memory::storage::has_any_memories_without_vec_tables(&conn)
+                        .unwrap_or(false);
+                missing_vecs && crate::ai_memory::read_embedding_config(&conn).is_ok()
+            }
+            Err(_) => false,
+        };
+        if !needs_reembed {
+            return;
+        }
+        tracing::info!("re-embedding migrated AI memories in background");
+        let emit_handle = app_handle.clone();
+        if let Err(error) = commands::ai_memory::reembed_all_scopes(&state, move |progress| {
+            use tauri::Emitter;
+            let _ = emit_handle.emit("ai-memory-reembed-progress", &progress);
+        })
+        .await
+        {
+            tracing::warn!(%error, "background memory re-embed failed");
+        }
     });
 }
 

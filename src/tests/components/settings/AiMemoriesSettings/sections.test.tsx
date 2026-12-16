@@ -93,7 +93,7 @@ describe('AiMemoriesSettings sections', () => {
     expect(screen.getByText('prod-db')).toBeInTheDocument()
   })
 
-  it('renders ungrouped connections under "No group" with their memories', async () => {
+  it('renders ungrouped connections under "No group" with structured memory metadata', async () => {
     setupStore({ connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })] })
     ipc.override('list_connection_memories', () => [CONNECTION_MEMORY])
     render(<AiMemoriesSettings />)
@@ -101,8 +101,19 @@ describe('AiMemoriesSettings sections', () => {
     const toggle = await screen.findByRole('button', { name: /local-dev No group/ })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await user.click(toggle)
+    const connectionSection = screen.getByTestId('ai-memory-section-connection-conn-1')
     expect(screen.getByText('local-dev')).toBeInTheDocument()
-    expect(screen.getByText('Users table has soft deletes')).toBeInTheDocument()
+    expect(within(connectionSection).getByText('Users table has soft deletes')).toBeInTheDocument()
+    expect(
+      within(connectionSection).getByText('Filter WHERE deleted_at IS NULL on users')
+    ).toBeInTheDocument()
+    expect(within(connectionSection).getByTestId('ai-memory-type-1')).toHaveTextContent('Schema')
+    expect(within(connectionSection).getByTestId('ai-memory-source-1')).toHaveTextContent(
+      'Assistant'
+    )
+    expect(
+      within(within(connectionSection).getByTestId('ai-memory-item-1')).getByText(/^Updated /)
+    ).toBeInTheDocument()
   })
 
   it('shows empty state per section when it has no memories', async () => {

@@ -27,6 +27,7 @@ use super::hooks::{
 use super::instructions::{
     InstructionsFingerprint, InstructionsUpdate, ResolvedSkill, SkillInvocation, TurnPreparation,
 };
+use super::memory_recall::{MemoryRecallRequest, RecalledMemoriesReading};
 use super::prompt::{
     SystemPromptInput, render_denial, render_final_answer_notice, render_system_prompt,
     render_tool_message,
@@ -114,6 +115,7 @@ struct TurnRunner {
     system_prompt: String,
     scope: EventScope,
     environment: Option<Arc<TurnEnvironment>>,
+    recalled_memories: Option<RecalledMemoriesReading>,
     exchange_started: bool,
     ledger: EvidenceLedger,
     seen_evidence: HashSet<String>,
@@ -144,6 +146,7 @@ impl TurnRunner {
             connection_label: &launch.connection_label,
             round_limit: launch.runtime.limits.round_limit,
             instructions: preparation.instructions.composed.as_deref(),
+            memory_index: preparation.memory_index.as_deref(),
         });
         let scope = EventScope {
             session: launch.key.session.clone(),
@@ -163,6 +166,7 @@ impl TurnRunner {
                 transcript: launch.seed.transcript,
                 summary: launch.seed.summary,
                 pinned_skills: launch.seed.pinned_skills,
+                surfaced_memories: launch.seed.surfaced_memories,
             },
             instructions: TurnInstructions {
                 current: preparation.instructions.fingerprint,
@@ -176,6 +180,7 @@ impl TurnRunner {
             system_prompt,
             scope,
             environment: None,
+            recalled_memories: None,
             exchange_started: false,
             ledger: EvidenceLedger::default(),
             seen_evidence: HashSet::new(),
@@ -210,6 +215,10 @@ impl TurnRunner {
         if let Some(environment) = &self.environment {
             transcript.attach_context(environment.reading.clone());
         }
+        if let Some(recalled) = self.recalled_memories.take() {
+            self.state.surfaced_memories.extend(recalled.ids());
+            self.state.transcript.attach_recalled_memories(recalled);
+        }
         self.exchange_started = true;
     }
 
@@ -222,7 +231,14 @@ impl TurnRunner {
         if let Some(summary) = self.ensure_native_tools().await {
             return self.finish(summary);
         }
-        self.environment = self.capture_environment().await;
+        let (environment, recalled) = self.prepare_turn_context().await;
+        self.environment = environment;
+        if let Some(reading) = recalled {
+            self.publish(AssistantEventPayload::MemoriesRecalled {
+                memories: reading.memories.clone(),
+            });
+            self.recalled_memories = Some(reading);
+        }
         if self.cancellation.is_cancelled() {
             return self.finish(self.summary(TurnEnding::plain(TurnOutcome::Stopped, 0)));
         }
@@ -273,7 +289,34 @@ impl TurnRunner {
         }
     }
 
-    async fn capture_environment(&mut self) -> Option<Arc<TurnEnvironment>> {
+    async fn prepare_turn_context(
+        &mut self,
+    ) -> (Option<Arc<TurnEnvironment>>, Option<RecalledMemoriesReading>) {
+        let env_call_id = self.unique_call_id(CallId::generate().as_str());
+        let recall_call_id = self.unique_call_id(CallId::generate().as_str());
+        let (environment, recalled) = tokio::join!(
+            self.capture_environment(env_call_id),
+            self.recall_memories(recall_call_id),
+        );
+        (environment, recalled)
+    }
+
+    async fn recall_memories(&self, call_id: String) -> Option<RecalledMemoriesReading> {
+        let source = Arc::clone(self.runtime.memory_recall_source()?);
+        let request = MemoryRecallRequest {
+            session: self.key.session.clone(),
+            question: self.question.clone(),
+            exclude_ids: self.state.surfaced_memories.iter().copied().collect(),
+        };
+        let memories = tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => return None,
+            recalled = source.recall(request) => recalled,
+        };
+        RecalledMemoriesReading::build(call_id, memories)
+    }
+
+    async fn capture_environment(&self, call_id: String) -> Option<Arc<TurnEnvironment>> {
         let source = Arc::clone(self.runtime.clock_source()?);
         let permissions = self.permissions()?;
         let catalogue = self.catalogue(&permissions);
@@ -289,7 +332,6 @@ impl TurnRunner {
             () = self.cancellation.cancelled() => return None,
             clock = source.capture(request) => clock,
         };
-        let call_id = self.unique_call_id(CallId::generate().as_str());
         let environment = TurnEnvironment::capture(&EnvironmentCapture {
             clock: clock.as_ref(),
             modes: &environment_modes(&catalogue),
@@ -323,6 +365,7 @@ impl TurnRunner {
             context: self.context,
             instructions: self.instructions.committed(exchange_kept),
             pinned_skills: self.state.pinned_skills.clone(),
+            surfaced_memories: self.state.surfaced_memories.clone(),
         };
         if let Err(error) = self.runtime.sessions.commit_turn(commit) {
             tracing::debug!(error = %error, "assistant turn finished after its chat changed");
@@ -867,6 +910,7 @@ impl TurnRunner {
         if let Some(outcome) = read {
             self.state.transcript.record_read(outcome);
         }
+        self.track_memory_tool_outcome(report, record.status);
         let new_evidence = item
             .result
             .observation
@@ -888,6 +932,38 @@ impl TurnRunner {
             new_evidence,
             reason_code: report.reason_code,
         });
+    }
+
+    fn track_memory_tool_outcome(&mut self, report: &CallReport, status: ToolStatus) {
+        if status != ToolStatus::Completed {
+            return;
+        }
+        let is_memory_tool = matches!(
+            report.kind,
+            Some(ToolKind::MemoryRead | ToolKind::MemoryWrite)
+        );
+        if !is_memory_tool {
+            return;
+        }
+        for key in &report.evidence {
+            self.apply_memory_evidence(key);
+        }
+        if report.kind == Some(ToolKind::MemoryWrite) {
+            self.state.transcript.invalidate_memory_reads();
+        }
+    }
+
+    fn apply_memory_evidence(&mut self, key: &str) {
+        if let Some(id) = key.strip_prefix("memory:").and_then(|raw| raw.parse::<i64>().ok()) {
+            self.state.surfaced_memories.insert(id);
+            return;
+        }
+        if let Some(id) = key
+            .strip_prefix("memory-deleted:")
+            .and_then(|raw| raw.parse::<i64>().ok())
+        {
+            self.state.surfaced_memories.remove(&id);
+        }
     }
 
     async fn dispatch(&self, context: &RoundContext, run: RunCall<'_>) -> SettledCall {

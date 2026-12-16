@@ -96,6 +96,7 @@ pub fn user_skill_question(name: &str) -> String {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TurnPreparation {
     pub instructions: InstructionSet,
+    pub memory_index: Option<String>,
     pub skill: Option<ResolvedSkill>,
 }
 

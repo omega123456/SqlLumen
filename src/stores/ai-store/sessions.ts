@@ -13,6 +13,7 @@ import {
   type OperationSnapshot,
   type OperationTerminal,
   type ReadSummary,
+  type RecalledMemory,
   type RecordedResult,
   type SessionDirectoryEntry,
   type SessionSnapshot,
@@ -55,6 +56,7 @@ export interface LiveTurn {
   turnId: string
   question: string
   skill?: SkillInvocation
+  recalledMemories?: RecalledMemory[]
   phase: WaitingPhase | null
   entries: LiveEntry[]
   readSummary?: ReadSummary

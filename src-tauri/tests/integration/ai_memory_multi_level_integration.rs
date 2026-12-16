@@ -1,932 +1,291 @@
-use crate::common::insert_memory_vector_or_panic;
+use crate::common::{self, insert_memory_vector_or_panic};
 use rusqlite::{Connection, params};
+use sqllumen_lib::ai_memory::search::{MemorySearch, SEARCH_TIMEOUT, search_memories_impl};
 use sqllumen_lib::ai_memory::storage;
-use sqllumen_lib::ai_memory::types::{AiMemory, MemoryOwner, MemoryScope, MemoryVector};
-use sqllumen_lib::init_sqlite_vec;
-
-fn global_owner() -> MemoryOwner<'static> {
-    MemoryOwner {
-        scope: MemoryScope::Global,
-        owner_id: None,
-    }
-}
-
-fn group_owner(group_id: &str) -> MemoryOwner<'_> {
-    MemoryOwner {
-        scope: MemoryScope::Group,
-        owner_id: Some(group_id),
-    }
-}
-
-fn connection_owner(connection_id: &str) -> MemoryOwner<'_> {
-    MemoryOwner {
-        scope: MemoryScope::Connection,
-        owner_id: Some(connection_id),
-    }
-}
-
-struct ScopedVecTable<'a> {
-    scope: MemoryScope,
-    vec_table: &'a str,
-}
-
-fn row_table_for(scope: MemoryScope) -> &'static str {
-    match scope {
-        MemoryScope::Connection => "connection_memories",
-        MemoryScope::Group => "group_memories",
-        MemoryScope::Global => "global_memories",
-    }
-}
-
-struct ContentDistance {
-    content: String,
-    distance: f64,
-}
-
-fn knn_content_distances(
-    conn: &Connection,
-    table: ScopedVecTable<'_>,
-    query: &[f32],
-) -> Vec<ContentDistance> {
-    let ScopedVecTable { scope, vec_table } = table;
-    let row_table = row_table_for(scope);
-    let bytes: Vec<u8> = query
-        .iter()
-        .flat_map(|component: &f32| component.to_le_bytes())
-        .collect();
-    let sql = format!(
-        "SELECT m.content, v.distance FROM {vec_table} v JOIN {row_table} m ON m.id = v.id \
-         WHERE v.embedding MATCH ?1 AND k = ?2 ORDER BY v.distance"
-    );
-    let mut stmt = conn.prepare(&sql).unwrap();
-    stmt.query_map(params![bytes, 5i64], |row| {
-        Ok(ContentDistance {
-            content: row.get(0)?,
-            distance: row.get(1)?,
-        })
-    })
-    .unwrap()
-    .collect::<Result<Vec<_>, _>>()
-    .unwrap()
-}
-
-fn knn_contents(conn: &Connection, table: ScopedVecTable<'_>, query: &[f32]) -> Vec<String> {
-    let ScopedVecTable { scope, vec_table } = table;
-    let row_table = row_table_for(scope);
-    let bytes: Vec<u8> = query
-        .iter()
-        .flat_map(|component: &f32| component.to_le_bytes())
-        .collect();
-    let sql = format!(
-        "SELECT m.content FROM {vec_table} v JOIN {row_table} m ON m.id = v.id \
-         WHERE v.embedding MATCH ?1 AND k = ?2 ORDER BY v.distance"
-    );
-    let mut stmt = conn.prepare(&sql).unwrap();
-    stmt.query_map(params![bytes, 5i64], |row| row.get::<_, String>(0))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap()
-}
-
-#[test]
-fn migration_creates_all_three_tables() {
-    let conn = common::test_db_with_vec();
-    assert!(table_exists(&conn, "connection_memories"));
-    assert!(table_exists(&conn, "group_memories"));
-    assert!(table_exists(&conn, "global_memories"));
-    assert!(!table_exists(&conn, "ai_memories"));
-}
-
-#[test]
-fn migration_creates_group_index() {
-    let conn = common::test_db_with_vec();
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_group_memories_group_id'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(count, 1);
-}
-
-#[test]
-fn vec_table_names_per_scope() {
-    assert_eq!(storage::vec_table_name("c-1"), "ai_memory_vectors_c_1");
-    assert_eq!(
-        storage::group_vec_table_name("g-1"),
-        "ai_memory_vectors_group_g_1"
-    );
-    assert_eq!(storage::global_vec_table_name(), "ai_memory_vectors_global");
-}
-
-#[test]
-fn vec_table_for_scope_resolves_and_validates() {
-    assert_eq!(
-        storage::vec_table_for_scope(MemoryScope::Connection, Some("c-1")).unwrap(),
-        "ai_memory_vectors_c_1"
-    );
-    assert_eq!(
-        storage::vec_table_for_scope(MemoryScope::Group, Some("g-1")).unwrap(),
-        "ai_memory_vectors_group_g_1"
-    );
-    assert_eq!(
-        storage::vec_table_for_scope(MemoryScope::Global, None).unwrap(),
-        "ai_memory_vectors_global"
-    );
-    assert!(storage::vec_table_for_scope(MemoryScope::Connection, None).is_err());
-    assert!(storage::vec_table_for_scope(MemoryScope::Group, None).is_err());
-}
-
-fn memory_summaries(memories: &[AiMemory]) -> Vec<(MemoryScope, Option<&str>, Option<&str>, &str)> {
-    memories
-        .iter()
-        .map(|memory| {
-            (
-                memory.scope,
-                memory.connection_id.as_deref(),
-                memory.group_id.as_deref(),
-                memory.content.as_str(),
-            )
-        })
-        .collect()
-}
-
-fn sorted_memory_contents(memories: &[AiMemory]) -> Vec<&str> {
-    let mut contents: Vec<&str> = memories
-        .iter()
-        .map(|memory| memory.content.as_str())
-        .collect();
-    contents.sort_unstable();
-    contents
-}
-
-#[test]
-fn insert_list_delete_connection_scope() {
-    let conn = common::test_db_with_vec();
-    let id = storage::insert_memory_scoped(&conn, connection_owner("c-1"), "Conn note").unwrap();
-    let list = storage::list_memories_scoped(&conn, MemoryScope::Connection, Some("c-1")).unwrap();
-    assert_eq!(
-        memory_summaries(&list),
-        vec![(MemoryScope::Connection, Some("c-1"), None, "Conn note")]
-    );
-
-    storage::delete_memory_scoped(&conn, MemoryScope::Connection, id).unwrap();
-    assert!(
-        storage::list_memories_scoped(&conn, MemoryScope::Connection, Some("c-1"))
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
-fn insert_list_delete_group_scope() {
-    let conn = common::test_db_with_vec();
-    let id = storage::insert_memory_scoped(&conn, group_owner("g-1"), "Group note").unwrap();
-    let list = storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-1")).unwrap();
-    assert_eq!(
-        memory_summaries(&list),
-        vec![(MemoryScope::Group, None, Some("g-1"), "Group note")]
-    );
-
-    storage::delete_memory_scoped(&conn, MemoryScope::Group, id).unwrap();
-    assert!(
-        storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-1"))
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
-fn insert_list_delete_global_scope() {
-    let conn = common::test_db_with_vec();
-    let id = storage::insert_memory_scoped(&conn, global_owner(), "Global note").unwrap();
-    let list = storage::list_memories_scoped(&conn, MemoryScope::Global, None).unwrap();
-    assert_eq!(
-        memory_summaries(&list),
-        vec![(MemoryScope::Global, None, None, "Global note")]
-    );
-
-    storage::delete_memory_scoped(&conn, MemoryScope::Global, id).unwrap();
-    assert!(
-        storage::list_memories_scoped(&conn, MemoryScope::Global, None)
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
-fn list_scoped_filters_by_owner() {
-    let conn = common::test_db_with_vec();
-    storage::insert_memory_scoped(&conn, connection_owner("c-1"), "A").unwrap();
-    storage::insert_memory_scoped(&conn, connection_owner("c-2"), "B").unwrap();
-    let conn_list =
-        storage::list_memories_scoped(&conn, MemoryScope::Connection, Some("c-1")).unwrap();
-    assert_eq!(sorted_memory_contents(&conn_list), vec!["A"]);
-    storage::insert_memory_scoped(&conn, group_owner("g-1"), "G1").unwrap();
-    storage::insert_memory_scoped(&conn, group_owner("g-2"), "G2").unwrap();
-    let group_list = storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-2")).unwrap();
-    assert_eq!(sorted_memory_contents(&group_list), vec!["G2"]);
-}
-
-#[test]
-fn memory_scope_as_str_is_stable() {
-    assert_eq!(MemoryScope::Connection.as_str(), "connection");
-    assert_eq!(MemoryScope::Group.as_str(), "group");
-    assert_eq!(MemoryScope::Global.as_str(), "global");
-}
-
-#[test]
-fn get_group_memory_texts_returns_id_content_pairs() {
-    let conn = common::test_db_with_vec();
-    let alpha_memory = storage::insert_group_memory(&conn, "g-1", "Alpha").unwrap();
-    let beta_memory = storage::insert_group_memory(&conn, "g-1", "Beta").unwrap();
-    storage::insert_group_memory(&conn, "g-2", "Other").unwrap();
-
-    let texts = storage::get_group_memory_texts(&conn, "g-1").unwrap();
-    assert_eq!(
-        texts,
-        vec![
-            (alpha_memory, "Alpha".to_string()),
-            (beta_memory, "Beta".to_string())
-        ]
-    );
-}
-
-#[test]
-fn scoped_helpers_error_when_owner_missing() {
-    let conn = common::test_db_with_vec();
-    assert!(
-        storage::insert_memory_scoped(
-            &conn,
-            sqllumen_lib::ai_memory::types::MemoryOwner {
-                scope: MemoryScope::Connection,
-                owner_id: None
-            },
-            "x"
-        )
-        .is_err()
-    );
-    assert!(
-        storage::insert_memory_scoped(
-            &conn,
-            sqllumen_lib::ai_memory::types::MemoryOwner {
-                scope: MemoryScope::Group,
-                owner_id: None
-            },
-            "x"
-        )
-        .is_err()
-    );
-    assert!(storage::list_memories_scoped(&conn, MemoryScope::Connection, None).is_err());
-    assert!(storage::list_memories_scoped(&conn, MemoryScope::Group, None).is_err());
-    assert!(storage::get_memory_texts_scoped(&conn, MemoryScope::Connection, None).is_err());
-    assert!(storage::get_memory_texts_scoped(&conn, MemoryScope::Group, None).is_err());
-}
-
-#[test]
-fn ensure_vec_table_named_reports_error_for_invalid_table() {
-    let conn = common::test_db_with_vec();
-    let result = storage::ensure_vec_table_named(&conn, "bad name!", 4);
-    assert!(result.is_err());
-}
-
-#[test]
-fn get_by_id_and_texts_per_scope() {
-    let conn = common::test_db_with_vec();
-    let gid = storage::insert_memory_scoped(&conn, group_owner("g-1"), "GG").unwrap();
-    let fetched = storage::get_memory_by_id_scoped(&conn, MemoryScope::Group, gid)
-        .unwrap()
-        .unwrap();
-    assert_eq!(fetched.content, "GG");
-
-    let glob = storage::insert_memory_scoped(&conn, global_owner(), "World").unwrap();
-    let texts = storage::get_memory_texts_scoped(&conn, MemoryScope::Global, None).unwrap();
-    assert_eq!(texts, vec![(glob, "World".to_string())]);
-}
-
-#[test]
-fn ensure_and_insert_vector_each_scope() {
-    let conn = common::test_db_with_vec();
-    let dim = 4;
-
-    let g_id = storage::insert_memory_scoped(&conn, global_owner(), "x").unwrap();
-    let g_table = storage::ensure_vec_table_for_scope(&conn, global_owner(), dim).unwrap();
-    assert_eq!(g_table, "ai_memory_vectors_global");
-    insert_memory_vector_or_panic(
-        &conn,
-        &g_table,
-        MemoryVector {
-            memory_id: g_id,
-            embedding: &[1.0, 0.0, 0.0, 0.0],
-        },
-    );
-
-    let gr_id = storage::insert_memory_scoped(&conn, group_owner("g-1"), "y").unwrap();
-    let gr_table = storage::ensure_vec_table_for_scope(&conn, group_owner("g-1"), dim).unwrap();
-    insert_memory_vector_or_panic(
-        &conn,
-        &gr_table,
-        MemoryVector {
-            memory_id: gr_id,
-            embedding: &[0.0, 1.0, 0.0, 0.0],
-        },
-    );
-
-    assert!(table_exists(&conn, &g_table));
-    assert!(table_exists(&conn, &gr_table));
-
-    storage::delete_memory_vector_scoped(&conn, global_owner(), g_id).unwrap();
-    let remaining: i64 = conn
-        .query_row(&format!("SELECT COUNT(*) FROM {g_table}"), [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(remaining, 0);
-    storage::delete_memory_vector_scoped(&conn, connection_owner("missing"), 1).unwrap();
-}
-
-#[test]
-fn move_transfers_row_and_vector_and_is_knn_searchable() {
-    let mut conn = common::test_db_with_vec();
-    let dim = 4;
-    let embedding = vec![1.0f32, 0.0, 0.0, 0.0];
-
-    let src_id =
-        storage::insert_memory_scoped(&conn, connection_owner("c-1"), "Moved note").unwrap();
-    let src_table =
-        storage::ensure_vec_table_for_scope(&conn, connection_owner("c-1"), dim).unwrap();
-    insert_memory_vector_or_panic(
-        &conn,
-        &src_table,
-        MemoryVector {
-            memory_id: src_id,
-            embedding: &embedding,
-        },
-    );
-
-    let moved = storage::move_memory(
-        &mut conn,
-        &sqllumen_lib::ai_memory::types::MemoryMove {
-            memory_id: src_id,
-            from: connection_owner("c-1"),
-            to: global_owner(),
-            embedding: &embedding,
-        },
-    )
-    .unwrap();
-
-    assert_eq!(moved.scope, MemoryScope::Global);
-    assert_eq!(moved.content, "Moved note");
-
-    assert!(
-        storage::get_memory_by_id_scoped(&conn, MemoryScope::Connection, src_id)
-            .unwrap()
-            .is_none()
-    );
-    let src_vec_count: i64 = conn
-        .query_row(&format!("SELECT COUNT(*) FROM {src_table}"), [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(src_vec_count, 0);
-
-    let global_table = storage::global_vec_table_name();
-    let found = knn_contents(
-        &conn,
-        ScopedVecTable {
-            scope: MemoryScope::Global,
-            vec_table: &global_table,
-        },
-        &embedding,
-    );
-    assert!(found.contains(&"Moved note".to_string()));
-}
-
-#[test]
-fn move_errors_for_missing_source() {
-    let mut conn = common::test_db_with_vec();
-    let result = storage::move_memory(
-        &mut conn,
-        &sqllumen_lib::ai_memory::types::MemoryMove {
-            memory_id: 9999,
-            from: connection_owner("c-1"),
-            to: global_owner(),
-            embedding: &[1.0, 0.0, 0.0, 0.0],
-        },
-    );
-    assert!(result.is_err());
-}
-
-#[test]
-fn group_cascade_deletes_rows_and_drops_vec_table() {
-    let conn = common::test_db_with_vec();
-    let dim = 4;
-    let id1 = storage::insert_memory_scoped(&conn, group_owner("g-1"), "A").unwrap();
-    storage::insert_memory_scoped(&conn, group_owner("g-1"), "B").unwrap();
-    storage::insert_memory_scoped(&conn, group_owner("g-2"), "Keep").unwrap();
-
-    let table = storage::ensure_vec_table_for_scope(&conn, group_owner("g-1"), dim).unwrap();
-    insert_memory_vector_or_panic(
-        &conn,
-        &table,
-        MemoryVector {
-            memory_id: id1,
-            embedding: &[1.0, 0.0, 0.0, 0.0],
-        },
-    );
-    assert!(table_exists(&conn, &table));
-
-    storage::delete_memories_for_group(&conn, "g-1").unwrap();
-
-    assert!(
-        storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-1"))
-            .unwrap()
-            .is_empty()
-    );
-    assert!(!table_exists(&conn, &table));
-    let preserved = storage::list_memories_scoped(&conn, MemoryScope::Group, Some("g-2")).unwrap();
-    assert_eq!(sorted_memory_contents(&preserved), vec!["Keep"]);
-}
-
-#[test]
-fn connection_rows_and_vectors_preserved_under_new_table_name() {
-    let conn = common::test_db_with_vec();
-    let dim = 4;
-    let id = storage::insert_memory(&conn, "c-1", "Preserved").unwrap();
-    let table = storage::ensure_vec_table(&conn, "c-1", dim).unwrap();
-    assert_eq!(table, "ai_memory_vectors_c_1");
-    insert_memory_vector_or_panic(
-        &conn,
-        &table,
-        MemoryVector {
-            memory_id: id,
-            embedding: &[1.0, 0.0, 0.0, 0.0],
-        },
-    );
-
-    let list: Vec<AiMemory> = storage::list_memories(&conn, "c-1").unwrap();
-    assert_eq!(
-        memory_summaries(&list),
-        vec![(MemoryScope::Connection, Some("c-1"), None, "Preserved")]
-    );
-}
-
-use crate::common;
-use crate::common::DEFAULT_CONNECTION_ID;
-use crate::common::table_exists;
-
-use crate::common::ai_fixtures::TEST_MODEL;
+use sqllumen_lib::ai_memory::types::{
+    MemoryOwner, MemoryScope, MemorySource, MemoryType, MemoryVector, MemoryWrite,
+};
 use sqllumen_lib::commands::ai_memory::{
-    MemoryMovePlan, MoveMemoryRequest, SavedMemory, delete_memory_impl,
+    DeleteMemoryRequest, SaveMemoryRequest, UpdateMemoryRequest, delete_memory_impl,
     list_connection_memories_impl, list_global_memories_impl, list_group_memories_impl,
-    move_memory_prepare, reembed_targets, resolve_save_owner, resolve_search_owners,
-    save_memory_impl,
+    reembed_targets, resolve_save_owner, resolve_search_owners, save_memory_impl,
+    update_memory_impl,
 };
 use sqllumen_lib::db::connection_groups::insert_group;
 use sqllumen_lib::db::connections::insert_connection;
 
-fn set_embedding_config(state: &sqllumen_lib::state::AppState) {
-    common::configure_embedding(
-        &state.db.lock().unwrap(),
-        common::EmbeddingSettings {
-            endpoint: "http://localhost:1234",
-            model: TEST_MODEL,
-        },
-    );
-}
-
-#[test]
-fn save_memory_impl_connection_scope_writes_connection_row() {
-    let state = common::test_app_state();
-    let conn_id = {
-        let conn = state.db.lock().unwrap();
-        insert_connection(&conn, &common::new_connection_data("Local", None)).unwrap()
-    };
-    common::map_session(&state, "sess-1", &conn_id);
-    set_embedding_config(&state);
-
-    let SavedMemory {
-        memory, owner_id, ..
-    } = save_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::SaveMemoryRequest {
-            session_id: "sess-1".to_string(),
-            content: "Conn note".to_string(),
-            scope: MemoryScope::Connection,
+fn seed_memory(conn: &Connection, owner: MemoryOwner<'_>, content: &str) -> i64 {
+    storage::insert_memory(
+        conn,
+        &MemoryWrite {
+            owner,
+            memory_type: MemoryType::Domain,
+            summary: content,
+            content,
+            source: MemorySource::Manual,
         },
     )
-    .unwrap();
-    assert_eq!(memory.scope, MemoryScope::Connection);
-    assert_eq!(owner_id.as_deref(), Some(conn_id.as_str()));
+    .expect("seed memory")
+}
 
-    let conn = state.db.lock().unwrap();
-    let rows = storage::list_memories(&conn, &conn_id).unwrap();
-    assert_eq!(sorted_memory_contents(&rows), vec!["Conn note"]);
+fn seed_owner_state() -> (sqllumen_lib::state::AppState, String, String) {
+    sqllumen_lib::init_sqlite_vec();
+    let state = common::test_app_state();
+    let (group_id, connection_id) = {
+        let conn = state.db.lock().unwrap();
+        let gid = insert_group(&conn, "Team A").unwrap();
+        let cid =
+            insert_connection(&conn, &common::new_connection_data("Prod", Some(gid.clone())))
+                .unwrap();
+        (gid, cid)
+    };
+    common::map_session(&state, "sess-1", &connection_id);
+    (state, group_id, connection_id)
 }
 
 #[test]
-fn save_memory_impl_global_scope_writes_global_row() {
-    let state = common::test_app_state();
-    let conn_id = {
-        let conn = state.db.lock().unwrap();
-        insert_connection(&conn, &common::new_connection_data("Local", None)).unwrap()
-    };
-    common::map_session(&state, "sess-1", &conn_id);
-    set_embedding_config(&state);
+fn multi_level_commands_resolve_owners_and_save_all_scopes() {
+    let (state, group_id, connection_id) = seed_owner_state();
+    assert_eq!(
+        resolve_save_owner(&state, "sess-1", MemoryScope::Connection).unwrap(),
+        Some(connection_id.clone())
+    );
+    assert_eq!(
+        resolve_save_owner(&state, "sess-1", MemoryScope::Group).unwrap(),
+        Some(group_id.clone())
+    );
+    assert_eq!(
+        resolve_save_owner(&state, "sess-1", MemoryScope::Global).unwrap(),
+        None
+    );
+    let owners = resolve_search_owners(&state, "sess-1").unwrap();
+    assert_eq!(owners.connection_id, connection_id);
+    assert_eq!(owners.group_id.as_deref(), Some(group_id.as_str()));
 
-    let SavedMemory {
-        memory, owner_id, ..
-    } = save_memory_impl(
+    save_memory_impl(
         &state,
-        &sqllumen_lib::commands::ai_memory::SaveMemoryRequest {
-            session_id: "sess-1".to_string(),
-            content: "Global note".to_string(),
+        &SaveMemoryRequest {
+            session_id: None,
+            connection_id: None,
+            group_id: None,
             scope: MemoryScope::Global,
+            memory_type: Some(MemoryType::Preference),
+            summary: Some("Use UTC".to_string()),
+            content: "Always show timestamps in UTC".to_string(),
         },
     )
-    .unwrap();
-    assert_eq!(memory.scope, MemoryScope::Global);
-    assert!(owner_id.is_none());
-
-    let conn = state.db.lock().unwrap();
-    let rows = storage::list_global_memories(&conn).unwrap();
-    assert_eq!(sorted_memory_contents(&rows), vec!["Global note"]);
+    .expect("save global without active session");
+    save_memory_impl(
+        &state,
+        &SaveMemoryRequest {
+            session_id: None,
+            connection_id: None,
+            group_id: Some(group_id.clone()),
+            scope: MemoryScope::Group,
+            memory_type: None,
+            summary: None,
+            content: "Shared billing note".to_string(),
+        },
+    )
+    .expect("save group without active session");
+    assert_eq!(list_global_memories_impl(&state).unwrap().len(), 1);
+    assert_eq!(list_group_memories_impl(&state, &group_id).unwrap().len(), 1);
+    assert_eq!(reembed_targets(&state).unwrap().len(), 3);
 }
 
 #[test]
-fn save_memory_impl_group_scope_writes_group_row() {
+fn multi_level_commands_update_move_and_delete() {
+    let (state, group_id, connection_id) = seed_owner_state();
+    let global_mem = save_memory_impl(
+        &state,
+        &SaveMemoryRequest {
+            session_id: None,
+            connection_id: None,
+            group_id: None,
+            scope: MemoryScope::Global,
+            memory_type: None,
+            summary: None,
+            content: "Global rule".to_string(),
+        },
+    )
+    .unwrap();
+    let conn_mem = save_memory_impl(
+        &state,
+        &SaveMemoryRequest {
+            session_id: Some("sess-1".to_string()),
+            connection_id: None,
+            group_id: None,
+            scope: MemoryScope::Connection,
+            memory_type: Some(MemoryType::Schema),
+            summary: None,
+            content: "Orders join key is ref_code".to_string(),
+        },
+    )
+    .unwrap();
+
+    let updated = update_memory_impl(
+        &state,
+        &UpdateMemoryRequest {
+            memory_id: conn_mem.id,
+            scope: Some(MemoryScope::Group),
+            group_id: Some(group_id.clone()),
+            connection_id: None,
+            memory_type: Some(MemoryType::Gotcha),
+            summary: Some("Moved to group".to_string()),
+            content: Some("Updated group body".to_string()),
+        },
+    )
+    .expect("update & move memory");
+    assert_eq!(
+        (updated.updated.id, updated.updated.scope, updated.updated.memory_type),
+        (conn_mem.id, MemoryScope::Group, MemoryType::Gotcha)
+    );
+    assert_eq!(list_group_memories_impl(&state, &group_id).unwrap().len(), 1);
+    assert!(list_connection_memories_impl(&state, &connection_id).unwrap().is_empty());
+
+    let delete_global = DeleteMemoryRequest { scope: Some(MemoryScope::Global), memory_id: global_mem.id };
+    let delete_moved = DeleteMemoryRequest { scope: None, memory_id: conn_mem.id };
+    delete_memory_impl(&state, &delete_global).expect("delete global");
+    delete_memory_impl(&state, &delete_moved).expect("delete moved group memory");
+    assert!(list_global_memories_impl(&state).unwrap().is_empty());
+    assert!(list_group_memories_impl(&state, &group_id).unwrap().is_empty());
+}
+
+struct SemanticFixture {
+    state: sqllumen_lib::state::AppState,
+    group_id: String,
+    connection_id: String,
+    close_id: i64,
+    medium_id: i64,
+    far_id: i64,
+}
+
+fn seed_semantic_fixture(endpoint: &str) -> SemanticFixture {
     let state = common::test_app_state();
-    let group_id = {
+    let (group_id, connection_id, close_id, medium_id, far_id) = {
         let conn = state.db.lock().unwrap();
-        insert_group(&conn, "Work").unwrap()
-    };
-    let conn_id = {
-        let conn = state.db.lock().unwrap();
-        insert_connection(
+        let gid = insert_group(&conn, "Sales").unwrap();
+        let cid =
+            insert_connection(&conn, &common::new_connection_data("Main", Some(gid.clone())))
+                .unwrap();
+        common::configure_embedding(
             &conn,
-            &common::new_connection_data("Local", Some(group_id.clone())),
-        )
-        .unwrap()
-    };
-    common::map_session(&state, "sess-1", &conn_id);
-    set_embedding_config(&state);
-
-    let SavedMemory {
-        memory, owner_id, ..
-    } = save_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::SaveMemoryRequest {
-            session_id: "sess-1".to_string(),
-            content: "Group note".to_string(),
-            scope: MemoryScope::Group,
-        },
-    )
-    .unwrap();
-    assert_eq!(memory.scope, MemoryScope::Group);
-    assert_eq!(owner_id.as_deref(), Some(group_id.as_str()));
-
-    let conn = state.db.lock().unwrap();
-    let rows = storage::list_group_memories(&conn, &group_id).unwrap();
-    assert_eq!(sorted_memory_contents(&rows), vec!["Group note"]);
-}
-
-#[test]
-fn save_memory_group_scope_without_group_errors_and_writes_nothing() {
-    let state = common::test_app_state();
-    let conn_id = {
-        let conn = state.db.lock().unwrap();
-        insert_connection(&conn, &common::new_connection_data("Local", None)).unwrap()
-    };
-    common::map_session(&state, "sess-1", &conn_id);
-    set_embedding_config(&state);
-
-    let err = resolve_save_owner(&state, "sess-1", MemoryScope::Group).unwrap_err();
-    assert!(err.contains("not in a group"), "got: {err}");
-
-    let result = save_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::SaveMemoryRequest {
-            session_id: "sess-1".to_string(),
-            content: "Group note".to_string(),
-            scope: MemoryScope::Group,
-        },
-    );
-    assert!(result.is_err());
-    let conn = state.db.lock().unwrap();
-    assert!(storage::list_global_memories(&conn).unwrap().is_empty());
-}
-
-#[test]
-fn granular_list_commands_return_correct_level() {
-    let state = common::test_app_state();
-    let group_id = {
-        let conn = state.db.lock().unwrap();
-        insert_group(&conn, "Work").unwrap()
-    };
-    {
-        let conn = state.db.lock().unwrap();
-        storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "C1").unwrap();
-        storage::insert_group_memory(&conn, &group_id, "G1").unwrap();
-        storage::insert_global_memory(&conn, "GL1").unwrap();
-        storage::insert_global_memory(&conn, "GL2").unwrap();
-    }
-
-    assert_eq!(
-        sorted_memory_contents(&list_global_memories_impl(&state).unwrap()),
-        vec!["GL1", "GL2"]
-    );
-    assert_eq!(
-        sorted_memory_contents(&list_group_memories_impl(&state, &group_id).unwrap()),
-        vec!["G1"]
-    );
-    assert_eq!(
-        sorted_memory_contents(
-            &list_connection_memories_impl(&state, DEFAULT_CONNECTION_ID).unwrap()
-        ),
-        vec!["C1"]
-    );
-    assert!(
-        list_connection_memories_impl(&state, "conn-2")
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
-fn delete_memory_impl_per_scope_removes_row_and_vector() {
-    init_sqlite_vec();
-    let state = common::test_app_state();
-    let (gid, glob_id) = {
-        let conn = state.db.lock().unwrap();
-        let gid = storage::insert_group_memory(&conn, "g-1", "Group mem").unwrap();
-        let table = storage::ensure_vec_table_for_scope(&conn, group_owner("g-1"), 4).unwrap();
+            common::EmbeddingSettings {
+                endpoint,
+                model: "embed-test",
+            },
+        );
+        let close_id = seed_memory(&conn, MemoryOwner::connection(&cid), "Close match");
+        let medium_id = seed_memory(&conn, MemoryOwner::group(&gid), "Medium match");
+        let far_id = seed_memory(&conn, MemoryOwner::global(), "Unrelated memory");
+        let conn_vec = storage::ensure_vec_table(&conn, &cid, 4).unwrap();
+        let group_vec =
+            storage::ensure_vec_table_for_scope(&conn, MemoryOwner::group(&gid), 4).unwrap();
+        let global_vec =
+            storage::ensure_vec_table_for_scope(&conn, MemoryOwner::global(), 4).unwrap();
         insert_memory_vector_or_panic(
             &conn,
-            &table,
+            &conn_vec,
             MemoryVector {
-                memory_id: gid,
+                memory_id: close_id,
                 embedding: &[1.0, 0.0, 0.0, 0.0],
             },
         );
-
-        let glob_id = storage::insert_global_memory(&conn, "Global mem").unwrap();
-        let gtable = storage::ensure_vec_table_for_scope(&conn, global_owner(), 4).unwrap();
         insert_memory_vector_or_panic(
             &conn,
-            &gtable,
+            &group_vec,
             MemoryVector {
-                memory_id: glob_id,
-                embedding: &[0.0, 1.0, 0.0, 0.0],
+                memory_id: medium_id,
+                embedding: &[0.8, 0.6, 0.0, 0.0],
             },
         );
-        (gid, glob_id)
+        insert_memory_vector_or_panic(
+            &conn,
+            &global_vec,
+            MemoryVector {
+                memory_id: far_id,
+                embedding: &[0.0, 0.0, 1.0, 0.0],
+            },
+        );
+        (gid, cid, close_id, medium_id, far_id)
     };
+    SemanticFixture {
+        state,
+        group_id,
+        connection_id,
+        close_id,
+        medium_id,
+        far_id,
+    }
+}
 
-    delete_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::DeleteMemoryRequest {
-            scope: MemoryScope::Group,
-            memory_id: gid,
+#[tokio::test]
+async fn semantic_search_applies_distance_cutoff_and_exclude_ids() {
+    sqllumen_lib::init_sqlite_vec();
+    let server = wiremock::MockServer::start().await;
+    common::mock_http::mount_json(
+        &server,
+        common::mock_http::EMBEDDINGS_PATH,
+        serde_json::json!({
+            "data": [{ "embedding": [1.0, 0.0, 0.0, 0.0], "index": 0 }]
+        }),
+    )
+    .await;
+    let endpoint =
+        common::mock_http::server_endpoint(&server, common::mock_http::CHAT_COMPLETIONS_PATH);
+    let fixture = seed_semantic_fixture(&endpoint);
+
+    let filtered = search_memories_impl(
+        &fixture.state,
+        &MemorySearch {
+            connection_id: &fixture.connection_id,
+            group_id: Some(&fixture.group_id),
+            query: "bookings",
+            limit: 5,
+            max_distance: Some(0.45),
+            exclude_ids: &[],
+            timeout: SEARCH_TIMEOUT,
         },
     )
-    .unwrap();
-    delete_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::DeleteMemoryRequest {
-            scope: MemoryScope::Global,
-            memory_id: glob_id,
+    .await
+    .expect("semantic search");
+    let ids: Vec<i64> = filtered.iter().map(|memory| memory.id).collect();
+    assert_eq!(ids, vec![fixture.close_id, fixture.medium_id]);
+    assert!(!ids.contains(&fixture.far_id));
+
+    let deduped = search_memories_impl(
+        &fixture.state,
+        &MemorySearch {
+            connection_id: &fixture.connection_id,
+            group_id: Some(&fixture.group_id),
+            query: "bookings",
+            limit: 5,
+            max_distance: Some(0.45),
+            exclude_ids: &[fixture.close_id],
+            timeout: SEARCH_TIMEOUT,
         },
     )
-    .unwrap();
-
-    let conn = state.db.lock().unwrap();
-    assert!(
-        storage::list_group_memories(&conn, "g-1")
-            .unwrap()
-            .is_empty()
-    );
-    assert!(storage::list_global_memories(&conn).unwrap().is_empty());
+    .await
+    .expect("deduped search");
+    let deduped_ids: Vec<i64> = deduped.iter().map(|memory| memory.id).collect();
+    assert_eq!(deduped_ids, vec![fixture.medium_id]);
 }
 
 #[test]
-fn delete_memory_impl_errors_for_missing_at_scope() {
-    let state = common::test_app_state();
-    let err = delete_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::DeleteMemoryRequest {
-            scope: MemoryScope::Global,
-            memory_id: 12345,
-        },
-    )
-    .unwrap_err();
-    assert!(err.contains("not found"));
-}
-
-#[test]
-fn move_memory_prepare_validates_target_and_reads_content() {
-    let state = common::test_app_state();
-    let group_id = {
-        let conn = state.db.lock().unwrap();
-        insert_group(&conn, "Dest").unwrap()
-    };
-    set_embedding_config(&state);
-    let mem_id = {
-        let conn = state.db.lock().unwrap();
-        storage::insert_global_memory(&conn, "Movable").unwrap()
-    };
-
-    let to_group_request = MoveMemoryRequest {
-        memory_id: mem_id,
-        from_scope: MemoryScope::Global,
-        to_scope: MemoryScope::Group,
-        from_group_id: None,
-        from_connection_id: None,
-        to_group_id: Some(group_id.clone()),
-        to_connection_id: None,
-    };
-    let MemoryMovePlan {
-        content,
-        to_owner_id: to_owner,
-        ..
-    } = move_memory_prepare(&state, &to_group_request).unwrap();
-    assert_eq!(content, "Movable");
-    assert_eq!(to_owner.as_deref(), Some(group_id.as_str()));
-
-    let missing_group_request = MoveMemoryRequest {
-        to_group_id: Some("nonexistent-group".to_string()),
-        ..to_group_request
-    };
-    let err = move_memory_prepare(&state, &missing_group_request).unwrap_err();
-    assert!(err.contains("not found"));
-}
-
-#[test]
-fn move_memory_storage_relocates_and_is_retrievable() {
-    init_sqlite_vec();
-    let conn_handle = common::test_db_with_vec();
-    let mut conn = conn_handle;
-    let src = storage::insert_global_memory(&conn, "Relocate me").unwrap();
-    let gtable = storage::ensure_vec_table_for_scope(&conn, global_owner(), 4).unwrap();
-    insert_memory_vector_or_panic(
-        &conn,
-        &gtable,
-        MemoryVector {
-            memory_id: src,
-            embedding: &[1.0, 0.0, 0.0, 0.0],
-        },
-    );
-
-    let moved = storage::move_memory(
-        &mut conn,
-        &sqllumen_lib::ai_memory::types::MemoryMove {
-            memory_id: src,
-            from: global_owner(),
-            to: group_owner("g-dest"),
-            embedding: &[1.0, 0.0, 0.0, 0.0],
-        },
-    )
-    .unwrap();
-    assert_eq!(moved.scope, MemoryScope::Group);
-    assert_eq!(moved.content, "Relocate me");
-
-    let found = knn_contents(
-        &conn,
-        ScopedVecTable {
-            scope: MemoryScope::Group,
-            vec_table: &storage::group_vec_table_name("g-dest"),
-        },
-        &[1.0, 0.0, 0.0, 0.0],
-    );
-    assert!(found.contains(&"Relocate me".to_string()));
-    assert!(storage::list_global_memories(&conn).unwrap().is_empty());
-}
-
-#[test]
-fn merged_knn_orders_levels_by_distance() {
+fn drop_all_memory_vec_tables_removes_every_legacy_vector_table() {
     let conn = common::test_db_with_vec();
-    let dim = 4;
+    storage::ensure_vec_table(&conn, "conn-a", 4).unwrap();
+    storage::ensure_vec_table_for_scope(&conn, MemoryOwner::global(), 4).unwrap();
 
-    let global_memory = storage::insert_global_memory(&conn, "global").unwrap();
-    let gp = storage::insert_group_memory(&conn, "grp", "group").unwrap();
-    let connection_memory = storage::insert_memory(&conn, "cn", "connection").unwrap();
+    let dropped = storage::drop_all_memory_vec_tables(&conn).unwrap();
+    assert!(dropped >= 2);
 
-    let gt = storage::ensure_vec_table_for_scope(&conn, global_owner(), dim).unwrap();
-    let gpt = storage::ensure_vec_table_for_scope(&conn, group_owner("grp"), dim).unwrap();
-    let ct = storage::ensure_vec_table_for_scope(&conn, connection_owner("cn"), dim).unwrap();
-
-    insert_memory_vector_or_panic(
-        &conn,
-        &ct,
-        MemoryVector {
-            memory_id: connection_memory,
-            embedding: &[1.0, 0.0, 0.0, 0.0],
-        },
-    );
-    insert_memory_vector_or_panic(
-        &conn,
-        &gpt,
-        MemoryVector {
-            memory_id: gp,
-            embedding: &[0.9, 0.1, 0.0, 0.0],
-        },
-    );
-    insert_memory_vector_or_panic(
-        &conn,
-        &gt,
-        MemoryVector {
-            memory_id: global_memory,
-            embedding: &[0.0, 1.0, 0.0, 0.0],
-        },
-    );
-
-    let query = [1.0f32, 0.0, 0.0, 0.0];
-    let mut merged = knn_content_distances(
-        &conn,
-        ScopedVecTable {
-            scope: MemoryScope::Global,
-            vec_table: &gt,
-        },
-        &query,
-    );
-    merged.extend(knn_content_distances(
-        &conn,
-        ScopedVecTable {
-            scope: MemoryScope::Group,
-            vec_table: &gpt,
-        },
-        &query,
-    ));
-    merged.extend(knn_content_distances(
-        &conn,
-        ScopedVecTable {
-            scope: MemoryScope::Connection,
-            vec_table: &ct,
-        },
-        &query,
-    ));
-    merged.sort_by(|left, right| left.distance.partial_cmp(&right.distance).unwrap());
-    let order: Vec<String> = merged.into_iter().map(|match_| match_.content).collect();
-    assert_eq!(order, vec!["connection", "group", "global"]);
-}
-
-#[test]
-fn resolve_search_owners_returns_connection_and_group() {
-    let state = common::test_app_state();
-    let group_id = {
-        let conn = state.db.lock().unwrap();
-        insert_group(&conn, "Work").unwrap()
-    };
-    let conn_id = {
-        let conn = state.db.lock().unwrap();
-        insert_connection(
-            &conn,
-            &common::new_connection_data("Local", Some(group_id.clone())),
+    let remaining: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'ai_memory_vectors_%'",
+            params![],
+            |row| row.get(0),
         )
-        .unwrap()
-    };
-    common::map_session(&state, "sess-1", &conn_id);
-
-    let owners = resolve_search_owners(&state, "sess-1").unwrap();
-    assert_eq!(owners.connection_id, conn_id);
-    assert_eq!(owners.group_id.as_deref(), Some(group_id.as_str()));
-}
-
-#[test]
-fn reembed_targets_covers_global_groups_and_connections() {
-    let state = common::test_app_state();
-    let group_id = {
-        let conn = state.db.lock().unwrap();
-        insert_group(&conn, "Work").unwrap()
-    };
-    let conn_id = {
-        let conn = state.db.lock().unwrap();
-        insert_connection(
-            &conn,
-            &common::new_connection_data("Local", Some(group_id.clone())),
-        )
-        .unwrap()
-    };
-
-    let targets = reembed_targets(&state).unwrap();
-    assert!(
-        targets
-            .iter()
-            .any(|target| target.scope == MemoryScope::Global
-                && target.owner_id.is_none()
-                && target.owner_key == "global")
-    );
-    assert!(
-        targets
-            .iter()
-            .any(|target| target.scope == MemoryScope::Group
-                && target.owner_id.as_deref() == Some(group_id.as_str())
-                && target.owner_key == format!("group_{group_id}"))
-    );
-    assert!(
-        targets
-            .iter()
-            .any(|target| target.scope == MemoryScope::Connection
-                && target.owner_id.as_deref() == Some(conn_id.as_str()))
-    );
+        .unwrap();
+    assert_eq!(remaining, 0);
 }

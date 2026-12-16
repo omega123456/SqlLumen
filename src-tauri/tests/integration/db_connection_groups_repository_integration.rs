@@ -152,32 +152,45 @@ fn group_memory_owner(group_id: &str) -> sqllumen_lib::ai_memory::types::MemoryO
     }
 }
 
+fn seed_group_memory(conn: &rusqlite::Connection, group_id: &str, text: &str) -> i64 {
+    use sqllumen_lib::ai_memory::storage;
+    use sqllumen_lib::ai_memory::types::{MemorySource, MemoryType, MemoryWrite};
+    storage::insert_memory(
+        conn,
+        &MemoryWrite {
+            owner: group_memory_owner(group_id),
+            memory_type: MemoryType::Domain,
+            summary: text,
+            content: text,
+            source: MemorySource::Manual,
+        },
+    )
+    .expect("insert group memory")
+}
+
 #[test]
 fn test_delete_group_cascades_group_memories_and_vec_table() {
     use sqllumen_lib::ai_memory::storage;
-    use sqllumen_lib::ai_memory::types::MemoryScope;
+    use sqllumen_lib::ai_memory::types::{MemoryScope, MemoryVector};
 
     sqllumen_lib::init_sqlite_vec();
     let conn = common::migrated_test_db_without_foreign_keys();
     let group_id = insert_group(&conn, "Cascade Group").expect("should insert");
     let other_id = insert_group(&conn, "Other Group").expect("should insert");
 
-    let m1 = storage::insert_memory_scoped(&conn, group_memory_owner(&group_id), "A")
-        .expect("insert group memory");
+    let first_id = seed_group_memory(&conn, &group_id, "A");
     let table = storage::ensure_vec_table_for_scope(&conn, group_memory_owner(&group_id), 4)
         .expect("ensure vec table");
     storage::insert_memory_vector(
         &conn,
         &table,
-        &sqllumen_lib::ai_memory::types::MemoryVector {
-            memory_id: m1,
+        &MemoryVector {
+            memory_id: first_id,
             embedding: &[1.0, 0.0, 0.0, 0.0],
         },
     )
     .expect("insert vector");
-
-    storage::insert_memory_scoped(&conn, group_memory_owner(&other_id), "Keep")
-        .expect("insert other group memory");
+    seed_group_memory(&conn, &other_id, "Keep");
 
     delete_group(&conn, &group_id).expect("should delete");
 
@@ -201,11 +214,7 @@ fn test_delete_group_cascades_group_memories_and_vec_table() {
         .iter()
         .map(|memory| memory.content.as_str())
         .collect();
-    assert_eq!(
-        preserved_contents,
-        vec!["Keep"],
-        "other group memories must be preserved"
-    );
+    assert_eq!(preserved_contents, vec!["Keep"]);
 }
 
 #[test]

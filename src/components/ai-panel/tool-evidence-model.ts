@@ -1,10 +1,13 @@
 import type { ComponentType } from 'react'
 import {
+  BookmarkSimple,
   BookOpenText,
   Database,
   FileText,
   MagnifyingGlass,
+  PencilSimple,
   Table,
+  Trash,
   Wrench,
   type IconProps,
 } from '@phosphor-icons/react'
@@ -38,6 +41,8 @@ interface InputFields {
   startLine: number | null
   endLine: number | null
   name: string | null
+  summary: string | null
+  id: number | null
 }
 
 function quoted(text: string | null): string {
@@ -67,6 +72,25 @@ const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
   search_memories: {
     icon: MagnifyingGlass,
     describe: (input) => `Searched saved memories${quoted(input.query)}`,
+  },
+  read_memory: {
+    icon: BookmarkSimple,
+    describe: () => 'Read saved memories',
+  },
+  save_memory: {
+    icon: BookmarkSimple,
+    describe: (input) =>
+      input.summary ? `Saved memory “${input.summary}”` : 'Saved a connection memory',
+  },
+  edit_memory: {
+    icon: PencilSimple,
+    describe: (input) =>
+      input.id !== null ? `Updated memory #${input.id}` : 'Updated a connection memory',
+  },
+  delete_memory: {
+    icon: Trash,
+    describe: (input) =>
+      input.id !== null ? `Deleted memory #${input.id}` : 'Deleted a connection memory',
   },
   read_data: { icon: Database, describe: () => 'Read data' },
   result_metadata: { icon: FileText, describe: () => 'Checked a stored result' },
@@ -116,6 +140,8 @@ export function inputFields(input: unknown): InputFields {
     startLine: numberField(record, 'start_line'),
     endLine: numberField(record, 'end_line'),
     name: textField(record, 'name'),
+    summary: textField(record, 'summary'),
+    id: numberField(record, 'id'),
   }
 }
 

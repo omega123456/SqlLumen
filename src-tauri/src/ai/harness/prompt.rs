@@ -22,6 +22,7 @@ pub struct SystemPromptInput<'a> {
     pub connection_label: &'a str,
     pub round_limit: usize,
     pub instructions: Option<&'a str>,
+    pub memory_index: Option<&'a str>,
 }
 
 pub fn render_system_prompt(input: &SystemPromptInput<'_>) -> String {
@@ -30,10 +31,15 @@ pub fn render_system_prompt(input: &SystemPromptInput<'_>) -> String {
         .trim()
         .replace(CONNECTION_PLACEHOLDER, &quoted_label)
         .replace(ROUNDS_PLACEHOLDER, &input.round_limit.to_string());
-    let Some(instructions) = input.instructions.filter(|text| !text.trim().is_empty()) else {
-        return template;
-    };
-    format!("{template}{SECTION_SEPARATOR}{}", instructions.trim())
+    let extras = [input.instructions, input.memory_index]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    std::iter::once(template.as_str())
+        .chain(extras)
+        .collect::<Vec<&str>>()
+        .join(SECTION_SEPARATOR)
 }
 
 pub fn render_final_answer_notice(evidence_summary: &str) -> String {

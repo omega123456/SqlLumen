@@ -71,6 +71,8 @@ fn kind_label(kind: Option<ToolKind>) -> &'static str {
         ToolKind::SchemaSearch => "schema_search",
         ToolKind::SchemaMetadata => "schema_metadata",
         ToolKind::MemorySearch => "memory_search",
+        ToolKind::MemoryRead => "memory_read",
+        ToolKind::MemoryWrite => "memory_write",
         ToolKind::DatabaseRead => "database_read",
         ToolKind::SessionContext => "session_context",
         ToolKind::Skill => "skill",

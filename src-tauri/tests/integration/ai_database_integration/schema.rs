@@ -1,6 +1,5 @@
 use super::*;
 use crate::common::{mock_http::*, schema_index_chunks::*};
-use sqllumen_lib::ai_memory::storage;
 use sqllumen_lib::schema_index::{
     storage as index,
     types::{IndexMeta, IndexStatus},
@@ -129,23 +128,6 @@ async fn check_discovery(harness: &Harness, fixture: &Value, tools: &[String]) {
     let details = harness.call(&tools[1], fixture["table"].clone());
     let current = output(harness.provider.execute(details).await);
     assert_eq!(current, fixture["details"]);
-    {
-        let database = harness.state.db.lock().unwrap();
-        database
-            .execute_batch(fixture["seed"].as_str().unwrap())
-            .unwrap();
-        let content = |index: usize| fixture["memories"][index]["content"].as_str().unwrap();
-        storage::insert_global_memory(&database, content(0)).unwrap();
-        storage::insert_group_memory(&database, "g", content(1)).unwrap();
-        storage::insert_memory(&database, CONNECTION, content(2)).unwrap();
-        storage::insert_memory(&database, common::DEFAULT_PROFILE_ID, content(2)).unwrap();
-        storage::insert_group_memory(&database, common::DEFAULT_PROFILE_ID, content(1)).unwrap();
-    }
-    let memory = harness.call(&tools[2], fixture["search"].clone());
-    assert_eq!(
-        output(harness.provider.execute(memory).await),
-        fixture["memories"]
-    );
 }
 
 fn paged_direct_step(table_count: u64) -> MockQueryStep {
@@ -267,6 +249,7 @@ fn instructions_fit_their_token_budgets() {
         connection_label: CONNECTION,
         round_limit: sqllumen_lib::ai::harness::budget::DEFAULT_ROUND_LIMIT,
         instructions: None,
+        memory_index: None,
     });
 
     assert!(estimate_tokens(&prompt) <= SYSTEM_PROMPT_TOKENS);

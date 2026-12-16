@@ -197,6 +197,11 @@ const EVENT_HANDLERS: EventHandlers = {
       : {},
   turnStarted: (context) =>
     liveTurnChange(context, () => startedLiveTurn(context.event.turn ?? '', context.payload)),
+  memoriesRecalled: (context) =>
+    liveTurnChange(context, (live) => ({
+      ...live,
+      recalledMemories: context.payload.memories,
+    })),
   modelWaiting: (context) =>
     liveTurnChange(context, (live) => ({ ...live, phase: context.payload.phase })),
   textDelta: (context) =>

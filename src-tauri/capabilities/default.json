@@ -144,6 +144,7 @@
     "allow-get-processlist",
     "allow-kill-queries",
     "allow-save-memory",
+    "allow-update-memory",
     "allow-list-global-memories",
     "allow-list-group-memories",
     "allow-list-connection-memories",

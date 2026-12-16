@@ -3,6 +3,7 @@ use rusqlite::{Connection, Result};
 
 pub const MIGRATION_CONNECTION_CASCADE_CLEANUP: i32 = 13;
 pub const MIGRATION_VACUUM_STATE_MAIN: i32 = 14;
+pub const MIGRATION_AI_MEMORIES_STRUCTURED: i32 = 19;
 pub const MIGRATION_VACUUM_STATE_LOGS: i32 = 2;
 
 mod embedded_main {

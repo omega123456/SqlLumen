@@ -25,6 +25,8 @@ pub enum ToolKind {
     SchemaSearch,
     SchemaMetadata,
     MemorySearch,
+    MemoryRead,
+    MemoryWrite,
     DatabaseRead,
     SessionContext,
     Skill,

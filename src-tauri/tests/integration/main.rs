@@ -13,6 +13,7 @@ mod ai_mcp_integration;
 mod ai_memory_embedding_commands_integration;
 mod ai_memory_integration;
 mod ai_memory_multi_level_integration;
+mod ai_memory_tools_integration;
 mod ai_skills_integration;
 mod ai_tool_results_integration;
 mod ai_url_normalisation_integration;

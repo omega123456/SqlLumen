@@ -1,7 +1,7 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
-import { DotsSixVerticalIcon, TrashIcon } from '@phosphor-icons/react'
+import { DotsSixVerticalIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react'
 import type { DragEvent } from 'react'
-import type { AiMemory } from '../../../lib/ai-memory-commands'
+import { MEMORY_TYPE_LABELS, type AiMemory } from '../../../lib/ai-memory-commands'
 import { joinClassNames, SCROLLBAR } from '../../../lib/class-names'
 import { formatFromEpochSeconds } from '../../../lib/format-utils'
 import { Button } from '../../common/Button'
@@ -68,6 +68,46 @@ function MoveMemory({ memory, destinations, handlers }: SavedMemoryProps) {
   )
 }
 
+function memoryTimestampLabel(memory: AiMemory): string {
+  const wasEdited = memory.updatedAt > memory.createdAt
+  const prefix = wasEdited ? 'Updated' : 'Saved'
+  const epoch = wasEdited ? memory.updatedAt : memory.createdAt
+  return `${prefix} ${formatFromEpochSeconds(epoch)}`
+}
+
+function SavedMemoryBody({ memory }: { memory: AiMemory }) {
+  const showDetails = memory.content.trim() !== memory.summary.trim()
+  return (
+    <div className="min-w-0 flex-1 wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <p className="font-semibold">{memory.summary}</p>
+        <span
+          className="rounded-pill bg-light-surface-container-highest px-2 py-0.5 text-size-caption text-light-on-surface-variant dark:bg-dark-surface-container-highest dark:text-dark-on-surface-variant"
+          data-testid={`ai-memory-type-${memory.id}`}
+        >
+          {MEMORY_TYPE_LABELS[memory.memoryType]}
+        </span>
+        {memory.source === 'assistant' && (
+          <span
+            className="rounded-pill bg-light-primary-a12 px-2 py-0.5 text-size-caption font-semibold text-light-primary dark:bg-dark-primary-a12 dark:text-dark-primary"
+            data-testid={`ai-memory-source-${memory.id}`}
+          >
+            Assistant
+          </span>
+        )}
+      </div>
+      {showDetails && (
+        <p className="mt-0.5 text-size-caption whitespace-pre-wrap text-light-on-surface dark:text-dark-on-surface">
+          {memory.content}
+        </p>
+      )}
+      <p className="mt-0.5 text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        {memoryTimestampLabel(memory)}
+      </p>
+    </div>
+  )
+}
+
 export function SavedMemory(props: SavedMemoryProps) {
   const { memory, handlers } = props
   return (
@@ -85,13 +125,15 @@ export function SavedMemory(props: SavedMemoryProps) {
       >
         <DotsSixVerticalIcon size={16} />
       </span>
-      <div className="min-w-0 flex-1 wrap-anywhere">
-        <p>{memory.content}</p>
-        <p className="text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          Saved {formatFromEpochSeconds(memory.createdAt)}
-        </p>
-      </div>
+      <SavedMemoryBody memory={memory} />
       <MoveMemory {...props} />
+      <IconButton
+        aria-label="Edit memory"
+        data-testid={`ai-memory-edit-${memory.id}`}
+        onClick={() => handlers.onRequestEdit(memory)}
+      >
+        <PencilSimpleIcon size={16} />
+      </IconButton>
       <IconButton
         aria-label="Delete memory"
         data-testid={`ai-memory-delete-${memory.id}`}

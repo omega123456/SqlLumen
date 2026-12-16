@@ -3,13 +3,11 @@ use serde_json::json;
 use sqllumen_lib::ai::tools::database::{
     coordinator::{Context, Coordinator, Failure, Permit},
     execution::{DEFAULT_DEADLINE, Read},
-    memory,
     metadata::{Field, Metadata},
     read_policy::Verified,
     read_request::ReadRequest,
     statement::{Statement, StatementInput},
 };
-use sqllumen_lib::ai_memory::storage::insert_memory;
 use sqllumen_lib::mysql::registry::PoolLease;
 
 fn verified_deliveries() -> Verified {
@@ -302,31 +300,12 @@ async fn provider_dispatch_and_memory_fallback_handle_invalidation_and_substring
         ToolStatus::Denied
     );
 
-    let cancelled = harness.call("search_memories", json!({"query": "anything"}));
+    let cancelled = harness.call("search_schema", json!({"query": "anything"}));
     cancelled.cancellation.cancel();
     assert_eq!(
         harness.provider.execute(cancelled).await.status,
         ToolStatus::Cancelled
     );
-
-    {
-        let database = harness.state.db.lock().expect("db");
-        insert_memory(&database, CONNECTION, "Deliveries archive uses InnoDB").expect("memory");
-        let unreachable = common::mock_http::unreachable_endpoint(common::mock_http::API_BASE_PATH);
-        common::configure_embedding(
-            &database,
-            common::EmbeddingSettings {
-                endpoint: &unreachable,
-                model: "m",
-            },
-        );
-    }
-    let lease = harness.state.registry.lease(CONNECTION).expect("lease");
-    let fallback = memory::search(&harness.state, &lease, "iveries arch")
-        .await
-        .expect("substring fallback");
-    assert_eq!(fallback.len(), 1);
-    assert_eq!(fallback[0]["shortened"], json!(false));
 
     let deleted_chat_call = harness.read(&harness.chat, request());
     harness

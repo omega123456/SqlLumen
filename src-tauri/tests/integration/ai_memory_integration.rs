@@ -1,545 +1,241 @@
-use crate::common::{DEFAULT_PROFILE_ID, insert_memory_vector_or_panic};
+use crate::common::{self, insert_memory_vector_or_panic};
 use rusqlite::{Connection, params};
-use sqllumen_lib::ai_memory::storage;
-use sqllumen_lib::ai_memory::types::{AiMemory, MemoryScope, MemoryVector};
-use sqllumen_lib::init_sqlite_vec;
+use sqllumen_lib::ai_memory::storage::{self, LexicalSearch};
+use sqllumen_lib::ai_memory::types::{
+    MemoryOwner, MemoryScope, MemorySource, MemoryType, MemoryUpdate, MemoryVector, MemoryWrite,
+    derive_summary, embedding_text, normalize_content, normalize_summary, resolve_summary,
+};
+use sqllumen_lib::db::connection_groups::insert_group;
+use sqllumen_lib::db::connections::insert_connection;
 
-#[test]
-fn migration_creates_connection_memories_table() {
-    let conn = common::test_db_with_vec();
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='connection_memories'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(count, 1);
+const CONNECTION_NAME: &str = "Primary DB";
+
+fn seed_connection(conn: &Connection) -> String {
+    insert_connection(conn, &common::new_connection_data(CONNECTION_NAME, None))
+        .expect("insert connection")
 }
 
-#[test]
-fn migration_creates_index_on_connection_id() {
-    let conn = common::test_db_with_vec();
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_connection_memories_connection_id'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(count, 1);
-}
-
-#[test]
-fn insert_memory_returns_id() {
-    let conn = common::test_db_with_vec();
-    let id = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Remember this").unwrap();
-    assert!(id > 0);
-}
-
-#[test]
-fn insert_memory_stores_correct_data() {
-    let conn = common::test_db_with_vec();
-    let id = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Test content").unwrap();
-    let mem = storage::get_memory_by_id(&conn, id).unwrap().unwrap();
-    assert_eq!(mem.connection_id.as_deref(), Some(DEFAULT_CONNECTION_ID));
-    assert_eq!(mem.scope, MemoryScope::Connection);
-    assert_eq!(mem.content, "Test content");
-    assert_eq!(mem.source, "manual");
-    assert!(mem.created_at > 0);
-}
-
-#[test]
-fn list_memories_returns_all_for_connection() {
-    let conn = common::test_db_with_vec();
-    storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "First").unwrap();
-    storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Second").unwrap();
-    storage::insert_memory(&conn, "conn-2", "Other").unwrap();
-
-    let memories = storage::list_memories(&conn, DEFAULT_CONNECTION_ID).unwrap();
-    let mut contents: Vec<&str> = memories
-        .iter()
-        .map(|memory| memory.content.as_str())
-        .collect();
-    contents.sort_unstable();
-    assert_eq!(contents, vec!["First", "Second"]);
-}
-
-#[test]
-fn list_memories_empty_when_none() {
-    let conn = common::test_db_with_vec();
-    let memories = storage::list_memories(&conn, "nonexistent").unwrap();
-    assert!(memories.is_empty());
-}
-
-#[test]
-fn delete_memory_removes_row() {
-    let conn = common::test_db_with_vec();
-    let id = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "To delete").unwrap();
-    storage::delete_memory(&conn, id).unwrap();
-    let mem = storage::get_memory_by_id(&conn, id).unwrap();
-    assert!(mem.is_none());
-}
-
-#[test]
-fn delete_memories_for_connection_removes_all_and_drops_vec_table() {
-    let conn = common::test_db_with_vec();
-    storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "A").unwrap();
-    storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "B").unwrap();
-    storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
-
-    storage::delete_memories_for_connection(&conn, DEFAULT_CONNECTION_ID).unwrap();
-
-    let memories = storage::list_memories(&conn, DEFAULT_CONNECTION_ID).unwrap();
-    assert!(memories.is_empty());
-
-    let table = storage::vec_table_name(DEFAULT_CONNECTION_ID);
-    let count: i64 = conn
-        .query_row(
-            &format!("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='{table}'"),
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(count, 0);
-}
-
-#[test]
-fn ensure_vec_table_creates_table() {
-    let conn = common::test_db_with_vec();
-    let table_name = storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
-    assert_eq!(table_name, storage::vec_table_name(DEFAULT_CONNECTION_ID));
-
-    let count: i64 = conn
-        .query_row(
-            &format!(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='{table_name}'"
-            ),
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(count, 1);
-}
-
-#[test]
-fn ensure_vec_table_idempotent() {
-    let conn = common::test_db_with_vec();
-    storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
-    storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
-}
-
-#[test]
-fn insert_memory_vector_works() {
-    let conn = common::test_db_with_vec();
-    let id = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Test").unwrap();
-    let table = storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
-    let embedding = test_embedding(4, 1.0);
-    insert_memory_vector_or_panic(
-        &conn,
-        &table,
-        MemoryVector {
-            memory_id: id,
-            embedding: &embedding,
-        },
-    );
-
-    let count: i64 = conn
-        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(count, 1);
-}
-
-#[test]
-fn delete_memory_vector_removes_entry() {
-    let conn = common::test_db_with_vec();
-    let id = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Test").unwrap();
-    let table = storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
-    insert_memory_vector_or_panic(
-        &conn,
-        &table,
-        MemoryVector {
-            memory_id: id,
-            embedding: &test_embedding(4, 1.0),
-        },
-    );
-
-    storage::delete_memory_vector(&conn, DEFAULT_CONNECTION_ID, id).unwrap();
-
-    let count: i64 = conn
-        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(count, 0);
-}
-
-#[test]
-fn delete_memory_vector_graceful_when_no_table() {
-    let conn = common::test_db_with_vec();
-    storage::delete_memory_vector(&conn, "nonexistent-conn", 999).unwrap();
-}
-
-#[test]
-fn get_memory_texts_returns_id_content_pairs() {
-    let conn = common::test_db_with_vec();
-    let id1 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "First").unwrap();
-    let id2 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Second").unwrap();
-
-    let texts = storage::get_memory_texts(&conn, DEFAULT_CONNECTION_ID).unwrap();
-    assert_eq!(
-        texts,
-        vec![(id1, "First".to_string()), (id2, "Second".to_string())]
-    );
-}
-
-fn two_nearest_connection_memories(conn: &Connection, table: &str, query: &[f32]) -> Vec<AiMemory> {
-    let query_bytes: Vec<u8> = query
-        .iter()
-        .flat_map(|component: &f32| component.to_le_bytes())
-        .collect();
-
-    let sql = format!(
-        "SELECT m.id, m.connection_id, m.content, m.created_at, m.source \
-         FROM {table} v JOIN connection_memories m ON m.id = v.id \
-         WHERE v.embedding MATCH ?1 AND k = ?2 \
-         ORDER BY v.distance"
-    );
-    let mut stmt = conn.prepare(&sql).unwrap();
-    stmt.query_map(params![query_bytes, 2i64], |row| {
-        Ok(AiMemory {
-            id: row.get(0)?,
-            scope: MemoryScope::Connection,
-            connection_id: row.get::<_, Option<String>>(1)?,
-            group_id: None,
-            content: row.get(2)?,
-            created_at: row.get(3)?,
-            source: row.get(4)?,
-        })
-    })
-    .unwrap()
-    .collect::<Result<Vec<_>, _>>()
-    .unwrap()
-}
-
-#[test]
-fn knn_search_returns_nearest_vectors() {
-    let conn = common::test_db_with_vec();
-    let dim = 4;
-    let table = storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, dim).unwrap();
-
-    let id1 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Alpha").unwrap();
-    let id2 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Beta").unwrap();
-    let id3 = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Gamma").unwrap();
-
-    let alpha_embedding = vec![1.0, 0.0, 0.0, 0.0];
-    let near_alpha_embedding = vec![0.9, 0.1, 0.0, 0.0];
-    let far_from_alpha_embedding = vec![0.0, 0.0, 0.0, 1.0];
-
-    insert_memory_vector_or_panic(
-        &conn,
-        &table,
-        MemoryVector {
-            memory_id: id1,
-            embedding: &alpha_embedding,
-        },
-    );
-    insert_memory_vector_or_panic(
-        &conn,
-        &table,
-        MemoryVector {
-            memory_id: id2,
-            embedding: &near_alpha_embedding,
-        },
-    );
-    insert_memory_vector_or_panic(
-        &conn,
-        &table,
-        MemoryVector {
-            memory_id: id3,
-            embedding: &far_from_alpha_embedding,
-        },
-    );
-
-    let query_near_alpha = [1.0, 0.0, 0.0, 0.0];
-    let results = two_nearest_connection_memories(&conn, &table, &query_near_alpha);
-    let contents: Vec<&str> = results
-        .iter()
-        .map(|memory| memory.content.as_str())
-        .collect();
-    assert_eq!(contents, vec!["Alpha", "Beta"]);
-}
-
-#[test]
-fn vec_table_name_sanitizes_connection_id() {
-    assert_eq!(
-        storage::vec_table_name("abc-123"),
-        "ai_memory_vectors_abc_123"
-    );
-    assert_eq!(storage::vec_table_name("a.b/c"), "ai_memory_vectors_a_b_c");
-}
-
-#[test]
-fn insert_memory_vector_errors_on_missing_table() {
-    let conn = common::test_db_with_vec();
-    let embedding = test_embedding(4, 1.0);
-    let result = storage::insert_memory_vector(
-        &conn,
-        "nonexistent_table",
-        &sqllumen_lib::ai_memory::types::MemoryVector {
-            memory_id: 1,
-            embedding: &embedding,
-        },
-    );
-    assert!(result.is_err());
-}
-
-#[test]
-fn delete_memory_is_no_op_for_missing_id() {
-    let conn = common::test_db_with_vec();
-    storage::delete_memory(&conn, 99999).unwrap();
-}
-
-use crate::common;
-use crate::common::DEFAULT_CONNECTION_ID;
-use crate::common::schema_index_chunks::test_embedding;
-
-#[test]
-fn delete_memory_impl_errors_for_missing_memory() {
-    use sqllumen_lib::commands::ai_memory::delete_memory_impl;
-
-    let state = common::test_app_state();
-    let result = delete_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::DeleteMemoryRequest {
-            scope: MemoryScope::Connection,
-            memory_id: 99999,
-        },
-    );
-    assert!(result.is_err());
-    assert!(result.unwrap_err().contains("not found"));
-}
-
-#[test]
-fn list_memories_impl_returns_memories() {
-    use sqllumen_lib::commands::ai_memory::list_connection_memories_impl;
-
-    let state = common::test_app_state();
-    {
-        let conn = state.db.lock().unwrap();
-        storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "Hello").unwrap();
-        storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "World").unwrap();
+fn connection_write<'a>(connection_id: &'a str, content: &'a str) -> MemoryWrite<'a> {
+    MemoryWrite {
+        owner: MemoryOwner::connection(connection_id),
+        memory_type: MemoryType::Domain,
+        summary: content,
+        content,
+        source: MemorySource::Manual,
     }
-    let memories = list_connection_memories_impl(&state, DEFAULT_CONNECTION_ID).unwrap();
-    let mut contents: Vec<&str> = memories
-        .iter()
-        .map(|memory| memory.content.as_str())
-        .collect();
-    contents.sort_unstable();
-    assert_eq!(contents, vec!["Hello", "World"]);
 }
 
 #[test]
-fn list_memories_impl_empty_for_unknown_connection() {
-    use sqllumen_lib::commands::ai_memory::list_connection_memories_impl;
+fn migration_creates_unified_ai_memories_table_and_indexes() {
+    let conn = common::test_db_with_vec();
+    let table_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ai_memories'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(table_count, 1);
 
-    let state = common::test_app_state();
-    let memories = list_connection_memories_impl(&state, "nonexistent").unwrap();
-    assert!(memories.is_empty());
+    for legacy in ["connection_memories", "group_memories", "global_memories"] {
+        let legacy_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                [legacy],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy_count, 0, "legacy table {legacy} should be dropped");
+    }
 }
 
 #[test]
-fn delete_memory_impl_removes_memory_and_vector() {
-    use sqllumen_lib::commands::ai_memory::delete_memory_impl;
+fn insert_get_update_delete_and_list_unified_memory() {
+    let conn = common::test_db_with_vec();
+    let connection_id = seed_connection(&conn);
+    let other_connection =
+        insert_connection(&conn, &common::new_connection_data("Other DB", None)).unwrap();
 
-    init_sqlite_vec();
-    let state = common::test_app_state();
-    let id = {
-        let conn = state.db.lock().unwrap();
-        let id = storage::insert_memory(&conn, DEFAULT_CONNECTION_ID, "To delete").unwrap();
-        let table = storage::ensure_vec_table(&conn, DEFAULT_CONNECTION_ID, 4).unwrap();
-        insert_memory_vector_or_panic(
-            &conn,
-            &table,
-            MemoryVector {
-                memory_id: id,
-                embedding: &test_embedding(4, 1.0),
-            },
-        );
-        id
-    };
-    delete_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::DeleteMemoryRequest {
-            scope: MemoryScope::Connection,
-            memory_id: id,
+    let first_id = storage::insert_memory(&conn, &connection_write(&connection_id, "First note"))
+        .expect("insert first");
+    let second_id = storage::insert_memory(
+        &conn,
+        &MemoryWrite {
+            owner: MemoryOwner::connection(&connection_id),
+            memory_type: MemoryType::Gotcha,
+            summary: "Timezone gotcha",
+            content: "Events use Europe/London",
+            source: MemorySource::Assistant,
+        },
+    )
+    .expect("insert second");
+    let _other = storage::insert_memory(&conn, &connection_write(&other_connection, "Other"))
+        .expect("insert other");
+
+    assert!(first_id > 0 && second_id > first_id);
+
+    let loaded = storage::get_memory(&conn, second_id)
+        .unwrap()
+        .expect("memory found");
+    assert_eq!(loaded.scope, MemoryScope::Connection);
+    assert_eq!(loaded.connection_id.as_deref(), Some(connection_id.as_str()));
+    assert_eq!(loaded.memory_type, MemoryType::Gotcha);
+    assert_eq!(loaded.summary, "Timezone gotcha");
+    assert_eq!(loaded.content, "Events use Europe/London");
+    assert_eq!(loaded.source, MemorySource::Assistant);
+    assert!(loaded.created_at > 0);
+    assert_eq!(loaded.updated_at, loaded.created_at);
+
+    let listed =
+        storage::list_memories_scoped(&conn, MemoryScope::Connection, Some(&connection_id))
+            .unwrap();
+    assert_eq!(listed.len(), 2);
+
+    let updated = storage::update_memory(
+        &conn,
+        &MemoryUpdate {
+            id: second_id,
+            owner: None,
+            memory_type: Some(MemoryType::Schema),
+            summary: Some("Updated summary"),
+            content: Some("Updated body"),
+        },
+    )
+    .unwrap()
+    .expect("updated memory");
+    assert_eq!(updated.memory_type, MemoryType::Schema);
+    assert_eq!(updated.summary, "Updated summary");
+    assert_eq!(updated.content, "Updated body");
+    assert!(updated.updated_at >= loaded.updated_at);
+
+    let deleted = storage::delete_memory(&conn, first_id).unwrap();
+    assert!(deleted.is_some());
+    assert!(storage::get_memory(&conn, first_id).unwrap().is_none());
+}
+
+#[test]
+fn vector_upsert_delete_and_cascade_cleanup_work_on_unified_ids() {
+    let conn = common::test_db_with_vec();
+    let connection_id = seed_connection(&conn);
+    let memory_id =
+        storage::insert_memory(&conn, &connection_write(&connection_id, "Orders rule")).unwrap();
+    let table = storage::ensure_vec_table(&conn, &connection_id, 4).unwrap();
+    insert_memory_vector_or_panic(
+        &conn,
+        &table,
+        MemoryVector {
+            memory_id,
+            embedding: &[1.0, 0.0, 0.0, 0.0],
+        },
+    );
+
+    storage::upsert_memory_vector(
+        &conn,
+        &table,
+        &MemoryVector {
+            memory_id,
+            embedding: &[0.0, 1.0, 0.0, 0.0],
+        },
+    )
+    .expect("upsert replaces existing vector");
+
+    let count: i64 = conn
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 1);
+
+    storage::delete_memories_for_connection(&conn, &connection_id).unwrap();
+    assert!(storage::get_memory(&conn, memory_id).unwrap().is_none());
+    let vec_exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+            params![table],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(vec_exists, 0);
+}
+
+#[test]
+fn lexical_search_ranks_summary_and_content_matches_across_scopes() {
+    let conn = common::test_db_with_vec();
+    let group_id = insert_group(&conn, "Analytics").unwrap();
+    let connection_id = insert_connection(
+        &conn,
+        &common::new_connection_data("Warehouse", Some(group_id.clone())),
+    )
+    .unwrap();
+    let other_group = insert_group(&conn, "Other").unwrap();
+
+    storage::insert_memory(
+        &conn,
+        &MemoryWrite {
+            owner: MemoryOwner::global(),
+            memory_type: MemoryType::Preference,
+            summary: "Prefer CTEs",
+            content: "Avoid nested subqueries for bookings queries",
+            source: MemorySource::Manual,
         },
     )
     .unwrap();
-    let conn = state.db.lock().unwrap();
-    let mem = storage::get_memory_by_id(&conn, id).unwrap();
-    assert!(mem.is_none());
-}
-
-#[test]
-fn embedding_to_bytes_produces_correct_output() {
-    use sqllumen_lib::ai_memory::embedding_to_bytes;
-
-    let embedding = vec![1.0f32, 2.0f32];
-    let bytes = embedding_to_bytes(&embedding);
-    let expected: Vec<u8> = embedding
-        .iter()
-        .flat_map(|component| component.to_le_bytes())
-        .collect();
-    assert_eq!(bytes, expected);
-}
-
-#[test]
-fn embedding_to_bytes_empty() {
-    use sqllumen_lib::ai_memory::embedding_to_bytes;
-    let bytes = embedding_to_bytes(&[]);
-    assert!(bytes.is_empty());
-}
-
-#[test]
-fn read_embedding_config_returns_configured_values() {
-    use sqllumen_lib::ai_memory::read_embedding_config;
-
-    let conn = common::test_db_with_vec();
-    common::configure_embedding(
+    storage::insert_memory(
         &conn,
-        common::EmbeddingSettings {
-            endpoint: "http://localhost:1234",
-            model: "test-model",
-        },
-    );
-
-    let sqllumen_lib::ai_memory::EmbeddingConfig { endpoint, model } =
-        read_embedding_config(&conn).unwrap();
-    assert_eq!(endpoint, "http://localhost:1234");
-    assert_eq!(model, "test-model");
-}
-
-#[test]
-fn read_embedding_config_errors_when_endpoint_missing() {
-    use sqllumen_lib::ai_memory::read_embedding_config;
-
-    let conn = common::test_db_with_vec();
-    let result = read_embedding_config(&conn);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().contains("endpoint"));
-}
-
-#[test]
-fn read_embedding_config_errors_when_model_missing() {
-    use sqllumen_lib::ai_memory::read_embedding_config;
-    use sqllumen_lib::db::settings;
-
-    let conn = common::test_db_with_vec();
-    settings::set_setting(&conn, "ai.endpoint", "http://localhost:1234").unwrap();
-    let result = read_embedding_config(&conn);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().contains("model"));
-}
-
-#[test]
-fn read_embedding_config_errors_when_endpoint_empty() {
-    use sqllumen_lib::ai_memory::read_embedding_config;
-
-    let conn = common::test_db_with_vec();
-    common::configure_embedding(
-        &conn,
-        common::EmbeddingSettings {
-            endpoint: "  ",
-            model: "test-model",
-        },
-    );
-    let result = read_embedding_config(&conn);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().contains("empty"));
-}
-
-#[test]
-fn read_embedding_config_errors_when_model_empty() {
-    use sqllumen_lib::ai_memory::read_embedding_config;
-
-    let conn = common::test_db_with_vec();
-    common::configure_embedding(
-        &conn,
-        common::EmbeddingSettings {
-            endpoint: "http://localhost:1234",
-            model: "  ",
-        },
-    );
-    let result = read_embedding_config(&conn);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().contains("empty"));
-}
-
-#[test]
-fn read_embedding_config_surfaces_settings_query_errors() {
-    use sqllumen_lib::ai_memory::read_embedding_config;
-
-    let conn = common::test_db_with_vec();
-    conn.execute_batch("DROP TABLE settings").unwrap();
-
-    let result = read_embedding_config(&conn);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().contains("no such table"));
-}
-
-#[test]
-fn save_memory_impl_errors_without_embedding_config() {
-    use sqllumen_lib::commands::ai_memory::save_memory_impl;
-
-    let state = common::test_app_state();
-    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
-
-    let result = save_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::SaveMemoryRequest {
-            session_id: "sess-1".to_string(),
-            content: "Remember this".to_string(),
-            scope: MemoryScope::Connection,
-        },
-    );
-    assert!(result.is_err());
-    let err = result.unwrap_err();
-    assert!(err.contains("endpoint") || err.contains("not configured"));
-}
-
-#[test]
-fn save_memory_impl_succeeds_with_config() {
-    use sqllumen_lib::commands::ai_memory::save_memory_impl;
-
-    let state = common::test_app_state();
-    common::map_session(&state, "sess-1", DEFAULT_PROFILE_ID);
-
-    common::configure_embedding(
-        &state.db.lock().unwrap(),
-        common::EmbeddingSettings {
-            endpoint: "http://localhost:1234",
-            model: "test-model",
-        },
-    );
-
-    let sqllumen_lib::commands::ai_memory::SavedMemory {
-        memory,
-        owner_id,
-        embedding: sqllumen_lib::ai_memory::EmbeddingConfig { endpoint, model },
-    } = save_memory_impl(
-        &state,
-        &sqllumen_lib::commands::ai_memory::SaveMemoryRequest {
-            session_id: "sess-1".to_string(),
-            content: "Remember this".to_string(),
-            scope: MemoryScope::Connection,
+        &MemoryWrite {
+            owner: MemoryOwner::group(&group_id),
+            memory_type: MemoryType::Domain,
+            summary: "Valid bookings definition",
+            content: "Exclude cancelled and test bookings",
+            source: MemorySource::Manual,
         },
     )
     .unwrap();
-    assert_eq!(memory.content, "Remember this");
-    assert_eq!(owner_id.as_deref(), Some(DEFAULT_PROFILE_ID));
-    assert_eq!(endpoint, "http://localhost:1234");
-    assert_eq!(model, "test-model");
+    storage::insert_memory(
+        &conn,
+        &MemoryWrite {
+            owner: MemoryOwner::group(&other_group),
+            memory_type: MemoryType::Domain,
+            summary: "Other group bookings",
+            content: "Should not leak across groups",
+            source: MemorySource::Manual,
+        },
+    )
+    .unwrap();
+
+    let results = storage::search_memories_lexical(
+        &conn,
+        &LexicalSearch {
+            connection_id: &connection_id,
+            group_id: Some(&group_id),
+            query: "valid bookings",
+            limit: 10,
+        },
+    )
+    .unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].summary, "Valid bookings definition");
+    assert_eq!(results[1].summary, "Prefer CTEs");
+}
+
+#[test]
+fn summary_and_validation_helpers_enforce_bounds() {
+    assert_eq!(
+        derive_summary("\n  First   line  \nSecond line"),
+        "First line"
+    );
+    assert_eq!(
+        resolve_summary(None, "Line one\nLine two").unwrap(),
+        "Line one"
+    );
+    assert_eq!(
+        resolve_summary(Some("Custom  hook"), "Body").unwrap(),
+        "Custom hook"
+    );
+    assert!(normalize_summary("   ").is_err());
+    assert!(normalize_summary(&"a".repeat(200)).is_err());
+    assert!(normalize_content("   ").is_err());
+    assert!(normalize_content(&"a".repeat(4_500)).is_err());
+    assert_eq!(embedding_text("Same", "Same"), "Same");
+    assert_eq!(embedding_text("Hook", "Details"), "Hook\nDetails");
 }

@@ -22,6 +22,7 @@ import {
 } from '../../stores/ai-store/sessions'
 import { CompactionMarker } from './CompactionMarker'
 import { InstructionsUpdatedMarker } from './InstructionsUpdatedMarker'
+import { RecalledMemoriesEvidence } from './RecalledMemoriesEvidence'
 import { SkillEvidence, UserSkillBubble } from './SkillEvidence'
 import { AiMessageBubble } from './AiMessageBubble'
 import { AiWelcomeState } from './AiWelcomeState'
@@ -66,6 +67,10 @@ const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
     return <AiMessageBubble role="user" content={entry.text} />
   },
   skillRun: (entry) => (entry.kind === 'skillRun' ? <SkillEvidence run={entry.run} /> : null),
+  recalledMemories: (entry) =>
+    entry.kind === 'recalledMemories' ? (
+      <RecalledMemoriesEvidence memories={entry.memories} />
+    ) : null,
   instructionsUpdate: (entry) =>
     entry.kind === 'instructionsUpdate' ? (
       <InstructionsUpdatedMarker scopes={entry.scopes} />

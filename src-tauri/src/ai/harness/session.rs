@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use jiff::Timestamp;
@@ -118,6 +118,7 @@ pub struct Chat {
     pub results: ChatResults,
     pub instructions: Option<InstructionsFingerprint>,
     pub pinned_skills: Vec<PinnedSkill>,
+    pub surfaced_memories: BTreeSet<i64>,
 }
 
 pub struct ConnectedSession {
@@ -179,6 +180,7 @@ pub struct TurnSeed {
     pub previous_instructions: Option<InstructionsFingerprint>,
     pub instructions_update: Option<InstructionsUpdate>,
     pub pinned_skills: Vec<PinnedSkill>,
+    pub surfaced_memories: BTreeSet<i64>,
 }
 
 pub struct TurnCommit {
@@ -189,6 +191,7 @@ pub struct TurnCommit {
     pub context: ChatContext,
     pub instructions: Option<InstructionsFingerprint>,
     pub pinned_skills: Vec<PinnedSkill>,
+    pub surfaced_memories: BTreeSet<i64>,
 }
 
 pub struct ClosedSession {
@@ -250,6 +253,7 @@ impl SessionRegistry {
             results: request.results,
             instructions: None,
             pinned_skills: Vec::new(),
+            surfaced_memories: BTreeSet::new(),
         });
         Ok(id)
     }
@@ -324,6 +328,7 @@ impl SessionRegistry {
             previous_instructions: chat.instructions.clone(),
             instructions_update: instructions_update(chat, &start.instructions),
             pinned_skills: chat.pinned_skills.clone(),
+            surfaced_memories: chat.surfaced_memories.clone(),
         })
     }
 
@@ -375,6 +380,7 @@ fn apply_commit(chat: &mut Chat, commit: TurnCommit) -> Result<(), SessionError>
     chat.context = commit.context;
     chat.instructions = commit.instructions;
     chat.pinned_skills = commit.pinned_skills;
+    chat.surfaced_memories = commit.surfaced_memories;
     chat.active_turn = None;
     Ok(())
 }

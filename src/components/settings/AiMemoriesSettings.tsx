@@ -6,6 +6,7 @@ import { showErrorToast } from '../../stores/toast-store'
 import { Dropdown } from '../common/Dropdown'
 import { ConfirmDialog } from '../dialogs/ConfirmDialog'
 import { SettingsRow } from './SettingsRow'
+import { MemoryEditorDialog } from './ai-memories/MemoryEditorDialog'
 import { MemoryTree } from './ai-memories/MemoryTree'
 import { useMemoryActions } from './ai-memories/use-memory-actions'
 import { useMemoryDragState } from './ai-memories/use-memory-drag-state'
@@ -63,8 +64,16 @@ function RememberScopeRow() {
 
 export function AiMemoriesSettings() {
   const { savedConnections, connectionGroups, memories, loading, loadMemories } = useMemoryStore()
-  const { handleAdd, deleteTarget, setDeleteTarget, handleDeleteConfirm, performMove } =
-    useMemoryActions(loadMemories)
+  const {
+    handleAdd,
+    editTarget,
+    setEditTarget,
+    handleUpdate,
+    deleteTarget,
+    setDeleteTarget,
+    handleDeleteConfirm,
+    performMove,
+  } = useMemoryActions(loadMemories)
   const dragState = useMemoryDragState(memories, performMove)
 
   return (
@@ -73,7 +82,7 @@ export function AiMemoriesSettings() {
       className="text-light-on-surface dark:text-dark-on-surface"
     >
       <p className="mb-4 text-body text-light-on-surface-variant dark:text-dark-on-surface-variant">
-        Notes the assistant can search, grouped by where they apply.
+        Structured notes the assistant indexes, recalls, and maintains for each connection.
       </p>
       <RememberScopeRow />
       <h3 className="mt-5 mb-2 text-body font-semibold">Saved memories</h3>
@@ -84,6 +93,7 @@ export function AiMemoriesSettings() {
           savedConnections={savedConnections}
           handlers={{
             dragState: dragState,
+            onRequestEdit: setEditTarget,
             onRequestDelete: setDeleteTarget,
             onAdd: handleAdd,
             onMove: performMove,
@@ -93,6 +103,11 @@ export function AiMemoriesSettings() {
       <p className="mt-3 flex items-center gap-2 text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
         <InfoIcon size={14} aria-hidden /> Changes on this page apply right away.
       </p>
+      <MemoryEditorDialog
+        memory={editTarget}
+        onSave={handleUpdate}
+        onClose={() => setEditTarget(null)}
+      />
       <ConfirmDialog
         isOpen={deleteTarget !== null}
         title="Delete memory"

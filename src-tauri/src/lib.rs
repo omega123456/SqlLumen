@@ -37,7 +37,8 @@ pub fn http_client() -> reqwest::Client {
 
 use db::connection::open_database;
 use db::migrations::{
-    MIGRATION_CONNECTION_CASCADE_CLEANUP, MIGRATION_VACUUM_STATE_MAIN, run_migrations,
+    MIGRATION_AI_MEMORIES_STRUCTURED, MIGRATION_CONNECTION_CASCADE_CLEANUP,
+    MIGRATION_VACUUM_STATE_MAIN, run_migrations,
 };
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
@@ -114,6 +115,15 @@ pub fn initialize_database(app_data_dir: &Path) -> Result<Connection, String> {
             "migration 014 newly applied; converting main database to incremental auto-vacuum"
         );
         crate::db::vacuum::convert_to_incremental_vacuum(&conn, "main database");
+    }
+
+    if applied.contains(&MIGRATION_AI_MEMORIES_STRUCTURED) {
+        tracing::info!(
+            "migration 019 newly applied; dropping legacy memory vector tables for clean re-embedding"
+        );
+        if let Err(error) = crate::ai_memory::storage::drop_all_memory_vec_tables(&conn) {
+            tracing::error!(error = ?error, "dropping legacy memory vector tables after migration 019 failed");
+        }
     }
 
     conn.execute_batch("PRAGMA foreign_keys = ON;")

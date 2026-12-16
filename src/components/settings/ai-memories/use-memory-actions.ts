@@ -1,36 +1,65 @@
 import { useCallback, useState } from 'react'
-import { useConnectionStore } from '../../../stores/connection-store'
-import { deleteMemory, moveMemory, saveMemory } from '../../../lib/ai-memory-commands'
-import type { AiMemory, MemoryScope } from '../../../lib/ai-memory-commands'
+import {
+  deleteMemory,
+  moveMemory,
+  saveMemory,
+  updateMemory,
+  type AiMemory,
+  type MemoryScope,
+  type SaveMemoryRequest,
+} from '../../../lib/ai-memory-commands'
 import { showErrorToast } from '../../../stores/toast-store'
 import type { MemoryOwner } from '../memory/memory-section-model'
-import { resolveSessionIdForOwner } from './memory-store'
+import type { MemoryEditDraft } from './MemoryEditorDialog'
 
-const NO_SESSION_FOR_SCOPE_MESSAGE =
-  'Open a connection in this scope to add a memory here (saving requires an active connection).'
+function buildSaveRequest(
+  scope: MemoryScope,
+  content: string,
+  ownerId?: string
+): SaveMemoryRequest {
+  if (scope === 'connection') {
+    return { scope: scope, connectionId: ownerId, content: content }
+  }
+  if (scope === 'group') {
+    return { scope: scope, groupId: ownerId, content: content }
+  }
+  return { scope: scope, content: content }
+}
 
 function useAddMemory(loadMemories: () => Promise<void>) {
-  const activeConnections = useConnectionStore((state) => state.activeConnections)
   return useCallback(
     async (scope: MemoryScope, content: string, ownerId?: string) => {
-      const sessionId = resolveSessionIdForOwner({
-        activeConnections: activeConnections,
-        scope: scope,
-        ownerId: ownerId,
-      })
-      if (!sessionId) {
-        showErrorToast(NO_SESSION_FOR_SCOPE_MESSAGE)
-        return
-      }
       try {
-        await saveMemory({ sessionId, content, scope })
+        await saveMemory(buildSaveRequest(scope, content, ownerId))
         await loadMemories()
       } catch (error) {
         showErrorToast(`Failed to save memory: ${String(error)}`)
       }
     },
-    [activeConnections, loadMemories]
+    [loadMemories]
   )
+}
+
+function useEditMemory(loadMemories: () => Promise<void>) {
+  const [editTarget, setEditTarget] = useState<AiMemory | null>(null)
+  const handleUpdate = useCallback(
+    async (draft: MemoryEditDraft) => {
+      try {
+        await updateMemory({
+          memoryId: draft.memoryId,
+          memoryType: draft.memoryType,
+          summary: draft.summary,
+          content: draft.content,
+        })
+        await loadMemories()
+        setEditTarget(null)
+      } catch (error) {
+        showErrorToast(`Failed to update memory: ${String(error)}`)
+      }
+    },
+    [loadMemories]
+  )
+  return { editTarget, setEditTarget, handleUpdate }
 }
 
 function useDeleteMemory(loadMemories: () => Promise<void>) {
@@ -80,6 +109,7 @@ function useMoveMemory(loadMemories: () => Promise<void>) {
 export function useMemoryActions(loadMemories: () => Promise<void>) {
   return {
     handleAdd: useAddMemory(loadMemories),
+    ...useEditMemory(loadMemories),
     ...useDeleteMemory(loadMemories),
     performMove: useMoveMemory(loadMemories),
   }

@@ -227,4 +227,86 @@ describe('AiChatMessages', () => {
     await user.click(within(runs[1]).getByTestId('ai-skill-run-toggle'))
     expect(within(runs[1]).getByTestId('ai-skill-run-body')).toHaveTextContent(ASSISTANT_SKILL_BODY)
   })
+
+  const RECALLED_DOMAIN_ID = 4
+  const RECALLED_PREFERENCE_ID = 9
+  const RECALLED_LIVE_ID = 12
+  const RECALLED_TIMESTAMP = 1_745_107_200
+
+  const RECALLED_COMMITTED_MEMORIES = [
+    {
+      id: RECALLED_DOMAIN_ID,
+      scope: 'connection' as const,
+      memoryType: 'domain' as const,
+      summary: 'Valid bookings rule',
+      content: 'Exclude status IN (cancelled, test)',
+      updatedAt: RECALLED_TIMESTAMP,
+    },
+    {
+      id: RECALLED_PREFERENCE_ID,
+      scope: 'global' as const,
+      memoryType: 'preference' as const,
+      summary: 'Use UTC',
+      content: 'Use UTC',
+      updatedAt: RECALLED_TIMESTAMP,
+    },
+  ]
+
+  const RECALLED_LIVE_MEMORIES = [
+    {
+      id: RECALLED_LIVE_ID,
+      scope: 'group' as const,
+      memoryType: 'gotcha' as const,
+      summary: 'Clock skew note',
+      content: 'Clock skew note',
+      updatedAt: RECALLED_TIMESTAMP,
+    },
+  ]
+
+  it('renders recalled saved memories in both committed exchanges and live turns with expand/collapse', async () => {
+    const user = userEvent.setup()
+    const recalledChat = {
+      ...COMMITTED_CHAT,
+      transcript: {
+        exchanges: [
+          {
+            ...COMMITTED_CHAT.transcript.exchanges[0],
+            recalledMemories: {
+              callId: 'recall-1',
+              content: '[]',
+              memories: RECALLED_COMMITTED_MEMORIES,
+            },
+          },
+        ],
+      },
+    }
+    useAssistantStore.setState({
+      liveTurns: {
+        [recalledChat.chat]: {
+          turnId: 'turn-live-recall',
+          question: 'Follow up?',
+          recalledMemories: RECALLED_LIVE_MEMORIES,
+          phase: 'investigating',
+          entries: [],
+        },
+      },
+    })
+
+    render(<AiChatMessages chat={recalledChat} onSuggestionFill={vi.fn()} />)
+
+    const panels = screen.getAllByTestId('ai-recalled-memories')
+    expect(panels[0]).toHaveTextContent('Recalled 2 saved memories')
+    expect(panels[1]).toHaveTextContent('Recalled 1 saved memory')
+    expect(screen.queryByTestId('ai-recalled-memories-list')).not.toBeInTheDocument()
+
+    await user.click(within(panels[0]).getByTestId('ai-recalled-memories-toggle'))
+    const list = within(panels[0]).getByTestId('ai-recalled-memories-list')
+    expect(list).toHaveTextContent('Valid bookings rule')
+    expect(list).toHaveTextContent('Exclude status IN (cancelled, test)')
+    expect(list).toHaveTextContent('Domain · #4')
+    expect(list).toHaveTextContent('Preference · #9')
+
+    await user.click(within(panels[0]).getByTestId('ai-recalled-memories-toggle'))
+    expect(screen.queryByTestId('ai-recalled-memories-list')).not.toBeInTheDocument()
+  })
 })

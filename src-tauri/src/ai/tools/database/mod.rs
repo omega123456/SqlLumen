@@ -28,10 +28,6 @@ mod execution;
 #[cfg(feature = "test-utils")]
 pub mod execution;
 #[cfg(not(feature = "test-utils"))]
-mod memory;
-#[cfg(feature = "test-utils")]
-pub mod memory;
-#[cfg(not(feature = "test-utils"))]
 mod metadata;
 #[cfg(feature = "test-utils")]
 pub mod metadata;
@@ -65,7 +61,6 @@ use tauri::Manager;
 const DIRECT: &str = "search_schema";
 const SEMANTIC: &str = "search_schema_semantic";
 const DETAILS: &str = "inspect_table";
-const MEMORY: &str = "search_memories";
 const READ: &str = "read_data";
 const SEARCH_LIMIT: usize = 100;
 
@@ -165,7 +160,6 @@ fn kind(tool: &str) -> Option<ToolKind> {
     match tool {
         DIRECT | SEMANTIC => Some(ToolKind::SchemaSearch),
         DETAILS => Some(ToolKind::SchemaMetadata),
-        MEMORY => Some(ToolKind::MemorySearch),
         READ => Some(ToolKind::DatabaseRead),
         _ => None,
     }
@@ -235,11 +229,6 @@ impl CapabilityProvider for DatabaseProvider {
                 "Check live fields and visible foreign keys for exact database and table. Optionally filter by column substring. Up to 20 records per page. Send cursor alone for more. Verify keys, time types and selectability before reading.",
                 discovery_request::schema(DETAILS),
             ),
-            spec(
-                MEMORY,
-                "Search global, group and connection memories by key concept in query. Uses similarity when available, then literal substring if empty. Up to 100 bounded hints. Verify definitions against live metadata.",
-                discovery_request::schema(MEMORY),
-            ),
         ];
         if self.semantic_available(scope) {
             tools.push(spec(
@@ -263,7 +252,7 @@ impl CapabilityProvider for DatabaseProvider {
             READ if request.scope.permissions.allow_select => {
                 Ok(input.with_target(ReadRequest::parse(request.arguments)?.target()?))
             }
-            DETAILS | DIRECT | MEMORY | SEMANTIC => self.validate_search(request, input),
+            DETAILS | DIRECT | SEMANTIC => self.validate_search(request, input),
             _ => Err("Database tool unavailable".into()),
         }
     }
@@ -321,12 +310,6 @@ async fn lookup(
     let results = match call.tool.as_str() {
         DIRECT => direct_search::search(lease, arguments).await?,
         SEMANTIC => semantic_search::search(state, lease, query).await?,
-        MEMORY => {
-            return Ok(memory::render(
-                memory::search(state, lease, query).await?,
-                call.budget,
-            ));
-        }
         DETAILS => {
             let table = discovery_request::table(arguments)?;
             let mut connection = lease

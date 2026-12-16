@@ -1,4 +1,4 @@
-use super::{DETAILS, DIRECT, MEMORY, SEMANTIC, read_request};
+use super::{DETAILS, DIRECT, SEMANTIC, read_request};
 use crate::ai::harness::hooks::MAX_SEARCH_QUERY_CHARS;
 use crate::ai::tools::contracts::{SearchMatching, SearchRequest, ValidatedInput};
 use serde_json::{Value, json};
@@ -19,10 +19,6 @@ pub(super) fn schema(tool: &str) -> Value {
         properties["column"] = json!({"type":"string","minLength":1,"maxLength":IDENTIFIER_LIMIT,"description":"Literal column name substring"});
     }
     let mut schema = json!({"type":"object","additionalProperties":false,"properties":properties});
-    if tool == MEMORY {
-        schema["required"] = json!(["query"]);
-        return schema;
-    }
     schema["properties"]["cursor"] = json!({"type":"string","maxLength":CURSOR_LIMIT,"description":"Copy the next cursor alone"});
     let required = match tool {
         DETAILS => json!(["database", "table"]),
@@ -69,8 +65,7 @@ pub(super) fn table(arguments: &Value) -> Result<read_request::Table, String> {
 pub(super) fn validate(tool: &str, input: ValidatedInput) -> Result<ValidatedInput, String> {
     let arguments = input.canonical.as_object().ok_or("Use an object.")?;
     if let Some(cursor) = arguments.get("cursor") {
-        let mixed = arguments.len() != 1 || tool == MEMORY;
-        if mixed {
+        if arguments.len() != 1 {
             return Err("Send cursor alone for a discovery page.".into());
         }
         field(cursor, CURSOR_LIMIT)?;
@@ -93,7 +88,7 @@ pub(super) fn validate(tool: &str, input: ValidatedInput) -> Result<ValidatedInp
             filters.remove("query");
             format!("{DIRECT}:{}", Value::Object(filters))
         }
-        DIRECT | MEMORY | SEMANTIC => tool.into(),
+        DIRECT | SEMANTIC => tool.into(),
         _ => return Err("Unknown search.".into()),
     };
     let matching = match tool {

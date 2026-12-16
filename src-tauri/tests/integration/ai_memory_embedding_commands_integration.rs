@@ -1,11 +1,12 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
-use sqllumen_lib::ai_memory::types::{MemoryReembedProgress, MemoryScope};
+use sqllumen_lib::ai_memory::types::{MemoryReembedProgress, MemoryScope, MemoryType};
 use sqllumen_lib::commands::ai_memory::{
-    MoveMemoryRequest, SaveMemoryRequest, SearchMemoriesRequest, list_connection_memories_impl,
-    list_global_memories_impl, list_group_memories_impl, move_memory_full, reembed_all_scopes,
-    save_memory_full, search_session_memories,
+    MoveMemoryRequest, SaveMemoryRequest, SearchMemoriesRequest, UpdateMemoryRequest,
+    list_connection_memories_impl, list_global_memories_impl, list_group_memories_impl,
+    move_memory_full, reembed_all_scopes, save_memory_full, search_session_memories,
+    update_memory_full,
 };
 use sqllumen_lib::db::connection_groups::insert_group;
 use sqllumen_lib::db::connections::insert_connection;
@@ -77,14 +78,18 @@ fn memory_fixture(server: &MockServer) -> MemoryFixture {
 
 fn save_request(content: &str, scope: MemoryScope) -> SaveMemoryRequest {
     SaveMemoryRequest {
-        session_id: SESSION_ID.to_string(),
+        session_id: Some(SESSION_ID.to_string()),
+        connection_id: None,
+        group_id: None,
         content: content.to_string(),
         scope,
+        memory_type: None,
+        summary: None,
     }
 }
 
 #[tokio::test]
-async fn saving_embeds_the_memory_at_each_scope() {
+async fn saving_embeds_each_scope_with_a_single_http_call() {
     let server = embeddings_server().await;
     let fixture = memory_fixture(&server);
 
@@ -97,6 +102,13 @@ async fn saving_embeds_the_memory_at_each_scope() {
             .await
             .expect("save succeeds");
     }
+
+    let requests = server.received_requests().await.expect("requests");
+    assert_eq!(
+        requests.len(),
+        3,
+        "each save must make exactly 1 embedding HTTP call (no extra dimension probe)"
+    );
 
     let connection_memories =
         list_connection_memories_impl(&fixture.state, &fixture.connection_id).expect("list");
@@ -114,25 +126,25 @@ async fn saving_embeds_the_memory_at_each_scope() {
 }
 
 #[tokio::test]
-async fn a_failed_embedding_discards_the_saved_row() {
+async fn a_failed_or_missing_embedding_still_keeps_the_saved_row() {
     let server = failing_embeddings_server().await;
     let fixture = memory_fixture(&server);
 
-    let error = save_memory_full(
+    let saved = save_memory_full(
         &fixture.state,
-        &save_request("will not stick", MemoryScope::Connection),
+        &save_request("keeps row on embed failure", MemoryScope::Connection),
     )
     .await
-    .expect_err("embedding failure");
+    .expect("save must succeed best-effort even when embedding endpoint fails");
 
-    assert!(!error.is_empty());
+    assert_eq!(saved.content, "keeps row on embed failure");
     let remaining =
         list_connection_memories_impl(&fixture.state, &fixture.connection_id).expect("list");
-    assert!(remaining.is_empty());
+    assert_eq!(remaining.len(), 1);
 }
 
 #[tokio::test]
-async fn moving_re_embeds_the_memory_at_the_target_scope() {
+async fn updating_and_moving_preserve_id_and_reembed_at_target_scope() {
     let server = embeddings_server().await;
     let fixture = memory_fixture(&server);
     let saved = save_memory_full(
@@ -141,6 +153,24 @@ async fn moving_re_embeds_the_memory_at_the_target_scope() {
     )
     .await
     .expect("save succeeds");
+
+    let edited = update_memory_full(
+        &fixture.state,
+        &UpdateMemoryRequest {
+            memory_id: saved.id,
+            scope: None,
+            group_id: None,
+            connection_id: None,
+            memory_type: Some(MemoryType::Gotcha),
+            summary: Some("Edited hook".to_string()),
+            content: Some("Edited content".to_string()),
+        },
+    )
+    .await
+    .expect("update succeeds");
+    assert_eq!(edited.id, saved.id);
+    assert_eq!(edited.memory_type, MemoryType::Gotcha);
+    assert_eq!(edited.summary, "Edited hook");
 
     let moved = move_memory_full(
         &fixture.state,
@@ -157,7 +187,8 @@ async fn moving_re_embeds_the_memory_at_the_target_scope() {
     .await
     .expect("move succeeds");
 
-    assert_eq!(moved.content, "move me");
+    assert_eq!(moved.id, saved.id);
+    assert_eq!(moved.content, "Edited content");
     assert_eq!(moved.scope, MemoryScope::Global);
     let left_behind =
         list_connection_memories_impl(&fixture.state, &fixture.connection_id).expect("list");

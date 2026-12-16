@@ -60,6 +60,7 @@ import type {
   MoveMemoryRequest,
   SaveMemoryRequest,
   SearchMemoriesRequest,
+  UpdateMemoryRequest,
 } from '../ai-memory-commands'
 import type {
   AiSkill,
@@ -167,6 +168,7 @@ export interface PayloadCommandMap {
   assistant_select_mcp_tool: Command<SelectMcpToolRequest, McpServerSnapshot[]>
 
   save_memory: Command<SaveMemoryRequest, AiMemory>
+  update_memory: Command<UpdateMemoryRequest, AiMemory>
   delete_memory: Command<DeleteMemoryRequest, void>
   move_memory: Command<MoveMemoryRequest, AiMemory>
   search_memories: Command<SearchMemoriesRequest, AiMemory[]>

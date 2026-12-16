@@ -1,14 +1,11 @@
-use std::time::Instant;
-
 use super::helpers::resolve_session_profile;
 use crate::ai_memory::reembed::ReembedTarget;
 use crate::ai_memory::types::{
-    AiMemory, MemoryMove, MemoryOwner, MemoryReembedProgress, MemoryScope, MemoryVector,
+    AiMemory, MemoryOwner, MemoryReembedProgress, MemoryScope, MemorySource, MemoryType,
+    MemoryUpdate, MemoryWrite, normalize_content, normalize_summary, resolve_summary,
 };
-use crate::ai_memory::{EmbeddingConfig, read_embedding_config, storage};
-use crate::ai_memory::{reembed, search};
+use crate::ai_memory::{embed, reembed, search, storage};
 use crate::db::{connection_groups, connections};
-use crate::schema_index::embeddings::{self, EmbeddingInput};
 use crate::state::AppState;
 use serde::Deserialize;
 
@@ -19,6 +16,19 @@ mod memory_management;
 mod memory_save;
 pub use memory_management::*;
 pub use memory_save::*;
+
+pub const MEMORIES_CHANGED_EVENT: &str = "ai-memories-changed";
+
+pub fn emit_memories_changed(state: &AppState) {
+    #[cfg(not(coverage))]
+    if let Some(app_handle) = &state.app_handle
+        && let Err(error) = app_handle.emit(MEMORIES_CHANGED_EVENT, ())
+    {
+        tracing::warn!(%error, "failed to emit ai-memories-changed event");
+    }
+    #[cfg(coverage)]
+    let _ = state;
+}
 
 pub fn resolve_save_owner(
     state: &AppState,
@@ -58,15 +68,43 @@ pub fn resolve_save_owner(
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveMemoryRequest {
-    pub session_id: String,
-    pub content: String,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub connection_id: Option<String>,
+    #[serde(default)]
+    pub group_id: Option<String>,
     pub scope: MemoryScope,
+    #[serde(default)]
+    pub memory_type: Option<MemoryType>,
+    #[serde(default)]
+    pub summary: Option<String>,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateMemoryRequest {
+    pub memory_id: i64,
+    #[serde(default)]
+    pub scope: Option<MemoryScope>,
+    #[serde(default)]
+    pub group_id: Option<String>,
+    #[serde(default)]
+    pub connection_id: Option<String>,
+    #[serde(default)]
+    pub memory_type: Option<MemoryType>,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteMemoryRequest {
-    pub scope: MemoryScope,
+    #[serde(default)]
+    pub scope: Option<MemoryScope>,
     pub memory_id: i64,
 }
 
@@ -76,20 +114,14 @@ pub struct MoveMemoryRequest {
     pub memory_id: i64,
     pub from_scope: MemoryScope,
     pub to_scope: MemoryScope,
+    #[serde(default)]
     pub from_group_id: Option<String>,
+    #[serde(default)]
     pub from_connection_id: Option<String>,
+    #[serde(default)]
     pub to_group_id: Option<String>,
+    #[serde(default)]
     pub to_connection_id: Option<String>,
-}
-
-impl MoveMemoryRequest {
-    pub fn from_owner_id(&self) -> Option<&str> {
-        match self.from_scope {
-            MemoryScope::Connection => self.from_connection_id.as_deref(),
-            MemoryScope::Group => self.from_group_id.as_deref(),
-            MemoryScope::Global => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -98,20 +130,6 @@ pub struct SearchMemoriesRequest {
     pub session_id: String,
     pub query: String,
     pub limit: usize,
-}
-
-#[derive(Debug)]
-pub struct SavedMemory {
-    pub memory: AiMemory,
-    pub owner_id: Option<String>,
-    pub embedding: EmbeddingConfig,
-}
-
-#[derive(Debug)]
-pub struct MemoryMovePlan {
-    pub content: String,
-    pub to_owner_id: Option<String>,
-    pub embedding: EmbeddingConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,6 +198,15 @@ pub async fn save_memory(
 
 #[cfg(not(coverage))]
 #[tauri::command]
+pub async fn update_memory(
+    payload: UpdateMemoryRequest,
+    state: State<'_, AppState>,
+) -> Result<AiMemory, String> {
+    update_memory_full(&state, &payload).await
+}
+
+#[cfg(not(coverage))]
+#[tauri::command]
 pub fn list_global_memories(state: State<AppState>) -> Result<Vec<AiMemory>, String> {
     list_global_memories_impl(&state)
 }
@@ -227,6 +254,9 @@ pub async fn search_session_memories(
         group_id: owners.group_id.as_deref(),
         query: &request.query,
         limit: request.limit,
+        max_distance: None,
+        exclude_ids: &[],
+        timeout: search::SEARCH_TIMEOUT,
     };
     search::search_memories_impl(state, &memory_search).await
 }

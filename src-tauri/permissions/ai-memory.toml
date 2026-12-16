@@ -5,6 +5,12 @@ commands.allow = ["save_memory"]
 commands.deny = []
 
 [[permission]]
+identifier = "allow-update-memory"
+description = "Enables the update_memory command."
+commands.allow = ["update_memory"]
+commands.deny = []
+
+[[permission]]
 identifier = "allow-list-global-memories"
 description = "Enables the list_global_memories command."
 commands.allow = ["list_global_memories"]

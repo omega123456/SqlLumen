@@ -409,6 +409,7 @@ fn long_turn(key: &ChatKey, skill: Option<ResolvedSkill>) -> StartTurnRequest {
         model,
         preparation: TurnPreparation {
             instructions: Default::default(),
+            memory_index: None,
             skill,
         },
     }

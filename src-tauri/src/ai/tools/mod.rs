@@ -1,6 +1,7 @@
 pub mod catalogue;
 pub mod contracts;
 pub mod database;
+pub mod memory;
 pub mod skills;
 pub mod state_source;
 

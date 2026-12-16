@@ -94,15 +94,18 @@ fn prepare_for_owners(
     skill: Option<&str>,
 ) -> Result<TurnPreparation, String> {
     let instructions = instruction_set(conn, owners)?;
+    let memory_index = crate::ai_memory::index::compose_memory_index(conn, owners)?;
     let Some(name) = skill else {
         return Ok(TurnPreparation {
             instructions,
+            memory_index,
             skill: None,
         });
     };
     let resolved = resolve_user_skill(conn, &SkillRequest { owners, name })?;
     Ok(TurnPreparation {
         instructions,
+        memory_index,
         skill: Some(resolved),
     })
 }

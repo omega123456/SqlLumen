@@ -7,6 +7,7 @@ import type {
   OperationRecord,
   OperationSnapshot,
   ReadSummary,
+  RecalledMemory,
   RecordedResult,
   ScopeLabel,
   ToolCallRecord,
@@ -38,6 +39,7 @@ export interface SkillRun {
 export type TimelineEntry =
   | { kind: 'user'; key: string; text: string; skill?: string }
   | { kind: 'skillRun'; key: string; run: SkillRun }
+  | { kind: 'recalledMemories'; key: string; memories: RecalledMemory[] }
   | { kind: 'instructionsUpdate'; key: string; scopes: ScopeLabel[] }
   | { kind: 'assistant'; key: string; text: string; thinking: string; streaming: boolean }
   | { kind: 'evidence'; key: string; item: EvidenceItem }
@@ -256,6 +258,15 @@ function instructionsMarker(key: string, exchange: Exchange): TimelineEntry[] {
   return [{ kind: 'instructionsUpdate', key: `${key}-instructions`, scopes: update.scopes }]
 }
 
+function recalledMemoriesEntry(
+  key: string,
+  memories: RecalledMemory[] | undefined
+): TimelineEntry[] {
+  if (!memories) return []
+  if (memories.length === 0) return []
+  return [{ kind: 'recalledMemories', key: `${key}-recalled-memories`, memories: memories }]
+}
+
 export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): TimelineEntry[] {
   const summarisedIndex = newestSummarisedExchangeIndex(chat.transcript.exchanges)
   return chat.transcript.exchanges.flatMap((exchange, exchangeIndex) => {
@@ -284,6 +295,7 @@ export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): 
       question,
       ...marker,
       ...userSkillRun(question.key, exchange),
+      ...recalledMemoriesEntry(question.key, exchange.recalledMemories?.memories),
       ...turns,
     ]
   })
@@ -348,7 +360,11 @@ export function liveEntries(source: ChatLiveSource): TimelineEntry[] {
   const finished = finishedReviewEntries(source.finishedOperations, live)
   const reviews = new Map([...finished, ...pending].map((review) => [review.key, review]))
   const question: TimelineEntry[] = live.question
-    ? [userEntry('live-question', live), ...userSkillRun('live-question', live)]
+    ? [
+        userEntry('live-question', live),
+        ...userSkillRun('live-question', live),
+        ...recalledMemoriesEntry('live-question', live.recalledMemories),
+      ]
     : []
   const entries: TimelineEntry[] = []
   const { waiting, streaming } = modelIndicators(live, pending)

@@ -4,6 +4,7 @@ import type { AiMemory } from '../../lib/ai-memory-commands'
 import {
   isMemoryScope,
   saveMemory,
+  updateMemory,
   listGlobalMemories,
   listGroupMemories,
   listConnectionMemories,
@@ -33,6 +34,15 @@ beforeEach(() => {
       content: args?.content ?? '',
     })
   )
+  ipc.overridePayload<{ memoryId?: number; summary?: string; content?: string }>(
+    'update_memory',
+    (args) =>
+      makeMemory({
+        id: args?.memoryId ?? 1,
+        summary: args?.summary ?? 'updated',
+        content: args?.content ?? 'updated details',
+      })
+  )
   ipc.override('list_global_memories', () => [GLOBAL_MEMORY])
   ipc.override('list_group_memories', () => [GROUP_MEMORY])
   ipc.override('list_connection_memories', () => [CONNECTION_MEMORY])
@@ -57,6 +67,22 @@ describe('ai-memory-commands', () => {
       ])
       expect(result.scope).toBe('global')
       expect(result.source).toBe('manual')
+    })
+  })
+
+  describe('updateMemory', () => {
+    it('invokes update_memory with memoryId and updated fields', async () => {
+      const TARGET_MEMORY_ID = 5
+      const request = {
+        memoryId: TARGET_MEMORY_ID,
+        memoryType: 'gotcha' as const,
+        summary: 'Timezone trap',
+        content: 'Events use Europe/London',
+      }
+      const result = await updateMemory(request)
+      expect(ipc.payloads('update_memory')).toEqual([request])
+      expect(result.id).toBe(TARGET_MEMORY_ID)
+      expect(result.summary).toBe('Timezone trap')
     })
   })
 

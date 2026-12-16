@@ -3,14 +3,15 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expectToast, ipc } from '../../../ipc-mock'
 import { AiMemoriesSettings } from '../../../../components/settings/AiMemoriesSettings'
+import { MEMORIES_CHANGED_EVENT } from '../../../../lib/ai-memory-commands'
 import { TEST_CONNECTION_ID } from '../../../helpers/test-constants'
 import {
+  GLOBAL_MEMORY,
   GROUP_MEMORY,
   MOVE_DESTINATIONS,
   MOVE_TO_WORK,
   SAVED_CONNECTION_MEMORY,
   SAVED_GLOBAL_MEMORY,
-  SAVED_NO_SESSION_MEMORY,
   SAVED_UNGROUPED_MEMORY,
   WORK_GROUP,
 } from './AiMemoriesSettings.fixtures'
@@ -71,16 +72,14 @@ describe('AiMemoriesSettings mutations', () => {
     await settle()
   })
 
-  it('adds a memory inline at the section scope using an active session', async () => {
+  it('adds a memory inline at global scope without requiring an active session', async () => {
     const user = userEvent.setup()
     const saved: Array<Record<string, unknown>> = []
     ipc.overridePayload('save_memory', (args) => {
       saved.push(args)
       return SAVED_GLOBAL_MEMORY
     })
-    setupStore({
-      activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } },
-    })
+    setupStore()
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -92,40 +91,87 @@ describe('AiMemoriesSettings mutations', () => {
     await user.click(screen.getByTestId('ai-memory-add-save-global'))
 
     await waitFor(() => {
-      expect(saved).toEqual([
-        expect.objectContaining({ scope: 'global', content: 'new note', sessionId: 'sess-1' }),
-      ])
+      expect(saved).toEqual([{ scope: 'global', content: 'new note' }])
     })
     await settle()
   })
 
-  it('shows an error when adding with no active session for the scope', async () => {
+  it('edits an existing memory via MemoryEditorDialog and handles errors', async () => {
+    const UPDATED_AT_EPOCH = 1_745_199_999
     const user = userEvent.setup()
-    let saveCount = 0
-    ipc.override('save_memory', () => {
-      saveCount += 1
-      return SAVED_NO_SESSION_MEMORY
+    const updates: Array<Record<string, unknown>> = []
+    ipc.overridePayload('update_memory', (args) => {
+      updates.push(args)
+      return {
+        ...GLOBAL_MEMORY,
+        memoryType: 'gotcha',
+        summary: 'Updated summary',
+        content: 'Updated detail body',
+        updatedAt: UPDATED_AT_EPOCH,
+      }
     })
     setupStore()
     render(<AiMemoriesSettings />)
     await waitFor(() => {
-      expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
+      expect(screen.getByTestId('ai-memory-edit-1')).toBeInTheDocument()
     })
 
-    await user.click(screen.getByTestId('ai-memory-add-trigger-global'))
-    const textarea = await screen.findByTestId('ai-memory-add-textarea-global')
-    await user.type(textarea, 'note')
-    await user.click(screen.getByTestId('ai-memory-add-save-global'))
+    await user.click(screen.getByTestId('ai-memory-edit-1'))
+    expect(screen.getByTestId('ai-memory-editor-dialog')).toBeInTheDocument()
+    const summaryInput = screen.getByTestId('ai-memory-edit-summary')
+    const contentInput = screen.getByTestId('ai-memory-edit-content')
+    await user.clear(summaryInput)
+    await user.type(summaryInput, 'Updated summary')
+    await user.clear(contentInput)
+    await user.type(contentInput, 'Updated detail body')
+    await user.click(screen.getByTestId('ai-memory-edit-type'))
+    await user.click(await screen.findByRole('option', { name: /Gotcha/ }))
+    await user.click(screen.getByTestId('ai-memory-edit-save'))
 
-    await waitFor(() => expectToast('error', 'active connection'))
-    expect(saveCount).toBe(0)
+    await waitFor(() => {
+      expect(updates).toEqual([
+        {
+          memoryId: 1,
+          memoryType: 'gotcha',
+          summary: 'Updated summary',
+          content: 'Updated detail body',
+        },
+      ])
+    })
+    expect(screen.queryByTestId('ai-memory-editor-dialog')).not.toBeInTheDocument()
+
+    ipc.override('update_memory', () => {
+      throw new Error('update failed')
+    })
+    await user.click(screen.getByTestId('ai-memory-edit-1'))
+    await user.click(screen.getByTestId('ai-memory-edit-save'))
+    await waitFor(() => expectToast('error', 'Failed to update memory'))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByTestId('ai-memory-editor-dialog')).not.toBeInTheDocument()
+  })
+
+  it('reloads memories live when ai-memories-changed event is emitted', async () => {
+    let calls = 0
+    ipc.override('list_global_memories', () => {
+      calls += 1
+      return calls === 1 ? [GLOBAL_MEMORY] : [GLOBAL_MEMORY, SAVED_GLOBAL_MEMORY]
+    })
+    setupStore()
+    render(<AiMemoriesSettings />)
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-memory-item-1')).toBeInTheDocument()
+    })
+    act(() => {
+      ipc.emit(MEMORIES_CHANGED_EVENT, undefined)
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-memory-item-2')).toBeInTheDocument()
+    })
   })
 
   it('cancels the inline add form and clears the draft', async () => {
     const user = userEvent.setup()
-    setupStore({
-      activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } },
-    })
+    setupStore()
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -139,7 +185,7 @@ describe('AiMemoriesSettings mutations', () => {
     })
   })
 
-  it('adds a memory at connection and group scope using a matching session', async () => {
+  it('adds a memory at connection and group scope with direct owner ids', async () => {
     const user = userEvent.setup()
     const saved: Array<Record<string, unknown>> = []
     ipc.overridePayload('save_memory', (args) => {
@@ -149,7 +195,6 @@ describe('AiMemoriesSettings mutations', () => {
     setupStore({
       groups: [WORK_GROUP],
       connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'prod', groupId: 'grp-1' })],
-      activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: 'grp-1' } },
     })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
@@ -162,7 +207,9 @@ describe('AiMemoriesSettings mutations', () => {
     await user.type(connectionTextarea, 'conn note')
     await user.click(screen.getByTestId('ai-memory-add-save-connection-conn-1'))
     await waitFor(() =>
-      expect(saved).toEqual([expect.objectContaining({ scope: 'connection', sessionId: 'sess-1' })])
+      expect(saved).toEqual([
+        { scope: 'connection', connectionId: TEST_CONNECTION_ID, content: 'conn note' },
+      ])
     )
 
     await user.click(screen.getByTestId('ai-memory-section-toggle-group-grp-1'))
@@ -172,8 +219,8 @@ describe('AiMemoriesSettings mutations', () => {
     await user.click(screen.getByTestId('ai-memory-add-save-group-grp-1'))
     await waitFor(() =>
       expect(saved).toEqual([
-        expect.objectContaining({ scope: 'connection', sessionId: 'sess-1' }),
-        expect.objectContaining({ scope: 'group', sessionId: 'sess-1' }),
+        { scope: 'connection', connectionId: TEST_CONNECTION_ID, content: 'conn note' },
+        { scope: 'group', groupId: 'grp-1', content: 'group note' },
       ])
     )
     await settle()
@@ -199,7 +246,7 @@ describe('AiMemoriesSettings mutations', () => {
     ipc.override('save_memory', () => {
       throw new Error('save failed')
     })
-    setupStore({ activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } } })
+    setupStore()
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -213,7 +260,7 @@ describe('AiMemoriesSettings mutations', () => {
 
   it('closes the inline add form when Escape is pressed in the textarea', async () => {
     const user = userEvent.setup()
-    setupStore({ activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } } })
+    setupStore()
     render(<AiMemoriesSettings />)
     await waitFor(() => {
       expect(screen.getByTestId('ai-memory-section-global')).toBeInTheDocument()
@@ -235,7 +282,6 @@ describe('AiMemoriesSettings mutations', () => {
     })
     setupStore({
       connections: [buildConnection({ id: TEST_CONNECTION_ID, name: 'local-dev' })],
-      activeSessions: { 'sess-1': { profileId: TEST_CONNECTION_ID, groupId: null } },
     })
     render(<AiMemoriesSettings />)
     await waitFor(() => {
@@ -247,7 +293,9 @@ describe('AiMemoriesSettings mutations', () => {
     await user.type(textarea, 'ungrouped note')
     await user.click(screen.getByTestId('ai-memory-add-save-connection-conn-1'))
     await waitFor(() =>
-      expect(saved).toEqual([expect.objectContaining({ scope: 'connection', sessionId: 'sess-1' })])
+      expect(saved).toEqual([
+        { scope: 'connection', connectionId: TEST_CONNECTION_ID, content: 'ungrouped note' },
+      ])
     )
     await settle()
 

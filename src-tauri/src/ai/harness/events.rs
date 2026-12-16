@@ -12,6 +12,7 @@ use super::access::{ApprovalSnapshot, BoundValueDisplay, ChatAccessSnapshot};
 use super::context::{ChatContext, CompactionReason, CompactionRecord};
 use super::environment::TurnEnvironment;
 use super::instructions::SkillInvocation;
+use super::memory_recall::RecalledMemory;
 use super::session::{CallIdentity, ChatId, ConnectedSessionId, OperationId, TurnId};
 use super::transcript::ReadSummary;
 use crate::ai::provider::ReasoningLevel;
@@ -144,6 +145,9 @@ pub enum AssistantEventPayload {
         question: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         skill: Option<SkillInvocation>,
+    },
+    MemoriesRecalled {
+        memories: Vec<RecalledMemory>,
     },
     ModelWaiting {
         round: usize,

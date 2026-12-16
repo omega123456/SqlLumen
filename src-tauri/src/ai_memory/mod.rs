@@ -1,3 +1,5 @@
+pub mod embed;
+pub mod index;
 pub mod reembed;
 pub mod search;
 pub mod storage;
@@ -6,7 +8,7 @@ pub mod types;
 use crate::db::settings;
 use rusqlite::Connection;
 
-pub use types::{AiMemory, MemoryReembedProgress, MemoryScope};
+pub use types::{AiMemory, MemoryReembedProgress, MemoryScope, MemorySource, MemoryType};
 
 pub fn embedding_to_bytes(embedding: &[f32]) -> Vec<u8> {
     embedding

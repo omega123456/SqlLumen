@@ -1,9 +1,16 @@
-use rusqlite::{Connection, Result, params};
+use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 
 use super::embedding_to_bytes;
-use super::types::{AiMemory, MemoryMove, MemoryOwner, MemoryScope, MemoryVector};
+use super::types::{
+    AiMemory, MemoryOwner, MemoryScope, MemorySource, MemoryType, MemoryUpdate, MemoryVector,
+    MemoryWrite, embedding_text,
+};
+use crate::ai_instructions::types::ConnectionOwners;
 use crate::schema_index::storage::sanitize_table_name;
 use crate::timestamps::unix_seconds_now;
+
+const MEMORY_COLUMNS: &str =
+    "id, scope, group_id, connection_id, memory_type, summary, content, source, created_at, updated_at";
 
 pub fn vec_table_name(connection_id: &str) -> String {
     format!("ai_memory_vectors_{}", sanitize_table_name(connection_id))
@@ -29,186 +36,66 @@ pub fn vec_table_for_scope(scope: MemoryScope, owner_id: Option<&str>) -> Result
     }
 }
 
-pub fn insert_memory(conn: &Connection, connection_id: &str, content: &str) -> Result<i64> {
-    conn.execute(
-        "INSERT INTO connection_memories (connection_id, content, created_at, source) VALUES (?1, ?2, ?3, 'manual')",
-        params![connection_id, content, unix_seconds_now()],
-    )?;
-    Ok(conn.last_insert_rowid())
-}
-
-pub fn list_memories(conn: &Connection, connection_id: &str) -> Result<Vec<AiMemory>> {
+pub fn drop_all_memory_vec_tables(conn: &Connection) -> Result<usize> {
     let mut stmt = conn.prepare(
-        "SELECT id, connection_id, content, created_at, source FROM connection_memories WHERE connection_id = ?1 ORDER BY created_at DESC",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'ai_memory_vectors_%'",
     )?;
-    let rows = stmt
-        .query_map(params![connection_id], map_connection_row)?
+    let tables: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>>>()?;
-    Ok(rows)
+    let mut dropped = 0;
+    for table in tables {
+        let is_safe = table
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_');
+        if !is_safe {
+            continue;
+        }
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+        dropped += 1;
+    }
+    Ok(dropped)
 }
 
-pub fn delete_memory(conn: &Connection, memory_id: i64) -> Result<()> {
+pub fn insert_memory(conn: &Connection, write: &MemoryWrite<'_>) -> Result<i64, String> {
+    write.owner.validate()?;
+    let now = unix_seconds_now();
     conn.execute(
-        "DELETE FROM connection_memories WHERE id = ?1",
-        params![memory_id],
+        "INSERT INTO ai_memories
+         (scope, group_id, connection_id, memory_type, summary, content, source, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        params![
+            write.owner.scope.as_str(),
+            write.owner.group_id(),
+            write.owner.connection_id(),
+            write.memory_type.as_str(),
+            write.summary,
+            write.content,
+            write.source.as_str(),
+            now,
+        ],
     )
-    .map_err(|error| {
-        tracing::error!(memory_id, %error, "delete_memory: failed to delete memory row");
-        error
-    })?;
-    Ok(())
-}
-
-pub fn delete_memories_for_connection(conn: &Connection, connection_id: &str) -> Result<()> {
-    conn.execute(
-        "DELETE FROM connection_memories WHERE connection_id = ?1",
-        params![connection_id],
-    )?;
-    let table = vec_table_name(connection_id);
-    conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
-    Ok(())
-}
-
-pub fn get_memory_texts(conn: &Connection, connection_id: &str) -> Result<Vec<(i64, String)>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, content FROM connection_memories WHERE connection_id = ?1 ORDER BY id",
-    )?;
-    let rows = stmt
-        .query_map(params![connection_id], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>>>()?;
-    Ok(rows)
-}
-
-pub fn get_memory_by_id(conn: &Connection, memory_id: i64) -> Result<Option<AiMemory>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, connection_id, content, created_at, source FROM connection_memories WHERE id = ?1",
-    )?;
-    let mut rows = stmt.query_map(params![memory_id], map_connection_row)?;
-    match rows.next() {
-        Some(Ok(memory)) => Ok(Some(memory)),
-        Some(Err(error)) => Err(error),
-        None => Ok(None),
-    }
-}
-
-pub fn insert_group_memory(conn: &Connection, group_id: &str, content: &str) -> Result<i64> {
-    conn.execute(
-        "INSERT INTO group_memories (group_id, content, created_at, source) VALUES (?1, ?2, ?3, 'manual')",
-        params![group_id, content, unix_seconds_now()],
-    )?;
+    .map_err(|error| error.to_string())?;
     Ok(conn.last_insert_rowid())
 }
 
-pub fn list_group_memories(conn: &Connection, group_id: &str) -> Result<Vec<AiMemory>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, group_id, content, created_at, source FROM group_memories WHERE group_id = ?1 ORDER BY created_at DESC",
-    )?;
-    let rows = stmt
-        .query_map(params![group_id], map_group_row)?
-        .collect::<Result<Vec<_>>>()?;
-    Ok(rows)
+pub fn get_memory(conn: &Connection, memory_id: i64) -> Result<Option<AiMemory>> {
+    let sql = format!("SELECT {MEMORY_COLUMNS} FROM ai_memories WHERE id = ?1");
+    conn.query_row(&sql, params![memory_id], map_memory_row)
+        .optional()
 }
 
-pub fn delete_group_memory(conn: &Connection, memory_id: i64) -> Result<()> {
-    conn.execute(
-        "DELETE FROM group_memories WHERE id = ?1",
-        params![memory_id],
-    )?;
-    Ok(())
-}
-
-pub fn get_group_memory_texts(conn: &Connection, group_id: &str) -> Result<Vec<(i64, String)>> {
-    let mut stmt =
-        conn.prepare("SELECT id, content FROM group_memories WHERE group_id = ?1 ORDER BY id")?;
-    let rows = stmt
-        .query_map(params![group_id], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>>>()?;
-    Ok(rows)
-}
-
-pub fn get_group_memory_by_id(conn: &Connection, memory_id: i64) -> Result<Option<AiMemory>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, group_id, content, created_at, source FROM group_memories WHERE id = ?1",
-    )?;
-    let mut rows = stmt.query_map(params![memory_id], map_group_row)?;
-    match rows.next() {
-        Some(Ok(memory)) => Ok(Some(memory)),
-        Some(Err(error)) => Err(error),
-        None => Ok(None),
+pub fn get_memories_by_ids(conn: &Connection, ids: &[i64]) -> Result<Vec<AiMemory>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
     }
-}
-
-pub fn insert_global_memory(conn: &Connection, content: &str) -> Result<i64> {
-    conn.execute(
-        "INSERT INTO global_memories (content, created_at, source) VALUES (?1, ?2, 'manual')",
-        params![content, unix_seconds_now()],
-    )?;
-    Ok(conn.last_insert_rowid())
-}
-
-pub fn list_global_memories(conn: &Connection) -> Result<Vec<AiMemory>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, content, created_at, source FROM global_memories ORDER BY created_at DESC",
-    )?;
-    let rows = stmt
-        .query_map([], map_global_row)?
-        .collect::<Result<Vec<_>>>()?;
-    Ok(rows)
-}
-
-pub fn delete_global_memory(conn: &Connection, memory_id: i64) -> Result<()> {
-    conn.execute(
-        "DELETE FROM global_memories WHERE id = ?1",
-        params![memory_id],
-    )?;
-    Ok(())
-}
-
-pub fn get_global_memory_texts(conn: &Connection) -> Result<Vec<(i64, String)>> {
-    let mut stmt = conn.prepare("SELECT id, content FROM global_memories ORDER BY id")?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>>>()?;
-    Ok(rows)
-}
-
-pub fn get_global_memory_by_id(conn: &Connection, memory_id: i64) -> Result<Option<AiMemory>> {
-    let mut stmt =
-        conn.prepare("SELECT id, content, created_at, source FROM global_memories WHERE id = ?1")?;
-    let mut rows = stmt.query_map(params![memory_id], map_global_row)?;
-    match rows.next() {
-        Some(Ok(memory)) => Ok(Some(memory)),
-        Some(Err(error)) => Err(error),
-        None => Ok(None),
-    }
-}
-
-pub fn insert_memory_scoped(
-    conn: &Connection,
-    owner: MemoryOwner<'_>,
-    content: &str,
-) -> Result<i64, String> {
-    let owner_id = owner.owner_id;
-    match owner.scope {
-        MemoryScope::Connection => {
-            let id =
-                owner_id.ok_or_else(|| "connection scope requires a connection id".to_string())?;
-            insert_memory(conn, id, content).map_err(|error| error.to_string())
-        }
-        MemoryScope::Group => {
-            let id = owner_id.ok_or_else(|| "group scope requires a group id".to_string())?;
-            insert_group_memory(conn, id, content).map_err(|error| error.to_string())
-        }
-        MemoryScope::Global => {
-            insert_global_memory(conn, content).map_err(|error| error.to_string())
+    let mut found = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if let Some(memory) = get_memory(conn, id)? {
+            found.push(memory);
         }
     }
+    Ok(found)
 }
 
 pub fn list_memories_scoped(
@@ -216,63 +103,201 @@ pub fn list_memories_scoped(
     scope: MemoryScope,
     owner_id: Option<&str>,
 ) -> Result<Vec<AiMemory>, String> {
-    match scope {
-        MemoryScope::Connection => {
-            let id =
-                owner_id.ok_or_else(|| "connection scope requires a connection id".to_string())?;
-            list_memories(conn, id).map_err(|error| error.to_string())
-        }
-        MemoryScope::Group => {
-            let id = owner_id.ok_or_else(|| "group scope requires a group id".to_string())?;
-            list_group_memories(conn, id).map_err(|error| error.to_string())
-        }
-        MemoryScope::Global => list_global_memories(conn).map_err(|error| error.to_string()),
-    }
+    let owner = MemoryOwner { scope, owner_id };
+    owner.validate()?;
+    let sql = format!(
+        "SELECT {MEMORY_COLUMNS} FROM ai_memories
+         WHERE scope = ?1 AND group_id IS ?2 AND connection_id IS ?3
+         ORDER BY updated_at DESC, id DESC"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|error| error.to_string())?;
+    let rows = stmt
+        .query_map(
+            params![scope.as_str(), owner.group_id(), owner.connection_id()],
+            map_memory_row,
+        )
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<Vec<_>>>()
+        .map_err(|error| error.to_string())
 }
 
-pub fn get_memory_by_id_scoped(
+pub fn list_effective_memories(
     conn: &Connection,
-    scope: MemoryScope,
-    memory_id: i64,
-) -> Result<Option<AiMemory>, String> {
-    match scope {
-        MemoryScope::Connection => get_memory_by_id(conn, memory_id),
-        MemoryScope::Group => get_group_memory_by_id(conn, memory_id),
-        MemoryScope::Global => get_global_memory_by_id(conn, memory_id),
-    }
-    .map_err(|error| error.to_string())
+    owners: &ConnectionOwners,
+) -> Result<Vec<AiMemory>> {
+    let group_id = owners.group.as_ref().map(|group| group.id.as_str());
+    let sql = format!(
+        "SELECT {MEMORY_COLUMNS} FROM ai_memories
+         WHERE scope = 'global'
+            OR (scope = 'group' AND group_id = ?1)
+            OR (scope = 'connection' AND connection_id = ?2)
+         ORDER BY updated_at DESC, id DESC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params![group_id, owners.connection_id], map_memory_row)?;
+    rows.collect()
 }
 
-pub fn get_memory_texts_scoped(
+pub fn count_effective_memories(
+    conn: &Connection,
+    connection_id: &str,
+    group_id: Option<&str>,
+) -> Result<usize> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM ai_memories
+         WHERE scope = 'global'
+            OR (scope = 'group' AND group_id = ?1)
+            OR (scope = 'connection' AND connection_id = ?2)",
+        params![group_id, connection_id],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
+pub fn update_memory(conn: &Connection, update: &MemoryUpdate<'_>) -> Result<Option<AiMemory>, String> {
+    let Some(existing) = get_memory(conn, update.id).map_err(|error| error.to_string())? else {
+        return Ok(None);
+    };
+    let owner = update.owner.unwrap_or_else(|| existing.owner());
+    owner.validate()?;
+    let memory_type = update.memory_type.unwrap_or(existing.memory_type);
+    let summary = update.summary.unwrap_or(&existing.summary);
+    let content = update.content.unwrap_or(&existing.content);
+    let now = unix_seconds_now();
+
+    conn.execute(
+        "UPDATE ai_memories
+         SET scope = ?1, group_id = ?2, connection_id = ?3,
+             memory_type = ?4, summary = ?5, content = ?6, updated_at = ?7
+         WHERE id = ?8",
+        params![
+            owner.scope.as_str(),
+            owner.group_id(),
+            owner.connection_id(),
+            memory_type.as_str(),
+            summary,
+            content,
+            now,
+            update.id,
+        ],
+    )
+    .map_err(|error| error.to_string())?;
+
+    get_memory(conn, update.id).map_err(|error| error.to_string())
+}
+
+pub fn delete_memory(conn: &Connection, memory_id: i64) -> Result<Option<AiMemory>> {
+    let Some(existing) = get_memory(conn, memory_id)? else {
+        return Ok(None);
+    };
+    conn.execute("DELETE FROM ai_memories WHERE id = ?1", params![memory_id])
+        .map_err(|error| {
+            tracing::error!(memory_id, %error, "delete_memory: failed to delete memory row");
+            error
+        })?;
+    Ok(Some(existing))
+}
+
+pub fn delete_memories_for_connection(conn: &Connection, connection_id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM ai_memories WHERE scope = 'connection' AND connection_id = ?1",
+        params![connection_id],
+    )?;
+    let table = vec_table_name(connection_id);
+    conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+    Ok(())
+}
+
+pub fn delete_memories_for_group(conn: &Connection, group_id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM ai_memories WHERE scope = 'group' AND group_id = ?1",
+        params![group_id],
+    )?;
+    let table = group_vec_table_name(group_id);
+    conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+    Ok(())
+}
+
+pub fn get_memory_embedding_texts_scoped(
     conn: &Connection,
     scope: MemoryScope,
     owner_id: Option<&str>,
 ) -> Result<Vec<(i64, String)>, String> {
-    match scope {
-        MemoryScope::Connection => {
-            let id =
-                owner_id.ok_or_else(|| "connection scope requires a connection id".to_string())?;
-            get_memory_texts(conn, id).map_err(|error| error.to_string())
-        }
-        MemoryScope::Group => {
-            let id = owner_id.ok_or_else(|| "group scope requires a group id".to_string())?;
-            get_group_memory_texts(conn, id).map_err(|error| error.to_string())
-        }
-        MemoryScope::Global => get_global_memory_texts(conn).map_err(|error| error.to_string()),
-    }
+    let memories = list_memories_scoped(conn, scope, owner_id)?;
+    let mut rows: Vec<(i64, String)> = memories
+        .into_iter()
+        .map(|memory| (memory.id, embedding_text(&memory.summary, &memory.content)))
+        .collect();
+    rows.sort_by_key(|(id, _)| *id);
+    Ok(rows)
 }
 
-pub fn delete_memory_scoped(
+pub struct LexicalSearch<'a> {
+    pub connection_id: &'a str,
+    pub group_id: Option<&'a str>,
+    pub query: &'a str,
+    pub limit: usize,
+}
+
+pub fn search_memories_lexical(
     conn: &Connection,
-    scope: MemoryScope,
-    memory_id: i64,
-) -> Result<(), String> {
-    match scope {
-        MemoryScope::Connection => delete_memory(conn, memory_id),
-        MemoryScope::Group => delete_group_memory(conn, memory_id),
-        MemoryScope::Global => delete_global_memory(conn, memory_id),
+    search: &LexicalSearch<'_>,
+) -> Result<Vec<AiMemory>> {
+    let sql = format!(
+        "SELECT {MEMORY_COLUMNS} FROM ai_memories
+         WHERE scope = 'global'
+            OR (scope = 'group' AND group_id = ?1)
+            OR (scope = 'connection' AND connection_id = ?2)
+         ORDER BY updated_at DESC, id DESC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let candidates: Vec<AiMemory> = stmt
+        .query_map(params![search.group_id, search.connection_id], map_memory_row)?
+        .collect::<Result<Vec<_>>>()?;
+
+    let lowered_query = search.query.trim().to_lowercase();
+    if lowered_query.is_empty() {
+        return Ok(Vec::new());
     }
-    .map_err(|error| error.to_string())
+    let terms: Vec<&str> = lowered_query.split_whitespace().collect();
+    let mut scored: Vec<(usize, AiMemory)> = candidates
+        .into_iter()
+        .filter_map(|memory| {
+            let score = lexical_match_score(&memory, &lowered_query, &terms);
+            (score > 0).then_some((score, memory))
+        })
+        .collect();
+
+    scored.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then_with(|| right.1.updated_at.cmp(&left.1.updated_at))
+            .then_with(|| right.1.id.cmp(&left.1.id))
+    });
+    scored.truncate(search.limit);
+    Ok(scored.into_iter().map(|(_, memory)| memory).collect())
+}
+
+fn lexical_match_score(memory: &AiMemory, lowered_query: &str, terms: &[&str]) -> usize {
+    let summary_lower = memory.summary.to_lowercase();
+    let content_lower = memory.content.to_lowercase();
+    let mut score = 0;
+    if summary_lower.contains(lowered_query) {
+        score += 4;
+    }
+    if content_lower.contains(lowered_query) {
+        score += 2;
+    }
+    for term in terms {
+        if summary_lower.contains(term) {
+            score += 2;
+        }
+        if content_lower.contains(term) {
+            score += 1;
+        }
+    }
+    score
 }
 
 pub fn ensure_vec_table(conn: &Connection, connection_id: &str, dim: usize) -> Result<String> {
@@ -282,7 +307,8 @@ pub fn ensure_vec_table(conn: &Connection, connection_id: &str, dim: usize) -> R
 pub fn ensure_vec_table_named(conn: &Connection, table: &str, dim: usize) -> Result<String> {
     conn.execute_batch(&format!(
         "CREATE VIRTUAL TABLE IF NOT EXISTS {table} USING vec0(id INTEGER PRIMARY KEY, embedding FLOAT[{dim}] distance_metric=cosine)"
-    )).map_err(|error| {
+    ))
+    .map_err(|error| {
         tracing::error!(table, dim, %error, "ensure_vec_table: failed to create vec0 table");
         error
     })?;
@@ -316,6 +342,15 @@ pub fn insert_memory_vector(
     Ok(())
 }
 
+pub fn upsert_memory_vector(
+    conn: &Connection,
+    table_name: &str,
+    vector: &MemoryVector<'_>,
+) -> Result<()> {
+    delete_vector_from_table(conn, table_name, vector.memory_id)?;
+    insert_memory_vector(conn, table_name, vector)
+}
+
 pub fn delete_vector_from_table(conn: &Connection, table: &str, memory_id: i64) -> Result<()> {
     let result = conn.execute(
         &format!("DELETE FROM {table} WHERE id = ?1"),
@@ -335,10 +370,6 @@ pub fn delete_vector_from_table(conn: &Connection, table: &str, memory_id: i64) 
     }
 }
 
-pub fn delete_memory_vector(conn: &Connection, connection_id: &str, memory_id: i64) -> Result<()> {
-    delete_vector_from_table(conn, &vec_table_name(connection_id), memory_id)
-}
-
 pub fn delete_memory_vector_scoped(
     conn: &Connection,
     owner: MemoryOwner<'_>,
@@ -348,82 +379,45 @@ pub fn delete_memory_vector_scoped(
     delete_vector_from_table(conn, &table, memory_id).map_err(|error| error.to_string())
 }
 
-pub fn move_memory(conn: &mut Connection, request: &MemoryMove<'_>) -> Result<AiMemory, String> {
-    let MemoryMove {
-        memory_id,
-        from,
-        to,
-        embedding,
-    } = *request;
-    let source = get_memory_by_id_scoped(conn, from.scope, memory_id)?
-        .ok_or_else(|| format!("Memory with id {memory_id} not found at source scope"))?;
-
-    let target_table = vec_table_for_scope(to.scope, to.owner_id)?;
-
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|error| error.to_string())?;
-
-    let new_id = insert_memory_scoped(&tx, to, &source.content)?;
-    ensure_vec_table_named(&tx, &target_table, embedding.len())
-        .map_err(|error| error.to_string())?;
-    let vector = MemoryVector {
-        memory_id: new_id,
-        embedding,
-    };
-    insert_memory_vector(&tx, &target_table, &vector).map_err(|error| error.to_string())?;
-
-    delete_memory_vector_scoped(&tx, from, memory_id)?;
-    delete_memory_scoped(&tx, from.scope, memory_id)?;
-
-    tx.commit().map_err(|error| error.to_string())?;
-
-    get_memory_by_id_scoped(conn, to.scope, new_id)?
-        .ok_or_else(|| "Failed to read back moved memory".to_string())
-}
-
-pub fn delete_memories_for_group(conn: &Connection, group_id: &str) -> Result<()> {
-    conn.execute(
-        "DELETE FROM group_memories WHERE group_id = ?1",
-        params![group_id],
+pub fn has_any_memories_without_vec_tables(conn: &Connection) -> Result<bool> {
+    let memory_count: i64 =
+        conn.query_row("SELECT COUNT(*) FROM ai_memories", [], |row| row.get(0))?;
+    if memory_count == 0 {
+        return Ok(false);
+    }
+    let vec_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'ai_memory_vectors_%'",
+        [],
+        |row| row.get(0),
     )?;
-    let table = group_vec_table_name(group_id);
-    conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
-    Ok(())
+    Ok(vec_count == 0)
 }
 
-fn map_connection_row(row: &rusqlite::Row) -> Result<AiMemory> {
-    Ok(AiMemory {
-        id: row.get(0)?,
-        scope: MemoryScope::Connection,
-        connection_id: row.get::<_, Option<String>>(1)?,
-        group_id: None,
-        content: row.get(2)?,
-        created_at: row.get(3)?,
-        source: row.get(4)?,
-    })
+fn invalid_text(column: usize, text: &str) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        column,
+        rusqlite::types::Type::Text,
+        format!("unexpected value '{text}'").into(),
+    )
 }
 
-fn map_group_row(row: &rusqlite::Row) -> Result<AiMemory> {
+pub(super) fn map_memory_row(row: &Row<'_>) -> Result<AiMemory> {
+    let scope_text: String = row.get(1)?;
+    let scope = MemoryScope::parse(&scope_text).ok_or_else(|| invalid_text(1, &scope_text))?;
+    let type_text: String = row.get(4)?;
+    let memory_type = MemoryType::parse(&type_text).ok_or_else(|| invalid_text(4, &type_text))?;
+    let source_text: String = row.get(7)?;
+    let source = MemorySource::parse(&source_text).ok_or_else(|| invalid_text(7, &source_text))?;
     Ok(AiMemory {
         id: row.get(0)?,
-        scope: MemoryScope::Group,
-        connection_id: None,
-        group_id: row.get::<_, Option<String>>(1)?,
-        content: row.get(2)?,
-        created_at: row.get(3)?,
-        source: row.get(4)?,
-    })
-}
-
-fn map_global_row(row: &rusqlite::Row) -> Result<AiMemory> {
-    Ok(AiMemory {
-        id: row.get(0)?,
-        scope: MemoryScope::Global,
-        connection_id: None,
-        group_id: None,
-        content: row.get(1)?,
-        created_at: row.get(2)?,
-        source: row.get(3)?,
+        scope,
+        group_id: row.get(2)?,
+        connection_id: row.get(3)?,
+        memory_type,
+        summary: row.get(5)?,
+        content: row.get(6)?,
+        source,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
     })
 }

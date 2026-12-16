@@ -25,6 +25,7 @@ import type { MemoryDragState } from './use-memory-drag-state'
 
 export interface MemoryTreeHandlers {
   dragState: MemoryDragState
+  onRequestEdit: (memory: AiMemory) => void
   onRequestDelete: (memory: AiMemory) => void
   onAdd: (scope: MemoryScope, content: string, ownerId?: string) => Promise<void>
   onMove: (move: MemoryMove) => Promise<void>

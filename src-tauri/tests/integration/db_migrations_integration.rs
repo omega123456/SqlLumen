@@ -8,8 +8,8 @@ mod embedded_main {
     embed_migrations!("migrations/main");
 }
 
-const LATEST_MAIN_MIGRATION: i32 = 18;
-const MAIN_MIGRATION_COUNT: i64 = 18;
+const LATEST_MAIN_MIGRATION: i32 = 19;
+const MAIN_MIGRATION_COUNT: i64 = 19;
 
 #[test]
 fn test_run_migrations_creates_refinery_history_table() {
@@ -198,6 +198,86 @@ fn test_v17_maps_enable_reasoning_and_deletes_obsolete_ai_settings() {
         sqllumen_lib::db::settings::get_setting(&conn_on, "ai.reasoningLevel").expect("read"),
         Some("medium".to_string())
     );
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct MigratedMemoryRow {
+    scope: String,
+    group_id: Option<String>,
+    connection_id: Option<String>,
+    memory_type: String,
+    summary: String,
+    source: String,
+    created_at: i64,
+    updated_at: i64,
+}
+
+fn load_migrated_memories(conn: &rusqlite::Connection) -> Vec<MigratedMemoryRow> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT scope, group_id, connection_id, memory_type, summary, source, created_at, updated_at
+             FROM ai_memories ORDER BY created_at ASC",
+        )
+        .expect("prepare ai_memories query");
+    stmt.query_map([], |row| {
+        Ok(MigratedMemoryRow {
+            scope: row.get(0)?,
+            group_id: row.get(1)?,
+            connection_id: row.get(2)?,
+            memory_type: row.get(3)?,
+            summary: row.get(4)?,
+            source: row.get(5)?,
+            created_at: row.get(6)?,
+            updated_at: row.get(7)?,
+        })
+    })
+    .expect("query ai_memories")
+    .collect::<Result<Vec<_>, _>>()
+    .expect("collect rows")
+}
+
+#[test]
+fn test_v19_unifies_memories_derives_summaries_and_drops_legacy_tables() {
+    let mut conn = unmigrated_test_conn();
+    embedded_main::migrations::runner()
+        .set_target(Target::Version(18))
+        .run(&mut conn)
+        .expect("run to V18");
+    conn.execute_batch(
+        "INSERT INTO connection_groups (id, name, created_at) VALUES ('grp-1', 'Core', '0');
+         INSERT INTO connections (id, name, group_id, created_at, updated_at)
+             VALUES ('conn-1', 'Prod', 'grp-1', '0', '0');
+         INSERT INTO global_memories (content, source, created_at)
+             VALUES ('Prefer CTEs over nested subqueries', 'manual', 100);
+         INSERT INTO group_memories (group_id, content, source, created_at)
+             VALUES
+                ('grp-1', 'Line one summary\nLine two details', 'assistant', 200),
+                ('missing-group', 'Orphan group row', 'manual', 201);
+         INSERT INTO connection_memories (connection_id, content, source, created_at)
+             VALUES
+                ('conn-1', 'Orders exclude cancelled rows', 'unknown_legacy', 300),
+                ('missing-conn', 'Orphan conn row', 'manual', 301);",
+    )
+    .expect("seed V18 legacy memory tables");
+
+    assert_eq!(run_migrations(&mut conn).expect("V19 should apply"), vec![19]);
+    assert!(table_exists(&conn, "ai_memories"));
+    assert!(!table_exists(&conn, "global_memories"));
+    assert!(!table_exists(&conn, "group_memories"));
+    assert!(!table_exists(&conn, "connection_memories"));
+
+    let rows = load_migrated_memories(&conn);
+    assert_eq!(rows.len(), 3, "orphan rows must be excluded during V19");
+    assert_eq!(rows[0].scope, "global");
+    assert_eq!(rows[0].summary, "Prefer CTEs over nested subqueries");
+    assert_eq!(rows[1].scope, "group");
+    assert_eq!(rows[1].group_id.as_deref(), Some("grp-1"));
+    assert_eq!(rows[1].summary, "Line one summary");
+    assert_eq!(rows[1].source, "assistant");
+    assert_eq!(rows[2].scope, "connection");
+    assert_eq!(rows[2].connection_id.as_deref(), Some("conn-1"));
+    assert_eq!(rows[2].source, "manual");
+    assert_eq!(rows[2].updated_at, 300);
 }
 
 #[test]

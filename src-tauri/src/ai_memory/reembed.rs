@@ -86,7 +86,7 @@ fn lock_database(
 
 fn load_memory_texts(state: &AppState, target: &ReembedTarget) -> Result<Vec<MemoryText>, String> {
     let conn = lock_database(state)?;
-    storage::get_memory_texts_scoped(&conn, target.scope, target.owner_id.as_deref())
+    storage::get_memory_embedding_texts_scoped(&conn, target.scope, target.owner_id.as_deref())
 }
 
 fn load_embedding_config<F>(
@@ -134,15 +134,6 @@ where
         let EmbeddingConfig { endpoint, model } = config;
         let failed = |message: String| reporter.failure(message, ReembedCount::started(total));
 
-        let dimension = embeddings::detect_embedding_dimension(&state.http_client, endpoint, model)
-        .await
-        .map_err(|error| {
-            let message = error.to_string();
-            tracing::error!(owner_key, model = %model, error = %message, "reembed_memories: failed to detect embedding dimension");
-            failed(message)
-        })?;
-        tracing::debug!(owner_key, model = %model, dim = dimension, "reembed_memories: dimension detected");
-
         let embed_started = Instant::now();
         let content_strings: Vec<String> =
             texts.iter().map(|(_, content)| content.clone()).collect();
@@ -152,12 +143,12 @@ where
         };
         let input = EmbeddingInput::texts(content_strings);
         let embeddings = embeddings::embed_texts(&state.http_client, embedding_model, input)
-        .await
-        .map_err(|error| {
-            let message = error.to_string();
-            tracing::error!(owner_key, model = %model, error = %message, "reembed_memories: embed_texts failed");
-            failed(message)
-        })?;
+            .await
+            .map_err(|error| {
+                let message = error.to_string();
+                tracing::error!(owner_key, model = %model, error = %message, "reembed_memories: embed_texts failed");
+                failed(message)
+            })?;
 
         let embedding_count = embeddings.len();
         if embedding_count != total {
@@ -168,10 +159,16 @@ where
             tracing::error!(owner_key, model = %model, expected = total, got = embedding_count, "reembed_memories: embedding count mismatch");
             return Err(failed(error));
         }
+        let dimension = embeddings.first().map_or(0, Vec::len);
+        if dimension == 0 {
+            let error = "Embedding response returned empty vectors".to_string();
+            return Err(failed(error));
+        }
         tracing::debug!(
             owner_key,
             model = %model,
             total,
+            dim = dimension,
             elapsed_ms = embed_started.elapsed().as_millis() as u64,
             "reembed_memories: all embeddings generated — recreating vec table"
         );

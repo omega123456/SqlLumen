@@ -172,8 +172,7 @@
   },
   "tools": [
     "search_schema",
-    "inspect_table",
-    "search_memories"
+    "inspect_table"
   ],
   "memories": [
     {

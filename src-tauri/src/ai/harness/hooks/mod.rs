@@ -1,5 +1,6 @@
 mod call_cap;
 pub mod database_safety;
+mod memory_write_cap;
 mod query_size;
 mod repeat_call;
 mod search_stall;
@@ -18,6 +19,7 @@ use crate::ai::tools::contracts::{
 
 pub use call_cap::CallCapHook;
 pub use database_safety::{DatabaseSafetyHook, SafetyRequest};
+pub use memory_write_cap::{MAX_MEMORY_WRITES_PER_TURN, MemoryWriteCapHook, is_memory_write_tool};
 pub use query_size::{MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_TERMS, QuerySizeHook};
 pub use repeat_call::RepeatCallHook;
 pub use search_stall::{STALL_ANSWER_AFTER, STALL_WARN_AFTER, SearchStallHook};
@@ -187,6 +189,7 @@ impl HookSet {
     pub fn standard() -> Self {
         Self::new(vec![
             Box::new(CallCapHook),
+            Box::new(MemoryWriteCapHook),
             Box::new(RepeatCallHook),
             Box::new(SearchSyntaxHook),
             Box::new(QuerySizeHook),

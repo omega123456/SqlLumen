@@ -11,6 +11,7 @@ pub mod events;
 pub mod evidence;
 pub mod hooks;
 pub mod instructions;
+pub mod memory_recall;
 pub mod prompt;
 mod runner;
 pub mod session;
@@ -33,6 +34,7 @@ use self::events::{
     AssistantEventPayload, EventPublisher, EventScope, EventSink, OperationBoard, OperationSnapshot,
 };
 use self::instructions::{ResolvedSkill, TurnPreparation};
+use self::memory_recall::MemoryRecallSource;
 use self::session::{
     AttachmentOrigin, ChatId, ChatKey, Clock, ConnectedSessionId, ConnectedSessionInfo, NewChat,
     OperationId, PoolGenerationSource, SessionError, SessionRegistry, TurnId, TurnStart,
@@ -74,6 +76,7 @@ pub struct AssistantRuntime {
     events: EventPublisher,
     capabilities: CapabilityRegistry,
     clock_source: OnceLock<Arc<dyn ClockSource>>,
+    memory_recall: OnceLock<Arc<dyn MemoryRecallSource>>,
     models: Arc<dyn ModelProviderFactory>,
     clock: Arc<dyn Clock>,
     pool_generations: Arc<dyn PoolGenerationSource>,
@@ -205,6 +208,7 @@ impl AssistantRuntime {
             events,
             capabilities: CapabilityRegistry::default(),
             clock_source: OnceLock::new(),
+            memory_recall: OnceLock::new(),
             models: parts.models,
             clock: parts.clock,
             pool_generations: parts.pool_generations,
@@ -230,6 +234,14 @@ impl AssistantRuntime {
 
     fn clock_source(&self) -> Option<&Arc<dyn ClockSource>> {
         self.clock_source.get()
+    }
+
+    pub fn set_memory_recall_source(&self, source: Arc<dyn MemoryRecallSource>) {
+        let _ = self.memory_recall.set(source);
+    }
+
+    fn memory_recall_source(&self) -> Option<&Arc<dyn MemoryRecallSource>> {
+        self.memory_recall.get()
     }
 
     pub fn catalogue_for(&self, scope: &AvailabilityScope<'_>) -> ToolCatalogue {

@@ -258,6 +258,28 @@ describe('ai-store/events', () => {
     )
     expect(useAssistantStore.getState().liveTurns[CHAT_1]?.question).toBe('Via IPC')
 
+    const RECALLED_MEMORY_ID = 7
+    const RECALLED_TIMESTAMP = 1_745_107_200
+    applyAssistantEvent(assistantEvent(SEQUENCE_FIVE, { kind: 'turnStarted', question: 'Via IPC' }))
+    applyAssistantEvent(
+      assistantEvent(SEQUENCE_SIX, {
+        kind: 'memoriesRecalled',
+        memories: [
+          {
+            id: RECALLED_MEMORY_ID,
+            scope: 'connection',
+            memoryType: 'gotcha',
+            summary: 'London TZ',
+            content: 'events.created_at uses Europe/London',
+            updatedAt: RECALLED_TIMESTAMP,
+          },
+        ],
+      })
+    )
+    expect(useAssistantStore.getState().liveTurns[CHAT_1]?.recalledMemories).toEqual([
+      expect.objectContaining({ id: RECALLED_MEMORY_ID, summary: 'London TZ' }),
+    ])
+
     stopAssistantEvents()
   })
 

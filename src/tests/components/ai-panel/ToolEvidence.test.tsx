@@ -59,4 +59,47 @@ describe('ToolEvidence and HookNotice', () => {
       'Used call_remote_tool · not allowed: The arguments do not match the current MCP schema.'
     )
   })
+
+  it('describes memory read and write tool calls', () => {
+    const SECOND_MEMORY_ID = 2
+    const EDITED_MEMORY_ID = 7
+    const DELETED_MEMORY_ID = 9
+    const memoryBase = {
+      callId: 'm1',
+      label: null,
+      target: null,
+      state: 'completed' as const,
+      message: null,
+      result: null,
+    }
+    expect(
+      describeEvidence({
+        ...memoryBase,
+        tool: 'read_memory',
+        input: { ids: [1, SECOND_MEMORY_ID] },
+      })
+    ).toBe('Read saved memories')
+    expect(
+      describeEvidence({
+        ...memoryBase,
+        tool: 'save_memory',
+        input: { type: 'domain', summary: 'Valid bookings', content: 'Exclude cancelled' },
+      })
+    ).toBe('Saved memory “Valid bookings”')
+    expect(describeEvidence({ ...memoryBase, tool: 'save_memory', input: {} })).toBe(
+      'Saved a connection memory'
+    )
+    expect(
+      describeEvidence({ ...memoryBase, tool: 'edit_memory', input: { id: EDITED_MEMORY_ID } })
+    ).toBe('Updated memory #7')
+    expect(describeEvidence({ ...memoryBase, tool: 'edit_memory', input: {} })).toBe(
+      'Updated a connection memory'
+    )
+    expect(
+      describeEvidence({ ...memoryBase, tool: 'delete_memory', input: { id: DELETED_MEMORY_ID } })
+    ).toBe('Deleted memory #9')
+    expect(describeEvidence({ ...memoryBase, tool: 'delete_memory', input: {} })).toBe(
+      'Deleted a connection memory'
+    )
+  })
 })

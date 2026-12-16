@@ -44,6 +44,7 @@ pub struct CompactionState {
     pub transcript: Transcript,
     pub summary: Option<String>,
     pub pinned_skills: Vec<PinnedSkill>,
+    pub surfaced_memories: BTreeSet<i64>,
 }
 
 impl CompactionState {
@@ -212,6 +213,7 @@ fn trim_until_fit(
             return shrank_once && fits_budget(context, state);
         }
         state.pin_lost_skills(loaded_before);
+        state.surfaced_memories = state.transcript.retained_recalled_memory_ids();
         shrank_once = true;
     }
 }
@@ -283,6 +285,7 @@ async fn summarise_earlier_exchanges(
     state.transcript.drop_earlier_exchanges();
     state.summary = Some(summary);
     state.pin_lost_skills(loaded_before);
+    state.surfaced_memories = state.transcript.retained_recalled_memory_ids();
     SummaryAttempt::Applied
 }
 

@@ -2,13 +2,18 @@ import type { AiMemory } from '../../lib/ai-memory-commands'
 import { TEST_CONNECTION_ID } from '../helpers/test-constants'
 
 export function makeMemory(overrides: Partial<AiMemory> = {}): AiMemory {
+  const content = overrides.content ?? 'test memory'
+  const createdAt = overrides.createdAt ?? 1700000000
   return {
     id: 1,
     scope: 'connection',
     connectionId: TEST_CONNECTION_ID,
     groupId: null,
-    content: 'test memory',
-    createdAt: 1700000000,
+    memoryType: 'domain',
+    summary: content,
+    content: content,
+    createdAt: createdAt,
+    updatedAt: createdAt,
     source: 'manual',
     ...overrides,
   }
