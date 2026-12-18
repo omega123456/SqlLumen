@@ -1,28 +1,20 @@
+#[cfg(not(target_os = "macos"))]
 use tracing::warn;
 
-const SERVICE_NAME: &str = "sqllumen";
 #[cfg(target_os = "macos")]
-const MACOS_SHARED_VAULT_ACCOUNT: &str = "connection-passwords-v1";
+mod macos_keychain;
+#[cfg(any(target_os = "macos", feature = "test-utils"))]
+mod vault_rotation;
 
-#[cfg(target_os = "macos")]
-static MACOS_SHARED_VAULT_LOCK: std::sync::LazyLock<std::sync::Mutex<()>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
+#[cfg(feature = "test-utils")]
+pub use vault_rotation::{SharedVault, VaultAccess, VaultStore};
 
-#[cfg(target_os = "macos")]
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-struct SharedVault {
-    version: u32,
-    passwords: std::collections::HashMap<String, String>,
-}
-
-#[cfg(target_os = "macos")]
-impl SharedVault {
-    fn empty() -> Self {
-        Self {
-            version: 1,
-            passwords: std::collections::HashMap::new(),
-        }
+fn service_name() -> &'static str {
+    if cfg!(debug_assertions) {
+        return "sqllumen-dev";
     }
+
+    "sqllumen"
 }
 
 #[cfg(any(test, feature = "test-utils"))]
@@ -86,62 +78,6 @@ fn secure_storage_missing_entry_error(action: &str) -> String {
     )
 }
 
-#[cfg(target_os = "macos")]
-fn shared_vault_entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE_NAME, MACOS_SHARED_VAULT_ACCOUNT).map_err(|error| {
-        warn!(error = %error, "failed to access macOS shared credential vault entry");
-        secure_storage_error("access secure storage", error)
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn read_shared_vault(entry: &keyring::Entry) -> Result<Option<SharedVault>, String> {
-    match entry.get_password() {
-        Ok(raw_vault) => {
-            let vault = serde_json::from_str::<SharedVault>(&raw_vault).map_err(|error| {
-                warn!(error = %error, "failed to deserialize shared password vault from secure storage");
-                format!(
-                    "Failed to parse shared password vault from {}: {error}",
-                    secure_storage_display_name()
-                )
-            })?;
-
-            if vault.version != 1 {
-                warn!(
-                    version = vault.version,
-                    "unsupported shared password vault version in secure storage"
-                );
-                return Err(format!(
-                    "Failed to parse shared password vault from {}: unsupported vault version {}",
-                    secure_storage_display_name(),
-                    vault.version
-                ));
-            }
-
-            Ok(Some(vault))
-        }
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(error) => {
-            warn!(error = %error, "failed to retrieve shared password vault from secure storage");
-            Err(secure_storage_error(
-                "retrieve shared password vault",
-                error,
-            ))
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn write_shared_vault(entry: &keyring::Entry, vault: &SharedVault) -> Result<(), String> {
-    let payload = serde_json::to_string(vault)
-        .map_err(|error| format!("Failed to serialize shared password vault: {error}"))?;
-
-    entry.set_password(&payload).map_err(|error| {
-        warn!(error = %error, "failed to store shared password vault in secure storage");
-        secure_storage_error("store shared password vault", error)
-    })
-}
-
 pub fn store_password(profile_id: &str, password: &str) -> Result<(), String> {
     #[cfg(any(test, feature = "test-utils"))]
     if let Some(backend) = *TEST_CREDENTIAL_BACKEND
@@ -156,20 +92,12 @@ pub fn store_password(profile_id: &str, password: &str) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn store_password_in_secure_storage(profile_id: &str, password: &str) -> Result<(), String> {
-    let _guard = MACOS_SHARED_VAULT_LOCK
-        .lock()
-        .expect("shared vault lock poisoned");
-    let entry = shared_vault_entry()?;
-    let mut vault = read_shared_vault(&entry)?.unwrap_or_else(SharedVault::empty);
-    vault
-        .passwords
-        .insert(profile_id.to_string(), password.to_string());
-    write_shared_vault(&entry, &vault)
+    macos_keychain::with_vault(|vault| vault.store_password(profile_id, password))
 }
 
 #[cfg(not(target_os = "macos"))]
 fn store_password_in_secure_storage(profile_id: &str, password: &str) -> Result<(), String> {
-    let entry = keyring::Entry::new(SERVICE_NAME, profile_id).map_err(|error| {
+    let entry = keyring::Entry::new(service_name(), profile_id).map_err(|error| {
         warn!(profile_id, error = %error, "failed to access secure-storage entry for password store");
         secure_storage_error("access secure storage", error)
     })?;
@@ -194,17 +122,12 @@ pub fn get_password(profile_id: &str) -> Result<Option<String>, String> {
 
 #[cfg(target_os = "macos")]
 fn get_password_from_secure_storage(profile_id: &str) -> Result<Option<String>, String> {
-    let _guard = MACOS_SHARED_VAULT_LOCK
-        .lock()
-        .expect("shared vault lock poisoned");
-    let entry = shared_vault_entry()?;
-    let vault = read_shared_vault(&entry)?;
-    Ok(vault.and_then(|shared_vault| shared_vault.passwords.get(profile_id).cloned()))
+    macos_keychain::with_vault(|vault| vault.get_password(profile_id))
 }
 
 #[cfg(not(target_os = "macos"))]
 fn get_password_from_secure_storage(profile_id: &str) -> Result<Option<String>, String> {
-    let entry = keyring::Entry::new(SERVICE_NAME, profile_id).map_err(|error| {
+    let entry = keyring::Entry::new(service_name(), profile_id).map_err(|error| {
         warn!(profile_id, error = %error, "failed to access secure-storage entry for password retrieval");
         secure_storage_error("access secure storage", error)
     })?;
@@ -241,41 +164,12 @@ pub fn delete_password(profile_id: &str) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn delete_password_from_secure_storage(profile_id: &str) -> Result<(), String> {
-    let _guard = MACOS_SHARED_VAULT_LOCK
-        .lock()
-        .expect("shared vault lock poisoned");
-    let entry = shared_vault_entry()?;
-    let mut vault = match read_shared_vault(&entry)? {
-        Some(shared_vault) => shared_vault,
-        None => {
-            return Ok(());
-        }
-    };
-
-    if vault.passwords.remove(profile_id).is_none() {
-        warn!(
-            profile_id,
-            "shared password vault did not contain requested profile during delete"
-        );
-        return Err(secure_storage_missing_entry_error("delete password"));
-    }
-
-    if vault.passwords.is_empty() {
-        return match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => {
-                warn!(error = %error, "failed to delete shared password vault from secure storage");
-                Err(secure_storage_error("delete shared password vault", error))
-            }
-        };
-    }
-
-    write_shared_vault(&entry, &vault)
+    macos_keychain::with_vault(|vault| vault.delete_password(profile_id))
 }
 
 #[cfg(not(target_os = "macos"))]
 fn delete_password_from_secure_storage(profile_id: &str) -> Result<(), String> {
-    let entry = keyring::Entry::new(SERVICE_NAME, profile_id).map_err(|error| {
+    let entry = keyring::Entry::new(service_name(), profile_id).map_err(|error| {
         warn!(profile_id, error = %error, "failed to access secure-storage entry for password deletion");
         secure_storage_error("access secure storage", error)
     })?;

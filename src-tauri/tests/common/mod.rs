@@ -2,6 +2,7 @@ pub mod ai_fixtures;
 pub mod ai_instructions_fixtures;
 pub mod blob_step_helpers;
 pub mod column_definition_patch;
+pub mod credential_vault_data;
 pub mod editor_session_fixtures;
 pub mod fake_credentials;
 pub mod first_connection_dropping_server;

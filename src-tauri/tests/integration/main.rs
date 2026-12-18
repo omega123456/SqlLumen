@@ -44,6 +44,7 @@ mod connections_integration;
 mod copy_to_host_commands_integration;
 mod copy_to_host_engine_integration;
 mod copy_to_host_listing_integration;
+mod credentials_vault_rotation_integration;
 mod db_connection_groups_repository_integration;
 mod db_connection_integration;
 mod db_connections_repository_integration;

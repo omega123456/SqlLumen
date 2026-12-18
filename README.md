@@ -91,7 +91,7 @@ Package names can vary slightly between releases. If one is unavailable, install
 - If the keyring is locked, unlock it by signing in to your desktop session or by opening your keyring or passwords app. Then retry.
 - Headless servers, WSL, and minimal window managers often have no user D-Bus session or Secret Service. Launch SqlLumen from a full desktop session so it can reach the keyring.
 
-SqlLumen never stores database passwords outside the OS credential store.
+SqlLumen never stores database passwords outside the OS credential store. Development builds use a separate credential store entry or service, so they start without saved passwords or MCP credentials. Re-enter saved passwords and MCP tokens or API keys, or sign in to MCP servers again, when you first use a development build with separate storage.
 
 ### Updating
 
@@ -101,6 +101,10 @@ SqlLumen checks GitHub Releases for updates. When one is available, a banner app
 - **macOS** — in-app updates work on supported installs.
 - **Linux AppImage** — in-app updates work. After the download finishes, quit and reopen the app to apply it; Linux does not relaunch automatically.
 - **Linux `.deb`** — does not use in-app updates. Download the newer `.deb` from [Releases](https://github.com/omega123456/SqlLumen/releases/latest) and install it over the old one.
+
+On macOS, expect a Keychain prompt when SqlLumen first needs a saved credential after an update. If you allow access, SqlLumen copies the credentials into a new Keychain item and reads them back before it deletes the old item. If you deny access, the old item stays in place and SqlLumen tries again the next time it needs a credential. macOS may also ask for permission to delete the old item. SqlLumen leaves older per-connection Keychain items named with UUIDs alone.
+
+After SqlLumen moves the credentials, do not downgrade to `v4.7.1` or earlier. Those versions cannot read the new item. Quit one version before you open another. The move does not cover credentials that another app or person edits or deletes, or changes that result from restoring the Keychain from a backup.
 
 ### Uninstalling
 
