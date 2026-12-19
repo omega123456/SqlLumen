@@ -121,7 +121,7 @@ export const ACTIVITY_FEED: ActivitySnapshot = {
   operations: [RUNNING_OPERATION],
 }
 
-export const LARGE_HANDBOOK_RESULT: RecordedResult = makeRecordedResult({
+const LARGE_HANDBOOK_RESULT: RecordedResult = makeRecordedResult({
   excerpt: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7',
   truncated: true,
   completeness: 'incomplete',
@@ -150,8 +150,7 @@ export const LINE_READ_EVIDENCE: EvidenceItem = {
   result: null,
 }
 
-export const MEGABYTE_SAMPLE = 2 * 1024 * 1024
-export const SMALL_BYTE_SAMPLE = 512
+export const HANDBOOK_TOOL_DESCRIPTION = 'Used handbook_read_document'
 
 export const DENIED_READ_EVIDENCE: EvidenceItem = {
   callId: 'call-denied',

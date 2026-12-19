@@ -13,11 +13,7 @@ import {
 } from '@phosphor-icons/react'
 import type { RecordedResult } from '../../lib/ai-commands'
 import type { MemoryType } from '../../lib/ai-memory-commands'
-import { BYTES_PER_KILOBYTE, BYTES_PER_MEGABYTE } from '../../lib/units'
 import type { LiveToolState } from '../../stores/ai-store/sessions'
-
-const EXCERPT_LINE_LIMIT = 6
-const ELLIPSIS = ' …'
 
 export interface EvidenceItem {
   callId: string
@@ -183,32 +179,6 @@ export function describeEvidence(item: EvidenceItem): string {
   return `${description}${suffix}${reason}`
 }
 
-export function formatRetainedSize(bytes: number): string {
-  if (bytes >= BYTES_PER_MEGABYTE) return `${(bytes / BYTES_PER_MEGABYTE).toFixed(1)} MiB`
-  if (bytes >= BYTES_PER_KILOBYTE) return `${Math.round(bytes / BYTES_PER_KILOBYTE)} KiB`
-  return `${bytes} B`
-}
-
-const FORM_LABELS: Record<RecordedResult['form'], string> = {
-  inline: 'In the conversation',
-  stored: 'Temporary file',
-  storageFull: 'Storage full · not kept',
-  unavailable: 'Not kept',
-}
-
-export function resultSizeLabel(result: RecordedResult): string {
-  const parts = [formatRetainedSize(result.retainedBytes), FORM_LABELS[result.form]]
-  if (result.truncated) parts.push('truncated')
-  if (result.completeness !== 'complete') parts.push(`${result.completeness} result`)
-  return parts.join(' · ')
-}
-
-export function shortExcerpt(excerpt: string): string {
-  const lines = excerpt.split('\n')
-  if (lines.length <= EXCERPT_LINE_LIMIT) return excerpt
-  return `${lines.slice(0, EXCERPT_LINE_LIMIT).join('\n')}${ELLIPSIS}`
-}
-
 export interface MemoryWriteDetails {
   memoryType: MemoryType | null
   content: string | null
@@ -232,8 +202,4 @@ export function memoryWriteDetails(item: EvidenceItem): MemoryWriteDetails | nul
   const hasDetails = memoryType !== null || content !== null
   if (!hasDetails) return null
   return { memoryType: memoryType, content: content }
-}
-
-export function isLargeResult(result: RecordedResult | null): result is RecordedResult {
-  return result !== null && result.form !== 'inline'
 }

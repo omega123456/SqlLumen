@@ -1,15 +1,11 @@
 import { memo, useState } from 'react'
 import { CaretDownIcon, CaretRightIcon, ShieldCheck } from '@phosphor-icons/react'
-import type { RecordedResult } from '../../lib/ai-commands'
 import { MEMORY_TYPE_LABELS } from '../../lib/ai-memory-commands'
 import { joinClassNames } from '../../lib/class-names'
 import {
   ACTIVITY_ROW_INDENT,
   ASSISTANT_ACCENT_ICON,
   ASSISTANT_META,
-  ASSISTANT_SNIPPET,
-  ASSISTANT_SNIPPET_CODE,
-  ASSISTANT_SNIPPET_HEADER,
 } from '../../lib/class-names-assistant'
 import { FOCUS_RING } from '../../lib/focus-ring'
 import { Button } from '../common/Button'
@@ -17,28 +13,12 @@ import {
   DEFAULT_TOOL_ICON,
   TOOL_ICONS,
   describeEvidence,
-  isLargeResult,
   memoryWriteDetails,
-  resultSizeLabel,
-  shortExcerpt,
   type EvidenceItem,
   type MemoryWriteDetails,
 } from './tool-evidence-model'
 
 const SMALL_ICON_SIZE = 12
-
-function ResultExcerpt({ result }: { result: RecordedResult }) {
-  return (
-    <div className={ASSISTANT_SNIPPET} data-testid="ai-result-excerpt">
-      <div className={ASSISTANT_SNIPPET_HEADER}>
-        <strong className="font-semibold">{result.source.label ?? result.source.tool}</strong>
-        <span>{resultSizeLabel(result)}</span>
-      </div>
-      {result.message && <p className="px-3 pt-2 text-meta">{result.message}</p>}
-      <pre className={ASSISTANT_SNIPPET_CODE}>{shortExcerpt(result.excerpt)}</pre>
-    </div>
-  )
-}
 
 function MemoryWriteCard({ details }: { details: MemoryWriteDetails }) {
   return (
@@ -90,7 +70,6 @@ export const ToolEvidence = memo(function ToolEvidence({ item }: { item: Evidenc
         )}
       </div>
       {open && memoryDetails && <MemoryWriteCard details={memoryDetails} />}
-      {isLargeResult(item.result) && <ResultExcerpt result={item.result} />}
     </div>
   )
 })

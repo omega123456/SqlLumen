@@ -218,15 +218,15 @@ test.describe('AI Assistant', () => {
     )
   })
 
-  test('large results show a sized excerpt instead of a file browser', async ({ page }) => {
+  test('large results show only the normal tool description', async ({ page }) => {
     await openAssistant(page)
     await setWindowGlobal(page, '__mockAiDocument__', true)
 
     await ask(page, AI_ASSISTANT_E2E.question)
 
-    const excerpt = aiPanel(page).getByTestId('ai-result-excerpt')
-    await expect(excerpt).toContainText(AI_ASSISTANT_E2E.documentTitle)
-    await expect(excerpt).toContainText(AI_ASSISTANT_E2E.documentSize)
+    await expect(aiPanel(page).getByTestId('ai-tool-evidence').last()).toHaveText(
+      AI_ASSISTANT_E2E.documentEvidence
+    )
   })
 
   test('deleting a chat returns focus to the chat selector', async ({ page }) => {
