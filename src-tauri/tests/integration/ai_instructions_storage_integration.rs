@@ -127,8 +127,12 @@ fn scope_constraints_reject_mismatched_owners_and_owner_deletion_cascades() {
     assert!(conn.execute(UNKNOWN_SCOPE_ROW, []).is_err());
     assert!(conn.execute(SECOND_GLOBAL_ROW, []).is_err());
 
+    let owner = owners.grouped_connection();
+    let instructions = storage::find_instructions(&conn, &owner).unwrap().unwrap();
+    assert_eq!(instructions.content, instructions_text("connectionInstructions"));
     connections::delete_connection(&conn, &owners.grouped_connection_id)
         .expect("connection deleted");
+    assert_eq!(storage::find_instructions(&conn, &owner).unwrap(), None);
     assert_eq!(
         scopes_of(&conn),
         vec![AssistantScope::Global, AssistantScope::Group]

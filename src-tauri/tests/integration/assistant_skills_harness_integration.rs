@@ -1,12 +1,9 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use sqllumen_lib::ai::harness::StartTurnRequest;
-use sqllumen_lib::ai::harness::instructions::{
-    LOAD_SKILL_TOOL, ResolvedSkill, ScopeLabel, TurnPreparation,
-};
+use sqllumen_lib::ai::harness::instructions::LOAD_SKILL_TOOL;
 use sqllumen_lib::ai::harness::session::{ChatKey, ConnectedSessionInfo};
-use sqllumen_lib::ai::provider::{ConversationItem, ReasoningLevel, Thinking, ToolDefinition};
+use sqllumen_lib::ai::provider::{ConversationItem, ToolDefinition};
 use sqllumen_lib::ai::tools::CapabilityProvider;
 use sqllumen_lib::ai::tools::skills::SkillProvider;
 use sqllumen_lib::ai_instructions::storage::{self, SkillWrite};
@@ -19,13 +16,15 @@ use sqllumen_lib::state::AppState;
 
 use crate::ai_commands_integration::fixture as ipc_fixture;
 use crate::common::ai_fixtures::{
-    AssistantHarness, native_call, probe_round, settings_with_window, text_round, tool_round,
+    AssistantHarness, native_call, probe_round, text_round, tool_round,
 };
 use crate::common::ai_instructions_fixtures::{
     SeededOwners, instructions_fixture, instructions_text, seed_owners,
 };
 use crate::common::polling::{BACKGROUND_WORK_DEADLINE, wait_until};
 use crate::common::{test_app_state_with_db, test_db_fk_enabled};
+
+mod compaction;
 
 const CHECK_NAMING: &str = "check-naming";
 const CHECK_NAMING_DESCRIPTION: &str = "Check tables against our naming rules.";
@@ -40,9 +39,6 @@ const QUESTION: &str = "Which tables break the rules?";
 const SKILL_CALL_ID: &str = "call-skill";
 const USER_ONLY_CALL_ID: &str = "call-user-only";
 const SESSION_CONNECTION_ID: &str = "session-commerce";
-const SMALL_CONTEXT_WINDOW: usize = 4_096;
-const LONG_QUESTION_CHARACTERS: usize = 4_000;
-const QUESTION_PHRASE: &str = "where are late deliveries ";
 const SKILL_FAILED_STATUS: &str = "failed";
 const SKILL_COMPLETED_STATUS: &str = "completed";
 
@@ -390,58 +386,4 @@ async fn changed_instructions_are_marked_on_the_next_message_only() {
     );
     assert_eq!(exchanges[2]["instructionsUpdate"], Value::Null);
     assert!(prompt_after_edit.ends_with(&instructions_text("groupInstructions")));
-}
-
-fn long_question() -> String {
-    QUESTION_PHRASE
-        .chars()
-        .cycle()
-        .take(LONG_QUESTION_CHARACTERS)
-        .collect()
-}
-
-fn long_turn(key: &ChatKey, skill: Option<ResolvedSkill>) -> StartTurnRequest {
-    let mut model = settings_with_window(SMALL_CONTEXT_WINDOW);
-    model.thinking = Thinking::from_level(ReasoningLevel::Medium, None);
-    StartTurnRequest {
-        key: key.clone(),
-        question: long_question(),
-        model,
-        preparation: TurnPreparation {
-            instructions: Default::default(),
-            memory_index: None,
-            skill,
-        },
-    }
-}
-
-#[tokio::test]
-async fn a_skill_dropped_by_compaction_stays_in_the_system_prompt() {
-    let harness = AssistantHarness::new();
-    let key = harness.open_chat();
-    let skill = ResolvedSkill {
-        name: CHECK_NAMING.to_string(),
-        scope: ScopeLabel {
-            scope: AssistantScope::Connection,
-            owner_label: CHECK_NAMING_DESCRIPTION.to_string(),
-        },
-        body: instructions_text("checkNamingBody"),
-    };
-    harness.model.push_all(vec![
-        probe_round(),
-        text_round(ANSWER),
-        text_round(&crate::ai_harness_integration::fixture_text("validSummary")),
-        text_round(ANSWER),
-        text_round(ANSWER),
-    ]);
-
-    harness.ask_with(long_turn(&key, Some(skill))).await;
-    harness.ask_with(long_turn(&key, None)).await;
-    let after_compaction = harness.model.requests().last().cloned().expect("request");
-    harness.ask(&key, QUESTION).await;
-    let next_turn = harness.model.requests().last().cloned().expect("request");
-
-    let pinned = instructions_text("pinnedSkillSection");
-    assert!(system_text(&after_compaction.conversation).contains(&pinned));
-    assert!(system_text(&next_turn.conversation).contains(&pinned));
 }

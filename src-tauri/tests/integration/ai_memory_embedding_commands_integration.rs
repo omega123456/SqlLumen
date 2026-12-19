@@ -1,6 +1,9 @@
 use std::sync::{Arc, Mutex};
 
-use serde_json::json;
+use serde_json::{Value, json};
+use sqllumen_lib::ai_memory::embed::embed_single_memory;
+use sqllumen_lib::ai_memory::read_embedding_config;
+use sqllumen_lib::ai_memory::reembed::reembed_memories_impl;
 use sqllumen_lib::ai_memory::types::{MemoryReembedProgress, MemoryScope, MemoryType};
 use sqllumen_lib::commands::ai_memory::{
     MoveMemoryRequest, SaveMemoryRequest, SearchMemoriesRequest, UpdateMemoryRequest,
@@ -140,7 +143,88 @@ async fn a_failed_or_missing_embedding_still_keeps_the_saved_row() {
     assert_eq!(saved.content, "keeps row on embed failure");
     let remaining =
         list_connection_memories_impl(&fixture.state, &fixture.connection_id).expect("list");
-    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining, vec![saved]);
+    assert_refresh_failure(&fixture, &refresh_data()["failed"]).await;
+}
+
+fn refresh_data() -> Value {
+    serde_json::from_str(include_str!("../fixtures/assistant/memory-refresh.json")).unwrap()
+}
+
+async fn assert_refresh_failure(fixture: &MemoryFixture, expected: &Value) {
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&reports);
+    let error = reembed_memories_impl(&fixture.state, &fixture.connection_id, move |progress| {
+        sink.lock().unwrap().push(progress);
+    })
+    .await
+    .expect_err("refresh must report failure");
+    assert_eq!(error, *expected);
+    let mut events = refresh_data()["progress"].take();
+    for event in events.as_array_mut().unwrap() {
+        event["ownerKey"] = json!(fixture.connection_id);
+    }
+    events[1]["error"] = expected.clone();
+    assert_eq!(json!(*reports.lock().unwrap()), events);
+}
+
+#[tokio::test]
+async fn refresh_rejects_invalid_vectors_without_removing_the_note() {
+    const CONTENT: &str = "Invoices are archived";
+    let data = refresh_data();
+    for case in [&data["empty"], &data["extra"]] {
+        let server = MockServer::start().await;
+        mount_json(&server, EMBEDDINGS_PATH, case["response"].clone()).await;
+        let fixture = memory_fixture(&server);
+        let state = &fixture.state;
+        let request = save_request(CONTENT, MemoryScope::Connection);
+        let saved = sqllumen_lib::commands::ai_memory::save_memory_impl(state, &request).unwrap();
+        let config = read_embedding_config(&state.db.lock().unwrap()).unwrap();
+        let error = embed_single_memory(state, &config, &saved).await.unwrap_err();
+        assert_eq!(error, case["saveError"]);
+        assert_refresh_failure(&fixture, &case["refreshError"]).await;
+        let remaining = list_connection_memories_impl(state, &fixture.connection_id).unwrap();
+        assert_eq!(remaining, vec![saved]);
+    }
+}
+
+#[tokio::test]
+async fn refresh_reports_missing_configuration_before_contacting_the_server() {
+    const CONTENT: &str = "Archived orders";
+    let server = MockServer::start().await;
+    let fixture = memory_fixture(&server);
+    common::configure_embedding(
+        &fixture.state.db.lock().unwrap(),
+        common::EmbeddingSettings { endpoint: "", model: "" },
+    );
+    let request = save_request(CONTENT, MemoryScope::Connection);
+    save_memory_full(&fixture.state, &request).await.unwrap();
+    assert_refresh_failure(&fixture, &refresh_data()["unconfigured"]).await;
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_changed_embedding_dimension_keeps_the_note_until_the_index_is_rebuilt() {
+    use sqllumen_lib::ai_memory::storage::ensure_vec_table;
+    use sqllumen_lib::commands::ai_memory::save_memory_impl;
+
+    const OLD_DIMENSION: usize = 2;
+    const CONTENT: &str = "Archived invoices";
+    let server = embeddings_server().await;
+    let fixture = memory_fixture(&server);
+    let state = &fixture.state;
+    let request = save_request(CONTENT, MemoryScope::Connection);
+    let saved = save_memory_impl(state, &request).unwrap();
+    let config = {
+        let connection = state.db.lock().unwrap();
+        ensure_vec_table(&connection, &fixture.connection_id, OLD_DIMENSION).unwrap();
+        read_embedding_config(&connection).unwrap()
+    };
+    assert!(embed_single_memory(state, &config, &saved).await.is_err());
+    let remaining = list_connection_memories_impl(state, &fixture.connection_id).unwrap();
+    assert_eq!(remaining, vec![saved.clone()]);
+    reembed_memories_impl(state, &fixture.connection_id, |_| {}).await.unwrap();
+    embed_single_memory(state, &config, &saved).await.unwrap();
 }
 
 #[tokio::test]

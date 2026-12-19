@@ -30,7 +30,9 @@ export async function captureFullAppLayoutQueryEditorResults(
   page: Page,
   theme: ThemeName
 ): Promise<void> {
-  await openQueryEditorWithResults(page, undefined, { waitForMonaco: false })
+  await openQueryEditorWithResults(page)
+  const editor = page.getByTestId('query-editor-tab')
+  await expect(editor.getByText('▶ Run', { exact: true })).toBeVisible({ timeout: APP_READY_MS })
   await resetChromeScrollPositions(page)
   await expect(page.getByTestId('app-layout')).toHaveScreenshot(
     `app-full-layout-query-editor-results-${theme}.png`,

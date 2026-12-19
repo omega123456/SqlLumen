@@ -96,6 +96,69 @@ fn earlier_exchanges_render_for_summaries_and_stub_without_losing_references() {
     );
 }
 
+fn push_tool_result(transcript: &mut Transcript, result: ToolResultRecord, arguments: Value) {
+    let call = ToolCallRecord {
+        call_id: result.call_id.clone(),
+        tool: result.tool.clone(),
+        label: None,
+        target: None,
+        arguments,
+        canonical_key: result.canonical_key.clone(),
+    };
+    transcript.push_turn(TranscriptTurn::ToolRound {
+        thinking: None,
+        interim_text: None,
+        calls: vec![call],
+        results: vec![result],
+    });
+}
+
+#[test]
+fn a_memory_write_invalidates_reads_but_keeps_intact_skill_results() {
+    use crate::ai_hooks_integration::result_record;
+    use crate::common::ai_instructions_fixtures::instructions_text;
+    use sqllumen_lib::ai::harness::instructions::{LOAD_SKILL_TOOL, PinnedSkill};
+    use sqllumen_lib::ai::tools::ValidatedInput;
+    use sqllumen_lib::ai::tools::memory::{READ_MEMORY_TOOL, SEARCH_MEMORIES_TOOL};
+
+    const SKILL: &str = "check-naming";
+    const UNAVAILABLE: &str = "missing-skill";
+    const QUESTION: &str = "Which names violate our rules?";
+    let mut transcript = Transcript::default();
+    transcript.push_exchange(QUESTION.to_string());
+    let body = instructions_text("checkNamingBody");
+    let successful = ValidatedInput::new(json!({"name": SKILL}));
+    let failed = ValidatedInput::new(json!({"name": UNAVAILABLE}));
+    for (input, status) in [(&successful, ToolStatus::Completed), (&failed, ToolStatus::Failed)] {
+        let result = ToolResultRecord {
+            tool: LOAD_SKILL_TOOL.to_string(),
+            content: body.clone(),
+            ..result_record(input, status)
+        };
+        push_tool_result(&mut transcript, result, input.canonical.clone());
+    }
+    let reads = [
+        (READ_MEMORY_TOOL, ValidatedInput::new(json!({"ids": [1]}))),
+        (SEARCH_MEMORIES_TOOL, ValidatedInput::new(json!({"query": QUESTION}))),
+    ];
+    for (tool, input) in &reads {
+        let result = ToolResultRecord {
+            tool: tool.to_string(),
+            ..result_record(input, ToolStatus::Completed)
+        };
+        push_tool_result(&mut transcript, result, input.canonical.clone());
+        assert!(transcript.has_intact_call(tool, &input.canonical_key));
+    }
+    transcript.invalidate_memory_reads();
+    for (tool, input) in reads {
+        assert!(!transcript.has_intact_call(tool, &input.canonical_key));
+    }
+    let pinned = PinnedSkill { name: SKILL.to_string(), body };
+    assert_eq!(transcript.loaded_skills(), vec![pinned]);
+    assert!(transcript.stub_oldest_intact_result());
+    assert!(transcript.loaded_skills().is_empty());
+}
+
 fn recorded(form: RetainedForm, observed_bytes: Option<u64>) -> RecordedResult {
     RecordedResult {
         source: ResultSource {

@@ -14,6 +14,8 @@ use sqllumen_lib::commands::ai_memory::{
 use sqllumen_lib::db::connection_groups::insert_group;
 use sqllumen_lib::db::connections::insert_connection;
 
+mod ownership;
+
 fn seed_memory(conn: &Connection, owner: MemoryOwner<'_>, content: &str) -> i64 {
     storage::insert_memory(
         conn,

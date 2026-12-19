@@ -26,6 +26,36 @@ fn connection_write<'a>(connection_id: &'a str, content: &'a str) -> MemoryWrite
 }
 
 #[test]
+fn unknown_memory_tags_are_reported_instead_of_assigned_defaults() {
+    const CONTENT: &str = "Billing rule";
+    const UNKNOWN: &str = "unsupported";
+    const SCOPE_COLUMN: usize = 1;
+    const TYPE_COLUMN: usize = 4;
+    const SOURCE_COLUMN: usize = 7;
+    let mut conn = common::test_db_with_vec();
+    let connection_id = seed_connection(&conn);
+    let id = storage::insert_memory(&conn, &connection_write(&connection_id, CONTENT)).unwrap();
+    conn.pragma_update(None, "ignore_check_constraints", true).unwrap();
+    for (field, expected_column) in [
+        ("scope", SCOPE_COLUMN),
+        ("memory_type", TYPE_COLUMN),
+        ("source", SOURCE_COLUMN),
+    ] {
+        let transaction = conn.transaction().unwrap();
+        let statement = format!("UPDATE ai_memories SET {field} = ?1 WHERE id = ?2");
+        transaction.execute(&statement, params![UNKNOWN, id]).unwrap();
+        let error = storage::get_memory(&transaction, id).unwrap_err();
+        let rusqlite::Error::FromSqlConversionFailure(column, kind, cause) = error else {
+            panic!("expected a decoding failure for {field}: {error}")
+        };
+        assert_eq!(column, expected_column);
+        assert_eq!(kind, rusqlite::types::Type::Text);
+        assert_eq!(cause.to_string(), format!("unexpected value '{UNKNOWN}'"));
+        transaction.rollback().unwrap();
+    }
+}
+
+#[test]
 fn migration_creates_unified_ai_memories_table_and_indexes() {
     let conn = common::test_db_with_vec();
     let table_count: i64 = conn

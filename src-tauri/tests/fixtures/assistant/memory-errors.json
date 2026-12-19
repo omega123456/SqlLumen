@@ -1,0 +1,18 @@
+[
+  {"tool":"read_memory","arguments":null,"error":"Use a JSON object."},
+  {"tool":"read_memory","arguments":{},"error":"Supply ids as a non-empty array of integers."},
+  {"tool":"read_memory","arguments":{"ids":[]},"error":"Supply between 1 and 10 memory ids."},
+  {"tool":"read_memory","arguments":{"ids":[0]},"error":"ids item must be a positive integer."},
+  {"tool":"delete_memory","arguments":{"id":"1"},"error":"Supply a positive integer for id."},
+  {"tool":"search_memories","arguments":{},"error":"Supply query."},
+  {"tool":"search_memories","arguments":{"query":"  "},"error":"Use 1 to 200 characters for query."},
+  {"tool":"save_memory","arguments":{"scope":"global"},"error":"Unknown argument 'scope'."},
+  {"tool":"save_memory","arguments":{},"error":"Supply type: domain, schema, gotcha, or preference."},
+  {"tool":"save_memory","arguments":{"type":"note"},"error":"Use type: domain, schema, gotcha, or preference."},
+  {"tool":"save_memory","arguments":{"type":"domain"},"error":"Supply summary."},
+  {"tool":"save_memory","arguments":{"type":"domain","summary":"Bookings"},"error":"Supply content."},
+  {"tool":"edit_memory","arguments":{"id":1},"error":"Provide at least one field to update: type, summary, or content."},
+  {"tool":"edit_memory","arguments":{"id":1,"summary":false},"error":"summary must be a string."},
+  {"tool":"edit_memory","arguments":{"id":1,"content":false},"error":"content must be a string."},
+  {"tool":"move_memory","arguments":{},"error":"Memory tool unavailable."}
+]

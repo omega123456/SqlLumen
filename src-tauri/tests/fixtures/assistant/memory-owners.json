@@ -1,0 +1,9 @@
+[
+  {"request":{"scope":"connection","content":"Note"},"error":"connection scope requires a connectionId"},
+  {"request":{"scope":"connection","connectionId":"missing","content":"Note"},"error":"Connection 'missing' not found"},
+  {"request":{"scope":"group","groupId":" ","content":"Note"},"error":"group scope requires a groupId"},
+  {"request":{"scope":"group","groupId":"missing","content":"Note"},"error":"Group 'missing' not found"},
+  {"request":{"scope":"group","sessionId":"ungrouped","content":"Note"},"error":"Connection 'Analytics' is not in a group — cannot save a group-scoped memory"},
+  {"request":{"scope":"group","sessionId":"removed","content":"Note"},"error":"Connection 'missing' not found"},
+  {"request":{"scope":"connection","sessionId":"expired","content":"Note"},"error":"Session 'expired' not found"}
+]

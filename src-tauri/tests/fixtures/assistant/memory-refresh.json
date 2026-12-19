@@ -1,0 +1,18 @@
+{
+  "empty": {
+    "response": {"data": [{"embedding": [], "index": 0}]},
+    "saveError": "Embedding vector was empty",
+    "refreshError": "Embedding response returned empty vectors"
+  },
+  "extra": {
+    "response": {"data": [{"embedding": [1, 0], "index": 0}, {"embedding": [0, 1], "index": 1}]},
+    "saveError": "Expected 1 embedding from embed_texts, got 2",
+    "refreshError": "Embedding count mismatch: expected 1 embeddings, got 2"
+  },
+  "failed": "Embedding HTTP 500: down",
+  "unconfigured": "Embedding endpoint is empty",
+  "progress": [
+    {"ownerKey": null, "phase": "embedding", "done": 0, "total": 0, "error": null},
+    {"ownerKey": null, "phase": "error", "done": 0, "total": 1, "error": null}
+  ]
+}
