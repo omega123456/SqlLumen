@@ -201,6 +201,15 @@ fn build_statement(request: &ReadRequest, verified: &Verified) -> Statement {
     .expect("statement builds")
 }
 
+fn field_shapes(statement: &Statement) -> Value {
+    let fields: Vec<Value> = statement
+        .fields
+        .iter()
+        .map(|field| json!({"label": field.label, "preview": field.preview}))
+        .collect();
+    json!(fields)
+}
+
 #[test]
 fn statement_builder_covers_joins_aggregates_filters_and_previews() {
     assert!(identifier("orders").is_ok());
@@ -218,7 +227,9 @@ fn statement_builder_covers_joins_aggregates_filters_and_previews() {
             {"column": {"source": 0, "name": "amount"}, "aggregate": "sum"},
             {"column": {"source": 0, "name": "amount"}, "aggregate": "average"},
             {"column": {"source": 0, "name": "created_at"}, "aggregate": "min"},
-            {"column": {"source": 1, "name": "note"}, "aggregate": "max"}
+            {"column": {"source": 1, "name": "note"}, "aggregate": "max"},
+            {"column": {"source": 0, "name": "status"}},
+            {"column": {"source": 0, "name": "status"}}
         ],
         "filters": [
             {"column": {"source": 0, "name": "status"}, "comparison": "eq", "literal": {"type": "text", "value": "failed"}},
@@ -250,6 +261,7 @@ fn statement_builder_covers_joins_aggregates_filters_and_previews() {
             && sql.contains("LEFT(")
     );
     assert!(matches!(built.logged(), LoggedStatement::Bound(_)));
+    assert_eq!(field_shapes(&built), data(POLICY)["statementFields"]);
 
     let plain = ReadRequest::parse(&json!({
         "sources": [{"database": "shop", "table": "deliveries"}],

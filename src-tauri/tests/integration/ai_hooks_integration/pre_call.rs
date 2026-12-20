@@ -191,7 +191,7 @@ fn search_syntax_and_size_are_checked() {
 }
 
 #[test]
-fn concept_searches_accept_sentences_conjunctions_and_many_words() {
+fn concept_and_pattern_searches_skip_the_literal_syntax_checks() {
     let arguments = json!({});
     let empty = Transcript::default();
     let sentence = search_input_matching(
@@ -199,6 +199,7 @@ fn concept_searches_accept_sentences_conjunctions_and_many_words() {
         SearchMatching::Concept,
     );
     let wordy = search_input_matching(WORDY_QUERY, SearchMatching::Concept);
+    let pattern = search_input_matching("D1[0-9]* fails?", SearchMatching::Pattern);
 
     let syntax = decide(
         &SearchSyntaxHook,
@@ -211,9 +212,19 @@ fn concept_searches_accept_sentences_conjunctions_and_many_words() {
         &empty,
     );
 
+    let pattern_syntax = decide(
+        &SearchSyntaxHook,
+        &check_at(&pattern, &arguments, FIRST_POSITION),
+        &empty,
+    );
+
     assert_eq!(
-        (syntax, size),
-        (PreToolDecision::Allow, PreToolDecision::Allow)
+        (syntax, size, pattern_syntax),
+        (
+            PreToolDecision::Allow,
+            PreToolDecision::Allow,
+            PreToolDecision::Allow
+        )
     );
 }
 

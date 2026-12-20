@@ -25,8 +25,26 @@ pub struct StatementInput<'a> {
 pub struct Statement {
     pub review: ApprovalRequest,
     pub marker: String,
-    pub previews: Vec<bool>,
+    pub fields: Vec<FieldShape>,
     values: Vec<Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldShape {
+    pub label: String,
+    pub preview: bool,
+}
+
+impl Aggregate {
+    fn label_prefix(self) -> &'static str {
+        match self {
+            Self::Count => "count",
+            Self::Sum => "sum",
+            Self::Average => "average",
+            Self::Min => "min",
+            Self::Max => "max",
+        }
+    }
 }
 
 impl Column {
@@ -36,6 +54,13 @@ impl Column {
 }
 
 impl Projection {
+    fn label(&self) -> String {
+        let Some(aggregate) = self.aggregate else {
+            return self.column.name.clone();
+        };
+        format!("{}_{}", aggregate.label_prefix(), self.column.name)
+    }
+
     fn expression(&self) -> Result<String, String> {
         let column = self.column.sql()?;
         let function = match self.aggregate {
@@ -92,30 +117,58 @@ impl Literal {
     }
 }
 
+fn is_label_taken(label: &str, fields: &[FieldShape]) -> bool {
+    fields.iter().any(|field| field.label == label)
+}
+
+fn unique_label(projection: &Projection, fields: &[FieldShape]) -> String {
+    let plain = projection.label();
+    if !is_label_taken(&plain, fields) {
+        return plain;
+    }
+    let qualified = format!("s{}.{plain}", projection.column.source);
+    if !is_label_taken(&qualified, fields) {
+        return qualified;
+    }
+    format!("{qualified}_{}", fields.len())
+}
+
+fn worst_case_label_bytes(field: &FieldShape) -> usize {
+    let escaped_label = MAX_ESCAPED_CHARACTER * field.label.len();
+    match field.preview {
+        true => 2 * escaped_label,
+        false => escaped_label,
+    }
+}
+
 struct FieldOutput {
-    character: bool,
+    shape: FieldShape,
     alias: String,
 }
 struct SelectList {
     expressions: Vec<String>,
-    previews: Vec<bool>,
+    fields: Vec<FieldShape>,
     worst_case: usize,
 }
 impl SelectList {
     fn build(request: &ReadRequest, verified: &Verified, marker: &str) -> Result<Self, String> {
         let mut list = Self {
             expressions: Vec::new(),
-            previews: Vec::new(),
+            fields: Vec::new(),
             worst_case: ENVELOPE_BYTES,
         };
         for projection in &request.projections {
-            let character = verified.category(&projection.column)? == Category::Character
+            let preview = verified.category(&projection.column)? == Category::Character
                 && projection.aggregate != Some(Aggregate::Count);
-            let alias = match list.previews.len() {
+            let alias = match list.fields.len() {
                 0 => marker.to_owned(),
                 index => format!("v{index}"),
             };
-            list.add(projection.expression()?, FieldOutput { character, alias });
+            let shape = FieldShape {
+                label: unique_label(projection, &list.fields),
+                preview,
+            };
+            list.add(projection.expression()?, FieldOutput { shape, alias });
         }
         if list.worst_case > MAX_BYTES {
             return Err("Projected row exceeds the result limit".into());
@@ -123,13 +176,11 @@ impl SelectList {
         Ok(list)
     }
     fn add(&mut self, expression: String, output: FieldOutput) {
-        let FieldOutput {
-            character: preview,
-            alias,
-        } = output;
-        let index = self.previews.len();
-        self.previews.push(preview);
-        self.worst_case += FIELD_OVERHEAD;
+        let FieldOutput { shape, alias } = output;
+        let index = self.fields.len();
+        let preview = shape.preview;
+        self.worst_case += FIELD_OVERHEAD + worst_case_label_bytes(&shape);
+        self.fields.push(shape);
         if preview {
             self.worst_case += MAX_ESCAPED_CHARACTER * PREVIEW;
             self.expressions.push(format!("LEFT({expression}, {PREVIEW}) AS {alias}, COALESCE(CHAR_LENGTH({expression}) > {PREVIEW}, 0) AS shortened{index}"));
@@ -198,7 +249,7 @@ impl Statement {
             review,
             values,
             marker,
-            previews: list.previews,
+            fields: list.fields,
         })
     }
 

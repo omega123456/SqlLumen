@@ -24,6 +24,7 @@ use crate::common::ai_fixtures::{
 };
 
 const SMALL_CONTEXT_WINDOW: usize = 4_096;
+const TIGHT_TURN_CONTEXT_WINDOW: usize = 6_144;
 const LONG_QUESTION_CHARACTERS: usize = 4_000;
 const CALIBRATION_CONTEXT_WINDOW: usize = 12_288;
 const CALIBRATED_QUESTION_CHARACTERS: usize = 7_700;
@@ -42,7 +43,7 @@ fn long_question(characters: usize) -> String {
 }
 
 fn long_turn(key: &ChatKey, characters: usize) -> StartTurnRequest {
-    let mut model = settings_with_window(SMALL_CONTEXT_WINDOW);
+    let mut model = settings_with_window(TIGHT_TURN_CONTEXT_WINDOW);
     model.thinking = Thinking::from_level(ReasoningLevel::Medium, None);
     StartTurnRequest {
         key: key.clone(),
@@ -319,7 +320,7 @@ async fn memory_review_skips_when_budget_needs_compaction_and_runs_after_summary
     let big_turn = StartTurnRequest {
         key: key.clone(),
         question: "How many bookings?".to_string(),
-        model: settings_with_window(SMALL_CONTEXT_WINDOW),
+        model: settings_with_window(TIGHT_TURN_CONTEXT_WINDOW),
         preparation: TurnPreparation::default(),
     };
     let first = harness.ask_with(big_turn).await;
@@ -343,7 +344,10 @@ async fn memory_review_skips_when_budget_needs_compaction_and_runs_after_summary
         .await;
     assert_eq!(second.outcome, TurnOutcome::Answered);
     let stored = transcript(&harness, &summary_key);
-    assert_eq!(stored["exchanges"].as_array().map(Vec::len), Some(ONE_EXCHANGE));
+    assert_eq!(
+        stored["exchanges"].as_array().map(Vec::len),
+        Some(ONE_EXCHANGE)
+    );
     assert_eq!(stored["exchanges"][0]["turnEnd"]["ack"], json!("NONE"));
 }
 

@@ -17,8 +17,8 @@ use sqllumen_lib::ai::tools::{
 };
 
 use crate::common::ai_fixtures::{
-    FakeBehaviour, FakeCapabilityProvider, FakeTool, fake_definition, native_call, probe_round,
-    text_round, tool_round,
+    FakeBehaviour, FakeCapabilityProvider, FakeTool, ScriptedRound, fake_definition, native_call,
+    probe_round, text_round, tool_round,
 };
 
 const QUESTION: &str = "Count failed deliveries";
@@ -79,6 +79,26 @@ async fn unknown_tools_and_invalid_arguments_never_dispatch() {
     );
 }
 
+fn every_inspection_tool_then_answer(reference: &str) -> Vec<ScriptedRound> {
+    let search = json!({ "reference": reference, "query": "D17 means", "max_matches": 1 });
+    let metadata = json!({ "reference": reference });
+    let lines = json!({ "reference": reference, "ranges": [{ "start_line": 1, "end_line": 2 }] });
+    let bytes = json!({ "reference": reference, "ranges": [{ "start_byte": 0, "end_byte": 8 }] });
+    let chunk = json!({ "reference": reference, "chunk": 0 });
+    let query = json!({ "reference": reference, "count_only": true });
+    vec![
+        tool_round(vec![
+            native_call("call_search", "result_search", search),
+            native_call("call_metadata", "result_metadata", metadata),
+            native_call("call_lines", "result_read_lines", lines),
+            native_call("call_bytes", "result_read_bytes", bytes),
+            native_call("call_chunk", "result_read_chunk", chunk),
+        ]),
+        tool_round(vec![native_call("call_query", "result_query", query)]),
+        text_round(ANSWER),
+    ]
+}
+
 #[tokio::test]
 async fn large_tool_text_is_stored_privately_and_can_be_inspected_later() {
     let big = FakeTool::new(
@@ -100,25 +120,29 @@ async fn large_tool_text_is_stored_privately_and_can_be_inspected_later() {
         .clone()
         .expect("recorded result");
     let reference = stored.reference.clone().expect("stored reference");
-    let search = json!({ "reference": reference.as_str(), "query": "D17 means", "max_matches": 1 });
-    tools.harness.model.push_all(vec![
-        tool_round(vec![native_call("call_search", "result_search", search)]),
-        text_round(ANSWER),
-    ]);
+    tools
+        .harness
+        .model
+        .push_all(every_inspection_tool_then_answer(reference.as_str()));
 
     let summary = tools.harness.ask(&key, QUESTION).await;
 
     assert_eq!(summary.outcome, TurnOutcome::Answered);
     assert_eq!(stored.form, RetainedForm::Stored);
-    let sizes = json!({ "retained": stored.retained_bytes, "observed": stored.observed_bytes, "truncated": stored.truncated, "excerptBytes": stored.excerpt.len() });
+    let sizes = json!({ "retained": stored.retained_bytes, "observed": stored.observed_bytes, "truncated": stored.truncated, "previewBytes": stored.preview.len() });
     assert_eq!(sizes, fixture("largeResultSizes"));
-    let search_result = finished_results(&tools.harness.events.events())[1]
-        .result
-        .clone()
+    let search_result = finished_results(&tools.harness.events.events())
+        .into_iter()
+        .find(|finished| finished.call_id == "call_search")
+        .and_then(|finished| finished.result)
         .expect("inline search");
     assert_eq!(
         search_result.inline_text,
         Some(fixture_text("largeResultSearch"))
+    );
+    assert_eq!(
+        json!(result_statuses(&transcript(&tools.harness, &key))),
+        fixture("storedInspectionStatuses")
     );
     let first_answer_request = format!("{:?}", tools.harness.model.requests()[2].conversation);
     assert!(first_answer_request.contains(reference.as_str()));

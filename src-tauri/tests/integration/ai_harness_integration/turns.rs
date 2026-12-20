@@ -21,6 +21,7 @@ use crate::common::ai_fixtures::{
     ScriptedRound, TEST_CONNECTION_ID, TEST_CONNECTION_LABEL, event_kinds, native_call,
     probe_round, text_round, tool_round,
 };
+use crate::common::log_capture::LogCaptureGuard;
 
 const QUESTION: &str = "Where is shipment status stored?";
 const ANSWER: &str = "Shipment status lives in shop.deliveries.status.";
@@ -71,6 +72,7 @@ async fn text_that_looks_like_a_tool_call_never_runs_a_tool() {
 
 #[tokio::test]
 async fn native_tool_call_runs_and_feeds_the_next_round() {
+    let logs = LogCaptureGuard::start();
     let tools = tool_harness(vec![search_tool(SEARCH_REPLY)]);
     let key = tools.harness.open_chat();
     let call = native_call("call_1", SEARCH_TOOL, json!({ "query": "shipment status" }));
@@ -114,6 +116,16 @@ async fn native_tool_call_runs_and_feeds_the_next_round() {
         content: SEARCH_REPLY.to_string(),
     };
     assert!(last_request.conversation.contains(&tool_result));
+    let captured_logs = logs.contents();
+    let expected_fragments = fixture("toolTurnDebugLogFragments");
+    let missing_fragments: Vec<&str> = expected_fragments
+        .as_array()
+        .expect("fragment list")
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|fragment| !captured_logs.contains(fragment))
+        .collect();
+    assert_eq!(missing_fragments, Vec::<&str>::new());
 }
 
 fn requested_tool_names(harness: &AssistantHarness) -> Vec<Vec<String>> {
@@ -468,7 +480,8 @@ async fn memory_review_preserves_prefix_saves_memory_and_replays_cleanly() {
 
 #[tokio::test]
 async fn memory_review_runs_on_forced_evidence_exhausted_answer() {
-    let reply = ToolOutcome::completed_text("shop.bookings").evidenced(vec!["shop.bookings".into()]);
+    let reply =
+        ToolOutcome::completed_text("shop.bookings").evidenced(vec!["shop.bookings".into()]);
     let stalled_search = FakeTool::new(
         SEARCH_TOOL,
         ToolKind::SchemaSearch,
@@ -517,10 +530,10 @@ async fn memory_review_skips_when_gate_or_round_budget_fails() {
 
     let key_mem_only = tools.harness.open_chat();
     let read_call = native_call("call_read_mem", READ_MEMORY_TOOL, json!({ "ids": [1] }));
-    tools
-        .harness
-        .model
-        .push_all(vec![tool_round(vec![read_call]), text_round("Read memory.")]);
+    tools.harness.model.push_all(vec![
+        tool_round(vec![read_call]),
+        text_round("Read memory."),
+    ]);
     let mem_only = tools.harness.ask(&key_mem_only, "Check memory").await;
     assert_eq!(mem_only.outcome, TurnOutcome::Answered);
     assert!(transcript(&tools.harness, &key_mem_only)["exchanges"][0]["turnEnd"].is_null());

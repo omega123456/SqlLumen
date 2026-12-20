@@ -122,7 +122,7 @@ export const ACTIVITY_FEED: ActivitySnapshot = {
 }
 
 const LARGE_HANDBOOK_RESULT: RecordedResult = makeRecordedResult({
-  excerpt: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7',
+  preview: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7',
   truncated: true,
   completeness: 'incomplete',
   message: 'Retained longest prefix within storage limit.',
@@ -144,7 +144,12 @@ export const LINE_READ_EVIDENCE: EvidenceItem = {
   tool: 'result_read_lines',
   label: null,
   target: null,
-  input: { start_line: 418, end_line: 426 },
+  input: {
+    ranges: [
+      { start_line: 418, end_line: 426 },
+      { start_line: 900, end_line: 905 },
+    ],
+  },
   state: 'completed',
   message: null,
   result: null,

@@ -186,7 +186,7 @@ export const RECORDED_RESULT_FIXTURE: RecordedResult = {
   form: 'stored',
   reference: 'res_00000000000000000000000000000001',
   inlineText: null,
-  excerpt: 'D17 Postal code not verified',
+  preview: 'D17 Postal code not verified',
   observedBytes: 188416,
   retainedBytes: 188416,
   completeness: 'complete',

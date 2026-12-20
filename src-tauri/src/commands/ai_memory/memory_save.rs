@@ -57,10 +57,7 @@ fn resolve_request_owner(
     validate_owner_exists(&conn, request.scope, direct_id)
 }
 
-pub fn save_memory_impl(
-    state: &AppState,
-    request: &SaveMemoryRequest,
-) -> Result<AiMemory, String> {
+pub fn save_memory_impl(state: &AppState, request: &SaveMemoryRequest) -> Result<AiMemory, String> {
     let content = normalize_content(&request.content)?;
     let summary = resolve_summary(request.summary.as_deref(), &content)?;
     let memory_type = request.memory_type.unwrap_or_default();

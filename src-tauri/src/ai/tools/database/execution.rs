@@ -2,7 +2,7 @@ use super::cancellation;
 use super::coordinator::{Failure, Permit};
 use super::read_policy::Verified;
 use super::read_request::ReadRequest;
-use super::statement::Statement;
+use super::statement::{FieldShape, Statement};
 use crate::ai::harness::events::{OperationHandle, OperationState};
 use crate::ai::tool_results::{Completeness, KIB};
 use crate::ai::tools::contracts::{ToolInvocation, ToolOutcome, ToolPayload, ToolText};
@@ -10,7 +10,8 @@ use crate::mysql::cell_values::{DecodedRow, into_cell_json};
 use crate::mysql::logged_query::{self, LoggedStatement};
 use crate::mysql::registry::PoolLease;
 use mysql_async::Conn;
-use serde::Serialize;
+use serde::ser::SerializeMap;
+use serde::{Serialize, Serializer};
 use serde_json::Value;
 use std::time::Duration;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -37,14 +38,49 @@ const READ_EVIDENCE_PREFIX: &str = "read:";
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Output {
-    rows: Vec<Vec<Value>>,
-    shortened_fields: Vec<Vec<usize>>,
+    rows: Vec<LabelledRow>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shortened_fields: Vec<ShortenedRow>,
     more_rows: bool,
     omitted_rows: bool,
 }
 
+struct LabelledCell {
+    label: String,
+    value: Value,
+}
+
+struct LabelledRow {
+    cells: Vec<LabelledCell>,
+}
+
+impl Serialize for LabelledRow {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.cells.len()))?;
+        for cell in &self.cells {
+            map.serialize_entry(&cell.label, &cell.value)?;
+        }
+        map.end()
+    }
+}
+
+#[derive(Serialize)]
+struct ShortenedRow {
+    row: usize,
+    columns: Vec<String>,
+}
+
+impl ShortenedRow {
+    fn listing(row: usize, columns: Vec<String>) -> Option<Self> {
+        if columns.is_empty() {
+            return None;
+        }
+        Some(Self { row, columns })
+    }
+}
+
 pub struct RowShape<'a> {
-    pub previews: &'a [bool],
+    pub fields: &'a [FieldShape],
     pub limit: usize,
 }
 
@@ -61,30 +97,40 @@ impl Output {
             self.more_rows = true;
             return Ok(());
         }
-        let mut values = Vec::new();
-        let mut flags = Vec::new();
-        let mut cells = row.into_cells().into_iter().map(into_cell_json);
-        for (index, preview) in shape.previews.iter().enumerate() {
-            values.push(cells.next().ok_or(Failure::Invalidated)?);
-            let shortened = *preview && shortened_flag(cells.next())?;
-            flags.extend(shortened.then_some(index));
+        let mut cells = Vec::new();
+        let mut shortened_columns = Vec::new();
+        let mut values = row.into_cells().into_iter().map(into_cell_json);
+        for field in shape.fields {
+            cells.push(LabelledCell {
+                label: field.label.clone(),
+                value: values.next().ok_or(Failure::Invalidated)?,
+            });
+            let shortened = field.preview && shortened_flag(values.next())?;
+            shortened_columns.extend(shortened.then(|| field.label.clone()));
         }
-        if cells.next().is_some() {
+        if values.next().is_some() {
             return Err(Failure::Invalidated);
         }
-        self.rows.push(values);
-        self.shortened_fields.push(flags);
+        let row_index = self.rows.len();
+        self.rows.push(LabelledRow { cells });
+        self.shortened_fields
+            .extend(ShortenedRow::listing(row_index, shortened_columns));
         let overflow = self.encode()?.len() > MAX_BYTES;
         if overflow {
-            self.rows.pop();
-            self.shortened_fields.pop();
-            self.omitted_rows = true;
+            self.drop_last_row();
         }
         Ok(())
     }
 
+    fn drop_last_row(&mut self) {
+        self.rows.pop();
+        let kept_rows = self.rows.len();
+        self.shortened_fields.retain(|entry| entry.row < kept_rows);
+        self.omitted_rows = true;
+    }
+
     fn completeness(&self) -> Completeness {
-        let shortened = self.shortened_fields.iter().any(|flags| !flags.is_empty());
+        let shortened = !self.shortened_fields.is_empty();
         let partial = self.more_rows || self.omitted_rows || shortened;
         if partial {
             return Completeness::Incomplete;
@@ -206,7 +252,7 @@ impl Read<'_> {
             .map_err(Failure::mysql)?;
         let mut output = Output::default();
         let shape = RowShape {
-            previews: &self.statement.previews,
+            fields: &self.statement.fields,
             limit: self.request.limit,
         };
         while let Some(row) = rows.next_decoded().await.map_err(Failure::mysql)? {

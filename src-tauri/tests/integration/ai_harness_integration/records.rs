@@ -129,7 +129,10 @@ fn a_memory_write_invalidates_reads_but_keeps_intact_skill_results() {
     let body = instructions_text("checkNamingBody");
     let successful = ValidatedInput::new(json!({"name": SKILL}));
     let failed = ValidatedInput::new(json!({"name": UNAVAILABLE}));
-    for (input, status) in [(&successful, ToolStatus::Completed), (&failed, ToolStatus::Failed)] {
+    for (input, status) in [
+        (&successful, ToolStatus::Completed),
+        (&failed, ToolStatus::Failed),
+    ] {
         let result = ToolResultRecord {
             tool: LOAD_SKILL_TOOL.to_string(),
             content: body.clone(),
@@ -139,7 +142,10 @@ fn a_memory_write_invalidates_reads_but_keeps_intact_skill_results() {
     }
     let reads = [
         (READ_MEMORY_TOOL, ValidatedInput::new(json!({"ids": [1]}))),
-        (SEARCH_MEMORIES_TOOL, ValidatedInput::new(json!({"query": QUESTION}))),
+        (
+            SEARCH_MEMORIES_TOOL,
+            ValidatedInput::new(json!({"query": QUESTION})),
+        ),
     ];
     for (tool, input) in &reads {
         let result = ToolResultRecord {
@@ -153,7 +159,10 @@ fn a_memory_write_invalidates_reads_but_keeps_intact_skill_results() {
     for (tool, input) in reads {
         assert!(!transcript.has_intact_call(tool, &input.canonical_key));
     }
-    let pinned = PinnedSkill { name: SKILL.to_string(), body };
+    let pinned = PinnedSkill {
+        name: SKILL.to_string(),
+        body,
+    };
     assert_eq!(transcript.loaded_skills(), vec![pinned]);
     assert!(transcript.stub_oldest_intact_result());
     assert!(transcript.loaded_skills().is_empty());
@@ -168,7 +177,7 @@ fn recorded(form: RetainedForm, observed_bytes: Option<u64>) -> RecordedResult {
         form,
         reference: ResultReference::parse(KNOWN_REFERENCE),
         inline_text: Some("partial rows".to_string()),
-        excerpt: "Delivery codes".to_string(),
+        preview: "Delivery codes".to_string(),
         observed_bytes,
         retained_bytes: RETAINED_BYTES,
         completeness: Completeness::Unknown,

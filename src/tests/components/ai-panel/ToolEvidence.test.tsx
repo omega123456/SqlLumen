@@ -30,11 +30,14 @@ describe('ToolEvidence and HookNotice', () => {
     )
 
     expect(screen.getAllByTestId('ai-tool-evidence').map((el) => el.textContent)).toEqual([
-      'Read lines 418–426',
+      'Read lines 418–426 +1 more',
       'Read data · not allowed: Writes are never allowed',
     ])
     expect(screen.getByTestId('ai-hook-notice')).toHaveTextContent('Repeat skipped')
-    expect(describeEvidence(LINE_READ_EVIDENCE)).toBe('Read lines 418–426')
+    expect(describeEvidence({ ...LINE_READ_EVIDENCE, input: {} })).toBe('Read lines')
+    expect(describeEvidence({ ...LINE_READ_EVIDENCE, tool: 'result_query' })).toBe(
+      'Queried a stored result'
+    )
     expect(describeEvidence(COMPLETED_REMOTE_EVIDENCE)).toBe('Used codemap_route on forge-mcp')
     expect(describeEvidence(DENIED_REMOTE_EVIDENCE)).toBe(
       'Used codemap_route on forge-mcp · not allowed: The arguments do not match the current MCP schema.'

@@ -180,7 +180,9 @@ async fn refresh_rejects_invalid_vectors_without_removing_the_note() {
         let request = save_request(CONTENT, MemoryScope::Connection);
         let saved = sqllumen_lib::commands::ai_memory::save_memory_impl(state, &request).unwrap();
         let config = read_embedding_config(&state.db.lock().unwrap()).unwrap();
-        let error = embed_single_memory(state, &config, &saved).await.unwrap_err();
+        let error = embed_single_memory(state, &config, &saved)
+            .await
+            .unwrap_err();
         assert_eq!(error, case["saveError"]);
         assert_refresh_failure(&fixture, &case["refreshError"]).await;
         let remaining = list_connection_memories_impl(state, &fixture.connection_id).unwrap();
@@ -195,7 +197,10 @@ async fn refresh_reports_missing_configuration_before_contacting_the_server() {
     let fixture = memory_fixture(&server);
     common::configure_embedding(
         &fixture.state.db.lock().unwrap(),
-        common::EmbeddingSettings { endpoint: "", model: "" },
+        common::EmbeddingSettings {
+            endpoint: "",
+            model: "",
+        },
     );
     let request = save_request(CONTENT, MemoryScope::Connection);
     save_memory_full(&fixture.state, &request).await.unwrap();
@@ -223,7 +228,9 @@ async fn a_changed_embedding_dimension_keeps_the_note_until_the_index_is_rebuilt
     assert!(embed_single_memory(state, &config, &saved).await.is_err());
     let remaining = list_connection_memories_impl(state, &fixture.connection_id).unwrap();
     assert_eq!(remaining, vec![saved.clone()]);
-    reembed_memories_impl(state, &fixture.connection_id, |_| {}).await.unwrap();
+    reembed_memories_impl(state, &fixture.connection_id, |_| {})
+        .await
+        .unwrap();
     embed_single_memory(state, &config, &saved).await.unwrap();
 }
 

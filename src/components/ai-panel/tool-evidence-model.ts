@@ -31,12 +31,16 @@ interface ToolPresentation {
   describe: (input: InputFields) => string
 }
 
+interface LineRangeInput {
+  startLine: number
+  endLine: number
+}
+
 interface InputFields {
   query: string | null
   database: string | null
   table: string | null
-  startLine: number | null
-  endLine: number | null
+  lineRanges: LineRangeInput[]
   name: string | null
   summary: string | null
   id: number | null
@@ -52,8 +56,12 @@ function qualifiedTable(input: InputFields): string {
 }
 
 function lineRange(input: InputFields): string {
-  const hasRange = input.startLine !== null && input.endLine !== null
-  return hasRange ? ` ${input.startLine}–${input.endLine}` : ''
+  const [first, ...others] = input.lineRanges
+  if (!first) {
+    return ''
+  }
+  const more = others.length > 0 ? ` +${others.length} more` : ''
+  return ` ${first.startLine}–${first.endLine}${more}`
 }
 
 const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
@@ -95,6 +103,7 @@ const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
   result_read_lines: { icon: FileText, describe: (input) => `Read lines${lineRange(input)}` },
   result_read_bytes: { icon: FileText, describe: () => 'Read part of a stored result' },
   result_read_chunk: { icon: FileText, describe: () => 'Read the next part of a stored result' },
+  result_query: { icon: Table, describe: () => 'Queried a stored result' },
   load_skill: { icon: BookOpenText, describe: (input) => `Loaded skill /${input.name ?? ''}` },
   search_remote_tools: {
     icon: Wrench,
@@ -128,14 +137,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+function toLineRange(range: Record<string, unknown>): LineRangeInput[] {
+  const startLine = numberField(range, 'start_line')
+  const endLine = numberField(range, 'end_line')
+  const missingBound = startLine === null || endLine === null
+  if (missingBound) {
+    return []
+  }
+  return [{ startLine, endLine }]
+}
+
+function lineRangesField(record: Record<string, unknown>): LineRangeInput[] {
+  const ranges = record['ranges']
+  if (!Array.isArray(ranges)) {
+    return []
+  }
+  return ranges.filter(isRecord).flatMap(toLineRange)
+}
+
 export function inputFields(input: unknown): InputFields {
   const record = isRecord(input) ? input : {}
   return {
     query: textField(record, 'query'),
     database: textField(record, 'database'),
     table: textField(record, 'table'),
-    startLine: numberField(record, 'start_line'),
-    endLine: numberField(record, 'end_line'),
+    lineRanges: lineRangesField(record),
     name: textField(record, 'name'),
     summary: textField(record, 'summary'),
     id: numberField(record, 'id'),

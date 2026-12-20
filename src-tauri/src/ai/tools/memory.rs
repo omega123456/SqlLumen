@@ -17,6 +17,7 @@ use crate::ai::provider::ToolDefinition;
 use crate::ai::tool_results::{Completeness, INLINE_LIMIT_BYTES, KIB, longest_utf8_prefix};
 use crate::ai_instructions::resolve_owners;
 use crate::ai_instructions::types::ConnectionOwners;
+use crate::ai_memory::embed;
 use crate::ai_memory::search::{
     MemorySearch, RECALL_LIMIT, RECALL_MAX_DISTANCE, RECALL_TIMEOUT, SEARCH_TIMEOUT,
     search_memories_impl,
@@ -26,7 +27,6 @@ use crate::ai_memory::types::{
     AiMemory, MEMORY_CONTENT_MAX_CHARS, MEMORY_SUMMARY_MAX_CHARS, MemoryOwner, MemoryScope,
     MemorySource, MemoryType, MemoryUpdate, MemoryWrite, normalize_content, normalize_summary,
 };
-use crate::ai_memory::embed;
 use crate::commands::ai_memory::emit_memories_changed;
 use crate::commands::helpers::lock_db;
 use crate::state::AppState;
@@ -41,10 +41,8 @@ const MAX_READ_IDS: usize = 10;
 const SEARCH_LIMIT: usize = 50;
 const MEMORY_TYPES: [&str; 4] = ["domain", "schema", "gotcha", "preference"];
 const SESSION_ENDED_ERROR: &str = "The assistant session has ended.";
-const CONNECTION_ONLY_EDIT_ERROR: &str =
-    "Only memories saved for this connection can be edited by the assistant. Group and global memories are read-only.";
-const CONNECTION_ONLY_DELETE_ERROR: &str =
-    "Only memories saved for this connection can be deleted by the assistant. Group and global memories are read-only.";
+const CONNECTION_ONLY_EDIT_ERROR: &str = "Only memories saved for this connection can be edited by the assistant. Group and global memories are read-only.";
+const CONNECTION_ONLY_DELETE_ERROR: &str = "Only memories saved for this connection can be deleted by the assistant. Group and global memories are read-only.";
 
 #[derive(Clone)]
 pub struct MemoryProvider {
@@ -390,8 +388,9 @@ fn validate_edit(input: ValidatedInput) -> Result<ValidatedInput, String> {
     let object = expect_object(&input.canonical)?;
     reject_unknown_keys(object, &["id", "type", "summary", "content"])?;
     let id = parse_positive_id(object.get("id"), "id")?;
-    let has_change =
-        object.contains_key("type") || object.contains_key("summary") || object.contains_key("content");
+    let has_change = object.contains_key("type")
+        || object.contains_key("summary")
+        || object.contains_key("content");
     if !has_change {
         return Err("Provide at least one field to update: type, summary, or content.".to_string());
     }
@@ -478,7 +477,11 @@ fn memory_json(memory: &AiMemory) -> Value {
     })
 }
 
-fn run_read(state: &AppState, owners: &ConnectionOwners, invocation: &ToolInvocation) -> ToolOutcome {
+fn run_read(
+    state: &AppState,
+    owners: &ConnectionOwners,
+    invocation: &ToolInvocation,
+) -> ToolOutcome {
     let ids = match parse_ids(invocation.input.canonical.get("ids")) {
         Ok(ids) => ids,
         Err(message) => return ToolOutcome::ended(ToolStatus::Failed, message),
@@ -567,12 +570,20 @@ async fn run_save(
         Ok(value) => value,
         Err(message) => return ToolOutcome::ended(ToolStatus::Failed, message),
     };
-    let summary = match args.get("summary").and_then(Value::as_str).map(normalize_summary) {
+    let summary = match args
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(normalize_summary)
+    {
         Some(Ok(value)) => value,
         Some(Err(message)) => return ToolOutcome::ended(ToolStatus::Failed, message),
         None => return ToolOutcome::ended(ToolStatus::Failed, "Supply summary."),
     };
-    let content = match args.get("content").and_then(Value::as_str).map(normalize_content) {
+    let content = match args
+        .get("content")
+        .and_then(Value::as_str)
+        .map(normalize_content)
+    {
         Some(Ok(value)) => value,
         Some(Err(message)) => return ToolOutcome::ended(ToolStatus::Failed, message),
         None => return ToolOutcome::ended(ToolStatus::Failed, "Supply content."),
@@ -632,13 +643,15 @@ fn parse_edit_args(args: &Value) -> Result<ParsedEditArgs, String> {
     };
     let summary = match args.get("summary") {
         Some(raw) => Some(normalize_summary(
-            raw.as_str().ok_or_else(|| "summary must be a string.".to_string())?,
+            raw.as_str()
+                .ok_or_else(|| "summary must be a string.".to_string())?,
         )?),
         None => None,
     };
     let content = match args.get("content") {
         Some(raw) => Some(normalize_content(
-            raw.as_str().ok_or_else(|| "content must be a string.".to_string())?,
+            raw.as_str()
+                .ok_or_else(|| "content must be a string.".to_string())?,
         )?),
         None => None,
     };
@@ -814,11 +827,7 @@ fn fit_row(mut row: Value, allowance: usize) -> Option<Value> {
     None
 }
 
-fn render_memory_rows(
-    rows: Vec<Value>,
-    budget: RemainingBudget,
-    limit_cap: usize,
-) -> ToolOutcome {
+fn render_memory_rows(rows: Vec<Value>, budget: RemainingBudget, limit_cap: usize) -> ToolOutcome {
     let limit = budget.max_result_bytes.min(INLINE_LIMIT_BYTES);
     let mut remaining = limit.saturating_sub("[]".len());
     let total = rows.len();

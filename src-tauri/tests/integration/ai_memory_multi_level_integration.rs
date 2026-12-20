@@ -36,9 +36,11 @@ fn seed_owner_state() -> (sqllumen_lib::state::AppState, String, String) {
     let (group_id, connection_id) = {
         let conn = state.db.lock().unwrap();
         let gid = insert_group(&conn, "Team A").unwrap();
-        let cid =
-            insert_connection(&conn, &common::new_connection_data("Prod", Some(gid.clone())))
-                .unwrap();
+        let cid = insert_connection(
+            &conn,
+            &common::new_connection_data("Prod", Some(gid.clone())),
+        )
+        .unwrap();
         (gid, cid)
     };
     common::map_session(&state, "sess-1", &connection_id);
@@ -91,15 +93,21 @@ fn multi_level_commands_resolve_owners_and_save_all_scopes() {
     )
     .expect("save group without active session");
     assert_eq!(list_global_memories_impl(&state).unwrap().len(), 1);
-    assert_eq!(list_group_memories_impl(&state, &group_id).unwrap().len(), 1);
+    assert_eq!(
+        list_group_memories_impl(&state, &group_id).unwrap().len(),
+        1
+    );
     assert_eq!(reembed_targets(&state).unwrap().len(), 3);
 }
 
-#[test]
-fn multi_level_commands_update_move_and_delete() {
-    let (state, group_id, connection_id) = seed_owner_state();
+struct SavedMemoryIds {
+    global: i64,
+    connection: i64,
+}
+
+fn save_global_and_connection_memories(state: &sqllumen_lib::state::AppState) -> SavedMemoryIds {
     let global_mem = save_memory_impl(
-        &state,
+        state,
         &SaveMemoryRequest {
             session_id: None,
             connection_id: None,
@@ -112,7 +120,7 @@ fn multi_level_commands_update_move_and_delete() {
     )
     .unwrap();
     let conn_mem = save_memory_impl(
-        &state,
+        state,
         &SaveMemoryRequest {
             session_id: Some("sess-1".to_string()),
             connection_id: None,
@@ -124,11 +132,21 @@ fn multi_level_commands_update_move_and_delete() {
         },
     )
     .unwrap();
+    SavedMemoryIds {
+        global: global_mem.id,
+        connection: conn_mem.id,
+    }
+}
+
+#[test]
+fn multi_level_commands_update_move_and_delete() {
+    let (state, group_id, connection_id) = seed_owner_state();
+    let saved = save_global_and_connection_memories(&state);
 
     let updated = update_memory_impl(
         &state,
         &UpdateMemoryRequest {
-            memory_id: conn_mem.id,
+            memory_id: saved.connection,
             scope: Some(MemoryScope::Group),
             group_id: Some(group_id.clone()),
             connection_id: None,
@@ -139,18 +157,39 @@ fn multi_level_commands_update_move_and_delete() {
     )
     .expect("update & move memory");
     assert_eq!(
-        (updated.updated.id, updated.updated.scope, updated.updated.memory_type),
-        (conn_mem.id, MemoryScope::Group, MemoryType::Gotcha)
+        (
+            updated.updated.id,
+            updated.updated.scope,
+            updated.updated.memory_type
+        ),
+        (saved.connection, MemoryScope::Group, MemoryType::Gotcha)
     );
-    assert_eq!(list_group_memories_impl(&state, &group_id).unwrap().len(), 1);
-    assert!(list_connection_memories_impl(&state, &connection_id).unwrap().is_empty());
+    assert_eq!(
+        list_group_memories_impl(&state, &group_id).unwrap().len(),
+        1
+    );
+    assert!(
+        list_connection_memories_impl(&state, &connection_id)
+            .unwrap()
+            .is_empty()
+    );
 
-    let delete_global = DeleteMemoryRequest { scope: Some(MemoryScope::Global), memory_id: global_mem.id };
-    let delete_moved = DeleteMemoryRequest { scope: None, memory_id: conn_mem.id };
+    let delete_global = DeleteMemoryRequest {
+        scope: Some(MemoryScope::Global),
+        memory_id: saved.global,
+    };
+    let delete_moved = DeleteMemoryRequest {
+        scope: None,
+        memory_id: saved.connection,
+    };
     delete_memory_impl(&state, &delete_global).expect("delete global");
     delete_memory_impl(&state, &delete_moved).expect("delete moved group memory");
     assert!(list_global_memories_impl(&state).unwrap().is_empty());
-    assert!(list_group_memories_impl(&state, &group_id).unwrap().is_empty());
+    assert!(
+        list_group_memories_impl(&state, &group_id)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 struct SemanticFixture {
@@ -167,9 +206,11 @@ fn seed_semantic_fixture(endpoint: &str) -> SemanticFixture {
     let (group_id, connection_id, close_id, medium_id, far_id) = {
         let conn = state.db.lock().unwrap();
         let gid = insert_group(&conn, "Sales").unwrap();
-        let cid =
-            insert_connection(&conn, &common::new_connection_data("Main", Some(gid.clone())))
-                .unwrap();
+        let cid = insert_connection(
+            &conn,
+            &common::new_connection_data("Main", Some(gid.clone())),
+        )
+        .unwrap();
         common::configure_embedding(
             &conn,
             common::EmbeddingSettings {
@@ -336,8 +377,7 @@ fn repair_broken_memory_vec_tables_recovers_from_missing_chunks_and_checks_defen
 #[test]
 fn has_any_memories_without_vec_tables_checks_each_scope() {
     let conn = common::test_db_with_vec();
-    let cid =
-        insert_connection(&conn, &common::new_connection_data("Main", None)).unwrap();
+    let cid = insert_connection(&conn, &common::new_connection_data("Main", None)).unwrap();
     seed_memory(&conn, MemoryOwner::connection(&cid), "Connection rule");
     seed_memory(&conn, MemoryOwner::global(), "Global rule");
 

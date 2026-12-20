@@ -35,7 +35,8 @@ fn unknown_memory_tags_are_reported_instead_of_assigned_defaults() {
     let mut conn = common::test_db_with_vec();
     let connection_id = seed_connection(&conn);
     let id = storage::insert_memory(&conn, &connection_write(&connection_id, CONTENT)).unwrap();
-    conn.pragma_update(None, "ignore_check_constraints", true).unwrap();
+    conn.pragma_update(None, "ignore_check_constraints", true)
+        .unwrap();
     for (field, expected_column) in [
         ("scope", SCOPE_COLUMN),
         ("memory_type", TYPE_COLUMN),
@@ -43,7 +44,9 @@ fn unknown_memory_tags_are_reported_instead_of_assigned_defaults() {
     ] {
         let transaction = conn.transaction().unwrap();
         let statement = format!("UPDATE ai_memories SET {field} = ?1 WHERE id = ?2");
-        transaction.execute(&statement, params![UNKNOWN, id]).unwrap();
+        transaction
+            .execute(&statement, params![UNKNOWN, id])
+            .unwrap();
         let error = storage::get_memory(&transaction, id).unwrap_err();
         let rusqlite::Error::FromSqlConversionFailure(column, kind, cause) = error else {
             panic!("expected a decoding failure for {field}: {error}")
@@ -108,7 +111,10 @@ fn insert_get_update_delete_and_list_unified_memory() {
         .unwrap()
         .expect("memory found");
     assert_eq!(loaded.scope, MemoryScope::Connection);
-    assert_eq!(loaded.connection_id.as_deref(), Some(connection_id.as_str()));
+    assert_eq!(
+        loaded.connection_id.as_deref(),
+        Some(connection_id.as_str())
+    );
     assert_eq!(loaded.memory_type, MemoryType::Gotcha);
     assert_eq!(loaded.summary, "Timezone gotcha");
     assert_eq!(loaded.content, "Events use Europe/London");

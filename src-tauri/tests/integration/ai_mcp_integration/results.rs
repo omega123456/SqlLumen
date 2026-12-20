@@ -1,9 +1,17 @@
 use super::*;
 use sqllumen_lib::ai::tool_results::{
-    CHAT_LIMIT_BYTES, Completeness, EXCERPT_LIMIT_BYTES, RESPONSE_LIMIT_BYTES, ResultRoot,
-    RetainedForm,
-    inspect::{InspectTarget, SearchQuery, search},
+    CHAT_LIMIT_BYTES, Completeness, RESPONSE_LIMIT_BYTES, ResultRoot, RetainedForm,
+    inspect::{InspectTarget, SearchMode, SearchQuery, search},
 };
+
+const PREVIEW_HEAD_BYTES: usize = 640;
+const PREVIEW_TAIL_BYTES: usize = 320;
+
+fn expected_preview(key: &str, head: &str, tail: &str) -> String {
+    text(&RESULTS[key])
+        .replace("{head}", head)
+        .replace("{tail}", tail)
+}
 
 pub(super) fn response(request: &Value, mode: &str) -> Reply {
     let mut reply = Reply::rpc(request, &TRANSPORT["call"]);
@@ -88,9 +96,10 @@ async fn earlier_evidence_is_searchable_after_disable() {
     fixture.owner.enable(fixture.id, false).unwrap();
     assert_eq!(record.form, RetainedForm::Stored);
     assert_eq!(record.inline_text, None);
+    let unit = text(&RESULTS["unit"]);
     assert_eq!(
-        record.excerpt,
-        text(&RESULTS["unit"]).repeat(EXCERPT_LIMIT_BYTES)
+        record.preview,
+        expected_preview("storedPreview", &unit.repeat(PREVIEW_HEAD_BYTES), "")
     );
     let reference = record.reference.unwrap();
     let target = InspectTarget {
@@ -101,8 +110,11 @@ async fn earlier_evidence_is_searchable_after_disable() {
     let needle = text(&RESULTS["needle"]);
     let query = SearchQuery {
         query: &needle,
+        mode: SearchMode::Literal,
         max_matches: 1,
         context_lines: 0,
+        all_terms: &[],
+        count_only: false,
     };
     let found = search(&target, &query).unwrap();
     assert_eq!(found.text, text(&RESULTS["search"]));
@@ -155,9 +167,14 @@ async fn valid_oversized_text_retains_a_marked_unicode_prefix() {
     assert_eq!(record.observed_bytes, Some(observed));
     assert_eq!(record.retained_bytes, prefix);
     assert_eq!(record.completeness, Completeness::Incomplete);
+    let unit = text(&RESULTS["unit"]);
     assert_eq!(
-        record.excerpt,
-        text(&RESULTS["unit"]).repeat(EXCERPT_LIMIT_BYTES)
+        record.preview,
+        expected_preview(
+            "oversizedPreview",
+            &unit.repeat(PREVIEW_HEAD_BYTES),
+            &unit.repeat(PREVIEW_TAIL_BYTES)
+        )
     );
     assert!(record.truncated);
 }

@@ -43,7 +43,7 @@ async fn cached_execution_after_interrupt_reuses_same_thread_without_late_kill()
         .unwrap();
     let values = rows
         .iter()
-        .map(|row| vec![row.signed(0).unwrap()])
+        .map(|row| serde_json::json!({"id": row.signed(0).unwrap()}))
         .collect::<Vec<_>>();
     assert_eq!(serde_json::json!(values), data(EXPECTED)["rows"]);
     let executions = server.prepared_executions();

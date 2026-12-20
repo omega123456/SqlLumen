@@ -1,0 +1,177 @@
+{
+  "allTerm": "größe 15",
+  "rangeCountError": "Give 1 to 8 ranges.",
+  "budgetPageHeader": [
+    "Records: 300; matched: 300; shown: 12; next skip=12",
+    "incomplete"
+  ],
+  "crowdedRanges": {
+    "completeness": "incomplete",
+    "count": 4,
+    "evidence": 2,
+    "text": "Lines 1..=2 of 1200; bytes 0..60 of 43479\n\"line 1: code D1 — Größe 1\\nline 2: code D2 — Größe 2\\n\"\nLines 3..=4 of 1200; bytes 60..120 of 43479\n\"line 3: code D3 — Größe 3\\nline 4: code D4 — Größe 4\\n\"\nNot shown for lack of room: lines 5..=6. Request them in another call."
+  },
+  "failedPages": [
+    {
+      "completeness": "incomplete",
+      "count": 3,
+      "evidence": 3,
+      "text": "Records: 300; matched: 42; shown: 3; next skip=3\nline 7 {\"/id\":7,\"/owner/name\":null}\nline 14 {\"/id\":14,\"/owner/name\":\"Owner 14\"}\nline 21 {\"/id\":21,\"/owner/name\":null}"
+    },
+    {
+      "completeness": "incomplete",
+      "count": 3,
+      "evidence": 3,
+      "text": "Records: 300; matched: 42; shown: 3; next skip=6\nline 28 {\"/id\":28,\"/owner/name\":\"Owner 28\"}\nline 35 {\"/id\":35,\"/owner/name\":null}\nline 42 {\"/id\":42,\"/owner/name\":\"Owner 42\"}"
+    }
+  ],
+  "formatPreviews": [
+    [
+      "json",
+      "JSON document. Shape:\n(root): object with 3 keys\n/items: array of 300 (first is object)\n/meta: object with 2 keys\n/meta/next: \"cursor-2\"\n/meta/page: 1\n/total: 300\nFirst record /items/0: {\"amount\":3,\"code\":\"D1\",\"id\":1,\"status\":\"ok\"}\nUse result_query with path \"/items\" to filter these 300 records.\nresult_query examples (also pass the reference):\n{\"group_by\":\"/code\",\"path\":\"/items\"} counts records per code\n{\"path\":\"/items\",\"where\":[{\"field\":\"/code\",\"op\":\"eq\",\"value\":\"D1\"}]} keeps matching records\n"
+    ],
+    [
+      "json",
+      "JSON document. Shape:\n(root): array of 200 (first is object)\nFirst record /0: {\"amount\":3,\"code\":\"D1\",\"id\":1,\"status\":\"ok\"}\nUse result_query with path \"\" to filter these 200 records.\nresult_query examples (also pass the reference):\n{\"group_by\":\"/code\"} counts records per code\n{\"where\":[{\"field\":\"/code\",\"op\":\"eq\",\"value\":\"D1\"}]} keeps matching records\n"
+    ],
+    [
+      "json",
+      "JSON document. Shape:\n(root): object with 81 keys\n/empty: empty array\n/path~10~0x: \"value 0 value 0 value 0 value 0 value 0 valu…\n/path~110~0x: \"value 10 value 10 value 10 value 10 value 10…\n/path~111~0x: \"value 11 value 11 value 11 value 11 value 11…\n/path~112~0x: \"value 12 value 12 value 12 value 12 value 12…\n/path~113~0x: \"value 13 value 13 value 13 value 13 value 13…\n/path~114~0x: \"value 14 value 14 value 14 value 14 value 14…\n/path~115~0x: \"value 15 value 15 value 15 value 15 value 15…\n/path~116~0x: \"value 16 value 16 value 16 value 16 value 16…\n/path~117~0x: \"value 17 value 17 value 17 value 17 value 17…\n/path~118~0x: \"value 18 value 18 value 18 value 18 value 18…\n/path~119~0x: \"value 19 value 19 value 19 value 19 value 19…\n/path~11~0x: \"value 1 value 1 value 1 value 1 value 1 valu…\n/path~120~0x: \"value 20 value 20 value 20 value 20 value 20…\n… 67 more keys\nUse result_query with a path to read values by JSON pointer.\n"
+    ],
+    [
+      "jsonLines",
+      "JSON lines: 300 lines, one record per line.\nKeys of the first record: amount, code, id, status\nFirst record: {\"amount\":3,\"code\":\"D1\",\"id\":1,\"status\":\"ok\"}\nUse result_query to filter these records.\nresult_query examples (also pass the reference):\n{\"group_by\":\"/code\"} counts records per code\n{\"where\":[{\"field\":\"/code\",\"op\":\"eq\",\"value\":\"D1\"}]} keeps matching records\n"
+    ],
+    [
+      "text",
+      "line 1: code D1 — Größe 1\nline 2: code D2 — Größe 2\nline 3: code D3 — Größe 3\nline 4: code D4 — Größe 4\nline 5: code D5 — Größe 5\nline 6: code D6 — Größe 6\nline 7: code D7 — Größe 7\nline 8: code D8 — Größe 8\nline 9: code D9 — Größe 9\nline 10: code D10 — Größe 10\nline 11: code D11 — Größe 11\nline 12: code D12 — Größe 12\nline 13: code D13 — Größe 13\nline 14: code D14 — Größe 14\nline 15: code D15 — Größe 15\nline 16: code D16 — Größe 16\nline 17: code D17 — Größe 17\nline 18: code D18 — Größe 18\nline 19: code D19 — Größe 19\nline 20: code D20 — Größe 20\n… 42535 bytes omitted; line count 1200 …\nline 1193: code D1193 — Größe 1193\nline 1194: code D1194 — Größe 1194\nline 1195: code D1195 — Größe 1195\nline 1196: code D1196 — Größe 1196\nline 1197: code D1197 — Größe 1197\nline 1198: code D1198 — Größe 1198\nline 1199: code D1199 — Größe 1199\nline 1200: code D1200 — Größe 1200\n"
+    ]
+  ],
+  "largeJsonPreview": [
+    "json",
+    "[{\"amount\":3,\"code\":\"D1\",\"id\":1,\"status\":\"ok\"},{\"amount\":6,\"code\":\"D2\",\"id\":2,\"owner\":{\"name\":\"Owner 2\"},\"status\":\"ok\"},{\"amount\":9,\"code\":\"D3\",\"id\":3,\"status\":\"ok\"},{\"amount\":12,\"code\":\"D4\",\"id\":4,\"owner\":{\"name\":\"Owner 4\"},\"status\":\"ok\"},{\"amount\":15,\"code\":\"D5\",\"id\":5,\"status\":\"ok\"},{\"amount\":18,\"code\":\"D6\",\"id\":6,\"owner\":{\"name\":\"Owner 6\"},\"status\":\"ok\"},{\"amount\":21,\"code\":\"D7\",\"id\":7,\"status\":\"failed\"},{\"amount\":24,\"code\":\"D8\",\"id\":8,\"owner\":{\"name\":\"Owner 8\"},\"status\":\"ok\"},{\"amount\":27,\"code\":\"D9\",\"id\":9,\"status\":\"ok\"},{\"amount\":30,\"code\":\"D10\",\"id\":10,\"owner\":{\"name\":\"Owner 10\"},\"status\":\"ok\"},{\"amount\":33,\"code\":\"D11\",\"id\"\n… 5189243 bytes omitted; line count 1 …\n\"},\"status\":\"ok\"},{\"amount\":209991,\"code\":\"D69997\",\"id\":69997,\"status\":\"ok\"},{\"amount\":209994,\"code\":\"D69998\",\"id\":69998,\"owner\":{\"name\":\"Owner 69998\"},\"status\":\"ok\"},{\"amount\":209997,\"code\":\"D69999\",\"id\":69999,\"status\":\"ok\"},{\"amount\":210000,\"code\":\"D70000\",\"id\":70000,\"owner\":{\"name\":\"Owner 70000\"},\"status\":\"failed\"}]"
+  ],
+  "operatorCounts": [
+    "Records: 300; matched: 100",
+    "Records: 300; matched: 101",
+    "Records: 300; matched: 111",
+    "Records: 300; matched: 112",
+    "Records: 300; matched: 11",
+    "Records: 300; matched: 7",
+    "Records: 300; matched: 258",
+    "Records: 300; matched: 1",
+    "Records: 300; matched: 0",
+    "Records: 300; matched: 0",
+    "Records: 300; matched: 150",
+    "Records: 300; matched: 150"
+  ],
+  "pathOutcomes": [
+    {
+      "completeness": "incomplete",
+      "count": 3,
+      "evidence": 3,
+      "text": "Records: 300; matched: 55; shown: 3; next skip=3\n/items/9 {\"/id\":10}\n/items/11 {\"/id\":12}\n/items/13 {\"/id\":14}"
+    },
+    {
+      "completeness": "complete",
+      "count": 1,
+      "evidence": 1,
+      "text": "Records: 1; matched: 1; shown: 1\n/meta {\"next\":\"cursor-2\",\"page\":1}"
+    },
+    {
+      "completeness": "incomplete",
+      "count": 1,
+      "evidence": 1,
+      "text": "Records: 1; matched: 1; shown: 1\n(root) (shortened) {\"items\":[{\"amount\":3,\"code\":\"D1\",\"id\":1,\"status\":\"ok\"},{\"amount\":6,\"code\":\"D2\",\"id\":2,\"owner\":{\"name\":\"Owner 2\"},\"status\":\"ok\"},{\"amount\":9,\"code\":\"D3\",\"id\":3,\"status\":\"ok\"},\"… 297 more\"],\"meta\":{\"next\":\"cursor-2\",\"page\":1},\"total\":300}"
+    }
+  ],
+  "queryErrors": [
+    {
+      "error": "InvalidRange(\"This result is not JSON; use result_search.\")"
+    },
+    {
+      "error": "InvalidRange(\"Nothing exists at path \\\"/missing\\\".\")"
+    },
+    {
+      "error": "InvalidRange(\"path applies only to a single JSON document. JSON lines are queried one line at a time, so leave path empty.\")"
+    },
+    {
+      "completeness": "incomplete",
+      "count": 1,
+      "evidence": 1,
+      "text": "Records: 300; matched: 300; shown: 1; next skip=1\nline 1 (shortened) …"
+    }
+  ],
+  "rangePages": [
+    {
+      "completeness": "complete",
+      "count": 5,
+      "evidence": 3,
+      "text": "Lines 2..=3 of 1200; bytes 30..90 of 43479\n\"line 2: code D2 — Größe 2\\nline 3: code D3 — Größe 3\\n\"\nLines 10..=10 of 1200; bytes 270..303 of 43479\n\"line 10: code D10 — Größe 10\\n\"\nLines 1199..=1200 of 1200; bytes 43401..43479 of 43479\n\"line 1199: code D1199 — Größe 1199\\nline 1200: code D1200 — Größe 1200\\n\""
+    },
+    {
+      "completeness": "complete",
+      "count": 2,
+      "evidence": 2,
+      "text": "bytes 0..10 of 43479\n\"line 1: co\"\nbytes 100..120 of 43479\n\"de D4 — Größe 4\\n\""
+    }
+  ],
+  "regexOutcomes": [
+    [
+      "Matches: 100",
+      100,
+      0
+    ],
+    [
+      "Matches: 10",
+      10,
+      0
+    ],
+    [
+      "Matches: 10; shown: 2; omitted: next start_byte=5127\nLine 150; bytes 5055..5063: \"line 150: code D150 — Größe 150\"\nLine 151; bytes 5091..5099: \"line 151: code D151 — Größe 151\"",
+      10,
+      2
+    ],
+    "InvalidRange(\"The pattern is invalid or too large: Compiled regex exceeds size limit of 1048576 bytes.\")"
+  ],
+  "groupedFailureCodes": [
+    {
+      "completeness": "complete",
+      "count": 5,
+      "evidence": 5,
+      "text": "Records: 240; matched: 190; groups: 5; missing: 20; shown: 5\n{\"value\":\"E_TIMEOUT\",\"count\":60}\n{\"value\":\"E_AUTH\",\"count\":40}\n{\"value\":\"E_DISK\",\"count\":40}\n{\"value\":\"E_NET\",\"count\":20}\n{\"value\":\"E_QUOTA\",\"count\":10}"
+    },
+    {
+      "completeness": "incomplete",
+      "count": 2,
+      "evidence": 2,
+      "text": "Records: 240; matched: 190; groups: 5; missing: 20; shown: 2; next skip=3\n{\"value\":\"E_AUTH\",\"count\":40}\n{\"value\":\"E_DISK\",\"count\":40}"
+    },
+    {
+      "completeness": "complete",
+      "count": 5,
+      "evidence": 0,
+      "text": "Records: 240; matched: 190; groups: 5; missing: 20"
+    },
+    {
+      "completeness": "complete",
+      "count": 2,
+      "evidence": 2,
+      "text": "Records: 240; matched: 240; groups: 2; shown: 2\n{\"value\":\"failed\",\"count\":190}\n{\"value\":\"ok\",\"count\":50}"
+    }
+  ],
+  "groupingLimits": [
+    {
+      "completeness": "incomplete",
+      "count": 1,
+      "evidence": 1,
+      "text": "Records: 12; matched: 12; groups: 12; shown: 1; next skip=1\n{\"value\":\"detail 0: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\",\"count\":1} (shortened)"
+    },
+    {
+      "error": "InvalidRange(\"Group values are too large; group by a smaller field.\")"
+    },
+    {
+      "error": "InvalidRange(\"More than 10000 distinct values at /id. Narrow the records with where.\")"
+    }
+  ]
+}

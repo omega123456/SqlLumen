@@ -234,7 +234,10 @@ async fn memory_provider_saves_reads_edits_searches_and_deletes_connection_memor
         .unwrap()
         .unwrap();
     assert_eq!(stored.source, MemorySource::Assistant);
-    assert_eq!(stored.connection_id.as_deref(), Some(fixture.connection_id.as_str()));
+    assert_eq!(
+        stored.connection_id.as_deref(),
+        Some(fixture.connection_id.as_str())
+    );
 
     let read_rows = fixture
         .run_json(
@@ -248,7 +251,10 @@ async fn memory_provider_saves_reads_edits_searches_and_deletes_connection_memor
         .iter()
         .map(|row| row["id"].as_i64().unwrap())
         .collect();
-    assert_eq!(returned_ids, vec![seeded.global_id, seeded.group_id, saved_id]);
+    assert_eq!(
+        returned_ids,
+        vec![seeded.global_id, seeded.group_id, saved_id]
+    );
 
     let edited = fixture
         .run_json(
@@ -296,33 +302,35 @@ async fn memory_provider_denies_edits_and_deletes_outside_own_connection() {
     }
 }
 
+fn seeded_memory_index(fixture: &ToolFixture) -> String {
+    let conn = fixture.state.db.lock().unwrap();
+    let writes = [
+        MemoryWrite {
+            owner: MemoryOwner::global(),
+            memory_type: MemoryType::Preference,
+            summary: "Prefer CTEs",
+            content: "Use CTEs",
+            source: MemorySource::Manual,
+        },
+        MemoryWrite {
+            owner: MemoryOwner::connection(&fixture.connection_id),
+            memory_type: MemoryType::Domain,
+            summary: "Active orders exclude drafts",
+            content: "Filter status <> 'draft'",
+            source: MemorySource::Assistant,
+        },
+    ];
+    for write in &writes {
+        storage::insert_memory(&conn, write).unwrap();
+    }
+    let owners = resolve_owners(&conn, &fixture.connection_id).unwrap();
+    compose_memory_index(&conn, &owners).unwrap().unwrap()
+}
+
 #[test]
 fn memory_index_formats_scopes_and_tool_descriptions_fit_token_budget() {
     let fixture = ToolFixture::new();
-    let index = {
-        let conn = fixture.state.db.lock().unwrap();
-        let writes = [
-            MemoryWrite {
-                owner: MemoryOwner::global(),
-                memory_type: MemoryType::Preference,
-                summary: "Prefer CTEs",
-                content: "Use CTEs",
-                source: MemorySource::Manual,
-            },
-            MemoryWrite {
-                owner: MemoryOwner::connection(&fixture.connection_id),
-                memory_type: MemoryType::Domain,
-                summary: "Active orders exclude drafts",
-                content: "Filter status <> 'draft'",
-                source: MemorySource::Assistant,
-            },
-        ];
-        for write in &writes {
-            storage::insert_memory(&conn, write).unwrap();
-        }
-        let owners = resolve_owners(&conn, &fixture.connection_id).unwrap();
-        compose_memory_index(&conn, &owners).unwrap().unwrap()
-    };
+    let index = seeded_memory_index(&fixture);
 
     for expected in [
         "SAVED MEMORIES INDEX",
@@ -347,14 +355,30 @@ fn memory_index_formats_scopes_and_tool_descriptions_fit_token_budget() {
     };
     for spec in fixture.provider.tools(&scope) {
         let tokens = estimate_tokens(&spec.definition.description);
-        assert!(tokens <= 80, "{} uses {tokens} tokens", spec.definition.name);
+        assert!(
+            tokens <= 80,
+            "{} uses {tokens} tokens",
+            spec.definition.name
+        );
     }
     for (tool, kind, args) in [
-        (EDIT_MEMORY_TOOL, ToolKind::MemoryWrite, json!({ "id": 1, "content": "update" })),
-        (READ_MEMORY_TOOL, ToolKind::MemoryRead, json!({ "ids": [1] })),
+        (
+            EDIT_MEMORY_TOOL,
+            ToolKind::MemoryWrite,
+            json!({ "id": 1, "content": "update" }),
+        ),
+        (
+            READ_MEMORY_TOOL,
+            ToolKind::MemoryRead,
+            json!({ "ids": [1] }),
+        ),
     ] {
         assert_eq!(
-            evaluate(&SafetyRequest { tool, kind: Some(kind), arguments: &args }),
+            evaluate(&SafetyRequest {
+                tool,
+                kind: Some(kind),
+                arguments: &args
+            }),
             SafetyVerdict::Allowed(AllowedOperation::NotDatabase)
         );
     }

@@ -108,7 +108,7 @@ async fn run(admin: &mut Conn, reader: &ConnectionParams, initial_isolation: &st
     const PREVIEW: usize = 512;
     let prefix = fixture_text(LIVE, "prefix").repeat(PREVIEW);
     for row in expected["rows"].as_array_mut().unwrap() {
-        row[0] = prefix.clone().into();
+        row["label"] = prefix.clone().into();
     }
     assert_eq!(groups, expected);
     harness.permissions(true, true);

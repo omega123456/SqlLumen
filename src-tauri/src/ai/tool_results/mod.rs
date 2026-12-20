@@ -1,10 +1,12 @@
 pub mod inspect;
+pub mod preview;
 pub mod storage;
 
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+pub use preview::ResultFormat;
 pub use storage::{
     ChatStore, CleanupReport, ResultRoot, StagedWrite, StorageError, StoredEntry,
     longest_utf8_prefix,
@@ -14,7 +16,8 @@ pub const KIB: usize = 1024;
 pub const MIB: u64 = 1024 * 1024;
 pub const INLINE_LIMIT_BYTES: usize = 8 * KIB;
 pub const INSPECTION_LIMIT_BYTES: usize = 8 * KIB;
-pub const EXCERPT_LIMIT_BYTES: usize = KIB;
+pub const PREVIEW_LIMIT_BYTES: usize = KIB;
+pub const SHAPE_PARSE_LIMIT_BYTES: u64 = 4 * MIB;
 pub const RESPONSE_LIMIT_BYTES: u64 = 16 * MIB;
 pub const CHAT_LIMIT_BYTES: u64 = 64 * MIB;
 
@@ -93,7 +96,7 @@ pub struct RecordedResult {
     pub form: RetainedForm,
     pub reference: Option<ResultReference>,
     pub inline_text: Option<String>,
-    pub excerpt: String,
+    pub preview: String,
     pub observed_bytes: Option<u64>,
     pub retained_bytes: u64,
     pub completeness: Completeness,
@@ -164,7 +167,7 @@ fn inline_result(request: StoreText<'_>) -> RecordedResult {
         form: RetainedForm::Inline,
         reference: None,
         inline_text: Some(request.text.to_string()),
-        excerpt: longest_utf8_prefix(request.text, EXCERPT_LIMIT_BYTES).to_string(),
+        preview: longest_utf8_prefix(request.text, PREVIEW_LIMIT_BYTES).to_string(),
         observed_bytes: Some(byte_count),
         retained_bytes: byte_count,
         completeness: request.completeness,

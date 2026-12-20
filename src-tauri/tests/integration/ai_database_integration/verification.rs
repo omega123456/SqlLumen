@@ -4,10 +4,18 @@ use sqllumen_lib::ai::harness::access::{ApprovalOutcome, EffectivePermissions};
 use sqllumen_lib::ai::tools::database::{
     coordinator::{Failure, resolve},
     execution::{MAX_BYTES, Output, RowShape, verify_session},
+    statement::FieldShape,
 };
 use sqllumen_lib::mysql::cell_values::{CellValue, DecodedRow};
 
 const READ_KEY: &str = "fixture-read";
+
+fn field(label: &str, preview: bool) -> FieldShape {
+    FieldShape {
+        label: label.into(),
+        preview,
+    }
+}
 
 fn sample_row(id: i64, text: &str, flag: u64) -> DecodedRow {
     DecodedRow::from_cells(vec![
@@ -20,8 +28,9 @@ fn sample_row(id: i64, text: &str, flag: u64) -> DecodedRow {
 #[test]
 fn output_budget_enforces_row_and_byte_ceilings() {
     let mut output = Output::default();
+    let fields = [field("id", false), field("note", true)];
     let shape = RowShape {
-        previews: &[false, true],
+        fields: &fields,
         limit: 2,
     };
     for row in [
@@ -37,8 +46,9 @@ fn output_budget_enforces_row_and_byte_ceilings() {
     );
 
     let mut overflow = Output::default();
+    let big_fields = [field("id", false)];
     let big_shape = RowShape {
-        previews: &[false],
+        fields: &big_fields,
         limit: 10,
     };
     overflow
@@ -506,13 +516,14 @@ async fn read_deadline_settings_and_provider_dispatch_guards_work_without_live_m
 #[test]
 fn harness_diagnostics_logs_all_tool_kinds_and_turn_outcomes() {
     use sqllumen_lib::ai::harness::diagnostics::{
-        CallDiagnostics, ResultSizes, TurnDiagnostics, log_call, log_turn,
+        CallDiagnostics, LoggedCall, ResultSizes, TurnDiagnostics, log_call, log_turn,
     };
     use sqllumen_lib::ai::harness::transcript::ReadSummary;
     use sqllumen_lib::ai::tool_results::Completeness;
     use std::time::Duration;
 
     let turn = TurnId::generate();
+    let arguments = serde_json::json!({"reference": "res_1", "group_by": "/status"});
     let kinds = [
         None,
         Some(ToolKind::ResultInspection),
@@ -535,6 +546,10 @@ fn harness_diagnostics_logs_all_tool_kinds_and_turn_outcomes() {
             log_call(&CallDiagnostics {
                 turn: &turn,
                 round: 1,
+                call: LoggedCall {
+                    tool: "result_query",
+                    arguments: &arguments,
+                },
                 kind,
                 status: ToolStatus::Completed,
                 elapsed: Duration::from_millis(5),

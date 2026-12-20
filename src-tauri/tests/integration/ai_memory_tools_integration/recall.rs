@@ -8,7 +8,10 @@ fn seed_recall_state(endpoint: &str) -> (Arc<AppState>, ConnectedSessionId) {
             insert_connection(&conn, &common::new_connection_data("Analytics", None)).unwrap();
         common::configure_embedding(
             &conn,
-            common::EmbeddingSettings { endpoint, model: "embed-v1" },
+            common::EmbeddingSettings {
+                endpoint,
+                model: "embed-v1",
+            },
         );
         let mem_id = storage::insert_memory(
             &conn,
@@ -25,7 +28,10 @@ fn seed_recall_state(endpoint: &str) -> (Arc<AppState>, ConnectedSessionId) {
         insert_memory_vector_or_panic(
             &conn,
             &table,
-            MemoryVector { memory_id: mem_id, embedding: &[1.0, 0.0, 0.0, 0.0] },
+            MemoryVector {
+                memory_id: mem_id,
+                embedding: &[1.0, 0.0, 0.0, 0.0],
+            },
         );
         cid
     };
@@ -47,10 +53,8 @@ async fn memory_provider_recall_deduplicates_excluded_ids() {
         json!({ "data": [{ "embedding": [1.0, 0.0, 0.0, 0.0], "index": 0 }] }),
     )
     .await;
-    let endpoint = common::mock_http::server_endpoint(
-        &embed_server,
-        common::mock_http::CHAT_COMPLETIONS_PATH,
-    );
+    let endpoint =
+        common::mock_http::server_endpoint(&embed_server, common::mock_http::CHAT_COMPLETIONS_PATH);
     let (state, session) = seed_recall_state(&endpoint);
     let memory_provider = MemoryProvider::shared(&state);
 
@@ -93,9 +97,11 @@ async fn memory_write_cap_hook_denies_fourth_write_in_single_turn() {
             }),
         })
         .collect();
-    harness
-        .model
-        .push_all(vec![probe_round(), tool_round(write_calls), text_round("Done.")]);
+    harness.model.push_all(vec![
+        probe_round(),
+        tool_round(write_calls),
+        text_round("Done."),
+    ]);
 
     let summary = harness.ask(&key, "Save these rules").await;
     assert_eq!(summary.outcome, TurnOutcome::Answered);
@@ -136,7 +142,12 @@ fn count_recalled_events(harness: &AssistantHarness) -> usize {
         .events
         .events()
         .into_iter()
-        .filter(|event| matches!(&event.payload, AssistantEventPayload::MemoriesRecalled { .. }))
+        .filter(|event| {
+            matches!(
+                &event.payload,
+                AssistantEventPayload::MemoriesRecalled { .. }
+            )
+        })
         .count()
 }
 
@@ -184,5 +195,9 @@ async fn turn_runner_emits_memories_recalled_and_deduplicates_surfaced_memories_
     );
     assert_eq!(count_recalled_events(&harness), 1);
     let snap_two = harness.runtime.snapshot(&key.session).unwrap();
-    assert!(snap_two.chats[0].transcript.exchanges()[1].recalled_memories.is_none());
+    assert!(
+        snap_two.chats[0].transcript.exchanges()[1]
+            .recalled_memories
+            .is_none()
+    );
 }

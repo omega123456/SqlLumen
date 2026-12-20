@@ -3,8 +3,7 @@ use std::fs;
 use serde_json::json;
 use sqllumen_lib::ai::tool_results::storage::EntryAccess;
 use sqllumen_lib::ai::tool_results::{
-    ChatResults, Completeness, EXCERPT_LIMIT_BYTES, RESPONSE_LIMIT_BYTES, ResultReference,
-    RetainedForm, longest_utf8_prefix,
+    ChatResults, Completeness, RESPONSE_LIMIT_BYTES, ResultFormat, ResultReference, RetainedForm,
 };
 
 use super::{document, fixture, fixture_text, store, store_fixture};
@@ -12,6 +11,8 @@ use super::{document, fixture, fixture_text, store, store_fixture};
 const SMALL_TEXT: &str = "shop.deliveries.status (varchar 32)";
 const EURO: &str = "€";
 const LARGE_EURO_COUNT: usize = 4_000;
+const PREVIEW_HEAD_CHARACTERS: usize = 213;
+const PREVIEW_TAIL_CHARACTERS: usize = 106;
 const TAIL: &str = "tail";
 const SINGLE_LINE: u64 = 1;
 const KEPT_BYTES: u64 = 4;
@@ -19,7 +20,7 @@ const PERMISSION_BITS: u32 = 0o777;
 const SHARED_MODE: u32 = 0o777;
 
 #[test]
-fn small_text_is_inline_and_large_text_is_stored_with_an_excerpt() {
+fn small_text_is_inline_and_large_text_is_stored_with_a_preview() {
     let fixture_store = store_fixture();
     let large = EURO.repeat(LARGE_EURO_COUNT);
 
@@ -29,10 +30,11 @@ fn small_text_is_inline_and_large_text_is_stored_with_an_excerpt() {
     assert_eq!(json!(inline), fixture("inlineResult"));
     assert_eq!(stored.form, RetainedForm::Stored);
     assert_eq!(
-        stored.excerpt,
-        longest_utf8_prefix(&large, EXCERPT_LIMIT_BYTES)
+        stored.preview,
+        fixture_text("largeTextPreview")
+            .replace("{head}", &EURO.repeat(PREVIEW_HEAD_CHARACTERS))
+            .replace("{tail}", &EURO.repeat(PREVIEW_TAIL_CHARACTERS))
     );
-    assert_eq!(stored.excerpt.len(), EXCERPT_LIMIT_BYTES - 1);
     let EntryAccess::Ready { path, entry } = fixture_store
         .store
         .access(stored.reference.as_ref().expect("reference"))
@@ -41,8 +43,8 @@ fn small_text_is_inline_and_large_text_is_stored_with_an_excerpt() {
     };
     assert_eq!(fs::read_to_string(path).expect("stored text"), large);
     assert_eq!(
-        (entry.retained_bytes, entry.line_count),
-        (stored.retained_bytes, SINGLE_LINE)
+        (entry.retained_bytes, entry.line_count, entry.format),
+        (stored.retained_bytes, SINGLE_LINE, ResultFormat::Text)
     );
 }
 

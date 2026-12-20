@@ -130,7 +130,7 @@ export function makeRecordedResult(overrides?: Partial<RecordedResult>): Recorde
     form: 'stored',
     reference: 'res_00000000000000000000000000000001',
     inlineText: null,
-    excerpt: 'A01 Missing label\nA02 Unreadable barcode',
+    preview: 'A01 Missing label\nA02 Unreadable barcode',
     observedBytes: SAMPLE_STORED_BYTES,
     retainedBytes: SAMPLE_STORED_BYTES,
     completeness: 'complete',

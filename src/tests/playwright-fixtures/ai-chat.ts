@@ -78,7 +78,7 @@ export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
       form: 'stored',
       reference: 'res_00000000000000000000000000000001',
       inlineText: null,
-      excerpt: HANDBOOK_EXCERPT,
+      preview: HANDBOOK_EXCERPT,
       observedBytes: 188416,
       retainedBytes: 188416,
       completeness: 'complete',

@@ -2,13 +2,15 @@ use serde_json::{Value, json};
 use sqllumen_lib::ai::harness::access::{AccessDefaults, EffectivePermissions};
 use sqllumen_lib::ai::harness::session::{ChatId, ConnectedSessionId};
 use sqllumen_lib::ai::tool_results::inspect::{
-    ByteRange, InspectError, InspectTarget, LineRange, ResultInspectionProvider, SearchQuery,
-    inspection_tool_specs, metadata, read_bytes, read_chunk, read_lines, search, search_from,
+    ByteRange, InspectError, LineRange, ResultInspectionProvider, inspection_tool_specs, metadata,
+    read_bytes, read_chunk, read_lines, search, search_from,
 };
-use sqllumen_lib::ai::tool_results::{Completeness, INSPECTION_LIMIT_BYTES, ResultReference};
+use sqllumen_lib::ai::tool_results::{Completeness, INSPECTION_LIMIT_BYTES};
 use sqllumen_lib::ai::tools::{AvailabilityScope, CapabilityProvider, ValidationRequest};
 
-use super::{document, fixture, fixture_text, store, store_fixture, with_reference};
+use super::{
+    document, fixture, fixture_text, literal_query, store, store_fixture, target, with_reference,
+};
 
 const SEARCH_TEXT: &str = "GRÖßE 2";
 const SEARCH_MATCHES: usize = 2;
@@ -17,18 +19,6 @@ const SMALL_BUDGET_BYTES: usize = 120;
 const CHUNK_BUDGET_BYTES: usize = 4_096;
 const SECOND_CHUNK: u64 = 1;
 const MISSING_CHUNK: u64 = 99;
-
-fn target<'a>(
-    store: &'a sqllumen_lib::ai::tool_results::ChatStore,
-    reference: &'a ResultReference,
-    max_bytes: usize,
-) -> InspectTarget<'a> {
-    InspectTarget {
-        store,
-        reference,
-        max_bytes,
-    }
-}
 
 #[test]
 fn metadata_describes_the_stored_text_without_paths() {
@@ -51,11 +41,7 @@ fn search_returns_bounded_matches_with_context() {
     let fixture_store = store_fixture();
     let stored = store(&fixture_store.results, &document());
     let reference = stored.reference.clone().expect("reference");
-    let query = SearchQuery {
-        query: SEARCH_TEXT,
-        max_matches: SEARCH_MATCHES,
-        context_lines: SEARCH_CONTEXT,
-    };
+    let query = literal_query(SEARCH_TEXT, SEARCH_MATCHES, SEARCH_CONTEXT);
 
     let found = search(
         &target(&fixture_store.store, &reference, INSPECTION_LIMIT_BYTES),
@@ -105,21 +91,21 @@ fn line_and_byte_ranges_respect_character_boundaries() {
         end_byte: bytes["end"].as_u64().unwrap_or_default(),
     };
 
-    let line_text = read_lines(&bounded, line_range).expect("lines").text;
-    let byte_text = read_bytes(&bounded, byte_range).expect("bytes").text;
+    let line_text = read_lines(&bounded, &[line_range]).expect("lines").text;
+    let byte_text = read_bytes(&bounded, &[byte_range]).expect("bytes").text;
     let beyond_end = read_lines(
         &bounded,
-        LineRange {
+        &[LineRange {
             start_line: lines["beyond"].as_u64().unwrap_or_default(),
             end_line: lines["beyond"].as_u64().unwrap_or_default(),
-        },
+        }],
     );
     let reversed = read_bytes(
         &bounded,
-        ByteRange {
+        &[ByteRange {
             start_byte: byte_range.end_byte,
             end_byte: byte_range.start_byte,
-        },
+        }],
     );
 
     assert_eq!(
@@ -194,11 +180,7 @@ fn deep_same_line_hits_have_original_byte_offsets_and_reference_independent_evid
     let copied = target(&fixture_store.store, duplicate, INSPECTION_LIMIT_BYTES);
     let tiny = target(&fixture_store.store, reference, IMPOSSIBLE_BUDGET);
     let literal = hit.to_lowercase();
-    let query = SearchQuery {
-        query: &literal,
-        max_matches: 1,
-        context_lines: 0,
-    };
+    let query = literal_query(&literal, 1, 0);
     let next = prefix.len() + hit.len() + middle.len();
     let first = search(&bounded, &query).expect("first hit");
     let second = search_from(&bounded, &query, next).expect("second hit");
@@ -246,7 +228,7 @@ fn partial_lines_continue_by_byte_until_the_original_utf8_text_is_restored() {
         start_line: 1,
         end_line: 1,
     };
-    let mut page = read_lines(&bounded, lines).expect("partial line");
+    let mut page = read_lines(&bounded, &[lines]).expect("partial line");
     let mut restored = String::new();
     let end_byte = u64::try_from(source.len()).expect("retained length");
     loop {
@@ -264,23 +246,26 @@ fn partial_lines_continue_by_byte_until_the_original_utf8_text_is_restored() {
         );
         page = read_bytes(
             &bounded,
-            ByteRange {
+            &[ByteRange {
                 start_byte,
                 end_byte,
-            },
+            }],
         )
         .expect("next byte window");
     }
     assert_eq!(restored, source);
-    assert_eq!(read_lines(&tiny, lines), Err(InspectError::BudgetTooSmall));
+    assert_eq!(
+        read_lines(&tiny, &[lines]),
+        Err(InspectError::BudgetTooSmall)
+    );
     assert_eq!(read_chunk(&tiny, 0), Err(InspectError::BudgetTooSmall));
     assert_eq!(
         read_bytes(
             &tiny,
-            ByteRange {
+            &[ByteRange {
                 start_byte: 0,
                 end_byte
-            }
+            }]
         ),
         Err(InspectError::BudgetTooSmall)
     );

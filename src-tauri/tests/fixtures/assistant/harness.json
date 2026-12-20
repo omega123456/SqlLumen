@@ -38,8 +38,17 @@
     "retained": 121786,
     "observed": 121786,
     "truncated": false,
-    "excerptBytes": 1024
+    "previewBytes": 976
   },
+  "storedInspectionStatuses": [
+    "completed",
+    "completed",
+    "completed",
+    "completed",
+    "completed",
+    "completed",
+    "failed"
+  ],
   "largeResultSearch": "Matches: 1; shown: 1\nLine 17; bytes 933..942: \"line 17: delivery code D17 means postal code not verified\"",
   "unknownReferenceMessage": "Use a result reference from this chat.",
   "approvedReadEventKinds": [
@@ -263,6 +272,7 @@
   "catalogueNames": [
     "handbook_search",
     "result_metadata",
+    "result_query",
     "result_read_bytes",
     "result_read_chunk",
     "result_read_lines",
@@ -318,7 +328,7 @@
     "Status: unavailable.\ndetail"
   ],
   "recordedMessages": [
-    "Large result from fetch_document (Operations handbook) stored as res_00000000000000000000000000000001 (2048 bytes kept of unknown size, completeness unknown). Only the first 2048 bytes were kept; searches and reads cover that prefix only.\nUse the result tools with this reference to search it or read ranges.\nExcerpt:\nDelivery codes",
+    "Large result from fetch_document (Operations handbook) stored as res_00000000000000000000000000000001 (2048 bytes kept of unknown size, completeness unknown). Only the first 2048 bytes were kept; searches and reads cover that prefix only.\nQuery its records with result_query (see Preview), find text with result_search, or read raw ranges.\nPreview:\nDelivery codes",
     "partial rows\n[This result is incomplete.]",
     "Result unavailable. The chat's private result storage is full. Do not interpret missing content as an empty result or zero matches."
   ],
@@ -412,7 +422,7 @@
   },
   "recoveredContext": {
     "usage": {
-      "inputTokens": 1332,
+      "inputTokens": 2378,
       "summaryPointTokens": 57344,
       "replyReserveTokens": 8192,
       "contextWindowTokens": 65536,
@@ -432,12 +442,20 @@
   },
   "calibratedContext": {
     "usage": {
-      "inputTokens": 7156,
+      "inputTokens": 8046,
       "summaryPointTokens": 10752,
       "replyReserveTokens": 1536,
       "contextWindowTokens": 12288,
       "estimated": true
     },
     "compaction": { "mode": "summarised", "reason": "budget", "messagesBefore": 3, "messagesAfter": 1 }
-  }
+  },
+  "toolTurnDebugLogFragments": [
+    "assistant question",
+    "\"Where is shipment status stored?\"",
+    "assistant model output",
+    "\"[{\\\"arguments\\\":{\\\"query\\\":\\\"shipment status\\\"},\\\"id\\\":\\\"call_1\\\",\\\"name\\\":\\\"schema_search\\\"}]\"",
+    "assistant answer",
+    "\"Shipment status lives in shop.deliveries.status.\""
+  ]
 }

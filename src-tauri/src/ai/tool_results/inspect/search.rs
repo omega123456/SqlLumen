@@ -1,18 +1,35 @@
 use std::ops::Range;
 
-use regex::RegexBuilder;
+use regex::{Regex, RegexBuilder};
+use serde::{Deserialize, Serialize};
 
 use super::{
     Completeness, InspectError, InspectTarget, Inspection, MAX_CONTEXT_LINES, MAX_MATCHES,
     MAX_QUERY_CHARS, StoredEntry, evidence_id, read_error, source_note,
 };
+use crate::ai::tool_results::KIB;
 
 const CONTEXT_BYTES_PER_SIDE: usize = 256;
+pub const MAX_ALL_TERMS: usize = 4;
+const REGEX_SIZE_LIMIT_BYTES: usize = 1024 * KIB;
+const REGEX_DFA_SIZE_LIMIT_BYTES: usize = 2048 * KIB;
+const EMPTY_MATCH_MESSAGE: &str = "The pattern must not match empty text.";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchMode {
+    #[default]
+    Literal,
+    Regex,
+}
 
 pub struct SearchQuery<'a> {
     pub query: &'a str,
+    pub mode: SearchMode,
     pub max_matches: usize,
     pub context_lines: usize,
+    pub all_terms: &'a [String],
+    pub count_only: bool,
 }
 
 pub(super) fn validate_query(query: &str) -> Result<(), String> {
@@ -23,6 +40,59 @@ pub(super) fn validate_query(query: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+pub(super) fn validate_terms(terms: &[String]) -> Result<(), String> {
+    let too_many = terms.len() > MAX_ALL_TERMS;
+    if too_many {
+        return Err(format!("Give at most {MAX_ALL_TERMS} all_terms."));
+    }
+    terms.iter().try_for_each(|term| validate_query(term))
+}
+
+pub(super) fn build_matcher(query: &str, mode: SearchMode) -> Result<Regex, String> {
+    let pattern = match mode {
+        SearchMode::Literal => regex::escape(query),
+        SearchMode::Regex => query.to_string(),
+    };
+    let matcher = RegexBuilder::new(&pattern)
+        .case_insensitive(true)
+        .size_limit(REGEX_SIZE_LIMIT_BYTES)
+        .dfa_size_limit(REGEX_DFA_SIZE_LIMIT_BYTES)
+        .build()
+        .map_err(|error| format!("The pattern is invalid or too large: {error}"))?;
+    if matcher.is_match("") {
+        return Err(EMPTY_MATCH_MESSAGE.to_string());
+    }
+    Ok(matcher)
+}
+
+fn enclosing_line(source: &str, hit: &Range<usize>) -> String {
+    let start = source[..hit.start].rfind('\n').map_or(0, |index| index + 1);
+    let end = source[hit.end..]
+        .find('\n')
+        .map_or(source.len(), |index| hit.end + index);
+    source[start..end].to_lowercase()
+}
+
+struct LineTerms {
+    terms: Vec<String>,
+}
+
+impl LineTerms {
+    fn new(terms: &[String]) -> Self {
+        Self {
+            terms: terms.iter().map(|term| term.to_lowercase()).collect(),
+        }
+    }
+
+    fn accepts(&self, source: &str, hit: &Range<usize>) -> bool {
+        if self.terms.is_empty() {
+            return true;
+        }
+        let line = enclosing_line(source, hit);
+        self.terms.iter().all(|term| line.contains(term.as_str()))
+    }
 }
 
 struct Hits {
@@ -38,17 +108,15 @@ impl Hits {
     ) -> Result<Self, InspectError> {
         let needle = query.query.trim();
         validate_query(needle).map_err(InspectError::InvalidRange)?;
-        let literal = RegexBuilder::new(&regex::escape(needle))
-            .case_insensitive(true)
-            .build()
-            .map_err(|_| {
-                tracing::warn!("could not build a stored result literal search");
-                InspectError::InvalidRange("Use a shorter literal.".to_string())
-            })?;
+        let matcher = build_matcher(needle, query.mode).map_err(InspectError::InvalidRange)?;
+        let line_terms = LineTerms::new(query.all_terms);
         let page_limit = query.max_matches.clamp(1, MAX_MATCHES);
         let mut page = Vec::new();
         let mut total = 0;
-        for hit in literal.find_iter(source) {
+        let accepted_hits = matcher
+            .find_iter(source)
+            .filter(|hit| line_terms.accepts(source, &hit.range()));
+        for hit in accepted_hits {
             total += 1;
             let retain = hit.start() >= start_byte && page.len() <= page_limit;
             page.extend(retain.then(|| hit.range()));
@@ -126,6 +194,9 @@ pub fn search_from(
     let opened = target.open()?;
     let source = std::fs::read_to_string(opened.path).map_err(read_error)?;
     let hits = Hits::collect(&source, query, start_byte)?;
+    if query.count_only {
+        return target.bounded(count_inspection(&opened.entry, hits.total));
+    }
     let context = query.context_lines.min(MAX_CONTEXT_LINES);
     let limit = query.max_matches.clamp(1, MAX_MATCHES);
     let mut body = String::new();
@@ -165,4 +236,14 @@ pub fn search_from(
         evidence,
         completeness,
     })
+}
+
+fn count_inspection(entry: &StoredEntry, total: usize) -> Inspection {
+    Inspection {
+        reference: entry.reference.clone(),
+        text: format!("Matches: {total}{}", source_note(entry)),
+        result_count: total,
+        evidence: Vec::new(),
+        completeness: entry.completeness,
+    }
 }

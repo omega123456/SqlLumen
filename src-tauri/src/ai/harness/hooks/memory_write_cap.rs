@@ -7,7 +7,10 @@ pub const MAX_MEMORY_WRITES_PER_TURN: usize = 3;
 pub struct MemoryWriteCapHook;
 
 pub fn is_memory_write_tool(tool: &str) -> bool {
-    matches!(tool, SAVE_MEMORY_TOOL | EDIT_MEMORY_TOOL | DELETE_MEMORY_TOOL)
+    matches!(
+        tool,
+        SAVE_MEMORY_TOOL | EDIT_MEMORY_TOOL | DELETE_MEMORY_TOOL
+    )
 }
 
 impl HarnessHook for MemoryWriteCapHook {

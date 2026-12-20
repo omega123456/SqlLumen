@@ -5,9 +5,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use super::preview::{DescribedText, ResultFormat, RetainedText, describe};
 use super::{
-    CHAT_LIMIT_BYTES, Completeness, EXCERPT_LIMIT_BYTES, RESPONSE_LIMIT_BYTES, RecordedResult,
-    ResultReference, ResultSource, RetainedForm,
+    CHAT_LIMIT_BYTES, Completeness, RESPONSE_LIMIT_BYTES, RecordedResult, ResultReference,
+    ResultSource, RetainedForm,
 };
 
 const APPLICATION_DIRECTORY: &str = "sqllumen";
@@ -217,6 +218,7 @@ pub struct StoredEntry {
     pub completeness: Completeness,
     pub truncated: bool,
     pub line_count: u64,
+    pub format: ResultFormat,
 }
 
 #[derive(Default)]
@@ -370,6 +372,12 @@ struct StagedFile {
     path: PathBuf,
 }
 
+struct FinishedWrite {
+    completeness: Completeness,
+    truncated: bool,
+    described: DescribedText,
+}
+
 pub struct StagedWrite {
     source: ResultSource,
     staged: Option<StagedFile>,
@@ -378,7 +386,6 @@ pub struct StagedWrite {
     written_bytes: u64,
     newline_count: u64,
     ends_with_newline: bool,
-    excerpt: String,
     stop: Option<WriteStop>,
     unavailable_message: Option<&'static str>,
 }
@@ -420,7 +427,6 @@ impl StagedWrite {
             written_bytes: 0,
             newline_count: 0,
             ends_with_newline: false,
-            excerpt: String::new(),
             stop: None,
             unavailable_message: None,
         }
@@ -498,9 +504,6 @@ impl StagedWrite {
         if !prefix.is_empty() {
             self.ends_with_newline = prefix.ends_with('\n');
         }
-        let excerpt_room = EXCERPT_LIMIT_BYTES.saturating_sub(self.excerpt.len());
-        self.excerpt
-            .push_str(longest_utf8_prefix(prefix, excerpt_room));
     }
 
     fn line_count(&self) -> u64 {
@@ -520,21 +523,35 @@ impl StagedWrite {
         if failed || stopped_without_data {
             return self.discard(staged);
         }
-        let truncated = self.stop.is_some();
-        let entry = self.stored_entry(completeness, truncated);
-        let publication = Publication {
-            reference: self.reference.clone(),
-            entry,
-            reserved_bytes: self.written_bytes,
-        };
         let StagedFile { store, file, path } = staged;
         drop(file);
+        let finished = self.finished(completeness, &path);
+        let publication = Publication {
+            reference: self.reference.clone(),
+            entry: self.stored_entry(&finished),
+            reserved_bytes: self.written_bytes,
+        };
         let published = store.publish(publication, &path);
         if !published {
             remove_staged_file(&path);
             return self.not_kept_result(RetainedForm::Unavailable);
         }
-        self.stored_result(completeness, truncated)
+        self.stored_result(finished)
+    }
+
+    fn finished(&self, completeness: Completeness, path: &Path) -> FinishedWrite {
+        let truncated = self.stop.is_some();
+        let described = describe(&RetainedText {
+            path,
+            retained_bytes: self.written_bytes,
+            line_count: self.line_count(),
+            truncated,
+        });
+        FinishedWrite {
+            completeness,
+            truncated,
+            described,
+        }
     }
 
     fn discard(&mut self, staged: StagedFile) -> RecordedResult {
@@ -549,16 +566,17 @@ impl StagedWrite {
         self.not_kept_result(form)
     }
 
-    fn stored_entry(&self, completeness: Completeness, truncated: bool) -> StoredEntry {
+    fn stored_entry(&self, finished: &FinishedWrite) -> StoredEntry {
         StoredEntry {
             reference: self.reference.clone(),
             source: self.source.clone(),
             file_name: format!("{}.{RESULT_EXTENSION}", self.reference.as_str()),
             retained_bytes: self.written_bytes,
-            observed_bytes: self.known_observed_bytes(completeness),
-            completeness: effective_completeness(completeness, truncated),
-            truncated,
+            observed_bytes: self.known_observed_bytes(finished.completeness),
+            completeness: effective_completeness(finished.completeness, finished.truncated),
+            truncated: finished.truncated,
             line_count: self.line_count(),
+            format: finished.described.format,
         }
     }
 
@@ -567,18 +585,18 @@ impl StagedWrite {
         fully_observed.then_some(self.observed_bytes)
     }
 
-    fn stored_result(&self, completeness: Completeness, truncated: bool) -> RecordedResult {
+    fn stored_result(&self, finished: FinishedWrite) -> RecordedResult {
         RecordedResult {
             source: self.source.clone(),
             form: RetainedForm::Stored,
             reference: Some(self.reference.clone()),
             inline_text: None,
-            excerpt: self.excerpt.clone(),
-            observed_bytes: self.known_observed_bytes(completeness),
+            preview: finished.described.preview,
+            observed_bytes: self.known_observed_bytes(finished.completeness),
             retained_bytes: self.written_bytes,
-            completeness: effective_completeness(completeness, truncated),
-            truncated,
-            message: truncated.then(|| TRUNCATED_MESSAGE.to_string()),
+            completeness: effective_completeness(finished.completeness, finished.truncated),
+            truncated: finished.truncated,
+            message: finished.truncated.then(|| TRUNCATED_MESSAGE.to_string()),
         }
     }
 
@@ -588,7 +606,7 @@ impl StagedWrite {
             form,
             reference: None,
             inline_text: None,
-            excerpt: String::new(),
+            preview: String::new(),
             observed_bytes: Some(self.observed_bytes),
             retained_bytes: 0,
             completeness: Completeness::Incomplete,

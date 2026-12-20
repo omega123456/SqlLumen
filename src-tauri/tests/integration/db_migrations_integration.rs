@@ -260,7 +260,10 @@ fn test_v19_unifies_memories_derives_summaries_and_drops_legacy_tables() {
     )
     .expect("seed V18 legacy memory tables");
 
-    assert_eq!(run_migrations(&mut conn).expect("V19 should apply"), vec![19]);
+    assert_eq!(
+        run_migrations(&mut conn).expect("V19 should apply"),
+        vec![19]
+    );
     assert!(table_exists(&conn, "ai_memories"));
     assert!(!table_exists(&conn, "global_memories"));
     assert!(!table_exists(&conn, "group_memories"));

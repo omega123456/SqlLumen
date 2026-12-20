@@ -170,11 +170,11 @@ fn render_stored(result: &RecordedResult) -> String {
         .unwrap_or_else(|| "unknown size".to_string());
     let truncation = truncation_note(result);
     format!(
-        "Large result from {source} stored as {reference} ({retained} bytes kept of {observed}, {completeness}).{truncation}\nUse the result tools with this reference to search it or read ranges.\nExcerpt:\n{excerpt}",
+        "Large result from {source} stored as {reference} ({retained} bytes kept of {observed}, {completeness}).{truncation}\nQuery its records with result_query (see Preview), find text with result_search, or read raw ranges.\nPreview:\n{preview}",
         source = result.source.describe(),
         retained = result.retained_bytes,
         completeness = completeness_label(result.completeness),
-        excerpt = result.excerpt,
+        preview = result.preview,
     )
 }
 

@@ -69,7 +69,7 @@ fn narrows(candidate: &SearchRequest, earlier: &SearchRequest) -> bool {
     match candidate.matching {
         SearchMatching::Substring => candidate.query.contains(&earlier.query),
         SearchMatching::AllTerms => keeps_all_terms(candidate, earlier),
-        SearchMatching::Concept => false,
+        SearchMatching::Pattern | SearchMatching::Concept => false,
     }
 }
 

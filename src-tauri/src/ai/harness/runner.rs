@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::AssistantRuntime;
@@ -13,7 +14,8 @@ use super::compaction::{
 };
 use super::context::{ChatContext, CompactionReason, CompactionRecord, RoundMeasurement};
 use super::diagnostics::{
-    CallDiagnostics, ResultSizes, TurnDiagnostics, log_call, log_turn, log_turn_end,
+    CallDiagnostics, LoggedCall, ResultSizes, TurnDiagnostics, log_answer, log_call,
+    log_model_output, log_question, log_turn, log_turn_end,
 };
 use super::environment::{ClockRequest, EnvironmentCapture, EnvironmentModes, TurnEnvironment};
 use super::events::{
@@ -230,6 +232,7 @@ impl TurnRunner {
     }
 
     async fn run(&mut self) -> TurnSummary {
+        log_question(&self.turn, &self.question);
         let skill = self.skill_invocation();
         self.publish(AssistantEventPayload::TurnStarted {
             question: self.question.clone(),
@@ -469,7 +472,10 @@ impl TurnRunner {
 
     async fn prepare_turn_context(
         &mut self,
-    ) -> (Option<Arc<TurnEnvironment>>, Option<RecalledMemoriesReading>) {
+    ) -> (
+        Option<Arc<TurnEnvironment>>,
+        Option<RecalledMemoriesReading>,
+    ) {
         let env_call_id = self.unique_call_id(CallId::generate().as_str());
         let recall_call_id = self.unique_call_id(CallId::generate().as_str());
         let (environment, recalled) = tokio::join!(
@@ -719,6 +725,7 @@ impl TurnRunner {
                 Some(EMPTY_ANSWER_REASON.to_string()),
             ));
         }
+        log_answer(&self.turn, &output.text);
         self.state
             .transcript
             .push_turn(TranscriptTurn::AssistantText {
@@ -866,6 +873,7 @@ impl TurnRunner {
         };
         sink.flush();
         let output = output?;
+        log_model_output(&self.turn, plan.round, &output);
         let measurement = RoundMeasurement {
             budgets,
             reported_tokens: output.prompt_tokens,
@@ -1062,6 +1070,8 @@ impl TurnRunner {
             }
         };
         let report = CallReport {
+            tool: record.tool.clone(),
+            arguments: record.arguments.clone(),
             kind: context
                 .catalogue
                 .get(&record.tool)
@@ -1103,6 +1113,10 @@ impl TurnRunner {
         log_call(&CallDiagnostics {
             turn: &self.turn,
             round: context.round,
+            call: LoggedCall {
+                tool: &report.tool,
+                arguments: &report.arguments,
+            },
             kind: report.kind,
             status: record.status,
             elapsed: report.elapsed,
@@ -1136,7 +1150,10 @@ impl TurnRunner {
     }
 
     fn apply_memory_evidence(&mut self, key: &str) {
-        if let Some(id) = key.strip_prefix("memory:").and_then(|raw| raw.parse::<i64>().ok()) {
+        if let Some(id) = key
+            .strip_prefix("memory:")
+            .and_then(|raw| raw.parse::<i64>().ok())
+        {
             self.state.surfaced_memories.insert(id);
             return;
         }
@@ -1530,6 +1547,8 @@ struct SettledCall {
 }
 
 struct CallReport {
+    tool: String,
+    arguments: Value,
     kind: Option<ToolKind>,
     target: Option<String>,
     evidence: Vec<String>,

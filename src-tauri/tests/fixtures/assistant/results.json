@@ -7,7 +7,7 @@
     "form": "inline",
     "reference": null,
     "inlineText": "shop.deliveries.status (varchar 32)",
-    "excerpt": "shop.deliveries.status (varchar 32)",
+    "preview": "shop.deliveries.status (varchar 32)",
     "observedBytes": 35,
     "retainedBytes": 35,
     "completeness": "complete",
@@ -30,7 +30,7 @@
     "form": "unavailable",
     "reference": null,
     "inlineText": null,
-    "excerpt": "",
+    "preview": "",
     "observedBytes": 43479,
     "retainedBytes": 0,
     "completeness": "incomplete",
@@ -50,7 +50,7 @@
     "form": "storageFull",
     "reference": null,
     "inlineText": null,
-    "excerpt": "",
+    "preview": "",
     "observedBytes": 16777216,
     "retainedBytes": 0,
     "completeness": "incomplete",
@@ -68,7 +68,7 @@
     "unsafe result directory: the result directory is accessible to other users",
     "unsafe result directory: the result directory is not a plain directory"
   ],
-  "documentMetadata": "{\"reference\":\"{reference}\",\"source\":{\"tool\":\"fetch_document\",\"label\":null},\"retainedBytes\":43479,\"observedBytes\":43479,\"completeness\":\"complete\",\"truncated\":false,\"lineCount\":1200,\"chunkBytes\":3840,\"chunkCount\":12}",
+  "documentMetadata": "{\"reference\":\"{reference}\",\"source\":{\"tool\":\"fetch_document\",\"label\":null},\"retainedBytes\":43479,\"observedBytes\":43479,\"completeness\":\"complete\",\"truncated\":false,\"lineCount\":1200,\"format\":\"text\",\"chunkBytes\":3840,\"chunkCount\":12}",
   "searchText": "Matches: 111; shown: 2; omitted: next start_byte=655\nLine 2; bytes 50..59: \"line 1: code D1 — Größe 1\\nline 2: code D2 — Größe 2\\nline 3: code D3 — Größe 3\"\nLine 20; bytes 622..631: \"line 19: code D19 — Größe 19\\nline 20: code D20 — Größe 20\\nline 21: code D21 — Größe 21\"",
   "searchMatchCount": 111,
   "clippedSearchText": "Matches: 111; shown: 1; omitted: next start_byte=622\nLine 2; bytes 50..59: \" 2: code D2 — Größe 2\\nline 3: code D3\"",
@@ -137,8 +137,12 @@
       "tool": "result_read_lines",
       "arguments": {
         "reference": "res_00000000000000000000000000000001",
-        "start_line": 1,
-        "end_line": 5
+        "ranges": [
+          {
+            "start_line": 1,
+            "end_line": 5
+          }
+        ]
       }
     },
     {
@@ -158,8 +162,12 @@
       "tool": "result_read_bytes",
       "arguments": {
         "reference": "res_00000000000000000000000000000001",
-        "start_byte": 4,
-        "end_byte": 10
+        "ranges": [
+          {
+            "start_byte": 4,
+            "end_byte": 10
+          }
+        ]
       }
     },
     {
@@ -172,14 +180,232 @@
       "tool": "result_read_lines",
       "arguments": {
         "reference": "res_00000000000000000000000000000001",
-        "start_line": "one",
-        "end_line": 2
+        "ranges": [
+          {
+            "start_line": "one",
+            "end_line": 2
+          }
+        ]
       }
     },
     {
       "tool": "result_search",
       "arguments": {
         "query": "late"
+      }
+    },
+    {
+      "tool": "result_search",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "query": "D1[0-9]",
+        "mode": "regex",
+        "all_terms": [
+          "code",
+          " Größe "
+        ],
+        "count_only": true
+      }
+    },
+    {
+      "tool": "result_search",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "query": "a*",
+        "mode": "regex"
+      }
+    },
+    {
+      "tool": "result_search",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "query": "(unclosed",
+        "mode": "regex"
+      }
+    },
+    {
+      "tool": "result_search",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "query": "late",
+        "all_terms": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ]
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "path": "/items",
+        "where": [
+          {
+            "field": "/status",
+            "op": "eq",
+            "value": "failed"
+          },
+          {
+            "field": "/owner",
+            "op": "exists"
+          }
+        ],
+        "fields": [
+          "/id"
+        ],
+        "max_outputs": 500
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "path": "items"
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "where": [
+          {
+            "field": "/status",
+            "op": "eq"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "where": [
+          {
+            "field": "/status",
+            "op": "exists",
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "where": [
+          {
+            "field": "/status",
+            "op": "eq",
+            "value": [
+              1
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "where": [
+          {
+            "field": "/a",
+            "op": "exists"
+          },
+          {
+            "field": "/a",
+            "op": "exists"
+          },
+          {
+            "field": "/a",
+            "op": "exists"
+          },
+          {
+            "field": "/a",
+            "op": "exists"
+          },
+          {
+            "field": "/a",
+            "op": "exists"
+          },
+          {
+            "field": "/a",
+            "op": "exists"
+          },
+          {
+            "field": "/a",
+            "op": "exists"
+          },
+          {
+            "field": "/a",
+            "op": "exists"
+          },
+          {
+            "field": "/a",
+            "op": "exists"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "fields": [
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a",
+          "/a"
+        ]
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "fields": [
+          "a"
+        ]
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "where": [{ "field": "/status", "op": "eq", "value": "failed" }],
+        "group_by": "/code",
+        "max_outputs": 10
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "group_by": "/code",
+        "fields": ["/id"]
+      }
+    },
+    {
+      "tool": "result_query",
+      "arguments": {
+        "reference": "res_00000000000000000000000000000001",
+        "group_by": "code"
       }
     }
   ],
@@ -201,9 +427,12 @@
       "canonical": {
         "reference": "res_00000000000000000000000000000001",
         "query": "late",
+        "mode": "literal",
         "max_matches": 50,
         "context_lines": 0,
-        "start_byte": 0
+        "start_byte": 0,
+        "all_terms": [],
+        "count_only": false
       },
       "target": "res_00000000000000000000000000000001",
       "search": {
@@ -218,8 +447,12 @@
     {
       "canonical": {
         "reference": "res_00000000000000000000000000000001",
-        "start_line": 1,
-        "end_line": 5
+        "ranges": [
+          {
+            "start_line": 1,
+            "end_line": 5
+          }
+        ]
       },
       "target": "res_00000000000000000000000000000001",
       "search": null
@@ -233,20 +466,120 @@
     {
       "canonical": {
         "reference": "res_00000000000000000000000000000001",
-        "start_byte": 4,
-        "end_byte": 10
+        "ranges": [
+          {
+            "start_byte": 4,
+            "end_byte": 10
+          }
+        ]
       },
       "target": "res_00000000000000000000000000000001",
       "search": null
     },
     {
-      "error": "Invalid arguments: missing field `start_byte`"
+      "error": "Invalid arguments: missing field `ranges`"
     },
     {
       "error": "Invalid arguments: invalid type: string \"one\", expected u64"
     },
     {
       "error": "Invalid arguments: missing field `reference`"
+    },
+    {
+      "canonical": {
+        "reference": "res_00000000000000000000000000000001",
+        "query": "D1[0-9]",
+        "mode": "regex",
+        "max_matches": 10,
+        "context_lines": 0,
+        "start_byte": 0,
+        "all_terms": [
+          "code",
+          "Größe"
+        ],
+        "count_only": true
+      },
+      "target": "res_00000000000000000000000000000001",
+      "search": {
+        "scope": "res_00000000000000000000000000000001:0:all_terms=code,Größe",
+        "query": "D1[0-9]",
+        "matching": "pattern"
+      }
+    },
+    {
+      "error": "The pattern must not match empty text."
+    },
+    {
+      "error": "The pattern is invalid or too large: regex parse error:\n    (unclosed\n    ^\nerror: unclosed group"
+    },
+    {
+      "error": "Give at most 4 all_terms."
+    },
+    {
+      "canonical": {
+        "reference": "res_00000000000000000000000000000001",
+        "path": "/items",
+        "where": [
+          {
+            "field": "/status",
+            "op": "eq",
+            "value": "failed"
+          },
+          {
+            "field": "/owner",
+            "op": "exists"
+          }
+        ],
+        "fields": [
+          "/id"
+        ],
+        "skip": 0,
+        "max_outputs": 100,
+        "count_only": false
+      },
+      "target": "res_00000000000000000000000000000001",
+      "search": null
+    },
+    {
+      "error": "\"items\" is not a JSON pointer; write it like /items or /owner/name."
+    },
+    {
+      "error": "The condition on /status needs a string, number, boolean or null value."
+    },
+    {
+      "error": "exists and missing conditions take no value."
+    },
+    {
+      "error": "The condition on /status needs a string, number, boolean or null value."
+    },
+    {
+      "error": "Give at most 8 where conditions."
+    },
+    {
+      "error": "Give at most 16 fields."
+    },
+    {
+      "error": "\"a\" is not a JSON pointer; write it like /items or /owner/name."
+    },
+    {
+      "canonical": {
+        "reference": "res_00000000000000000000000000000001",
+        "path": "",
+        "where": [{ "field": "/status", "op": "eq", "value": "failed" }],
+        "fields": [],
+        "group_by": "/code",
+        "skip": 0,
+        "max_outputs": 10,
+        "count_only": false
+      },
+      "target": "res_00000000000000000000000000000001",
+      "search": null
+    },
+    {
+      "error": "group_by returns counts; leave fields empty."
+    },
+    {
+      "error": "\"code\" is not a JSON pointer; write it like /items or /owner/name."
     }
   ],
   "inspectionToolNames": [
@@ -254,11 +587,13 @@
     "result_search",
     "result_read_lines",
     "result_read_bytes",
-    "result_read_chunk"
+    "result_read_chunk",
+    "result_query"
   ],
   "writeAfterClose": {
     "form": "unavailable",
     "message": "The chat was closed before this result could be stored."
   },
-  "missingInstanceError": "result storage failed: entity not found"
+  "missingInstanceError": "result storage failed: entity not found",
+  "largeTextPreview": "{head}\n… 11043 bytes omitted; line count 1 …\n{tail}"
 }

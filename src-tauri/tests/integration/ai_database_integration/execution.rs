@@ -40,8 +40,14 @@ async fn escaped_multibyte_previews_are_complete_rows_before_storage() {
     let mut expected = data(EXECUTION)["expected"].clone();
     expected["omittedRows"] = true.into();
     let count = serde_json::from_value(data(EXECUTION)["escapedRows"].clone()).unwrap();
-    expected["rows"] = serde_json::json!(vec![vec![&value]; count]);
-    expected["shortenedFields"] = serde_json::json!(vec![vec![0]; count]);
+    let label = data(POLICY)["text"].clone();
+    expected["rows"] = serde_json::json!(vec![
+        serde_json::json!({label.as_str().unwrap(): &value});
+        count
+    ]);
+    expected["shortenedFields"] = (0..count)
+        .map(|row| serde_json::json!({"row": row, "columns": [&label]}))
+        .collect();
     assert_eq!(serde_json::from_str::<Value>(&text.text).unwrap(), expected);
 }
 
@@ -106,9 +112,12 @@ async fn read_boundary_rows(rows_after_limit: usize) -> BoundaryRead {
 
 fn boundary_expectation(read: &BoundaryRead, more_rows: bool) -> Value {
     let mut expected = data(EXECUTION)["expected"].clone();
-    expected["rows"] = serde_json::json!(read.stored_rows);
-    expected["shortenedFields"] =
-        serde_json::json!(vec![Vec::<usize>::new(); read.stored_rows.len()]);
+    let label = data(POLICY)["text"].as_str().unwrap().to_string();
+    expected["rows"] = read
+        .stored_rows
+        .iter()
+        .map(|row| serde_json::json!({label.as_str(): row[0]}))
+        .collect();
     expected["moreRows"] = more_rows.into();
     expected
 }

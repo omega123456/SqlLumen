@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::budget::{ContextBudgets, TokenEstimator};
 use super::context::CompactionReason;
+use super::diagnostics::log_summary_output;
 use super::events::CompactionMode;
 use super::instructions::PinnedSkill;
 use super::prompt::SUMMARY_HEADINGS;
@@ -272,6 +273,7 @@ async fn summarise_earlier_exchanges(
             return SummaryAttempt::Skipped;
         }
     };
+    log_summary_output(&output.text);
     if !output.tool_calls.is_empty() {
         return SummaryAttempt::Skipped;
     }

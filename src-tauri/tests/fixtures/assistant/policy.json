@@ -1,4 +1,5 @@
 {
+"statementFields":[{"label":"status","preview":true},{"label":"count_id","preview":false},{"label":"sum_amount","preview":false},{"label":"average_amount","preview":false},{"label":"min_created_at","preview":false},{"label":"max_note","preview":true},{"label":"s0.status","preview":true},{"label":"s0.status_7","preview":true}],
 "read":{"sources":[{"database":"shop","table":"items"}],"projections":[{"column":{"source":0,"name":"id"}}],"filters":[{"column":{"source":0,"name":"id"},"comparison":"ge","literal":{"type":"integer","value":1}}],"limit":100},
 "denied":[{"sql":"DELETE FROM shop.items"},{"operation":"UPDATE"},{"operation":"LOCK TABLES"},{"for_update":true},{"get_lock":true},{"operation":"BEGIN"},{"operation":"START TRANSACTION READ ONLY"},{"operation":"SAVEPOINT"},{"operation":"COMMIT"},{"operation":"ROLLBACK"},{"autocommit":false},{"operation":"SET SESSION"},{"operation":"CALL"}],
 "invalid":[{"limit":101},{"sources":[]},{"projections":[{"expression":"NOW()"}]},{"orderBy":[{"sql":"id FOR UPDATE"}]},{"filters":[{"literal":{"type":"text","value":"x"},"comparison":"raw"}]},{"sources":[{"database":"shop","table":"items; DROP TABLE items"}]}],

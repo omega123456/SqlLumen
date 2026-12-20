@@ -82,10 +82,7 @@ fn resolve_target_owner(
     };
     let raw_id = match target_scope {
         MemoryScope::Global => None,
-        MemoryScope::Group => request
-            .group_id
-            .as_deref()
-            .or(existing.group_id.as_deref()),
+        MemoryScope::Group => request.group_id.as_deref().or(existing.group_id.as_deref()),
         MemoryScope::Connection => request
             .connection_id
             .as_deref()
@@ -128,7 +125,8 @@ pub fn update_memory_impl(
     let updated = storage::update_memory(&conn, &update)?
         .ok_or_else(|| format!("Memory with id {} not found", request.memory_id))?;
 
-    let owner_changed = updated.scope != existing.scope || updated.owner_id() != existing.owner_id();
+    let owner_changed =
+        updated.scope != existing.scope || updated.owner_id() != existing.owner_id();
     if owner_changed {
         storage::delete_memory_vector_scoped(&conn, existing.owner(), existing.id)?;
     }

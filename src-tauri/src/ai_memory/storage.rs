@@ -9,8 +9,7 @@ use crate::ai_instructions::types::ConnectionOwners;
 use crate::schema_index::storage::sanitize_table_name;
 use crate::timestamps::unix_seconds_now;
 
-const MEMORY_COLUMNS: &str =
-    "id, scope, group_id, connection_id, memory_type, summary, content, source, created_at, updated_at";
+const MEMORY_COLUMNS: &str = "id, scope, group_id, connection_id, memory_type, summary, content, source, created_at, updated_at";
 
 pub fn vec_table_name(connection_id: &str) -> String {
     format!("ai_memory_vectors_{}", sanitize_table_name(connection_id))
@@ -111,9 +110,11 @@ fn list_memory_vec_tables(conn: &Connection) -> Result<(Vec<String>, Vec<String>
     let mut virtual_tables = Vec::new();
     let mut other_tables = Vec::new();
     for (name, sql) in rows {
-        let is_virtual = sql
-            .as_deref()
-            .is_some_and(|text| text.trim_start().to_ascii_uppercase().starts_with("CREATE VIRTUAL TABLE"));
+        let is_virtual = sql.as_deref().is_some_and(|text| {
+            text.trim_start()
+                .to_ascii_uppercase()
+                .starts_with("CREATE VIRTUAL TABLE")
+        });
         if is_virtual {
             virtual_tables.push(name);
             continue;
@@ -145,9 +146,8 @@ fn remove_broken_virtual_table_entry(conn: &Connection, table: &str) -> Result<(
 
 fn drop_orphaned_shadow_tables(conn: &Connection, base_table: &str) -> Result<()> {
     let prefix = format!("{base_table}_");
-    let mut stmt = conn.prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?1",
-    )?;
+    let mut stmt =
+        conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?1")?;
     let pattern = format!("{prefix}%");
     let shadows: Vec<String> = stmt
         .query_map(params![pattern], |row| row.get::<_, String>(0))?
@@ -257,7 +257,10 @@ pub fn count_effective_memories(
     Ok(usize::try_from(count).unwrap_or(0))
 }
 
-pub fn update_memory(conn: &Connection, update: &MemoryUpdate<'_>) -> Result<Option<AiMemory>, String> {
+pub fn update_memory(
+    conn: &Connection,
+    update: &MemoryUpdate<'_>,
+) -> Result<Option<AiMemory>, String> {
     let Some(existing) = get_memory(conn, update.id).map_err(|error| error.to_string())? else {
         return Ok(None);
     };
@@ -355,7 +358,10 @@ pub fn search_memories_lexical(
     );
     let mut stmt = conn.prepare(&sql)?;
     let candidates: Vec<AiMemory> = stmt
-        .query_map(params![search.group_id, search.connection_id], map_memory_row)?
+        .query_map(
+            params![search.group_id, search.connection_id],
+            map_memory_row,
+        )?
         .collect::<Result<Vec<_>>>()?;
 
     let lowered_query = search.query.trim().to_lowercase();
@@ -483,9 +489,8 @@ pub fn delete_memory_vector_scoped(
 }
 
 pub fn has_any_memories_without_vec_tables(conn: &Connection) -> Result<bool> {
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT scope, group_id, connection_id FROM ai_memories",
-    )?;
+    let mut stmt =
+        conn.prepare("SELECT DISTINCT scope, group_id, connection_id FROM ai_memories")?;
     let scopes = stmt
         .query_map([], |row| {
             Ok((

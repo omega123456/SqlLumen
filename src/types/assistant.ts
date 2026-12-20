@@ -66,7 +66,7 @@ export interface RecordedResult {
   form: RetainedForm
   reference: string | null
   inlineText: string | null
-  excerpt: string
+  preview: string
   observedBytes: number | null
   retainedBytes: number
   completeness: Completeness

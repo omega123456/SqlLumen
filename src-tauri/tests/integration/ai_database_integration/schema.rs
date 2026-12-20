@@ -222,7 +222,7 @@ fn instructions_fit_their_token_budgets() {
     use sqllumen_lib::ai::harness::prompt::{SystemPromptInput, render_system_prompt};
     const SYSTEM_PROMPT_TOKENS: usize = 1_000;
     const TOOL_DESCRIPTION_TOKENS: usize = 80;
-    const READ_EXAMPLE_TOKENS: usize = 160;
+    const READ_EXAMPLE_TOKENS: usize = 250;
     const READ_TOOL: &str = "read_data";
     let server_less = Harness::new(BackgroundPool::connect_lazily(
         mysql_opts(&mock_connection_input(0)).unwrap(),

@@ -70,12 +70,13 @@ pub struct ValidationRequest<'a> {
 pub enum SearchMatching {
     Substring,
     AllTerms,
+    Pattern,
     Concept,
 }
 
 impl SearchMatching {
     pub fn is_literal(self) -> bool {
-        self != Self::Concept
+        matches!(self, Self::Substring | Self::AllTerms)
     }
 }
 
