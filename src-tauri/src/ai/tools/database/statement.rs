@@ -35,7 +35,7 @@ impl StatementInput<'_> {
     ) -> Result<ApprovalRequest, String> {
         let identity = self.identity.clone();
         let target = self.request.target()?;
-        let limits = self.limits_text();
+        let limits = Self::limits_text(self.deadline, self.extension.as_ref());
         let extension = self.extension.clone();
         Ok(ApprovalRequest {
             identity,
@@ -47,11 +47,11 @@ impl StatementInput<'_> {
         })
     }
 
-    fn limits_text(&self) -> String {
+    fn limits_text(deadline: Duration, extension: Option<&ReadExtension>) -> String {
         let rows = ROW_LIMIT;
         let kibibytes = MAX_BYTES / KIB;
-        let deadline = format_read_limit(self.deadline);
-        if let Some(extension) = &self.extension {
+        let deadline = format_read_limit(deadline);
+        if let Some(extension) = extension {
             let original =
                 format_read_limit(Duration::from_secs(extension.timed_out_after_seconds));
             return format!("Up to {deadline} (was {original}) · {rows} rows · {kibibytes} KiB");
@@ -296,6 +296,12 @@ impl Statement {
             fields,
             retry_key,
         })
+    }
+
+    pub(super) fn extend_limit(&mut self, extension: ReadExtension) {
+        let deadline = Duration::from_secs(extension.requested_seconds);
+        self.review.limits = StatementInput::limits_text(deadline, Some(&extension));
+        self.review.extension = Some(extension);
     }
 
     pub fn retry_key(&self) -> &str {

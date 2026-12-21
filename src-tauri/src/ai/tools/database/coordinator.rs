@@ -1,5 +1,5 @@
 use super::execution::{Read, ReadLimits, format_read_limit};
-use super::extension::{ReadAttempt, RetryLedger, RetryTimeout};
+use super::extension::RetryLedger;
 use super::read_policy::Verified;
 use super::read_request::ReadRequest;
 use super::statement::{Statement, StatementInput};
@@ -24,8 +24,7 @@ const ZONE_CHANGED: &str =
 const FAILED: &str = "Database read failed. It was not replayed.";
 const LOOKUP_FAILED: &str = "Search failed. It was not replayed.";
 const UNCERTAIN: &str = "Stop unconfirmed. The original checkout was discarded.";
-const RETRY_REFUSED: &str =
-    "A longer limit is only allowed once, right after this same read timed out.";
+const RETRY_REFUSED: &str = "No unused retry is available for this exact read in this chat. A retry requires the same SQL and bound values.";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Failure {
@@ -121,7 +120,7 @@ impl TimeoutNotice {
             Self::RetryAllowed => {
                 let cap = format_read_limit(longest);
                 format!(
-                    "Read timed out after {limit} with no rows returned. You may retry this same read once with a {cap} limit. The user must approve it. If it is declined or fails, narrow the filters or date range, or report the result as incomplete."
+                    "Read timed out after {limit} with no rows returned. Request approval now for one {cap} retry. Repeat the exact read with longerLimit before changing any filters, dates or joins. If declined or unsuccessful, narrow the read or report an incomplete result."
                 )
             }
             Self::RequestsOff => format!(
@@ -138,21 +137,10 @@ impl TimeoutNotice {
     }
 }
 
-struct TimeoutRead<'a> {
-    read: &'a Read<'a>,
-    attempt: &'a ReadAttempt,
-    longest: Duration,
-}
-
 struct PreparedRead {
     verified: Verified,
     statement: Statement,
     deadline: Duration,
-}
-
-struct ReadBudget {
-    deadline: Duration,
-    extension: Option<ReadExtension>,
 }
 
 struct Entry {
@@ -246,18 +234,11 @@ impl Coordinator {
         context: Context<'_>,
         request: ReadRequest,
     ) -> Result<ToolOutcome, Failure> {
-        let started = self
-            .retries
-            .lock()
-            .expect("retry ledger poisoned")
-            .begin(&context.invocation.identity.chat);
         let PreparedRead {
             verified,
             statement,
             deadline,
-        } = context
-            .prepare_read(&request, started.previous_timeout.as_ref())
-            .await?;
+        } = context.prepare_read(&request, self).await?;
         let details = OperationDetails {
             kind: OperationKind::Query,
             label: format!("Read {}", statement.review.target),
@@ -285,48 +266,30 @@ impl Coordinator {
         };
         let rows = result.as_ref().ok().and_then(|outcome| outcome.row_count);
         let outcome = match result {
-            Err(Failure::Timeout) => Ok(self.timeout_outcome(&TimeoutRead {
-                read: &read,
-                attempt: &started.attempt,
-                longest: context.limits.longest,
-            })),
+            Err(Failure::Timeout) => {
+                let longest = context.limits.longest;
+                Ok(self
+                    .timeout_notice(&read, longest)
+                    .outcome(deadline, longest))
+            }
             result => result,
         };
         operation.finish_with(terminal, rows);
         outcome
     }
 
-    fn timeout_outcome(&self, timeout: &TimeoutRead<'_>) -> ToolOutcome {
-        let notice = self.timeout_notice(timeout);
-        notice.outcome(timeout.read.deadline, timeout.longest)
+    fn retries(&self) -> MutexGuard<'_, RetryLedger> {
+        self.retries.lock().expect("retry ledger poisoned")
     }
 
-    fn timeout_notice(&self, timeout: &TimeoutRead<'_>) -> TimeoutNotice {
-        let read = timeout.read;
+    fn timeout_notice(&self, read: &Read<'_>, longest: Duration) -> TimeoutNotice {
         if read.statement.review.extension.is_some() {
             return TimeoutNotice::TimedOutAgain;
         }
-        if timeout.longest <= read.deadline {
+        if longest <= read.deadline {
             return TimeoutNotice::RequestsOff;
         }
-        let invalidated =
-            read.lease.retired.is_cancelled() || read.invocation.cancellation.is_cancelled();
-        if invalidated {
-            return TimeoutNotice::Superseded;
-        }
-        let recorded = self
-            .retries
-            .lock()
-            .expect("retry ledger poisoned")
-            .record_timeout(
-                timeout.attempt,
-                RetryTimeout {
-                    key: read.statement.retry_key().to_owned(),
-                    deadline: read.deadline,
-                    pool_generation: read.lease.generation,
-                },
-            );
-        if !recorded {
+        if !self.retries().record_timeout(read) {
             return TimeoutNotice::Superseded;
         }
         TimeoutNotice::RetryAllowed
@@ -367,7 +330,7 @@ impl Context<'_> {
     async fn prepare_read(
         &self,
         request: &ReadRequest,
-        previous_timeout: Option<&RetryTimeout>,
+        coordinator: &Coordinator,
     ) -> Result<PreparedRead, Failure> {
         let current = self.invocation.access.current();
         let allowed = current == Some(self.invocation.permissions)
@@ -375,62 +338,42 @@ impl Context<'_> {
         if !allowed {
             return Err(Failure::Invalidated);
         }
-        let ReadBudget {
-            deadline,
-            extension,
-        } = self.budget(request, previous_timeout)?;
+        let unavailable = request.longer_limit.is_some()
+            && (self.limits.longest <= self.limits.default
+                || !coordinator.retries().has_timeout(self));
+        if unavailable {
+            return Err(Failure::RetryRefused);
+        }
         let verified = tokio::select! {
             biased;
             failure = self.invalidated() => return Err(failure),
             result = self.inspect(request) => result?,
         };
-        let statement = Statement::build(&StatementInput {
+        let mut statement = Statement::build(&StatementInput {
             request,
             verified: &verified,
             identity: &self.invocation.identity,
-            deadline,
-            extension,
+            deadline: self.limits.default,
+            extension: None,
         })
         .map_err(|_| Failure::Denied)?;
-        let matches_timeout =
-            previous_timeout.is_some_and(|timeout| timeout.key == statement.retry_key());
-        let wrong_retry_statement = request.longer_limit.is_some() && !matches_timeout;
-        if wrong_retry_statement {
-            return Err(Failure::RetryRefused);
+        let mut deadline = self.limits.default;
+        if let Some(longer_limit) = &request.longer_limit {
+            let original = coordinator
+                .retries()
+                .take(self, statement.retry_key())
+                .ok_or(Failure::RetryRefused)?;
+            deadline = self.limits.longest;
+            statement.extend_limit(ReadExtension {
+                timed_out_after_seconds: original.as_secs(),
+                requested_seconds: deadline.as_secs(),
+                reason: longer_limit.reason.clone(),
+            });
         }
         Ok(PreparedRead {
             verified,
             statement,
             deadline,
-        })
-    }
-
-    fn budget(
-        &self,
-        request: &ReadRequest,
-        previous_timeout: Option<&RetryTimeout>,
-    ) -> Result<ReadBudget, Failure> {
-        let Some(longer_limit) = &request.longer_limit else {
-            return Ok(ReadBudget {
-                deadline: self.limits.default,
-                extension: None,
-            });
-        };
-        let timeout = previous_timeout.ok_or(Failure::RetryRefused)?;
-        let longest = self.limits.longest;
-        let can_extend = longest > self.limits.default
-            && longest > timeout.deadline
-            && timeout.pool_generation == self.lease.generation;
-        if !can_extend {
-            return Err(Failure::RetryRefused);
-        }
-        Ok(ReadBudget {
-            deadline: longest,
-            extension: Some(ReadExtension {
-                timed_out_after_seconds: timeout.deadline.as_secs(),
-                requested_seconds: longest.as_secs(),
-                reason: longer_limit.reason.clone(),
-            }),
         })
     }
 

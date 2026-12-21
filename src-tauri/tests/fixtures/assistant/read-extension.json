@@ -1,8 +1,8 @@
 {
-  "retryAllowed": "Read timed out after 1 min with no rows returned. You may retry this same read once with a 5 min limit. The user must approve it. If it is declined or fails, narrow the filters or date range, or report the result as incomplete.",
+  "retryAllowed": "Read timed out after 1 min with no rows returned. Request approval now for one 5 min retry. Repeat the exact read with longerLimit before changing any filters, dates or joins. If declined or unsuccessful, narrow the read or report an incomplete result.",
   "requestsOff": "Read timed out after 1 min with no rows returned. Longer reads are off in settings. Narrow the filters or date range, or report the result as incomplete.",
   "timedOutAgain": "Read timed out again after 5 min, the longest allowed. Do not retry. Narrow the read or report the result as incomplete.",
-  "retryRefused": "A longer limit is only allowed once, right after this same read timed out.",
+  "retryRefused": "No unused retry is available for this exact read in this chat. A retry requires the same SQL and bound values.",
   "extension": {
     "timedOutAfterSeconds": 60,
     "requestedSeconds": 300,

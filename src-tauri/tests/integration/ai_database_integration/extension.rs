@@ -171,6 +171,59 @@ async fn longer_limit_refuses_a_read_with_a_different_bound_value() {
 }
 
 #[tokio::test]
+async fn replacing_the_pool_expires_unused_retries_in_the_same_chat() {
+    let mock = ServerReadTimeout::start(MYSQL).await;
+    let harness = Harness::mock(&mock.server);
+    harness.permissions(true, false);
+    mock.next_read_times_out();
+    let first = harness.start_watched().finish().await;
+    assert_eq!(first.outcome.status, ToolStatus::TimedOut);
+
+    harness
+        .state
+        .registry
+        .replace_pool(CONNECTION, mock_pool(mock.server.port));
+    assert_retry_refused(&harness, retry_arguments()).await;
+    assert_read_executions(
+        &mock.server,
+        &[first.operation.details.statement.as_deref().unwrap()],
+    );
+}
+
+#[tokio::test]
+async fn distinct_timeouts_in_one_chat_can_each_be_retried_once_in_a_later_turn() {
+    let mock = ServerReadTimeout::start(MYSQL).await;
+    let harness = Harness::mock(&mock.server);
+    harness.permissions(true, false);
+    let mut second = request();
+    second["filters"][0]["literal"]["value"] = serde_json::json!(DIFFERENT_BIND_VALUE);
+    for arguments in [request(), second.clone()] {
+        mock.next_read_times_out();
+        let read = harness.watch_read(arguments).finish().await;
+        assert_eq!(read.outcome.status, ToolStatus::TimedOut);
+    }
+
+    let other_chat = harness
+        .state
+        .assistant
+        .create_chat(&harness.session, None)
+        .unwrap();
+    let other_call = harness.read(&other_chat, retry_arguments());
+    let outcome = harness.provider.execute(other_call).await;
+    assert_eq!(outcome.status, ToolStatus::Denied);
+
+    second["longerLimit"] = retry_arguments()["longerLimit"].clone();
+    for arguments in [retry_arguments(), second] {
+        let retry = harness.watch_read(arguments.clone());
+        let pending = harness.pending().await;
+        assert!(pending.request.extension.is_some());
+        approve(&harness, &pending);
+        assert_eq!(retry.finish().await.outcome.status, ToolStatus::Completed);
+        assert_retry_refused(&harness, arguments).await;
+    }
+}
+
+#[tokio::test]
 async fn timeout_at_the_approved_cap_tells_the_model_not_to_retry() {
     let mock = ServerReadTimeout::start(MYSQL).await;
     let harness = Harness::mock(&mock.server);
