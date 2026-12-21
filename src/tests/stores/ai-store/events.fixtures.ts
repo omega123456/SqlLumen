@@ -104,7 +104,7 @@ export const LIVE_STREAM_ENTRIES: LiveEntry[] = [
       result: null,
     },
   },
-  { kind: 'notice', text: 'Repeat skipped' },
+  { kind: 'notice', round: 1, text: 'Repeat skipped' },
 ]
 
 export const LIMITED_OUTCOME: ChatOutcome = {

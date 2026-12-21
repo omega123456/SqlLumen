@@ -27,7 +27,7 @@ export type LiveEntry =
   | { kind: 'text'; round: number; text: string }
   | { kind: 'thinking'; round: number; text: string }
   | { kind: 'tool'; round: number; call: LiveToolCall }
-  | { kind: 'notice'; text: string }
+  | { kind: 'notice'; round: number; text: string }
   | { kind: 'compaction'; record: CompactionRecord }
 
 export type WaitingPhase = ModelPhase | 'summarising'

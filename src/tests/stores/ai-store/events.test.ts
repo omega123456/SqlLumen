@@ -220,7 +220,7 @@ describe('ai-store/events', () => {
     expect(live.entries).toEqual([
       { kind: 'thinking', round: 1, text: 'AB' },
       { kind: 'text', round: 1, text: 'Hi' },
-      { kind: 'notice', text: 'Done' },
+      { kind: 'notice', round: 1, text: 'Done' },
     ])
     expect(useAssistantStore.getState().lastSequence).toBe(seqNotice)
 

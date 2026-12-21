@@ -207,7 +207,11 @@ const EVENT_HANDLERS: EventHandlers = {
   },
   hookNotice: (context) =>
     liveTurnChange(context, (live) =>
-      withEntry(live, { kind: 'notice', text: context.payload.text })
+      withEntry(live, {
+        kind: 'notice',
+        round: context.payload.round,
+        text: context.payload.text,
+      })
     ),
   compactionStarted: (context) =>
     liveTurnChange(context, (live) => ({ ...live, phase: 'summarising' })),

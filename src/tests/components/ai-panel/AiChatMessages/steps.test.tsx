@@ -21,6 +21,7 @@ import {
   EXPECTED_QUERY_ROWS,
   ANSWER_AFTER_READ_EVENTS,
   COMPLETED_SQL_HEADING,
+  NOTICE_EVENT,
   NOTICE_TEXT,
   PENDING_NAME,
   PENDING_ROW_TEXT,
@@ -117,7 +118,7 @@ describe('AiChatMessages step groups', () => {
     expect(screen.getByText(ANSWER_THINKING)).toBeVisible()
   })
 
-  it('folds finished query reviews into one group with SQL toggles, moves notices after it and counts the turn-end calls as one round', async () => {
+  it('folds finished query reviews into one group with SQL toggles, keeps notices in order inside it and counts the turn-end calls as one round', async () => {
     const user = userEvent.setup()
     render(<AiChatMessages chat={REVIEWED_CHAT} onSuggestionFill={vi.fn()} />)
 
@@ -126,17 +127,19 @@ describe('AiChatMessages step groups', () => {
     expect(headers.map((header) => header.textContent)).toEqual(EXPECTED_GROUP_HEADERS)
     expect(headers[0]).toHaveAccessibleName(REVIEWED_GROUP_NAME)
     expect(screen.queryByTestId('ai-query-review')).not.toBeInTheDocument()
-    const notice = screen.getByTestId('ai-hook-notice')
+    expect(screen.queryByTestId('ai-hook-notice')).not.toBeInTheDocument()
     const answer = screen.getByText(FINAL_ANSWER)
-    expect(group).toAppearBefore(notice)
-    expect(notice).toHaveTextContent(NOTICE_TEXT)
-    expect(notice).toAppearBefore(answer)
+    expect(group).toAppearBefore(answer)
     expect(answer).toAppearBefore(turnEnd)
     expect(turnEnd).toAppearBefore(screen.getByTestId('ai-read-summary'))
 
     await user.click(headers[0])
     const rows = within(group).getAllByTestId('ai-query-step')
     expect(rows.map((row) => row.textContent)).toEqual(EXPECTED_QUERY_ROWS)
+    const notice = within(group).getByTestId('ai-hook-notice')
+    expect(notice).toHaveTextContent(NOTICE_TEXT)
+    expect(rows[0]).toAppearBefore(notice)
+    expect(notice).toAppearBefore(rows[1])
     await user.click(within(group).getByRole('button', { name: 'Show SQL for shop.deliveries' }))
     const block = within(group).getByTestId('ai-query-step-sql')
     expect(block).toHaveTextContent(COMPLETED_SQL_HEADING)
@@ -166,15 +169,17 @@ describe('AiChatMessages step groups', () => {
     expect(header).toHaveAttribute('aria-live', 'off')
     expect(within(group).getByText(EARLIER_THINKING)).toBeVisible()
 
-    act(() => [FAILED_QUERY_EVENT, WAITING_EVENT].forEach(applyAssistantEvent))
+    act(() => [FAILED_QUERY_EVENT, NOTICE_EVENT, WAITING_EVENT].forEach(applyAssistantEvent))
     expect(header).toHaveAccessibleName(BETWEEN_STEPS_NAME)
     expect(screen.queryByTestId('ai-turn-waiting')).not.toBeInTheDocument()
     expect(within(group).queryByText(EARLIER_THINKING)).not.toBeInTheDocument()
 
     act(() => applyAssistantEvent(THINKING_EVENT))
-    expect(within(group).getByText(CURRENT_THINKING)).toContainElement(
-      screen.getByTestId('ai-streaming-cursor')
-    )
+    const currentThinking = within(group).getByText(CURRENT_THINKING)
+    expect(currentThinking).toContainElement(screen.getByTestId('ai-streaming-cursor'))
+    const notice = within(group).getByTestId('ai-hook-notice')
+    expect(lastRow(group)).toAppearBefore(notice)
+    expect(notice).toAppearBefore(currentThinking)
     act(() => applyAssistantEvent(PROVISIONAL_TEXT_EVENT))
     expect(group).toAppearBefore(screen.getByText(PROVISIONAL_TEXT))
     expect(within(group).getByRole('status')).toBeEmptyDOMElement()

@@ -20,7 +20,7 @@ import { QueryStepRow, type SqlDisclosure } from './QueryStepRow'
 import type { QuerySummary } from './query-step-summary'
 import { StepGroupFocusContext } from './step-group-focus'
 import { StreamingCursor } from './StreamingCursor'
-import { ToolEvidence } from './ToolEvidence'
+import { HookNotice, ToolEvidence } from './ToolEvidence'
 import {
   reviewCallId,
   stepGroupSummary,
@@ -150,7 +150,8 @@ interface StepRoundRowsProps {
 function StepRoundRows({ round, group, showsThinking, streamsThinking, sql }: StepRoundRowsProps) {
   const hasInterimText = round.interimText !== ''
   const hasThinking = showsThinking && hasVisibleThinking(round.thinking)
-  const hasRows = hasInterimText || hasThinking || round.calls.length > 0
+  const hasSteps = round.calls.length > 0 || round.notices.length > 0
+  const hasRows = hasInterimText || hasThinking || hasSteps
   if (!hasRows) return null
   return (
     <div className="flex flex-col gap-2">
@@ -163,6 +164,9 @@ function StepRoundRows({ round, group, showsThinking, streamsThinking, sql }: St
       )}
       {round.calls.map((call) => (
         <CallRow key={call.callId} call={call} group={group} sql={sql} />
+      ))}
+      {round.notices.map((notice) => (
+        <HookNotice key={notice.key} text={notice.text} />
       ))}
     </div>
   )

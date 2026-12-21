@@ -204,7 +204,7 @@ export const LIVE_STREAMING_TURN: LiveTurn = {
       round: 1,
       call: { ...READ_CALL, callId: EARLIER_OPERATION.identity.call, state: 'completed' },
     },
-    { kind: 'notice', text: 'Hook check passed' },
+    { kind: 'notice', round: 1, text: 'Hook check passed' },
     {
       kind: 'tool',
       round: 1,

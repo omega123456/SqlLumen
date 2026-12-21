@@ -62,7 +62,7 @@ export type TimelineEntry =
   | { kind: 'evidence'; key: string; round: number; item: EvidenceItem }
   | StepGroupEntry
   | { kind: 'readSummary'; key: string; summary: ReadSummary }
-  | { kind: 'notice'; key: string; text: string }
+  | { kind: 'notice'; key: string; round: number; text: string }
   | { kind: 'compaction'; key: string; record: CompactionRecord; summary: string | null }
   | {
       kind: 'review'
@@ -250,7 +250,9 @@ const TURN_CONVERTERS: Record<TranscriptTurn['kind'], TurnConverter> = {
         ]
       : [],
   userNotice: (turn, context) =>
-    turn.kind === 'userNotice' ? [{ kind: 'notice', key: context.keyPrefix, text: turn.text }] : [],
+    turn.kind === 'userNotice'
+      ? [{ kind: 'notice', key: context.keyPrefix, round: context.round, text: turn.text }]
+      : [],
 }
 
 interface CompactionMarkerSource {
@@ -378,7 +380,9 @@ function liveEntry(entry: LiveEntry, key: string, context: LiveEntryContext): Ti
     if (skillRun) return { kind: 'skillRun', key: key, run: skillRun }
     return { kind: 'evidence', key: key, round: entry.round, item: entry.call }
   }
-  if (entry.kind === 'notice') return { kind: 'notice', key: key, text: entry.text }
+  if (entry.kind === 'notice') {
+    return { kind: 'notice', key: key, round: entry.round, text: entry.text }
+  }
   if (entry.kind === 'compaction') {
     return { kind: 'compaction', key: key, record: entry.record, summary: null }
   }

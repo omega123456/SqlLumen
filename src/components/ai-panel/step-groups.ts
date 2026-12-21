@@ -18,14 +18,16 @@ import {
 const MIN_GROUPED_CALLS = 3
 const COUNT_SEPARATOR = ' · '
 
+export type ReviewEntry = Extract<TimelineEntry, { kind: 'review' }>
+export type NoticeEntry = Extract<TimelineEntry, { kind: 'notice' }>
+
 export interface StepRound {
   round: number
   thinking: string
   interimText: string
   calls: EvidenceItem[]
+  notices: NoticeEntry[]
 }
-
-export type ReviewEntry = Extract<TimelineEntry, { kind: 'review' }>
 
 export interface StepGroupEntry {
   kind: 'steps'
@@ -49,13 +51,13 @@ function isPrologue(entry: TimelineEntry): entry is Extract<TimelineEntry, { kin
 function staysAfterGroup(entry: TimelineEntry): boolean {
   if (entry.kind === 'waiting') return true
   if (entry.kind === 'readSummary') return true
-  if (entry.kind === 'notice') return true
   return entry.kind === 'assistant' && entry.provisional === true
 }
 
 function belongsToRun(entry: TimelineEntry): boolean {
   if (entry.kind === 'evidence') return true
   if (entry.kind === 'review') return true
+  if (entry.kind === 'notice') return true
   return isPrologue(entry) || staysAfterGroup(entry)
 }
 
@@ -82,12 +84,18 @@ function runReviews(run: TimelineEntry[]): RunReviews {
   return { queries: queries, pinned: reviews.filter((review) => !review.finished) }
 }
 
-type StepEntry = Extract<TimelineEntry, { kind: 'evidence' | 'assistant' }>
+type StepEntry = Extract<TimelineEntry, { kind: 'evidence' | 'assistant' | 'notice' }>
 
 function stepRound(rounds: Map<number, StepRound>, entry: StepEntry): StepRound {
   const previous = rounds.get(entry.round)
   if (previous) return previous
-  const round: StepRound = { round: entry.round, thinking: '', interimText: '', calls: [] }
+  const round: StepRound = {
+    round: entry.round,
+    thinking: '',
+    interimText: '',
+    calls: [],
+    notices: [],
+  }
   rounds.set(entry.round, round)
   return round
 }
@@ -97,6 +105,10 @@ function roundsOf(run: TimelineEntry[]): StepRound[] {
   for (const entry of run) {
     if (entry.kind === 'evidence') {
       stepRound(rounds, entry).calls.push(entry.item)
+      continue
+    }
+    if (entry.kind === 'notice') {
+      stepRound(rounds, entry).notices.push(entry)
       continue
     }
     if (!isPrologue(entry)) continue

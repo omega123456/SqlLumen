@@ -311,6 +311,7 @@ export const WAITING_EVENT = assistantEvent(3, {
   phase: 'investigating',
   round: 2,
 })
+export const NOTICE_EVENT = assistantEvent(3, { kind: 'hookNotice', round: 1, text: NOTICE_TEXT })
 export const THINKING_EVENT = assistantEvent(4, {
   kind: 'thinkingDelta',
   round: 2,
