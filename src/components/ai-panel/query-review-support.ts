@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { secondsToMilliseconds } from 'date-fns'
-import type { ApprovalSnapshot, BoundValueDisplay, OperationSnapshot } from '../../lib/ai-commands'
+import type {
+  ApprovalSnapshot,
+  BoundValueDisplay,
+  OperationSnapshot,
+  OperationTerminal,
+} from '../../lib/ai-commands'
 import { logFrontendError } from '../../lib/app-log-commands'
 import { SQL_HIGHLIGHT_CLASS_NAMES } from '../../lib/sql-highlight-class-names'
 import { SqlSyntaxHighlighter } from '../../lib/sql-syntax-highlighter'
@@ -61,4 +66,31 @@ export function statementOf({ approval, operation }: ReviewSource): string {
 
 export function boundValuesOf({ approval, operation }: ReviewSource): BoundValueDisplay[] {
   return approval?.request.boundValues ?? operation?.details.boundValues ?? []
+}
+
+export function targetOf({ approval, operation }: ReviewSource): string {
+  return approval?.request.target ?? operation?.details.target ?? operation?.details.label ?? ''
+}
+
+export const LABEL_SEPARATOR = ' · '
+
+const TERMINAL_LABELS: Record<OperationTerminal['terminal'], string> = {
+  completed: 'Completed',
+  failed: 'Failed',
+  timedOut: 'Timed out',
+  rejected: 'Rejected · nothing was sent to the database',
+  cancelled: 'Cancelled',
+  stopped: 'Stopped',
+  invalidated: 'Not run',
+  abandoned: 'Ended without a result',
+}
+
+export function terminalLabel(terminal: OperationTerminal, deadlineSeconds: number): string {
+  if (terminal.terminal === 'timedOut') return `Timed out after ${deadlineSeconds} s`
+  if (terminal.terminal === 'failed')
+    return `${TERMINAL_LABELS.failed}${LABEL_SEPARATOR}${terminal.message}`
+  if (terminal.terminal === 'invalidated') {
+    return `${TERMINAL_LABELS.invalidated}${LABEL_SEPARATOR}${terminal.reason}`
+  }
+  return TERMINAL_LABELS[terminal.terminal]
 }

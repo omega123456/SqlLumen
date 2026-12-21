@@ -53,6 +53,28 @@ fn fixture_text(source: &str, key: &str) -> &'static str {
     data(source)[key].as_str().unwrap().to_owned().leak()
 }
 
+struct WatchedRead {
+    task: tokio::task::JoinHandle<ToolOutcome>,
+    events: ToolEventPublisher,
+}
+
+struct FinishedRead {
+    outcome: ToolOutcome,
+    metrics: OperationMetrics,
+}
+
+impl WatchedRead {
+    async fn finish(self) -> FinishedRead {
+        let outcome = self.task.await.unwrap();
+        let metrics = self
+            .events
+            .take_recorded_operation()
+            .expect("recorded operation")
+            .metrics;
+        FinishedRead { outcome, metrics }
+    }
+}
+
 struct Harness {
     state: Arc<AppState>,
     provider: DatabaseProvider,
@@ -172,6 +194,14 @@ impl Harness {
     }
     fn start(&self, chat: &ChatId) -> tokio::task::JoinHandle<ToolOutcome> {
         tokio::spawn(self.provider.execute(self.read(chat, request())))
+    }
+    fn start_watched(&self) -> WatchedRead {
+        let invocation = self.read(&self.chat, request());
+        let events = invocation.events.clone();
+        WatchedRead {
+            task: tokio::spawn(self.provider.execute(invocation)),
+            events,
+        }
     }
     async fn pending(&self) -> ApprovalSnapshot {
         let desk = self.state.assistant.approvals();

@@ -11,7 +11,7 @@ import {
   assistantState,
   chatOf,
   emitAssistant,
-  finishToolStep,
+  finishOperationStep,
   finishTurn,
   identityFor,
   later,
@@ -63,21 +63,11 @@ function settleRead(read: PendingRead, decision: 'approve' | 'reject'): void {
   const { mockTurn, operation } = read
   const fixture = getStaticFixture('aiChat')
   if (decision === 'reject') {
-    const terminal = { terminal: 'rejected' as const }
-    emitAssistant(mockTurn, {
-      kind: 'operationFinished',
-      operationId: operation.operationId,
-      identity: operation.identity,
-      terminal: terminal,
-    })
-    finishToolStep(mockTurn, {
+    finishOperationStep(mockTurn, operation, {
       stepName: 'readStep',
       status: 'rejected',
-      operation: {
-        operationId: operation.operationId,
-        details: operation.details,
-        terminal: terminal,
-      },
+      terminal: { terminal: 'rejected' },
+      metrics: fixture.rejectedMetrics,
     })
     later(() => streamAnswer(mockTurn, fixture.rejectedAnswer))
     return
@@ -91,24 +81,15 @@ function settleRead(read: PendingRead, decision: 'approve' | 'reject'): void {
 
 function completeRead(read: PendingRead): void {
   const { mockTurn, operation } = read
-  const terminal = { terminal: 'completed' as const }
+  const fixture = getStaticFixture('aiChat')
   assistantState.reads.delete(read.approval.approvalId)
-  emitAssistant(mockTurn, {
-    kind: 'operationFinished',
-    operationId: operation.operationId,
-    identity: operation.identity,
-    terminal: terminal,
-  })
-  finishToolStep(mockTurn, {
+  finishOperationStep(mockTurn, operation, {
     stepName: 'readStep',
     status: 'completed',
-    operation: {
-      operationId: operation.operationId,
-      details: operation.details,
-      terminal: terminal,
-    },
+    terminal: { terminal: 'completed' },
+    metrics: fixture.readMetrics,
   })
-  later(() => streamAnswer(mockTurn, getStaticFixture('aiChat').readAnswer))
+  later(() => streamAnswer(mockTurn, fixture.readAnswer))
 }
 
 export function mockDecideApproval(input: ApprovalDecisionInput): null {
@@ -149,21 +130,11 @@ export function mockStopOperation(operationId: string): boolean {
   }
   assistantState.reads.delete(read.approval.approvalId)
   later(() => {
-    const terminal = { terminal: 'stopped' as const }
-    emitAssistant(read.mockTurn, {
-      kind: 'operationFinished',
-      operationId: operationId,
-      identity: stopping.identity,
-      terminal: terminal,
-    })
-    finishToolStep(read.mockTurn, {
+    finishOperationStep(read.mockTurn, stopping, {
       stepName: 'readStep',
       status: 'cancelled',
-      operation: {
-        operationId: operationId,
-        details: stopping.details,
-        terminal: terminal,
-      },
+      terminal: { terminal: 'stopped' },
+      metrics: getStaticFixture('aiChat').stoppedMetrics,
     })
     finishTurn(read.mockTurn, null)
   })

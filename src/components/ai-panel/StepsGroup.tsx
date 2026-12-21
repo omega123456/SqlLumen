@@ -1,16 +1,38 @@
-import { memo, useCallback, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useRef, useState } from 'react'
 import { CaretDown, CaretRight } from '@phosphor-icons/react'
 import { Button } from '../common/Button'
 import { StatusSpinner } from '../layout/status-bar/StatusIndicators'
 import { FOCUS_RING } from '../../lib/focus-ring'
 import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
-import { ASSISTANT_SUBTLE_TEXT } from '../../lib/class-names-assistant'
+import {
+  ASSISTANT_SUBTLE_TEXT,
+  ASSISTANT_TEXT_TOGGLE,
+  QUERY_TONE_CLASSES,
+} from '../../lib/class-names-assistant'
 import { setStepGroupPreference, useAssistantStore } from '../../stores/ai-store/sessions'
+import {
+  showsAllSql,
+  withAllSqlToggled,
+  withToggledSql,
+} from '../../stores/ai-store/step-group-preferences'
+import { QueryReview } from './QueryReview'
+import { QueryStepRow, type SqlDisclosure } from './QueryStepRow'
+import type { QuerySummary } from './query-step-summary'
 import { StepGroupFocusContext } from './step-group-focus'
 import { StreamingCursor } from './StreamingCursor'
 import { ToolEvidence } from './ToolEvidence'
-import { stepGroupSummary, type StepGroupEntry, type StepRound } from './step-groups'
+import {
+  reviewCallId,
+  stepGroupSummary,
+  type ReviewEntry,
+  type StepGroupEntry,
+  type StepRound,
+} from './step-groups'
+import type { EvidenceItem } from './tool-evidence-model'
 import { useFollowStreamingContent } from './use-follow-streaming-content'
+import { hasVisibleThinking } from './visible-thinking'
+
+const MIN_QUERIES_FOR_ALL_SQL = 2
 
 function useStepGroupBody(followsStream: boolean) {
   const headerRef = useRef<HTMLButtonElement>(null)
@@ -52,6 +74,20 @@ function HeaderIcon({ live, expanded }: { live: boolean; expanded: boolean }) {
 
 type Summary = ReturnType<typeof stepGroupSummary>
 
+function QuerySummaryLine({ queries }: { queries: QuerySummary }) {
+  return (
+    <span className={ASSISTANT_SUBTLE_TEXT}>
+      {queries.heading}:{' '}
+      {queries.clauses.map((clause, index) => (
+        <Fragment key={clause.status}>
+          {index > 0 && ', '}
+          <span className={QUERY_TONE_CLASSES[clause.tone]}>{clause.text}</span>
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
 function StepHeaderText({ summary }: { summary: Summary }) {
   return (
     <span className="flex min-w-0 flex-col">
@@ -68,20 +104,52 @@ function StepHeaderText({ summary }: { summary: Summary }) {
           </span>
         )}
       </span>
-      <span className={ASSISTANT_SUBTLE_TEXT}>{summary.counts}</span>
+      {summary.queries && <QuerySummaryLine queries={summary.queries} />}
+      {summary.counts && <span className={ASSISTANT_SUBTLE_TEXT}>{summary.counts}</span>}
     </span>
   )
 }
 
-interface StepRoundRowsProps {
-  round: StepRound
-  showsThinking: boolean
-  streamsThinking: boolean
+interface SqlDisclosures {
+  openSql: string[]
+  toggleSql: (callId: string) => void
 }
 
-function StepRoundRows({ round, showsThinking, streamsThinking }: StepRoundRowsProps) {
+interface CallRowProps {
+  call: EvidenceItem
+  group: StepGroupEntry
+  sql: SqlDisclosures
+}
+
+function pinnedReview(group: StepGroupEntry, callId: string): ReviewEntry | undefined {
+  return group.pinned.find((review) => reviewCallId(review) === callId)
+}
+
+function sqlDisclosure(sql: SqlDisclosures, callId: string): SqlDisclosure {
+  return { open: sql.openSql.includes(callId), onToggle: () => sql.toggleSql(callId) }
+}
+
+function CallRow({ call, group, sql }: CallRowProps) {
+  const finished = group.queries[call.callId]
+  if (finished) {
+    return <QueryStepRow item={call} review={finished} sql={sqlDisclosure(sql, call.callId)} />
+  }
+  const pinned = pinnedReview(group, call.callId)
+  if (pinned) return <QueryStepRow item={call} review={pinned} sql={null} />
+  return <ToolEvidence item={call} />
+}
+
+interface StepRoundRowsProps {
+  round: StepRound
+  group: StepGroupEntry
+  showsThinking: boolean
+  streamsThinking: boolean
+  sql: SqlDisclosures
+}
+
+function StepRoundRows({ round, group, showsThinking, streamsThinking, sql }: StepRoundRowsProps) {
   const hasInterimText = round.interimText !== ''
-  const hasThinking = showsThinking && round.thinking !== ''
+  const hasThinking = showsThinking && hasVisibleThinking(round.thinking)
   const hasRows = hasInterimText || hasThinking || round.calls.length > 0
   if (!hasRows) return null
   return (
@@ -94,7 +162,7 @@ function StepRoundRows({ round, showsThinking, streamsThinking }: StepRoundRowsP
         </p>
       )}
       {round.calls.map((call) => (
-        <ToolEvidence key={call.callId} item={call} />
+        <CallRow key={call.callId} call={call} group={group} sql={sql} />
       ))}
     </div>
   )
@@ -111,25 +179,50 @@ function ReasoningToggle({ expanded, onToggle }: ReasoningToggleProps) {
       variant="bare"
       aria-expanded={expanded}
       onClick={onToggle}
-      className={joinClassNames([
-        'self-start cursor-pointer rounded-control text-meta font-semibold text-light-primary hover:underline dark:text-dark-primary',
-        FOCUS_RING,
-      ])}
+      className={ASSISTANT_TEXT_TOGGLE}
     >
       {expanded ? 'Hide reasoning' : 'Show reasoning'}
     </Button>
   )
 }
 
-function useGroupDisclosure({ key, live }: StepGroupEntry, chatId: string) {
+interface AllSqlToggleProps {
+  expanded: boolean
+  queryCount: number
+  onToggle: () => void
+}
+
+function AllSqlToggle({ expanded, queryCount, onToggle }: AllSqlToggleProps) {
+  return (
+    <Button
+      variant="bare"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className={ASSISTANT_TEXT_TOGGLE}
+    >
+      {expanded ? 'Hide all SQL' : `Show all SQL (${queryCount})`}
+    </Button>
+  )
+}
+
+const NO_OPEN_SQL: string[] = []
+
+function useGroupDisclosure({ key, live, queries }: StepGroupEntry, chatId: string) {
   const preference = useAssistantStore((state) => state.stepGroups[chatId]?.[key])
   const expanded = preference?.open ?? live
   const showReasoning = preference?.showReasoning ?? false
+  const openSql = preference?.openSql ?? NO_OPEN_SQL
+  const queryIds = Object.keys(queries)
+  const setOpenSql = (next: string[]) => setStepGroupPreference(chatId, key, { openSql: next })
   return {
     expanded: expanded,
     showReasoning: showReasoning,
+    openSql: openSql,
+    allSqlOpen: showsAllSql(openSql, queryIds),
     toggle: () => setStepGroupPreference(chatId, key, { open: !expanded }),
     toggleReasoning: () => setStepGroupPreference(chatId, key, { showReasoning: !showReasoning }),
+    toggleSql: (callId: string) => setOpenSql(withToggledSql(openSql, callId)),
+    toggleAllSql: () => setOpenSql(withAllSqlToggled(openSql, queryIds)),
   }
 }
 
@@ -145,9 +238,38 @@ interface GroupBodyProps {
   contentRef: ReturnType<typeof useStepGroupBody>['contentRef']
 }
 
+function offersReasoning({ live, rounds }: StepGroupEntry): boolean {
+  if (live) return false
+  return rounds.some((round) => hasVisibleThinking(round.thinking))
+}
+
+function GroupToggles({ group, disclosure }: Pick<GroupBodyProps, 'group' | 'disclosure'>) {
+  const queryCount = Object.keys(group.queries).length
+  const showsReasoningToggle = offersReasoning(group)
+  const showsAllSqlToggle = queryCount >= MIN_QUERIES_FOR_ALL_SQL
+  const hasToggles = showsReasoningToggle || showsAllSqlToggle
+  if (!hasToggles) return null
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {showsReasoningToggle && (
+        <ReasoningToggle
+          expanded={disclosure.showReasoning}
+          onToggle={disclosure.toggleReasoning}
+        />
+      )}
+      {showsAllSqlToggle && (
+        <AllSqlToggle
+          expanded={disclosure.allSqlOpen}
+          queryCount={queryCount}
+          onToggle={disclosure.toggleAllSql}
+        />
+      )}
+    </div>
+  )
+}
+
 function GroupBody({ group, disclosure, attachBody, contentRef }: GroupBodyProps) {
   const { live, rounds, currentRound, streamingThinking } = group
-  const offersReasoning = !live && rounds.some((round) => round.thinking !== '')
   return (
     <div
       ref={attachBody}
@@ -159,12 +281,7 @@ function GroupBody({ group, disclosure, attachBody, contentRef }: GroupBodyProps
       aria-live="off"
     >
       <div ref={contentRef} className="flex flex-col gap-2">
-        {offersReasoning && (
-          <ReasoningToggle
-            expanded={disclosure.showReasoning}
-            onToggle={disclosure.toggleReasoning}
-          />
-        )}
+        <GroupToggles group={group} disclosure={disclosure} />
         {rounds.map((round) => {
           const isCurrent = round.round === currentRound
           const showsThinking = live ? isCurrent : disclosure.showReasoning
@@ -173,12 +290,31 @@ function GroupBody({ group, disclosure, attachBody, contentRef }: GroupBodyProps
             <StepRoundRows
               key={round.calls[0]?.callId ?? round.round}
               round={round}
+              group={group}
               showsThinking={showsThinking}
               streamsThinking={streamsThinking}
+              sql={disclosure}
             />
           )
         })}
       </div>
+    </div>
+  )
+}
+
+function PinnedReviews({ pinned }: { pinned: ReviewEntry[] }) {
+  if (pinned.length === 0) return null
+  return (
+    <div className="ml-1.25 flex flex-col gap-2 pl-4" data-testid="ai-steps-pinned">
+      {pinned.map((review) => (
+        <QueryReview
+          key={review.key}
+          approval={review.approval}
+          operation={review.operation}
+          finished={review.finished}
+          stateSince={review.stateSince}
+        />
+      ))}
     </div>
   )
 }
@@ -212,6 +348,7 @@ export const StepsGroup = memo(function StepsGroup({ chatId, group }: StepsGroup
         </span>
         <StepHeaderText summary={summary} />
       </Button>
+      <PinnedReviews pinned={group.pinned} />
       {expanded && (
         <StepGroupFocusContext value={focusHeader}>
           <GroupBody

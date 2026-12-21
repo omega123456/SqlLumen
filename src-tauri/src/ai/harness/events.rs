@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -96,12 +97,27 @@ pub struct OperationDetails {
     pub bound_values: Vec<BoundValueDisplay>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowCount {
+    pub returned: usize,
+    pub more: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationMetrics {
+    pub rows: Option<RowCount>,
+    pub elapsed_ms: Option<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperationRecord {
     pub operation_id: OperationId,
     pub details: OperationDetails,
     pub terminal: OperationTerminal,
+    pub metrics: OperationMetrics,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -202,6 +218,7 @@ pub enum AssistantEventPayload {
         operation_id: OperationId,
         identity: CallIdentity,
         terminal: OperationTerminal,
+        metrics: OperationMetrics,
     },
     TurnFinished {
         outcome: TurnOutcome,
@@ -435,6 +452,7 @@ impl ToolEventPublisher {
             details,
             stop,
             stop_requests,
+            running_since: OnceLock::new(),
             finished: false,
         }
     }
@@ -446,6 +464,7 @@ pub struct OperationHandle {
     details: OperationDetails,
     stop: CancellationToken,
     stop_requests: watch::Sender<u64>,
+    running_since: OnceLock<Instant>,
     finished: bool,
 }
 
@@ -463,6 +482,9 @@ impl OperationHandle {
     }
 
     pub fn update(&self, state: OperationState) {
+        if state == OperationState::Running {
+            self.running_since.get_or_init(Instant::now);
+        }
         let Some(snapshot) = self.events.operations.update(&self.operation, state) else {
             return;
         };
@@ -472,25 +494,41 @@ impl OperationHandle {
             });
     }
 
-    pub fn finish(mut self, terminal: OperationTerminal) {
-        self.publish_terminal(terminal);
+    pub fn finish(self, terminal: OperationTerminal) {
+        self.finish_with(terminal, None);
     }
 
-    fn publish_terminal(&mut self, terminal: OperationTerminal) {
+    pub fn finish_with(mut self, terminal: OperationTerminal, rows: Option<RowCount>) {
+        self.publish_terminal(terminal, rows);
+    }
+
+    fn elapsed_ms(&self) -> Option<u64> {
+        let started = self.running_since.get()?;
+        let elapsed = started.elapsed().as_millis();
+        Some(u64::try_from(elapsed).unwrap_or(u64::MAX))
+    }
+
+    fn publish_terminal(&mut self, terminal: OperationTerminal, rows: Option<RowCount>) {
         self.finished = true;
         if !self.events.operations.remove(&self.operation) {
             return;
         }
+        let metrics = OperationMetrics {
+            rows,
+            elapsed_ms: self.elapsed_ms(),
+        };
         self.events.record_operation(OperationRecord {
             operation_id: self.operation.clone(),
             details: self.details.clone(),
             terminal: terminal.clone(),
+            metrics,
         });
         self.events
             .publish(AssistantEventPayload::OperationFinished {
                 operation_id: self.operation.clone(),
                 identity: self.events.identity.clone(),
                 terminal,
+                metrics,
             });
     }
 }
@@ -498,7 +536,7 @@ impl OperationHandle {
 impl Drop for OperationHandle {
     fn drop(&mut self) {
         if !self.finished {
-            self.publish_terminal(OperationTerminal::Abandoned);
+            self.publish_terminal(OperationTerminal::Abandoned, None);
         }
     }
 }

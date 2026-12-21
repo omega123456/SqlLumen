@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { elapsedParts, formatElapsedTime, formatSpacedDuration } from '../../lib/elapsed-time'
+import {
+  elapsedParts,
+  formatElapsedTime,
+  formatShortSeconds,
+  formatSpacedDuration,
+} from '../../lib/elapsed-time'
 import { EXPECTED_ONE_HOUR_TWO_MIN_THREE_SEC } from './elapsed-time.expected'
 
 const NEGATIVE_DURATION_MS = -100
@@ -10,6 +15,8 @@ const ONE_HOUR_TWO_MINUTES_THREE_SECONDS_ALMOST_FOUR_MS = 3_723_999
 const TWENTY_FIVE_HOURS_ONE_MINUTE_ONE_SECOND_MS = 90_061_000
 const JUST_UNDER_ONE_SECOND_MS = 999
 const ONE_AND_A_QUARTER_SECONDS_MS = 1_250
+const FOUR_TENTHS_OF_A_SECOND_MS = 420
+const SIXTY_SECONDS_AND_A_BIT_MS = 60_012
 
 describe('formatElapsedTime', () => {
   it('returns "0s" for 0ms', () => expect(formatElapsedTime(0)).toBe('0s'))
@@ -47,5 +54,10 @@ describe('short durations', () => {
 
   it('shows one decimal of seconds from one second up', () => {
     expect(formatSpacedDuration(ONE_AND_A_QUARTER_SECONDS_MS)).toBe('1.3 s')
+  })
+
+  it('shows short seconds with one decimal below ten seconds and whole seconds from ten', () => {
+    expect(formatShortSeconds(FOUR_TENTHS_OF_A_SECOND_MS)).toBe('0.4 s')
+    expect(formatShortSeconds(SIXTY_SECONDS_AND_A_BIT_MS)).toBe('60 s')
   })
 })

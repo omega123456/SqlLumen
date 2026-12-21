@@ -1,6 +1,11 @@
 import type { ChatSnapshot, CompactionRecord } from '../../../../lib/ai-commands'
 import type { LiveTurn } from '../../../../stores/ai-store/sessions'
-import { makeChatSnapshot, makeOperationSnapshot } from '../../../helpers/ai-test-utils'
+import {
+  makeChatSnapshot,
+  makeOperationMetrics,
+  makeOperationSnapshot,
+  NO_OPERATION_METRICS,
+} from '../../../helpers/ai-test-utils'
 import {
   APPROVAL_1_SNAPSHOT,
   CHAT_1,
@@ -68,6 +73,7 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
                     boundValues: [{ typeName: 'string', value: 'failed' }],
                   },
                   terminal: { terminal: 'completed' },
+                  metrics: makeOperationMetrics(),
                 },
                 reference: null,
                 completeness: 'complete',
@@ -100,6 +106,7 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
                     boundValues: [],
                   },
                   terminal: { terminal: 'completed' },
+                  metrics: NO_OPERATION_METRICS,
                 },
                 reference: null,
                 completeness: 'complete',
@@ -213,6 +220,7 @@ export const REVIEW_FINISHED = assistantEvent(2, {
   operationId: REVIEW_OPERATION.operationId,
   identity: REVIEW_OPERATION.identity,
   terminal: { terminal: 'completed' },
+  metrics: makeOperationMetrics(),
 })
 export const NEXT_ROUND = assistantEvent(3, {
   kind: 'modelWaiting',

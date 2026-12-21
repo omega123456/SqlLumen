@@ -8,6 +8,7 @@ import {
   type ApprovalSnapshot,
   type ChatKey,
   type ChatSnapshot,
+  type OperationMetrics,
   type OperationSnapshot,
   type OperationTerminal,
   type RecordedResult,
@@ -43,6 +44,7 @@ export interface ChatOutcome {
 export interface FinishedOperation {
   operation: OperationSnapshot
   terminal: OperationTerminal
+  metrics: OperationMetrics
 }
 
 export interface ConnectionAssistant {

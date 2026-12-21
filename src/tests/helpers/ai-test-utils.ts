@@ -6,6 +6,7 @@ import type {
   ChatAccessSnapshot,
   ChatSnapshot,
   McpServerSnapshot,
+  OperationMetrics,
   OperationSnapshot,
   RecordedResult,
   SessionSnapshot,
@@ -25,6 +26,8 @@ export const DEFAULT_ACCESS_OVERRIDES: AccessOverrides = {
 
 const SAMPLE_STORED_BYTES = 188416
 const SAMPLE_SQL_END_COLUMN = 20
+const SAMPLE_RETURNED_ROWS = 7
+const SAMPLE_ELAPSED_MS = 400
 
 function effectiveAccessValue(setting: AccessOverrides['allowSelect'], fallback: boolean): boolean {
   if (setting === 'inherit') return fallback
@@ -120,6 +123,16 @@ export function makeOperationSnapshot(overrides?: Partial<OperationSnapshot>): O
       boundValues: [{ typeName: 'string', value: 'failed' }],
     },
     state: { state: 'running' },
+    ...overrides,
+  }
+}
+
+export const NO_OPERATION_METRICS: OperationMetrics = { rows: null, elapsedMs: null }
+
+export function makeOperationMetrics(overrides?: Partial<OperationMetrics>): OperationMetrics {
+  return {
+    rows: { returned: SAMPLE_RETURNED_ROWS, more: false },
+    elapsedMs: SAMPLE_ELAPSED_MS,
     ...overrides,
   }
 }

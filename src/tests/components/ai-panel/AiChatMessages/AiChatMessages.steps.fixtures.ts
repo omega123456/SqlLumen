@@ -10,7 +10,9 @@ import {
   makeApprovalSnapshot,
   makeCallIdentity,
   makeChatSnapshot,
+  makeOperationMetrics,
   makeOperationSnapshot,
+  NO_OPERATION_METRICS,
 } from '../../../helpers/ai-test-utils'
 import { TURN_1, assistantEvent } from '../../../stores/ai-store/store.fixtures'
 
@@ -26,14 +28,24 @@ export const RUNNING_NAME = 'Queried a stored result…'
 export const BETWEEN_STEPS_NAME = 'Thinking…, 1 failed'
 export const LIVE_AFTER_PROLOGUE_NAME = 'Inspected shop.deliveries…, 1 failed'
 export const FINISHED_ANNOUNCEMENT = 'Finished: 1 step, 1 failed'
-export const REVIEWED_ANNOUNCEMENT = 'Finished: 1 step, 2 failed'
+export const REVIEWED_ANNOUNCEMENT = 'Finished: 1 step, 2 failed, 1 query timed out'
 export const FINISHED_HEADER = '1 step · 3 calls · 1 failed1 search · 1 memory change · 1 query'
 export const EXPECTED_FLAT_ROWS = ['Searched the schema', 'Saved a connection memoryShow']
+export const REVIEWED_GROUP_NAME = '3 steps, 7 calls, 2 failed, 2 queries: 1 timed out, 1 completed'
 export const EXPECTED_GROUP_HEADERS = [
-  '2 steps · 4 calls · 1 failed1 search · 1 memory change · 1 query · 1 read',
+  '3 steps · 7 calls · 2 failed2 queries: 1 timed out, 1 completed2 reads · 1 search · 1 memory change · 1 query',
   '1 step · 3 calls3 memory changes',
 ]
-export const EXPECTED_REVIEW_STEP_ROWS = ['Checked a stored result', 'Read lines']
+export const EXPECTED_QUERY_ROWS = [
+  'Read data · shop.deliveries · 100+ rows · 0.4 sShow SQL',
+  'Read data · shop.carrier_events · timed out · 60 sShow SQL',
+]
+export const COMPLETED_SQL_HEADING = 'Completed · 100+ rows · 0.4 s'
+export const TIMED_OUT_SQL_HEADING = 'Timed out after 60 s'
+export const NOTICE_TEXT = 'The last rounds added no new evidence.'
+export const PENDING_NAME = 'Waiting for your approval, 1 failed, 1 query: 1 needs approval'
+export const PENDING_ROW_TEXT = 'Read data · shop.deliveries · needs approval'
+export const TIMED_OUT_ROW_TEXT = 'Read data · shop.deliveries · timed out · 60 sShow SQL'
 
 const SEARCH_CALL: ToolCallRecord = {
   callId: 'step-search',
@@ -127,14 +139,33 @@ const TURN_END: TurnEndRecord = {
   results: END_CALLS.map(completed),
 }
 const OPERATION = makeOperationSnapshot()
+const TIMED_OUT_METRICS = makeOperationMetrics({ rows: null, elapsedMs: 60_000 })
 const REVIEWED_READ: ToolResultRecord = {
   ...completed(READ_CALL),
   operation: {
     operationId: OPERATION.operationId,
     details: OPERATION.details,
     terminal: { terminal: 'completed' },
+    metrics: makeOperationMetrics({ rows: { returned: 100, more: true } }),
   },
 }
+const TIMED_OUT_READ_CALL: ToolCallRecord = { ...READ_CALL, callId: 'step-read-carriers' }
+const TIMED_OUT_READ: ToolResultRecord = {
+  ...completed(TIMED_OUT_READ_CALL),
+  status: 'timedOut',
+  operation: {
+    operationId: 'op-carriers',
+    details: {
+      ...OPERATION.details,
+      target: '`shop`.`carrier_events`',
+      statement: 'SELECT `carrier` FROM `shop`.`carrier_events` LIMIT 50',
+      boundValues: [],
+    },
+    terminal: { terminal: 'timedOut' },
+    metrics: TIMED_OUT_METRICS,
+  },
+}
+const POST_REVIEW_ROUND_CALLS = [...POST_REVIEW_CALLS, TIMED_OUT_READ_CALL]
 export const REVIEWED_CHAT = makeChatSnapshot({
   transcript: {
     exchanges: [
@@ -143,11 +174,12 @@ export const REVIEWED_CHAT = makeChatSnapshot({
         turns: [
           GROUPED_ROUND,
           { kind: 'toolRound', interimText: null, calls: [READ_CALL], results: [REVIEWED_READ] },
+          { kind: 'userNotice', text: NOTICE_TEXT },
           {
             kind: 'toolRound',
             interimText: null,
-            calls: POST_REVIEW_CALLS,
-            results: POST_REVIEW_CALLS.map(completed),
+            calls: POST_REVIEW_ROUND_CALLS,
+            results: [...POST_REVIEW_CALLS.map(completed), TIMED_OUT_READ],
           },
           ANSWER,
         ],
@@ -198,6 +230,11 @@ export const FAILED_QUERY_EVENT = assistantEvent(2, {
   result: null,
 })
 const APPROVAL = makeApprovalSnapshot()
+const READ_IDENTITY = makeCallIdentity({ call: READ_CALL.callId })
+const PENDING_READ_OPERATION = makeOperationSnapshot({
+  identity: READ_IDENTITY,
+  state: { state: 'awaitingApproval' },
+})
 export const START_READ_REVIEW = [
   assistantEvent(3, {
     kind: 'toolCallStarted',
@@ -208,25 +245,42 @@ export const START_READ_REVIEW = [
     label: null,
     target: null,
   }),
-  assistantEvent(4, {
+  assistantEvent(4, { kind: 'operationUpdated', operation: PENDING_READ_OPERATION }),
+  assistantEvent(5, {
     kind: 'approvalRequested',
-    approval: {
-      ...APPROVAL,
-      request: {
-        ...APPROVAL.request,
-        identity: { ...APPROVAL.request.identity, call: READ_CALL.callId },
-      },
-    },
+    approval: { ...APPROVAL, request: { ...APPROVAL.request, identity: READ_IDENTITY } },
   }),
 ]
-export const READ_TIMED_OUT_EVENT = assistantEvent(5, {
-  kind: 'toolCallFinished',
-  callId: READ_CALL.callId,
-  round: 1,
-  status: 'timedOut',
-  message: null,
-  result: null,
-})
+export const READ_TIMED_OUT_EVENTS = [
+  assistantEvent(6, {
+    kind: 'approvalResolved',
+    approvalId: APPROVAL.approvalId,
+    resolution: 'approved',
+  }),
+  assistantEvent(7, {
+    kind: 'operationUpdated',
+    operation: { ...PENDING_READ_OPERATION, state: { state: 'running' } },
+  }),
+  assistantEvent(8, {
+    kind: 'operationFinished',
+    operationId: PENDING_READ_OPERATION.operationId,
+    identity: READ_IDENTITY,
+    terminal: { terminal: 'timedOut' },
+    metrics: TIMED_OUT_METRICS,
+  }),
+  assistantEvent(9, {
+    kind: 'toolCallFinished',
+    callId: READ_CALL.callId,
+    round: 1,
+    status: 'timedOut',
+    message: null,
+    result: null,
+  }),
+]
+export const ANSWER_AFTER_READ_EVENTS = [
+  assistantEvent(10, { kind: 'modelWaiting', phase: 'finalAnswer', round: 2 }),
+  assistantEvent(11, { kind: 'textDelta', round: 2, text: FINAL_ANSWER }),
+]
 
 export const WAITING_EVENT = assistantEvent(3, {
   kind: 'modelWaiting',
@@ -305,6 +359,7 @@ export const REMOTE_CALL_FINISHED_EVENTS = [
     operationId: REMOTE_OPERATION.operationId,
     identity: REMOTE_OPERATION.identity,
     terminal: { terminal: 'completed' },
+    metrics: NO_OPERATION_METRICS,
   }),
   assistantEvent(6, {
     kind: 'toolCallFinished',

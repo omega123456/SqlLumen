@@ -13,6 +13,7 @@ beforeEach(() => {
 })
 
 const LONG_MESSAGE_WORD_COUNT = 100
+const WHITESPACE_THINKING = '\n'
 
 describe('AiMessageBubble', () => {
   it('renders user messages without a streaming cursor and supports long text', () => {
@@ -24,7 +25,7 @@ describe('AiMessageBubble', () => {
     expect(bubble.querySelector('[aria-hidden="true"]')).not.toBeInTheDocument()
   })
 
-  it('renders assistant markdown with optional streaming cursor and Diff trigger', () => {
+  it('renders assistant markdown with optional streaming cursor and Diff trigger, and no reasoning block for whitespace-only thinking', () => {
     const onTriggerDiff = vi.fn()
     const { rerender } = render(
       <AiMessageBubble
@@ -45,6 +46,17 @@ describe('AiMessageBubble', () => {
       screen.getByTestId('ai-message-assistant').querySelector('[aria-hidden="true"]')
     ).not.toBeInTheDocument()
     expect(screen.queryByTestId('thinking-block')).not.toBeInTheDocument()
+
+    rerender(
+      <AiMessageBubble
+        role="assistant"
+        content="Done!"
+        thinking={WHITESPACE_THINKING}
+        isStreaming
+      />
+    )
+    expect(screen.queryByTestId('thinking-block')).not.toBeInTheDocument()
+    expect(screen.getByTestId('ai-streaming-cursor')).toBeInTheDocument()
   })
 
   it('renders ThinkingBlock when assistant thinking text is provided', () => {

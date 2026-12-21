@@ -145,7 +145,7 @@ function committedReviewForCall(
     key: `${context.keyPrefix}-${call.callId}-review`,
     approval: null,
     operation: snapshot,
-    finished: { operation: snapshot, terminal: operation.terminal },
+    finished: { operation: snapshot, terminal: operation.terminal, metrics: operation.metrics },
     stateSince: null,
   }
 }

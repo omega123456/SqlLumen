@@ -18,7 +18,15 @@ import {
   EARLIER_THINKING,
   EXPECTED_FLAT_ROWS,
   EXPECTED_GROUP_HEADERS,
-  EXPECTED_REVIEW_STEP_ROWS,
+  EXPECTED_QUERY_ROWS,
+  ANSWER_AFTER_READ_EVENTS,
+  COMPLETED_SQL_HEADING,
+  NOTICE_TEXT,
+  PENDING_NAME,
+  PENDING_ROW_TEXT,
+  REVIEWED_GROUP_NAME,
+  TIMED_OUT_ROW_TEXT,
+  TIMED_OUT_SQL_HEADING,
   FAILED_QUERY_EVENT,
   FINAL_ANSWER,
   FINAL_WAITING_EVENT,
@@ -36,7 +44,7 @@ import {
   OPEN_GROUP_PREFERENCES,
   PROVISIONAL_TEXT,
   PROVISIONAL_TEXT_EVENT,
-  READ_TIMED_OUT_EVENT,
+  READ_TIMED_OUT_EVENTS,
   REMOTE_CALL_FINISHED_EVENTS,
   REMOTE_CALL_STARTED_EVENT,
   REMOTE_LONG_RUNNING_ROW_TEXT,
@@ -109,21 +117,42 @@ describe('AiChatMessages step groups', () => {
     expect(screen.getByText(ANSWER_THINKING)).toBeVisible()
   })
 
-  it('leaves review cards and the answer outside the groups and counts the turn-end calls as one round', async () => {
+  it('folds finished query reviews into one group with SQL toggles, moves notices after it and counts the turn-end calls as one round', async () => {
+    const user = userEvent.setup()
     render(<AiChatMessages chat={REVIEWED_CHAT} onSuggestionFill={vi.fn()} />)
 
-    const [beforeReview, turnEnd] = await screen.findAllByTestId(GROUP_TEST_ID)
+    const [group, turnEnd] = await screen.findAllByTestId(GROUP_TEST_ID)
     const headers = screen.getAllByTestId(GROUP_TOGGLE_TEST_ID)
     expect(headers.map((header) => header.textContent)).toEqual(EXPECTED_GROUP_HEADERS)
-    const review = screen.getByTestId('ai-query-review')
+    expect(headers[0]).toHaveAccessibleName(REVIEWED_GROUP_NAME)
+    expect(screen.queryByTestId('ai-query-review')).not.toBeInTheDocument()
+    const notice = screen.getByTestId('ai-hook-notice')
     const answer = screen.getByText(FINAL_ANSWER)
-    const flatRows = screen.getAllByTestId('ai-tool-evidence')
-    expect(flatRows.map((row) => row.textContent)).toEqual(EXPECTED_REVIEW_STEP_ROWS)
-    expect(beforeReview).toAppearBefore(review)
-    expect(review).toAppearBefore(flatRows[0])
-    expect(flatRows[1]).toAppearBefore(answer)
+    expect(group).toAppearBefore(notice)
+    expect(notice).toHaveTextContent(NOTICE_TEXT)
+    expect(notice).toAppearBefore(answer)
     expect(answer).toAppearBefore(turnEnd)
     expect(turnEnd).toAppearBefore(screen.getByTestId('ai-read-summary'))
+
+    await user.click(headers[0])
+    const rows = within(group).getAllByTestId('ai-query-step')
+    expect(rows.map((row) => row.textContent)).toEqual(EXPECTED_QUERY_ROWS)
+    await user.click(within(group).getByRole('button', { name: 'Show SQL for shop.deliveries' }))
+    const block = within(group).getByTestId('ai-query-step-sql')
+    expect(block).toHaveTextContent(COMPLETED_SQL_HEADING)
+    expect(within(block).getByRole('list', { name: 'Bound values in order' })).toHaveTextContent(
+      '1. string failed'
+    )
+    const hideOne = within(group).getByRole('button', { name: 'Hide SQL for shop.deliveries' })
+    expect(hideOne).toHaveAttribute('aria-expanded', 'true')
+
+    await user.click(within(group).getByRole('button', { name: 'Show all SQL (2)' }))
+    const blocks = within(group).getAllByTestId('ai-query-step-sql')
+    expect(blocks[1]).toHaveTextContent(TIMED_OUT_SQL_HEADING)
+    const hideAll = within(group).getByRole('button', { name: 'Hide all SQL' })
+    expect(hideAll).toHaveAttribute('aria-expanded', 'true')
+    await user.click(hideAll)
+    expect(within(group).queryByTestId('ai-query-step-sql')).not.toBeInTheDocument()
   })
 
   it('shows running and thinking headlines, and folds interim prose in when that round starts a tool', async () => {
@@ -184,7 +213,8 @@ describe('AiChatMessages step groups', () => {
     expect(screen.getByText(FINISHED_ANNOUNCEMENT)).toBe(status)
   })
 
-  it('waits for a pending call to settle before announcing failures in a group closed by a review', async () => {
+  it('pins a pending review under the collapsed header, turns it into a row when it finishes and announces failures once settled', async () => {
+    const user = userEvent.setup()
     showLiveGroup()
     render(<AiChatMessages chat={LIVE_CHAT} onSuggestionFill={vi.fn()} />)
 
@@ -192,11 +222,21 @@ describe('AiChatMessages step groups', () => {
     const header = within(group).getByRole('button', { name: RUNNING_NAME })
     const status = within(group).getByRole('status')
     act(() => [FAILED_QUERY_EVENT, ...START_READ_REVIEW].forEach(applyAssistantEvent))
+    expect(header).toHaveAccessibleName(PENDING_NAME)
+    expect(within(group).getByTestId('ai-query-step')).toHaveTextContent(PENDING_ROW_TEXT)
+    await user.click(header)
     expect(header).toHaveAttribute('aria-expanded', 'false')
-    expect(group).toAppearBefore(screen.getByTestId('ai-query-review'))
+    const pinned = within(group).getByTestId('ai-steps-pinned')
+    expect(within(pinned).getByTestId('ai-approve-once')).toBeVisible()
     expect(status).toBeEmptyDOMElement()
 
-    act(() => applyAssistantEvent(READ_TIMED_OUT_EVENT))
+    act(() => READ_TIMED_OUT_EVENTS.forEach(applyAssistantEvent))
+    expect(within(group).queryByTestId('ai-steps-pinned')).not.toBeInTheDocument()
+    await user.click(header)
+    expect(within(group).getByTestId('ai-query-step').textContent).toBe(TIMED_OUT_ROW_TEXT)
+    expect(status).toBeEmptyDOMElement()
+
+    act(() => ANSWER_AFTER_READ_EVENTS.forEach(applyAssistantEvent))
     expect(status.textContent).toBe(REVIEWED_ANNOUNCEMENT)
   })
 

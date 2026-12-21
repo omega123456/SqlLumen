@@ -3,7 +3,7 @@ use super::coordinator::{Failure, Permit};
 use super::read_policy::Verified;
 use super::read_request::ReadRequest;
 use super::statement::{FieldShape, Statement};
-use crate::ai::harness::events::{OperationHandle, OperationState};
+use crate::ai::harness::events::{OperationHandle, OperationState, RowCount};
 use crate::ai::tool_results::{Completeness, KIB};
 use crate::ai::tools::contracts::{ToolInvocation, ToolOutcome, ToolPayload, ToolText};
 use crate::mysql::cell_values::{DecodedRow, into_cell_json};
@@ -144,8 +144,13 @@ impl Output {
         if text.len() > MAX_BYTES {
             return Err(Failure::Database);
         }
+        let row_count = RowCount {
+            returned: self.rows.len(),
+            more: self.more_rows || self.omitted_rows,
+        };
         let outcome = ToolOutcome::completed(ToolPayload::Text(ToolText { text, completeness }))
-            .counted(self.rows.len());
+            .counted(self.rows.len())
+            .with_row_count(row_count);
         if completeness != Completeness::Complete {
             return Ok(outcome);
         }

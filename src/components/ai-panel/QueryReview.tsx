@@ -1,12 +1,7 @@
 import { memo } from 'react'
 import { differenceInSeconds } from 'date-fns'
-import { Copy, Database, Stop } from '@phosphor-icons/react'
-import type {
-  ApprovalSnapshot,
-  OperationSnapshot,
-  OperationState,
-  OperationTerminal,
-} from '../../lib/ai-commands'
+import { Database, Stop } from '@phosphor-icons/react'
+import type { ApprovalSnapshot, OperationSnapshot, OperationState } from '../../lib/ai-commands'
 import {
   ASSISTANT_ACCENT_ICON,
   ASSISTANT_META,
@@ -20,14 +15,15 @@ import { answerApproval, stopActivityOperation } from '../../stores/ai-store/act
 import type { FinishedOperation } from '../../stores/ai-store/sessions'
 import { Button } from '../common/Button'
 import {
-  boundValuesOf,
-  copyStatement,
+  LABEL_SEPARATOR,
   statementOf,
+  targetOf,
+  terminalLabel,
   useClockNow,
   useHighlightedSql,
   useReadDeadlineSeconds,
-  type ReviewSource,
 } from './query-review-support'
+import { BoundValues, CopySqlButton } from './QuerySqlParts'
 
 const STATE_LABELS: Record<OperationState['state'], string> = {
   awaitingApproval: 'Awaiting approval',
@@ -37,35 +33,12 @@ const STATE_LABELS: Record<OperationState['state'], string> = {
   stopFailed: 'Stop failed',
 }
 
-const TERMINAL_LABELS: Record<OperationTerminal['terminal'], string> = {
-  completed: 'Completed',
-  failed: 'Failed',
-  timedOut: 'Timed out',
-  rejected: 'Rejected · nothing was sent to the database',
-  cancelled: 'Cancelled',
-  stopped: 'Stopped',
-  invalidated: 'Not run',
-  abandoned: 'Ended without a result',
-}
-
-const LABEL_SEPARATOR = ' · '
-
 function operationStateLabel(state: OperationState): string {
   if (state.state === 'queued')
     return `${STATE_LABELS.queued}${LABEL_SEPARATOR}position ${state.position}`
   if (state.state === 'stopFailed')
     return `${STATE_LABELS.stopFailed}${LABEL_SEPARATOR}${state.message}`
   return STATE_LABELS[state.state]
-}
-
-function terminalLabel(terminal: OperationTerminal, deadlineSeconds: number): string {
-  if (terminal.terminal === 'timedOut') return `Timed out after ${deadlineSeconds} s`
-  if (terminal.terminal === 'failed')
-    return `${TERMINAL_LABELS.failed}${LABEL_SEPARATOR}${terminal.message}`
-  if (terminal.terminal === 'invalidated') {
-    return `${TERMINAL_LABELS.invalidated}${LABEL_SEPARATOR}${terminal.reason}`
-  }
-  return TERMINAL_LABELS[terminal.terminal]
 }
 
 export interface QueryReviewProps {
@@ -80,10 +53,6 @@ function useSecondsSince(startedAt: number | null): number | null {
   const now = useClockNow(startedAt !== null)
   if (startedAt === null) return null
   return Math.max(0, differenceInSeconds(now, startedAt))
-}
-
-function targetOf({ approval, operation }: ReviewSource): string {
-  return approval?.request.target ?? operation?.details.target ?? operation?.details.label ?? ''
 }
 
 function stateLabel(props: QueryReviewProps, deadlineSeconds: number): string {
@@ -191,26 +160,6 @@ function StopAction({
   )
 }
 
-function BoundValues(source: ReviewSource) {
-  const values = boundValuesOf(source)
-  if (values.length === 0) return null
-  return (
-    <ol
-      className="flex flex-col gap-0.5 border-t border-light-stroke-control-bottom px-3 py-2 font-mono text-meta dark:border-dark-stroke-control-bottom"
-      aria-label="Bound values in order"
-    >
-      {values.map((bound, index) => (
-        <li key={`${index}-${bound.value}`} className="wrap-anywhere">
-          <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {index + 1}. {bound.typeName}
-          </span>{' '}
-          {bound.value}
-        </li>
-      ))}
-    </ol>
-  )
-}
-
 function remainingSeconds({
   operation,
   elapsed,
@@ -249,10 +198,7 @@ function SqlReview(props: QueryReviewProps) {
       <div className={ASSISTANT_SNIPPET}>
         <div className={ASSISTANT_SNIPPET_HEADER}>
           <StateHeading label={stateLabel(props, deadlineSeconds)} elapsed={elapsed} />
-          <Button variant="subtleMuted" size="xs" onClick={() => void copyStatement(statement)}>
-            <Copy size={14} aria-hidden />
-            Copy SQL
-          </Button>
+          <CopySqlButton statement={statement} />
         </div>
         <pre className={ASSISTANT_SNIPPET_CODE} data-testid="ai-review-sql">
           {highlightedStatement}

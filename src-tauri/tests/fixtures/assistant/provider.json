@@ -155,6 +155,16 @@
   "expectedReasoningDeltas": [
     "Thinking about it"
   ],
+  "whitespaceReasoningChunks": [
+    { "choices": [{ "delta": { "reasoning_content": "\n" } }] },
+    { "choices": [{ "delta": { "content": "Done." }, "finish_reason": "stop" }] }
+  ],
+  "paragraphReasoningChunks": [
+    { "choices": [{ "delta": { "reasoning_content": "First step.\n\n" } }] },
+    { "choices": [{ "delta": { "reasoning_content": "Second step." } }] },
+    { "choices": [{ "delta": { "content": "Done." }, "finish_reason": "stop" }] }
+  ],
+  "expectedParagraphReasoning": "First step.\n\nSecond step.",
   "toolCallLookalikeText": "<tool_call>{\"name\":\"read_rows\",\"arguments\":{\"operation\":\"commit\"}}</tool_call> SELECT * FROM orders FOR UPDATE",
   "malformedChatStreams": [
     {

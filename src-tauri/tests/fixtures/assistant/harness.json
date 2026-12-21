@@ -208,15 +208,27 @@
       "label": "Commerce"
     }
   },
-  "operationTerminals": [
+  "operationFinishes": [
     {
-      "terminal": "stopped"
+      "terminal": {
+        "terminal": "stopped"
+      },
+      "rows": {
+        "returned": 3,
+        "more": true
+      },
+      "timed": true
     },
     {
-      "terminal": "abandoned"
+      "terminal": {
+        "terminal": "abandoned"
+      },
+      "rows": null,
+      "timed": false
     }
   ],
   "operationEventKinds": [
+    "operationUpdated",
     "operationUpdated",
     "operationUpdated",
     "operationUpdated",

@@ -3,6 +3,7 @@ import type {
   ApprovalRequest,
   ChatContext,
   McpServerSnapshot,
+  OperationMetrics,
   RecordedResult,
 } from '../../lib/ai-commands'
 
@@ -29,6 +30,9 @@ export interface PlaywrightAiChatFixture {
   searchStep: PlaywrightAssistantToolStep
   detailStep: PlaywrightAssistantToolStep
   approval: Omit<ApprovalRequest, 'identity'>
+  readMetrics: OperationMetrics
+  rejectedMetrics: OperationMetrics
+  stoppedMetrics: OperationMetrics
   readAnswer: string
   rejectedAnswer: string
   answerContext: ChatContext
@@ -123,6 +127,9 @@ export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
     boundValues: [{ typeName: 'string', value: 'failed' }],
     limits: '100 rows · 64 KiB · 60 s',
   },
+  readMetrics: { rows: { returned: 3, more: false }, elapsedMs: 420 },
+  rejectedMetrics: { rows: null, elapsedMs: null },
+  stoppedMetrics: { rows: null, elapsedMs: 1800 },
   readAnswer: 'Postal code checks account for **64% of failures**. The carrier rejected 96 of 150.',
   rejectedAnswer: 'I did not read any rows because the query was rejected.',
   signInError: 'The MCP authorization request was denied.',

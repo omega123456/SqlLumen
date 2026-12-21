@@ -225,7 +225,8 @@ impl Coordinator {
             Ok(_) => OperationTerminal::Completed,
             Err(error) => error.terminal(),
         };
-        operation.finish(terminal);
+        let rows = result.as_ref().ok().and_then(|outcome| outcome.row_count);
+        operation.finish_with(terminal, rows);
         result
     }
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ipc } from '../../ipc-mock'
+import { makeOperationMetrics } from '../../helpers/ai-test-utils'
 import { ASSISTANT_EVENT_NAME } from '../../../lib/ai-commands'
 import {
   applyAssistantEvent,
@@ -48,6 +49,8 @@ beforeEach(() => {
 afterEach(() => {
   stopAssistantEvents()
 })
+
+const STOPPED_METRICS = makeOperationMetrics({ rows: null })
 
 describe('ai-store/events', () => {
   it('merges streamed thinking, text, tools, notices, approvals, operations and outcomes', () => {
@@ -126,11 +129,14 @@ describe('ai-store/events', () => {
         operationId: OP_1,
         identity: OPERATION_1_SNAPSHOT.identity,
         terminal: { terminal: 'stopped' },
+        metrics: STOPPED_METRICS,
       })
     )
     expect(useAssistantStore.getState().operations[OP_1]).toBeUndefined()
-    expect(useAssistantStore.getState().finishedOperations[OP_1].terminal).toEqual({
-      terminal: 'stopped',
+    expect(useAssistantStore.getState().finishedOperations[OP_1]).toEqual({
+      operation: { ...OPERATION_1_SNAPSHOT, state: { state: 'stopping' } },
+      terminal: { terminal: 'stopped' },
+      metrics: STOPPED_METRICS,
     })
 
     applyAssistantEvent(TURN_LIMIT_REACHED)

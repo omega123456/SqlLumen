@@ -7,8 +7,10 @@ import type {
   ChatAccessSnapshot,
   ChatKey,
   ChatSnapshot,
+  OperationMetrics,
   OperationRecord,
   OperationSnapshot,
+  OperationTerminal,
   ReadSummary,
   SessionSnapshot,
   SkillInvocation,
@@ -237,6 +239,37 @@ export interface StepFinish {
   stepName: StepName
   status: 'completed' | 'rejected' | 'cancelled'
   operation?: OperationRecord
+}
+
+export interface OperationEnd {
+  stepName: StepName
+  status: StepFinish['status']
+  terminal: OperationTerminal
+  metrics: OperationMetrics
+}
+
+export function finishOperationStep(
+  mockTurn: MockTurn,
+  operation: OperationSnapshot,
+  { stepName, status, terminal, metrics }: OperationEnd
+): void {
+  emitAssistant(mockTurn, {
+    kind: 'operationFinished',
+    operationId: operation.operationId,
+    identity: operation.identity,
+    terminal: terminal,
+    metrics: metrics,
+  })
+  finishToolStep(mockTurn, {
+    stepName: stepName,
+    status: status,
+    operation: {
+      operationId: operation.operationId,
+      details: operation.details,
+      terminal: terminal,
+      metrics: metrics,
+    },
+  })
 }
 
 export function finishToolStep(

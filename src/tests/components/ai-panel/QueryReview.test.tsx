@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryReview } from '../../../components/ai-panel/QueryReview'
 import { ipc } from '../../ipc-mock'
+import { makeOperationMetrics } from '../../helpers/ai-test-utils'
 import {
   PENDING_APPROVAL,
   QUEUED_OPERATION,
@@ -100,7 +101,11 @@ describe('QueryReview', () => {
       <QueryReview
         approval={null}
         operation={RUNNING_OPERATION}
-        finished={{ operation: RUNNING_OPERATION, terminal: { terminal: 'timedOut' } }}
+        finished={{
+          operation: RUNNING_OPERATION,
+          terminal: { terminal: 'timedOut' },
+          metrics: makeOperationMetrics({ rows: null }),
+        }}
       />
     )
     expect(screen.getByRole('status')).toHaveTextContent('Timed out after 60 s')

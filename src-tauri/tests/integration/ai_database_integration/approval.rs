@@ -8,7 +8,7 @@ async fn exact_decision_consumed_once_and_transaction_is_isolated() {
     let server = MockMySqlServer::start_with(script).await;
     let harness = Harness::mock(&server);
     harness.permissions(true, true);
-    let task = harness.start(&harness.chat);
+    let read = harness.start_watched();
     let pending = harness.pending().await;
     let sql = assert_review(&pending.request);
     let runtime = &harness.state.assistant;
@@ -25,13 +25,27 @@ async fn exact_decision_consumed_once_and_transaction_is_isolated() {
         runtime.decide_approval(&approve),
         Err(ApprovalError::UnknownApproval)
     );
-    assert_eq!(output(task.await.unwrap()), data(EXECUTION)["expected"]);
+    let expected = data(EXECUTION)["expected"].clone();
+    let finished = read.finish().await;
+    assert_eq!(output(finished.outcome), expected);
+    let metrics = finished.metrics;
+    let returned = expected["rows"].as_array().unwrap().len();
+    assert_eq!(
+        metrics.rows,
+        Some(RowCount {
+            returned,
+            more: false
+        })
+    );
+    assert!(metrics.elapsed_ms.is_some());
     assert_execution(&server, &sql);
     assert!(harness.state.editor_sessions.is_empty());
-    let next = harness.start(&harness.chat);
+    let next = harness.start_watched();
     let reject = harness.decision(&harness.pending().await, ApprovalDecision::Reject);
     runtime.decide_approval(&reject).unwrap();
-    assert_eq!(next.await.unwrap().status, ToolStatus::Rejected);
+    let rejected = next.finish().await;
+    assert_eq!(rejected.outcome.status, ToolStatus::Rejected);
+    assert_eq!(rejected.metrics, OperationMetrics::default());
     assert_eq!(
         serde_json::to_value(application_text(&server)).unwrap(),
         data(EXECUTION)["controls"]

@@ -255,7 +255,7 @@ export function toolCallKind(tool: string): ToolCallKind {
   return 'other'
 }
 
-function describeCall(item: EvidenceItem): string {
+export function describeCall(item: EvidenceItem): string {
   const presentation = toolPresentation(item.tool)
   if (!presentation) return `Used ${item.label ?? item.tool}${onTarget(item.target)}`
   if ('describeItem' in presentation) return presentation.describeItem(item)

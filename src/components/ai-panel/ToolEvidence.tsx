@@ -6,9 +6,8 @@ import {
   ACTIVITY_ROW_INDENT,
   ASSISTANT_ACCENT_ICON,
   ASSISTANT_META,
-  ASSISTANT_ROW_ACTION,
+  ASSISTANT_ROW_TOGGLE,
 } from '../../lib/class-names-assistant'
-import { FOCUS_RING } from '../../lib/focus-ring'
 import { Button } from '../common/Button'
 import { LiveCallEvidence } from './LiveCallEvidence'
 import { liveCallAnnouncement } from './live-call-model'
@@ -48,8 +47,6 @@ function MemoryWriteCard({ details }: { details: MemoryWriteDetails }) {
   )
 }
 
-const MEMORY_TOGGLE = joinClassNames([ASSISTANT_ROW_ACTION, 'ml-auto py-0.5', FOCUS_RING])
-
 interface SettledToolEvidenceProps {
   item: EvidenceItem
   rowRef: RefObject<HTMLDivElement | null>
@@ -77,7 +74,7 @@ function SettledToolEvidence({ item, rowRef, wasLive }: SettledToolEvidenceProps
             aria-expanded={open}
             onClick={() => setOpen(!open)}
             data-testid="ai-memory-write-toggle"
-            className={MEMORY_TOGGLE}
+            className={ASSISTANT_ROW_TOGGLE}
           >
             <Caret size={SMALL_ICON_SIZE} aria-hidden />
             {open ? 'Hide' : 'Show'}

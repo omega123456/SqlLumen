@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use crate::ai::harness::access::{
     AccessWatch, ApprovalDesk, EffectivePermissions, PermissionSnapshot,
 };
-use crate::ai::harness::events::ToolEventPublisher;
+use crate::ai::harness::events::{RowCount, ToolEventPublisher};
 use crate::ai::harness::session::{CallIdentity, ChatId, ChatKey, ConnectedSessionId};
 use crate::ai::provider::ToolDefinition;
 use crate::ai::tool_results::{ChatResults, Completeness, RecordedResult};
@@ -207,6 +207,7 @@ pub struct ToolOutcome {
     pub payload: ToolPayload,
     pub message: Option<String>,
     pub result_count: Option<usize>,
+    pub row_count: Option<RowCount>,
     pub evidence: Vec<String>,
 }
 
@@ -238,6 +239,7 @@ impl ToolOutcome {
             payload,
             message: None,
             result_count: None,
+            row_count: None,
             evidence: Vec::new(),
         }
     }
@@ -245,6 +247,13 @@ impl ToolOutcome {
     pub fn counted(self, result_count: usize) -> Self {
         Self {
             result_count: Some(result_count),
+            ..self
+        }
+    }
+
+    pub fn with_row_count(self, row_count: RowCount) -> Self {
+        Self {
+            row_count: Some(row_count),
             ..self
         }
     }

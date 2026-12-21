@@ -153,27 +153,37 @@ test.describe('AI Assistant', () => {
     await expect(aiPanel(page).getByTestId('ai-message-assistant')).toContainText(
       AI_ASSISTANT_E2E.readAnswerFragment
     )
-    await expect(review).toContainText(AI_ASSISTANT_E2E.completedStatus)
+    await expect(review).toHaveCount(0)
     const steps = aiPanel(page).getByRole('button', { name: AI_ASSISTANT_E2E.groupedSteps })
     await expect(steps).toHaveAttribute('aria-expanded', 'false')
     await steps.click()
     await expect(steps).toHaveAttribute('aria-expanded', 'true')
-    await expect(
-      aiPanel(page).getByTestId('ai-steps-group').getByText(AI_ASSISTANT_E2E.inspectedEvidence)
-    ).toBeVisible()
-    await setWindowGlobal(page, '__mockAiGroupedSteps__', false)
+    const group = aiPanel(page).getByTestId('ai-steps-group')
+    await expect(group.getByText(AI_ASSISTANT_E2E.inspectedEvidence)).toBeVisible()
+    const readRow = group.getByTestId('ai-query-step')
+    await expect(readRow).toContainText(AI_ASSISTANT_E2E.readRow)
+    await readRow.getByRole('button', { name: AI_ASSISTANT_E2E.showReadSql }).click()
+    const sql = readRow.getByTestId('ai-query-step-sql')
+    await expect(sql).toContainText(AI_ASSISTANT_E2E.completedSqlHeading)
+    await expect(sql.getByRole('list', { name: 'Bound values in order' })).toContainText(
+      AI_ASSISTANT_E2E.boundValue
+    )
+    await steps.click()
+    await expect(steps).toHaveAttribute('aria-expanded', 'false')
 
     await ask(page, AI_ASSISTANT_E2E.readQuestion)
     await aiPanel(page).getByTestId('ai-reject').click()
-    await expect(aiPanel(page).getByTestId('ai-tool-evidence').last()).toHaveText(
-      AI_ASSISTANT_E2E.rejectedEvidence
+    const rejectedSteps = aiPanel(page).getByRole('button', {
+      name: AI_ASSISTANT_E2E.rejectedGroupedSteps,
+    })
+    await expect(rejectedSteps).toHaveAttribute('aria-expanded', 'false')
+    await rejectedSteps.click()
+    await expect(aiPanel(page).getByTestId('ai-query-step').last()).toContainText(
+      AI_ASSISTANT_E2E.rejectedReadRow
     )
     await expect(aiPanel(page).getByTestId('ai-read-summary')).toHaveText(
       AI_ASSISTANT_E2E.reviewedSummaries
     )
-    const allReviews = aiPanel(page).getByTestId('ai-query-review')
-    await expect(allReviews.first()).toContainText(AI_ASSISTANT_E2E.completedStatus)
-    await expect(allReviews.last()).toContainText(AI_ASSISTANT_E2E.rejectedStatus)
   })
 
   test('thinking block stays collapsed and expandable in history after the turn finishes', async ({

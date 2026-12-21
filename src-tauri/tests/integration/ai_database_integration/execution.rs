@@ -136,6 +136,13 @@ async fn exact_byte_and_row_ceiling_is_complete_and_a_probe_row_marks_more_rows(
         boundary_expectation(&exact, false)
     );
     assert_eq!(exact.outcome.evidence, vec![exact.evidence_key.clone()]);
+    assert_eq!(
+        exact.outcome.row_count,
+        Some(RowCount {
+            returned: exact.stored_rows.len(),
+            more: false
+        })
+    );
     assert_eq!(exact.binds, vec![vec![RecordedBind::Signed(1)]]);
 
     let probed = read_boundary_rows(1).await;
@@ -148,6 +155,13 @@ async fn exact_byte_and_row_ceiling_is_complete_and_a_probe_row_marks_more_rows(
         boundary_expectation(&probed, true)
     );
     assert_eq!(probed.outcome.evidence, Vec::<String>::new());
+    assert_eq!(
+        probed.outcome.row_count,
+        Some(RowCount {
+            returned: probed.stored_rows.len(),
+            more: true
+        })
+    );
 }
 
 #[tokio::test]

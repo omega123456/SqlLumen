@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { MarkdownRenderer } from './markdown-renderer'
 import { StreamingCursor } from './StreamingCursor'
 import { ThinkingBlock } from './ThinkingBlock'
+import { hasVisibleThinking } from './visible-thinking'
 
 export type AiMessageRole = 'user' | 'assistant'
 
@@ -32,7 +33,8 @@ export const AiMessageBubble = memo(function AiMessageBubble({
   }
 
   const hasContent = content !== ''
-  const showsTextCursor = Boolean(isStreaming && !thinking)
+  const showsThinking = hasVisibleThinking(thinking)
+  const showsTextCursor = Boolean(isStreaming) && !showsThinking
   const showsContentSection = hasContent || showsTextCursor
 
   return (
@@ -40,7 +42,7 @@ export const AiMessageBubble = memo(function AiMessageBubble({
       className="max-w-full self-stretch text-body wrap-break-word text-light-on-surface dark:text-dark-on-surface"
       data-testid="ai-message-assistant"
     >
-      {thinking && <ThinkingBlock content={thinking} isStreaming={isStreaming} />}
+      {showsThinking && <ThinkingBlock content={thinking ?? ''} isStreaming={isStreaming} />}
       {showsContentSection && (
         <div>
           {hasContent && (

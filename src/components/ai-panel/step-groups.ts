@@ -1,6 +1,13 @@
 import { stepGroupKey } from '../../stores/ai-store/step-group-preferences'
 import type { TimelineEntry } from './chat-timeline'
 import {
+  queryCallIds,
+  queryStatus,
+  querySummary,
+  querySummaryText,
+  queryTimedOutCount,
+} from './query-step-summary'
+import {
   describeEvidence,
   isFailedCall,
   toolCallKind,
@@ -18,10 +25,14 @@ export interface StepRound {
   calls: EvidenceItem[]
 }
 
+export type ReviewEntry = Extract<TimelineEntry, { kind: 'review' }>
+
 export interface StepGroupEntry {
   kind: 'steps'
   key: string
   rounds: StepRound[]
+  queries: Record<string, ReviewEntry>
+  pinned: ReviewEntry[]
   live: boolean
   currentRound: number | null
   streamingThinking: boolean
@@ -38,12 +49,37 @@ function isPrologue(entry: TimelineEntry): entry is Extract<TimelineEntry, { kin
 function staysAfterGroup(entry: TimelineEntry): boolean {
   if (entry.kind === 'waiting') return true
   if (entry.kind === 'readSummary') return true
+  if (entry.kind === 'notice') return true
   return entry.kind === 'assistant' && entry.provisional === true
 }
 
 function belongsToRun(entry: TimelineEntry): boolean {
   if (entry.kind === 'evidence') return true
+  if (entry.kind === 'review') return true
   return isPrologue(entry) || staysAfterGroup(entry)
+}
+
+export function reviewCallId(review: ReviewEntry): string | undefined {
+  return review.operation?.identity.call ?? review.approval?.request.identity.call
+}
+
+function isReview(entry: TimelineEntry): entry is ReviewEntry {
+  return entry.kind === 'review'
+}
+
+interface RunReviews {
+  queries: Record<string, ReviewEntry>
+  pinned: ReviewEntry[]
+}
+
+function runReviews(run: TimelineEntry[]): RunReviews {
+  const reviews = run.filter(isReview)
+  const queries: Record<string, ReviewEntry> = {}
+  for (const review of reviews) {
+    const callId = reviewCallId(review)
+    if (review.finished && callId) queries[callId] = review
+  }
+  return { queries: queries, pinned: reviews.filter((review) => !review.finished) }
 }
 
 type StepEntry = Extract<TimelineEntry, { kind: 'evidence' | 'assistant' }>
@@ -87,10 +123,13 @@ function groupedRun(run: TimelineEntry[], context: LiveGroupContext | null): Tim
   const rounds = roundsOf(run)
   const lastRound = rounds[rounds.length - 1]
   const currentRound = context?.currentRound ?? lastRound?.round ?? null
+  const { queries, pinned } = runReviews(run)
   const group: StepGroupEntry = {
     kind: 'steps',
     key: stepGroupKey(calls[0].item.callId),
     rounds: rounds,
+    queries: queries,
+    pinned: pinned,
     live: live,
     currentRound: currentRound,
     streamingThinking: live && run.some((entry) => isStreamingThinking(entry, currentRound)),
@@ -149,27 +188,63 @@ function countsByKind(calls: EvidenceItem[]): string {
     .join(COUNT_SEPARATOR)
 }
 
+const QUERY_NOUN: CountNoun = { singular: 'query', plural: 'queries' }
+
 function liveHeadline(calls: EvidenceItem[]): string {
   const runningCall = calls.find((call) => call.state === 'running')
   return runningCall ? describeEvidence(runningCall) : 'Thinking…'
 }
 
-export function stepGroupSummary({ rounds, live }: StepGroupEntry) {
+function awaitsApproval(group: StepGroupEntry): boolean {
+  return group.pinned.some((review) => queryStatus(review) === 'needs approval')
+}
+
+function liveTitle(group: StepGroupEntry, calls: EvidenceItem[]): string {
+  if (awaitsApproval(group)) return 'Waiting for your approval'
+  return liveHeadline(calls)
+}
+
+function timedOutClause(group: StepGroupEntry): string | null {
+  const timedOut = queryTimedOutCount(group)
+  if (timedOut === 0) return null
+  return `${counted(timedOut, QUERY_NOUN)} timed out`
+}
+
+interface SettledCounts {
+  steps: string
+  failed: string | null
+  running: boolean
+}
+
+function finishAnnouncement(group: StepGroupEntry, { steps, failed, running }: SettledCounts) {
+  if (failed === null) return ''
+  if (running) return ''
+  const clauses = [steps, failed, timedOutClause(group)].filter(Boolean)
+  return `Finished: ${clauses.join(', ')}`
+}
+
+export function stepGroupSummary(group: StepGroupEntry) {
+  const { rounds, live } = group
   const calls = rounds.flatMap((round) => round.calls)
+  const queryIds = queryCallIds(group)
+  const otherCalls = calls.filter((call) => !queryIds.has(call.callId))
   const failures = calls.filter(isFailedCall)
   const stepCount = rounds.filter((round) => round.calls.length > 0).length
   const steps = counted(stepCount, { singular: 'step', plural: 'steps' })
   const callCount = counted(calls.length, { singular: 'call', plural: 'calls' })
   const failed = failures.length > 0 ? `${failures.length} failed` : null
-  const settledWithFailures = failed !== null && !calls.some((call) => call.state === 'running')
-  const title = live ? liveHeadline(calls) : steps
-  const name = (live ? [title, failed] : [title, callCount, failed]).filter(Boolean).join(', ')
+  const running = calls.some((call) => call.state === 'running')
+  const title = live ? liveTitle(group, calls) : steps
+  const queries = querySummary(group)
+  const queryText = queries ? querySummaryText(queries) : null
+  const nameParts = live ? [title, failed, queryText] : [title, callCount, failed, queryText]
   return {
     title: title,
-    name: name,
+    name: nameParts.filter(Boolean).join(', '),
     calls: live ? null : `${COUNT_SEPARATOR}${callCount}`,
     failed: failed ? `${COUNT_SEPARATOR}${failed}` : null,
-    counts: countsByKind(calls),
-    announcement: settledWithFailures ? `Finished: ${steps}, ${failed}` : '',
+    queries: queries,
+    counts: countsByKind(otherCalls),
+    announcement: finishAnnouncement(group, { steps: steps, failed: failed, running: running }),
   }
 }

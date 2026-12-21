@@ -336,11 +336,18 @@ impl ChatStream {
         let tool_calls = finalize_tool_calls(self.tool_calls.into_drafts())?;
         Ok(RoundOutput {
             text: self.text,
-            thinking: self.thinking,
+            thinking: visible_thinking(self.thinking),
             tool_calls,
             prompt_tokens: self.prompt_tokens,
         })
     }
+}
+
+fn visible_thinking(thinking: String) -> String {
+    if thinking.trim().is_empty() {
+        return String::new();
+    }
+    thinking
 }
 
 #[derive(Default)]

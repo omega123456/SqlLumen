@@ -3,7 +3,7 @@ import { getStaticFixture } from '../../tests/playwright-fixtures'
 import {
   assistantState,
   emitAssistant,
-  finishToolStep,
+  finishOperationStep,
   finishTurn,
   identityFor,
   later,
@@ -45,21 +45,11 @@ export function stopRemoteCall({ operation, mockTurn }: PendingRemoteCall): bool
   const stopping: OperationSnapshot = { ...operation, state: { state: 'stopping' } }
   emitAssistant(mockTurn, { kind: 'operationUpdated', operation: stopping })
   later(() => {
-    const terminal = { terminal: 'stopped' as const }
-    emitAssistant(mockTurn, {
-      kind: 'operationFinished',
-      operationId: operation.operationId,
-      identity: operation.identity,
-      terminal: terminal,
-    })
-    finishToolStep(mockTurn, {
+    finishOperationStep(mockTurn, operation, {
       stepName: 'remoteStep',
       status: 'cancelled',
-      operation: {
-        operationId: operation.operationId,
-        details: operation.details,
-        terminal: terminal,
-      },
+      terminal: { terminal: 'stopped' },
+      metrics: getStaticFixture('aiChat').stoppedMetrics,
     })
     finishTurn(mockTurn, null)
   })

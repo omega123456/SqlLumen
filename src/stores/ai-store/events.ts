@@ -231,7 +231,11 @@ const EVENT_HANDLERS: EventHandlers = {
     const finished = known
       ? {
           ...state.finishedOperations,
-          [payload.operationId]: { operation: known, terminal: payload.terminal },
+          [payload.operationId]: {
+            operation: known,
+            terminal: payload.terminal,
+            metrics: payload.metrics,
+          },
         }
       : state.finishedOperations
     return {

@@ -5,8 +5,8 @@ use jiff::SignedDuration;
 use serde_json::{Value, json};
 use sqllumen_lib::ai::harness::events::{
     ASSISTANT_EVENT_NAME, AssistantEventPayload, EventPublisher, EventScope, EventSink,
-    OperationBoard, OperationDetails, OperationKind, OperationState, OperationTerminal,
-    TauriEventSink, ToolEventParts, ToolEventPublisher,
+    OperationBoard, OperationDetails, OperationKind, OperationMetrics, OperationState,
+    OperationTerminal, RowCount, TauriEventSink, ToolEventParts, ToolEventPublisher,
 };
 use sqllumen_lib::ai::harness::session::{
     AttachmentOrigin, CallId, CallIdentity, ChatId, ChatKey, ConnectedSessionId, SessionError,
@@ -173,6 +173,14 @@ fn details() -> OperationDetails {
     }
 }
 
+fn finish_summary(terminal: &OperationTerminal, metrics: &OperationMetrics) -> Value {
+    json!({
+        "terminal": terminal,
+        "rows": metrics.rows,
+        "timed": metrics.elapsed_ms.is_some(),
+    })
+}
+
 #[test]
 fn operations_are_listed_stopped_and_finished_by_their_owner() {
     let sink = Arc::new(RecordingEventSink::default());
@@ -188,27 +196,46 @@ fn operations_are_listed_stopped_and_finished_by_their_owner() {
     let abandoned = publisher.begin_operation(details());
     let mut stop_requests = finished.stop_requests();
     finished.update(OperationState::Queued { position: 2 });
+    finished.update(OperationState::Running);
     let stopping = board
         .request_stop(finished.id())
         .expect("operation is live");
     assert!(board.request_stop(finished.id()).is_none());
     assert_eq!(*stop_requests.borrow_and_update(), 1);
     let stop_requested = finished.stop_signal().is_cancelled();
-    finished.finish(OperationTerminal::Stopped);
+    finished.finish_with(
+        OperationTerminal::Stopped,
+        Some(RowCount {
+            returned: 3,
+            more: true,
+        }),
+    );
+    let finished_metrics = publisher
+        .take_recorded_operation()
+        .map(|record| record.metrics);
     drop(abandoned);
 
     assert_eq!(stopping.state, OperationState::Stopping);
     assert!(stop_requested);
     assert_eq!(board.list(), Vec::new());
-    let terminals: Vec<Value> = sink
+    let finishes: Vec<Value> = sink
         .events()
         .iter()
         .filter_map(|event| match &event.payload {
-            AssistantEventPayload::OperationFinished { terminal, .. } => Some(json!(terminal)),
+            AssistantEventPayload::OperationFinished {
+                terminal, metrics, ..
+            } => Some(finish_summary(terminal, metrics)),
             _ => None,
         })
         .collect();
-    assert_eq!(json!(terminals), fixture("operationTerminals"));
+    assert_eq!(json!(finishes), fixture("operationFinishes"));
+    assert!(finished_metrics.is_some_and(|metrics| metrics.elapsed_ms.is_some()));
+    assert_eq!(
+        publisher
+            .take_recorded_operation()
+            .map(|record| record.metrics),
+        Some(OperationMetrics::default())
+    );
     assert_eq!(
         json!(event_kinds(&sink.events())),
         fixture("operationEventKinds")

@@ -71,6 +71,27 @@ async fn chat_stream_streams_text_and_reasoning_without_tool_calls() {
     );
 }
 
+async fn finished_thinking(chunks_key: &str) -> String {
+    let server = MockServer::start().await;
+    mount_sse(
+        &server,
+        CHAT_COMPLETIONS_PATH,
+        &chat_sse(&fixture(chunks_key)),
+    )
+    .await;
+    let run = run_question(http_settings(&server, medium_thinking())).await;
+    run.result.expect("text round succeeds").thinking
+}
+
+#[tokio::test]
+async fn whitespace_only_reasoning_finishes_empty_and_paragraph_breaks_survive() {
+    assert_eq!(finished_thinking("whitespaceReasoningChunks").await, "");
+    assert_eq!(
+        json!(finished_thinking("paragraphReasoningChunks").await),
+        fixture("expectedParagraphReasoning")
+    );
+}
+
 #[tokio::test]
 async fn text_that_looks_like_a_tool_call_stays_text() {
     let server = MockServer::start().await;

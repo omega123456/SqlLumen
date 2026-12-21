@@ -267,10 +267,21 @@ export interface OperationDetails {
   boundValues: BoundValueDisplay[]
 }
 
+export interface RowCount {
+  returned: number
+  more: boolean
+}
+
+export interface OperationMetrics {
+  rows: RowCount | null
+  elapsedMs: number | null
+}
+
 export interface OperationRecord {
   operationId: string
   details: OperationDetails
   terminal: OperationTerminal
+  metrics: OperationMetrics
 }
 
 export interface OperationSnapshot {
@@ -403,6 +414,7 @@ export type AssistantEventPayload =
       operationId: string
       identity: CallIdentity
       terminal: OperationTerminal
+      metrics: OperationMetrics
     }
   | {
       kind: 'turnFinished'

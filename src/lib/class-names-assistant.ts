@@ -1,3 +1,7 @@
+import type { QueryTone } from '../components/ai-panel/query-step-summary'
+import { joinClassNames } from './class-names'
+import { FOCUS_RING } from './focus-ring'
+
 export const ASSISTANT_SURFACE =
   'flex h-full min-h-0 flex-col overflow-hidden bg-light-surface-container text-body text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface'
 
@@ -43,3 +47,20 @@ export const ACTIVITY_ROW_INDENT = 'pl-5.5'
 
 export const ASSISTANT_ROW_ACTION =
   'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-control px-1 text-meta font-semibold text-light-primary hover:bg-light-fill-subtle-hover dark:text-dark-primary dark:hover:bg-dark-fill-subtle-hover'
+
+export const ASSISTANT_ROW_TOGGLE = joinClassNames([
+  ASSISTANT_ROW_ACTION,
+  'ml-auto py-0.5',
+  FOCUS_RING,
+])
+
+export const ASSISTANT_TEXT_TOGGLE = joinClassNames([
+  'self-start cursor-pointer rounded-control text-meta font-semibold text-light-primary hover:underline dark:text-dark-primary',
+  FOCUS_RING,
+])
+
+export const QUERY_TONE_CLASSES: Record<QueryTone, string> = {
+  attention: 'font-semibold text-light-primary dark:text-dark-primary',
+  warning: 'text-light-warning dark:text-dark-warning',
+  neutral: '',
+}

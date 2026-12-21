@@ -5,6 +5,7 @@ import { AiChatMessages } from '../../../../components/ai-panel/AiChatMessages'
 import { resetAssistantStore, useAssistantStore } from '../../../../stores/ai-store/sessions'
 import { applyAssistantEvent } from '../../../../stores/ai-store/events'
 import { silenceConsole } from '../../../helpers/console-test-utils'
+import { makeOperationMetrics } from '../../../helpers/ai-test-utils'
 import {
   ANSWER_TEXT,
   COMMITTED_CHAT,
@@ -80,29 +81,29 @@ describe('AiChatMessages', () => {
     ])
   })
 
-  it('retains committed thinking blocks, QueryReview cards and tool messages after liveTurns clears', async () => {
+  it('retains committed thinking blocks, query reviews and tool messages after liveTurns clears', async () => {
     const user = userEvent.setup()
     render(<AiChatMessages chat={COMMITTED_HISTORY_CHAT} onSuggestionFill={vi.fn()} />)
 
     const headers = screen.getAllByTestId('thinking-block-header')
-    expect(headers.map((header) => header.textContent)).toEqual(['Reasoning', 'Reasoning'])
-    await user.click(headers[0])
-    expect(screen.getByTestId('thinking-block-content')).toHaveTextContent(
-      'Need to query failed deliveries.'
-    )
+    expect(headers.map((header) => header.textContent)).toEqual(['Reasoning'])
+    await user.click(screen.getByTestId('ai-steps-toggle'))
+    await user.click(screen.getByRole('button', { name: 'Show reasoning' }))
+    expect(screen.getByText('Need to query failed deliveries.')).toBeVisible()
 
-    const review = screen.getByTestId('ai-query-review')
-    expect(within(review).getByRole('status')).toHaveTextContent('Completed')
-    expect(within(review).getByTestId('ai-review-sql')).toHaveTextContent('SELECT COUNT(*)')
-    expect(within(review).getByRole('list', { name: 'Bound values in order' })).toHaveTextContent(
+    await user.click(screen.getByRole('button', { name: 'Show SQL for shop.deliveries' }))
+    const sql = screen.getByTestId('ai-query-step-sql')
+    expect(sql).toHaveTextContent('Completed · 7 rows · 0.4 s')
+    expect(sql).toHaveTextContent('SELECT COUNT(*)')
+    expect(within(sql).getByRole('list', { name: 'Bound values in order' })).toHaveTextContent(
       'failed'
     )
 
     const evidenceItems = screen.getAllByTestId('ai-tool-evidence')
-    expect(evidenceItems[1]).toHaveTextContent('Writes are not permitted.')
-    expect(evidenceItems[2]).toHaveTextContent('Used codemap_trace on forge-mcp')
+    expect(evidenceItems[0]).toHaveTextContent('Writes are not permitted.')
+    expect(evidenceItems[1]).toHaveTextContent('Used codemap_trace on forge-mcp')
     expect(screen.queryByTestId('ai-remote-call-review')).not.toBeInTheDocument()
-    expect(screen.getAllByTestId('ai-message-assistant')[1]).toHaveTextContent(
+    expect(screen.getByTestId('ai-message-assistant')).toHaveTextContent(
       'There are 42 failed deliveries.'
     )
   })
@@ -152,6 +153,7 @@ describe('AiChatMessages', () => {
         [EARLIER_OPERATION.operationId]: {
           operation: EARLIER_OPERATION,
           terminal: { terminal: 'completed' },
+          metrics: makeOperationMetrics(),
         },
       },
     })

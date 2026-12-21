@@ -9,6 +9,8 @@ import {
 import { TWO_DIGIT_WIDTH } from './units'
 
 const ONE_SECOND_MS = milliseconds({ seconds: 1 })
+const WHOLE_SECONDS_FROM_MS = milliseconds({ seconds: 10 })
+const SHORT_SECONDS_DECIMALS = 1
 
 export interface ElapsedParts {
   hours: number
@@ -57,4 +59,11 @@ function formatDurationWithUnits(ms: number, units: DurationUnits): string {
 
 export function formatSpacedDuration(ms: number): string {
   return formatDurationWithUnits(ms, SPACED_DURATION_UNITS)
+}
+
+export function formatShortSeconds(ms: number): string {
+  if (ms < WHOLE_SECONDS_FROM_MS) {
+    return `${(ms / ONE_SECOND_MS).toFixed(SHORT_SECONDS_DECIMALS)}${SPACED_DURATION_UNITS.seconds}`
+  }
+  return `${millisecondsToSeconds(ms)}${SPACED_DURATION_UNITS.seconds}`
 }
