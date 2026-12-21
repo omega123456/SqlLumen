@@ -195,6 +195,15 @@ pub struct Exchange {
 }
 
 impl Exchange {
+    fn call_records(&self) -> impl Iterator<Item = &ToolCallRecord> {
+        let round_calls = self.turns.iter().flat_map(|turn| match turn {
+            TranscriptTurn::ToolRound { calls, .. } => calls.as_slice(),
+            _ => &[],
+        });
+        let end_calls = self.turn_end.iter().flat_map(|record| &record.calls);
+        round_calls.chain(end_calls)
+    }
+
     fn older_turn_count(&self) -> usize {
         self.turns.iter().rposition(is_tool_round).unwrap_or(0)
     }
@@ -242,6 +251,13 @@ pub struct Transcript {
 impl Transcript {
     pub fn exchanges(&self) -> &[Exchange] {
         &self.exchanges
+    }
+
+    pub(super) fn call_ids(&self) -> impl Iterator<Item = &str> {
+        self.exchanges
+            .iter()
+            .flat_map(Exchange::call_records)
+            .map(|call| call.call_id.as_str())
     }
 
     pub fn push_exchange(&mut self, question: String) {

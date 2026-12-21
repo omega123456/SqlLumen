@@ -13,6 +13,7 @@ import {
   DEFAULTS,
   FIELDS,
   INVALID_TIMEOUT,
+  STEP_LIMIT,
   VALID_TIMEOUT,
 } from './AiSettings.fixtures'
 import { renderAiSettings, setupAiSettingsBeforeEach } from './test-helpers'
@@ -39,6 +40,25 @@ describe('AiSettings — database access', () => {
     expect(ipc.payloads('assistant_set_access_defaults')).toEqual([])
     await act(async () => useSettingsStore.getState().save())
     expect(ipc.payloads('assistant_set_access_defaults')).toEqual(ACCESS_REQUESTS)
+  })
+
+  it('validates the step limit even when reads are off', async () => {
+    const user = userEvent.setup()
+    await renderAiSettings()
+    const steps = screen.getByTestId(FIELDS.steps)
+    expect(steps).toBeEnabled()
+    expect(steps).toHaveDisplayValue(STEP_LIMIT.defaultValue)
+
+    await user.clear(steps)
+    await user.type(steps, STEP_LIMIT.invalidValue)
+    await user.tab()
+    const errorId = `${FIELDS.steps}-error`
+    expect(await screen.findByTestId(errorId)).toHaveTextContent(STEP_LIMIT.error)
+
+    await user.clear(steps)
+    await user.type(steps, STEP_LIMIT.validValue)
+    await user.tab()
+    expect(screen.queryByTestId(errorId)).not.toBeInTheDocument()
   })
 
   it('validates the read timeout and preserves the pending value when reads are turned off', async () => {

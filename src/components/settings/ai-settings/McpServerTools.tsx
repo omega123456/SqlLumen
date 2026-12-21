@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react'
-import type { McpServerSnapshot, SelectMcpToolRequest } from '../../../lib/ai-commands'
+import type { McpServerSnapshot, SelectMcpToolsRequest } from '../../../lib/ai-commands'
+import { Button } from '../../common/Button'
 import { Switch } from '../../common/Switch'
 import { SettingsRow } from '../SettingsRow'
+import { allowedToolCount } from './mcp-tools'
+
+const MIN_BULK_TOOLS = 2
 
 interface McpRowProps {
   title: string
@@ -22,7 +26,36 @@ export function McpRow({ title, description, children, testId }: McpRowProps) {
 
 interface McpServerToolsProps {
   server: McpServerSnapshot
-  onChange: (change: SelectMcpToolRequest) => void
+  onChange: (change: SelectMcpToolsRequest) => void
+}
+
+function BulkToolSelection({ server, onChange }: McpServerToolsProps) {
+  const showBulkSelection = server.tools.length >= MIN_BULK_TOOLS
+  if (!showBulkSelection) return null
+  const serverName = server.destination.name
+  const description = `${allowedToolCount(server)} of ${server.tools.length} allowed`
+  function selectAll(enabled: boolean) {
+    const names = server.tools.map((tool) => tool.name)
+    onChange({ serverId: server.id, names: names, enabled: enabled })
+  }
+  return (
+    <McpRow title="Tools" description={description} testId="mcp-tools-bulk">
+      <Button
+        disabled={!server.enabled}
+        aria-label={`Allow all tools for ${serverName}`}
+        onClick={() => selectAll(true)}
+      >
+        Allow all
+      </Button>
+      <Button
+        disabled={!server.enabled}
+        aria-label={`Block all tools for ${serverName}`}
+        onClick={() => selectAll(false)}
+      >
+        Block all
+      </Button>
+    </McpRow>
+  )
 }
 
 export function McpServerTools({ server, onChange }: McpServerToolsProps) {
@@ -40,6 +73,7 @@ export function McpServerTools({ server, onChange }: McpServerToolsProps) {
   }
   return (
     <div role="group" aria-label={`${server.destination.name} tools`}>
+      <BulkToolSelection server={server} onChange={onChange} />
       {server.tools.map((tool) => (
         <McpRow
           key={tool.name}
@@ -54,7 +88,7 @@ export function McpServerTools({ server, onChange }: McpServerToolsProps) {
             disabled={!server.enabled}
             aria-label={`Allow ${tool.name}`}
             onChange={(event) =>
-              onChange({ serverId: server.id, name: tool.name, enabled: event.target.checked })
+              onChange({ serverId: server.id, names: [tool.name], enabled: event.target.checked })
             }
           />
         </McpRow>

@@ -2,18 +2,16 @@ use std::sync::Arc;
 
 use sqllumen_lib::ai::mcp::{Authentication, Destination, Mcp, ServerSnapshot};
 use sqllumen_lib::commands::ai::mcp::{
-    AuthenticateServerRequest, ConfigureServerRequest, EnableServerRequest, SelectToolRequest,
+    AuthenticateServerRequest, ConfigureServerRequest, EnableServerRequest, SelectToolsRequest,
     assistant_authenticate_mcp_server_impl, assistant_configure_mcp_server_impl,
     assistant_enable_mcp_server_impl, assistant_mcp_servers_impl, assistant_remove_mcp_server_impl,
-    assistant_select_mcp_tool_impl, assistant_sign_in_mcp_server_impl,
+    assistant_select_mcp_tools_impl, assistant_sign_in_mcp_server_impl,
     assistant_sign_out_mcp_server_impl,
 };
 use sqllumen_lib::state::AppState;
 
 use super::{CommandHarness, fixture, fixture_text};
 use crate::common::ensure_fake_backend_once;
-
-const UNKNOWN_TOOL: &str = "missing_tool";
 
 fn remote_state() -> AppState {
     ensure_fake_backend_once();
@@ -94,14 +92,10 @@ async fn tool_changes_and_enablement_report_unreachable_servers() {
     let state = remote_state();
     let server = configure(&state, closed_endpoint().await, Authentication::Bearer);
 
-    let unknown_tool = assistant_select_mcp_tool_impl(
-        &state,
-        SelectToolRequest {
-            server_id: server.id,
-            name: UNKNOWN_TOOL.to_string(),
-            enabled: false,
-        },
-    );
+    let mut payload = fixture("selectMcpTools");
+    payload["serverId"] = serde_json::json!(server.id);
+    let request: SelectToolsRequest = serde_json::from_value(payload).unwrap();
+    let unknown_tools = assistant_select_mcp_tools_impl(&state, request);
     let enabled = assistant_enable_mcp_server_impl(
         &state,
         EnableServerRequest {
@@ -122,7 +116,7 @@ async fn tool_changes_and_enablement_report_unreachable_servers() {
     .expect("disablement saved");
     let removed = assistant_remove_mcp_server_impl(&state, server.id).expect("removed");
 
-    assert_eq!(unknown_tool.err(), Some(fixture_text("invalidatedError")));
+    assert_eq!(unknown_tools.err(), Some(fixture_text("invalidatedError")));
     assert!(enabled[0].enabled);
     assert!(!disabled[0].enabled);
     assert!(!enabled[0].connected);

@@ -21,7 +21,7 @@ import type {
   EnableMcpServerRequest,
   McpServerSnapshot,
   ReasoningLevel,
-  SelectMcpToolRequest,
+  SelectMcpToolsRequest,
   SendTurnRequest,
   SentTurn,
   SessionSnapshot,
@@ -145,8 +145,8 @@ export function refreshMcpServer(serverId: string): Promise<McpServerSnapshot[]>
   })
 }
 
-export function selectMcpTool(request: SelectMcpToolRequest): Promise<McpServerSnapshot[]> {
-  return invokeCommand({ command: 'assistant_select_mcp_tool', payload: request })
+export function selectMcpTools(request: SelectMcpToolsRequest): Promise<McpServerSnapshot[]> {
+  return invokeCommand({ command: 'assistant_select_mcp_tools', payload: request })
 }
 
 export function listenToAssistantEvents(

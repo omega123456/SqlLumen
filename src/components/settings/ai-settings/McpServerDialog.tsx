@@ -1,10 +1,10 @@
 import { useId, useState, type FormEvent } from 'react'
 import { CaretDown, CaretRight } from '@phosphor-icons/react'
-import {
-  configureMcpServer,
-  type McpAuthentication,
-  type McpDestination,
-  type McpServerSnapshot,
+import type {
+  ConfigureMcpServerRequest,
+  McpAuthentication,
+  McpDestination,
+  McpServerSnapshot,
 } from '../../../lib/ai-commands'
 import { logFrontend } from '../../../lib/app-log-commands'
 import { joinClassNames, SCROLLBAR } from '../../../lib/class-names'
@@ -190,11 +190,12 @@ function ServerFields({ draft, editing, onChange }: FieldsProps) {
 
 interface McpServerDialogProps {
   server: McpServerSnapshot | null
+  configure: (request: ConfigureMcpServerRequest) => Promise<McpServerSnapshot[]>
   onSaved: (servers: McpServerSnapshot[]) => void
   onClose: () => void
 }
 
-function useServerForm({ server, onSaved, onClose }: McpServerDialogProps) {
+function useServerForm({ server, configure, onSaved, onClose }: McpServerDialogProps) {
   const [draft, setDraft] = useState(() => serverDraft(server?.destination))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -205,7 +206,7 @@ function useServerForm({ server, onSaved, onClose }: McpServerDialogProps) {
     if (disabled) return
     setSaving(true)
     try {
-      const servers = await configureMcpServer({
+      const servers = await configure({
         serverId: server?.id ?? null,
         destination: destination,
       })

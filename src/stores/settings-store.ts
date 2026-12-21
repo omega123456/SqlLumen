@@ -6,6 +6,9 @@ import type { SettingsSection } from '../types/schema'
 import { logFrontendError } from '../lib/app-log-commands'
 import { ACCESS_SETTING_KEYS, applyAccessDefaults, defaultsFromSettings } from './ai-store/access'
 
+export const AI_STEPS_SETTING = 'ai.assistant.stepsPerAnswer'
+export const AI_STEPS_DEFAULT = '25'
+
 export const SETTINGS_DEFAULTS: Record<string, string> = {
   theme: 'system',
   'log.level': 'info',
@@ -44,6 +47,7 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   'ai.assistant.allowSelect': 'false',
   'ai.assistant.requireApproval': 'true',
   'ai.assistant.readTimeoutSeconds': '60',
+  [AI_STEPS_SETTING]: AI_STEPS_DEFAULT,
   'ai.rememberScope': 'connection',
 }
 
@@ -102,6 +106,12 @@ export const AI_READ_TIMEOUT_MAX = 600
 
 export const AI_READ_TIMEOUT_ERROR = 'Enter a whole number from 5 to 600.'
 
+export const AI_STEPS_MIN = 5
+
+export const AI_STEPS_MAX = 100
+
+export const AI_STEPS_ERROR = 'Enter a whole number from 5 to 100.'
+
 export const SETTINGS_VALIDATORS: Record<string, (value: string) => string | null> = {
   'results.maxRows': (value) => {
     const trimmed = value.trim()
@@ -117,6 +127,13 @@ export const SETTINGS_VALIDATORS: Record<string, (value: string) => string | nul
     const parsed = Number(trimmed)
     const isWithinRange = parsed >= AI_REASONING_BUDGET_MIN && parsed <= AI_REASONING_BUDGET_MAX
     return isWithinRange ? null : AI_REASONING_BUDGET_ERROR
+  },
+  [AI_STEPS_SETTING]: (value) => {
+    const trimmed = value.trim()
+    if (!/^\d+$/.test(trimmed)) return AI_STEPS_ERROR
+    const parsed = Number(trimmed)
+    const isWithinRange = parsed >= AI_STEPS_MIN && parsed <= AI_STEPS_MAX
+    return isWithinRange ? null : AI_STEPS_ERROR
   },
   'ai.assistant.readTimeoutSeconds': (value) => {
     const trimmed = value.trim()

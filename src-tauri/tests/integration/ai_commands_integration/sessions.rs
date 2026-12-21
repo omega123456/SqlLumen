@@ -5,7 +5,7 @@ use sqllumen_lib::commands::ai::sessions::{
     assistant_delete_chat_impl, assistant_send_turn_impl, assistant_session_snapshot_impl,
     assistant_set_access_defaults_impl, assistant_set_chat_access_impl,
     assistant_set_chat_reasoning_impl, assistant_stop_turn_impl, load_access_defaults,
-    load_model_settings, restore_access_defaults,
+    load_model_settings, load_round_limit, restore_access_defaults,
 };
 use sqllumen_lib::db::settings::{get_setting, set_setting};
 
@@ -13,6 +13,7 @@ use super::{CommandHarness, fixture, fixture_text, send_request};
 use crate::common::ai_fixtures::{TEST_CONNECTION_ID, probe_round, text_round};
 
 const AI_ENABLED_SETTING: &str = "ai.enabled";
+const STEPS_PER_ANSWER_SETTING: &str = "ai.assistant.stepsPerAnswer";
 const ALLOW_SELECT_SETTING: &str = "ai.assistant.allowSelect";
 const REQUIRE_APPROVAL_SETTING: &str = "ai.assistant.requireApproval";
 const ATTACHED_TAB_ID: &str = "tab-query-1";
@@ -83,6 +84,25 @@ fn model_settings_come_from_the_saved_ai_settings() {
 
     set_setting(&connection, "ai.reasoningBudgetTokens", "abc").expect("bad budget saved");
     assert!(load_model_settings(&connection).is_err());
+}
+
+#[derive(serde::Deserialize)]
+struct StepLimitCase {
+    saved: String,
+    loaded: Option<usize>,
+}
+
+#[test]
+fn saved_step_limit_is_parsed_clamped_or_ignored() {
+    let commands = CommandHarness::new();
+    let connection = commands.state.db.lock().expect("settings database");
+    let cases: Vec<StepLimitCase> =
+        serde_json::from_value(fixture("stepLimits")).expect("step limit cases");
+    assert_eq!(load_round_limit(&connection), None);
+    for case in cases {
+        set_setting(&connection, STEPS_PER_ANSWER_SETTING, &case.saved).expect("limit saved");
+        assert_eq!(load_round_limit(&connection), case.loaded);
+    }
 }
 
 #[tokio::test]

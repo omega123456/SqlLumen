@@ -8,7 +8,7 @@ use crate::ai::harness::access::{
     ALLOW_SELECT_SETTING, AccessDefaults, AccessOverrides, ApprovalDecisionInput,
     ChatAccessSnapshot, REQUIRE_APPROVAL_SETTING, StoredAccessSettings,
 };
-use crate::ai::harness::budget::DEFAULT_CONTEXT_WINDOW_TOKENS;
+use crate::ai::harness::budget::{DEFAULT_CONTEXT_WINDOW_TOKENS, MAX_ROUND_LIMIT, MIN_ROUND_LIMIT};
 use crate::ai::harness::session::{
     AttachmentOrigin, ChatId, ChatKey, ConnectedSessionId, SessionError, TurnId,
 };
@@ -31,6 +31,7 @@ const TEMPERATURE_SETTING: &str = "ai.temperature";
 const REASONING_LEVEL_SETTING: &str = "ai.reasoningLevel";
 const REASONING_BUDGET_SETTING: &str = "ai.reasoningBudgetTokens";
 const CONTEXT_WINDOW_SETTING: &str = "ai.contextWindow";
+const STEPS_PER_ANSWER_SETTING: &str = "ai.assistant.stepsPerAnswer";
 const TRUE_SETTING: &str = "true";
 const FALSE_SETTING: &str = "false";
 const DEFAULT_TEMPERATURE: f64 = 0.3;
@@ -241,6 +242,26 @@ fn session_profile_id(state: &AppState, session: &ConnectedSessionId) -> Result<
         .ok_or_else(|| session_error(SessionError::UnknownSession))
 }
 
+pub fn load_round_limit(connection: &Connection) -> Option<usize> {
+    let value = match get_setting(connection, STEPS_PER_ANSWER_SETTING) {
+        Ok(value) => value?,
+        Err(error) => {
+            tracing::warn!(
+                ?error,
+                "failed to read the assistant step limit; using default"
+            );
+            return None;
+        }
+    };
+    match value.trim().parse::<usize>() {
+        Ok(limit) => Some(limit.clamp(MIN_ROUND_LIMIT, MAX_ROUND_LIMIT)),
+        Err(error) => {
+            tracing::warn!(?error, "invalid assistant step limit; using default");
+            None
+        }
+    }
+}
+
 pub fn assistant_send_turn_impl(
     state: &AppState,
     request: SendTurnRequest,
@@ -248,6 +269,7 @@ pub fn assistant_send_turn_impl(
     let profile_id = session_profile_id(state, &request.session)?;
     let connection = lock_db(state)?;
     let model = load_model_settings(&connection)?;
+    let round_limit = load_round_limit(&connection);
     let preparation = turn_preparation(
         &connection,
         &PreparationRequest {
@@ -265,6 +287,7 @@ pub fn assistant_send_turn_impl(
         question: compose_question(&request.question, request.attachment.as_ref()),
         model,
         preparation,
+        round_limit,
     })?;
     drop(started.completion);
     let snapshot = state

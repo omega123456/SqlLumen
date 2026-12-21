@@ -1,14 +1,10 @@
-import { memo, useLayoutEffect, useMemo, useState } from 'react'
-import {
-  useStickToBottom,
-  type ScrollToBottomOptions,
-  type StickToBottomOptions,
-} from 'use-stick-to-bottom'
+import { memo, useMemo, useState } from 'react'
 import { Brain, CaretRight, CaretDown } from '@phosphor-icons/react'
 import { Button } from '../common/Button'
 import { FOCUS_RING } from '../../lib/focus-ring'
 import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
 import { StreamingCursor } from './StreamingCursor'
+import { useFollowStreamingContent } from './use-follow-streaming-content'
 
 const THINKING_CHUNK_LINES = 16
 
@@ -48,26 +44,6 @@ const ThinkingChunk = memo(function ThinkingChunk({ text, showCursor }: Thinking
   )
 })
 
-const FOLLOW_STREAM: StickToBottomOptions = { initial: 'instant', resize: 'instant' }
-
-const STAY_IN_PLACE: StickToBottomOptions = { initial: false, resize: 'instant' }
-
-const JUMP_TO_LATEST: ScrollToBottomOptions = { animation: 'instant', ignoreEscapes: true }
-
-function useFollowStreamingThinking(followsStream: boolean) {
-  const { scrollRef, contentRef, scrollToBottom, stopScroll } = useStickToBottom(
-    followsStream ? FOLLOW_STREAM : STAY_IN_PLACE
-  )
-
-  useLayoutEffect(() => {
-    if (!followsStream) return
-    scrollToBottom(JUMP_TO_LATEST)
-    return stopScroll
-  }, [followsStream, scrollToBottom, stopScroll])
-
-  return { scrollRef, contentRef }
-}
-
 function useThinkingExpansion(streaming: boolean) {
   const [isOpen, setIsOpen] = useState(false)
   const [collapsedDuringStream, setCollapsedDuringStream] = useState(false)
@@ -102,7 +78,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({
   const streaming = Boolean(isStreaming)
   const { isExpanded, toggle } = useThinkingExpansion(streaming)
   const followsStream = streaming && isExpanded
-  const { scrollRef, contentRef } = useFollowStreamingThinking(followsStream)
+  const { scrollRef, contentRef } = useFollowStreamingContent(followsStream)
   const chunks = useMemo(
     () => (isExpanded ? splitThinkingChunks(content) : []),
     [content, isExpanded]
@@ -120,6 +96,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({
           FOCUS_RING,
         ])}
         onClick={toggle}
+        aria-expanded={isExpanded}
         data-testid="thinking-block-header"
       >
         <span className="flex flex-1 items-center gap-1">

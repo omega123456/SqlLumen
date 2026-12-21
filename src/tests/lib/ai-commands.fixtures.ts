@@ -11,7 +11,7 @@ import type {
   CreateChatRequest,
   EnableMcpServerRequest,
   McpServerSnapshot,
-  SelectMcpToolRequest,
+  SelectMcpToolsRequest,
   SendTurnRequest,
   SentTurn,
   SessionSnapshot,
@@ -137,9 +137,9 @@ export const SAMPLE_AUTHENTICATE_MCP_REQUEST: AuthenticateMcpServerRequest = {
   secret: 'token-value',
 }
 
-export const SAMPLE_SELECT_MCP_TOOL_REQUEST: SelectMcpToolRequest = {
+export const SAMPLE_SELECT_MCP_TOOLS_REQUEST: SelectMcpToolsRequest = {
   serverId: SERVER_ID,
-  name: 'read_document',
+  names: ['read_document', 'search_documents'],
   enabled: false,
 }
 

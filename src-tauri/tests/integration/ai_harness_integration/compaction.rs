@@ -49,6 +49,7 @@ fn long_turn(key: &ChatKey, characters: usize) -> StartTurnRequest {
         key: key.clone(),
         question: long_question(characters),
         model,
+        round_limit: None,
         preparation: TurnPreparation::default(),
     }
 }
@@ -58,6 +59,7 @@ fn calibration_turn(key: &ChatKey) -> StartTurnRequest {
         key: key.clone(),
         question: long_question(CALIBRATED_QUESTION_CHARACTERS),
         model: settings_with_window(CALIBRATION_CONTEXT_WINDOW),
+        round_limit: None,
         preparation: TurnPreparation::default(),
     }
 }
@@ -321,6 +323,7 @@ async fn memory_review_skips_when_budget_needs_compaction_and_runs_after_summary
         key: key.clone(),
         question: "How many bookings?".to_string(),
         model: settings_with_window(TIGHT_TURN_CONTEXT_WINDOW),
+        round_limit: None,
         preparation: TurnPreparation::default(),
     };
     let first = harness.ask_with(big_turn).await;

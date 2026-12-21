@@ -1,12 +1,12 @@
-import type { ChatSnapshot, CompactionRecord } from '../../../lib/ai-commands'
-import type { LiveTurn } from '../../../stores/ai-store/sessions'
-import { makeChatSnapshot, makeOperationSnapshot } from '../../helpers/ai-test-utils'
+import type { ChatSnapshot, CompactionRecord } from '../../../../lib/ai-commands'
+import type { LiveTurn } from '../../../../stores/ai-store/sessions'
+import { makeChatSnapshot, makeOperationSnapshot } from '../../../helpers/ai-test-utils'
 import {
   APPROVAL_1_SNAPSHOT,
   CHAT_1,
   TURN_1,
   assistantEvent,
-} from '../../stores/ai-store/store.fixtures'
+} from '../../../stores/ai-store/store.fixtures'
 
 export const EMPTY_CHAT: ChatSnapshot = makeChatSnapshot({
   chat: 'chat-empty',
@@ -191,11 +191,13 @@ export const LIVE_STREAMING_TURN: LiveTurn = {
     { kind: 'text', round: 1, text: 'Drafting query' },
     {
       kind: 'tool',
+      round: 1,
       call: { ...READ_CALL, callId: EARLIER_OPERATION.identity.call, state: 'completed' },
     },
     { kind: 'notice', text: 'Hook check passed' },
     {
       kind: 'tool',
+      round: 1,
       call: { ...READ_CALL, callId: REVIEW_OPERATION.identity.call, state: 'running' },
     },
   ],
@@ -232,6 +234,7 @@ export const FINISHED_ANSWER = assistantEvent(6, {
   kind: 'turnFinished',
   outcome: 'answered',
   finalRound: 2,
+  roundLimit: 25,
   error: null,
   readSummary: MIXED_READS,
 })

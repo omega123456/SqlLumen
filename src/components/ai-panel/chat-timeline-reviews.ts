@@ -1,10 +1,7 @@
-import type {
-  ApprovalSnapshot,
-  OperationDetails,
-  OperationSnapshot,
-} from '../../lib/ai-commands'
+import type { ApprovalSnapshot, OperationDetails, OperationSnapshot } from '../../lib/ai-commands'
 import type {
   FinishedOperation,
+  LiveEntry,
   LiveTurn,
   OperationStateSince,
 } from '../../stores/ai-store/sessions'
@@ -22,6 +19,14 @@ export function keepsReviewAfterFinish(details: OperationDetails): boolean {
 
 export function reviewKey(callId: string): string {
   return `review-${callId}`
+}
+
+export function takeToolReview(entry: LiveEntry, reviews: Map<string, TimelineEntry>) {
+  if (entry.kind !== 'tool') return undefined
+  const key = reviewKey(entry.call.callId)
+  const review = reviews.get(key)
+  reviews.delete(key)
+  return review
 }
 
 export function reviewEntries({

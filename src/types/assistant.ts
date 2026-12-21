@@ -408,6 +408,7 @@ export type AssistantEventPayload =
       kind: 'turnFinished'
       outcome: TurnOutcome
       finalRound: number
+      roundLimit: number
       error: string | null
       readSummary?: ReadSummary
     }
@@ -429,5 +430,5 @@ export type {
   McpErrorCode,
   McpServerSnapshot,
   McpToolSummary,
-  SelectMcpToolRequest,
+  SelectMcpToolsRequest,
 } from './assistant-mcp'

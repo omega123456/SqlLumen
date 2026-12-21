@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::AssistantRuntime;
 use super::access::{AccessWatch, PermissionSnapshot};
-use super::budget::{BudgetInput, ContextBudgets, estimate_request_tokens};
+use super::budget::{BudgetInput, ContextBudgets, HarnessLimits, estimate_request_tokens};
 use super::compaction::{
     CompactionContext, CompactionOutcome, CompactionReport, CompactionState, needs_compaction,
     shrink,
@@ -77,6 +77,7 @@ pub struct TurnSummary {
 
 pub(super) struct TurnLaunch {
     pub runtime: Arc<AssistantRuntime>,
+    pub limits: HarnessLimits,
     pub key: ChatKey,
     pub turn: TurnId,
     pub question: String,
@@ -109,6 +110,7 @@ enum ModelAttempt {
 
 struct TurnRunner {
     runtime: Arc<AssistantRuntime>,
+    limits: HarnessLimits,
     key: ChatKey,
     turn: TurnId,
     question: String,
@@ -153,16 +155,23 @@ impl TurnRunner {
         let preparation = launch.preparation;
         let system_prompt = render_system_prompt(&SystemPromptInput {
             connection_label: &launch.connection_label,
-            round_limit: launch.runtime.limits.round_limit,
+            round_limit: launch.limits.round_limit,
             instructions: preparation.instructions.composed.as_deref(),
             memory_index: preparation.memory_index.as_deref(),
         });
+        let call_ids = launch
+            .seed
+            .transcript
+            .call_ids()
+            .map(str::to_owned)
+            .collect();
         let scope = EventScope {
             session: launch.key.session.clone(),
             chat: Some(launch.key.chat.clone()),
             turn: Some(launch.turn.clone()),
         };
         Self {
+            limits: launch.limits,
             key: launch.key,
             turn: launch.turn,
             question: launch.question,
@@ -185,7 +194,7 @@ impl TurnRunner {
             skill: preparation.skill,
             context: launch.seed.context,
             hooks: HookSet::standard(),
-            call_ids: HashSet::new(),
+            call_ids,
             system_prompt,
             scope,
             environment: None,
@@ -253,7 +262,7 @@ impl TurnRunner {
             return self.finish(self.summary(TurnEnding::plain(TurnOutcome::Stopped, 0)));
         }
         self.start_exchange(skill);
-        let round_limit = self.runtime.limits.round_limit.max(1);
+        let round_limit = self.limits.round_limit;
         let mut step = RoundStep::Continue;
         let mut round = 0;
         while matches!(step, RoundStep::Continue) && round < round_limit {
@@ -266,11 +275,11 @@ impl TurnRunner {
                 self.summary(TurnEnding::plain(TurnOutcome::RoundLimit, round_limit))
             }
         };
-        let summary = self.run_turn_end(summary, round_limit).await;
+        let summary = self.run_turn_end(summary).await;
         self.finish(summary)
     }
 
-    async fn run_turn_end(&mut self, summary: TurnSummary, round_limit: usize) -> TurnSummary {
+    async fn run_turn_end(&mut self, summary: TurnSummary) -> TurnSummary {
         if self.cancellation.is_cancelled() {
             log_turn_end(&self.turn, TURN_END_NONE_HOOK, "skipped:cancelled");
             return summary;
@@ -279,7 +288,7 @@ impl TurnRunner {
             log_turn_end(&self.turn, TURN_END_NONE_HOOK, "skipped:no_permissions");
             return summary;
         };
-        if summary.final_round >= round_limit {
+        if summary.final_round >= self.limits.round_limit {
             log_turn_end(&self.turn, TURN_END_NONE_HOOK, "skipped:round_limit");
             return summary;
         }
@@ -557,6 +566,7 @@ impl TurnRunner {
         self.publish(AssistantEventPayload::TurnFinished {
             outcome: summary.outcome,
             final_round: summary.final_round,
+            round_limit: self.limits.round_limit,
             error: summary.error.clone(),
             read_summary,
         });
@@ -1020,7 +1030,7 @@ impl TurnRunner {
         let hook_context = PreToolContext {
             transcript: &self.state.transcript,
             earlier_in_round: admission.earlier_in_round,
-            limits: &self.runtime.limits,
+            limits: &self.limits,
             phase: admission.phase,
         };
         let screening = self.hooks.screen_call(&candidate, &hook_context);

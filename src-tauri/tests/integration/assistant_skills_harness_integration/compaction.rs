@@ -55,6 +55,7 @@ async fn a_skill_dropped_by_compaction_stays_in_the_system_prompt() {
             key: key.clone(),
             question: QUESTION.to_string(),
             model: harness.settings(),
+            round_limit: None,
             preparation: TurnPreparation {
                 skill: Some(skill),
                 ..TurnPreparation::default()

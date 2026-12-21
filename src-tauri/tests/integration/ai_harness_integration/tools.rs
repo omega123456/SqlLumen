@@ -157,13 +157,21 @@ async fn repeated_provider_call_ids_are_made_unique() {
     let key = tools.harness.open_chat();
     let first = native_call("call_same", SEARCH_TOOL, json!({ "query": "orders" }));
     let second = native_call("call_same", SEARCH_TOOL, json!({ "query": "deliveries" }));
+    let follow_up = native_call(
+        "call_same",
+        SEARCH_TOOL,
+        json!({ "query": "delivery failures" }),
+    );
     tools.harness.model.push_all(vec![
         probe_round(),
         tool_round(vec![first]),
         tool_round(vec![second]),
         text_round(ANSWER),
+        tool_round(vec![follow_up]),
+        text_round(ANSWER),
     ]);
 
+    tools.harness.ask(&key, QUESTION).await;
     tools.harness.ask(&key, QUESTION).await;
 
     let ids: Vec<String> = tools
@@ -172,8 +180,13 @@ async fn repeated_provider_call_ids_are_made_unique() {
         .iter()
         .map(|invocation| invocation.identity.call.as_str().to_string())
         .collect();
-    assert_eq!(ids[0], "call_same");
-    assert_ne!(ids[1], "call_same");
+    let [first, second, third] = ids.as_slice() else {
+        panic!("expected all three calls to run: {ids:?}");
+    };
+    assert_eq!(first, "call_same");
+    assert_ne!(second, first);
+    assert_ne!(third, first);
+    assert_ne!(third, second);
 }
 
 #[tokio::test]

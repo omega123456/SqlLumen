@@ -8,8 +8,10 @@ import {
   enableAiViaStore,
   mergeWindowStoreState,
   openTableDataTab,
+  setWindowGlobal,
   setWindowStoreState,
 } from '../helpers'
+import { AI_ASSISTANT_E2E } from '../ai-assistant.fixtures'
 import { openQueryEditorTab, setActiveQueryContent } from '../query-editor-helpers'
 import {
   FIXED_SCREENSHOT_DATE_ISO,
@@ -98,10 +100,15 @@ export async function captureAIPanelMessages(page: Page, theme: ThemeName): Prom
   await page.getByTestId('ai-access-mode').click()
   await page.getByRole('option', { name: AI_PANEL_ASK_FIRST_OPTION, exact: true }).click()
 
+  await setWindowGlobal(page, '__mockAiGroupedSteps__', true)
   await askAssistant(page, AI_PANEL_READ_QUESTION)
   await page.getByTestId('ai-approve-once').click({ timeout: APP_READY_MS })
   await expect(page.getByTestId('ai-read-summary')).toBeVisible()
   await expect(page.getByTestId('ai-chat-messages')).toHaveAttribute('aria-busy', 'false')
+  await expect(page.getByRole('button', { name: AI_ASSISTANT_E2E.groupedSteps })).toHaveAttribute(
+    'aria-expanded',
+    'false'
+  )
 
   await dismissAllToasts(page)
   await blurActiveElement(page)

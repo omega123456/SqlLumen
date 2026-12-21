@@ -10,6 +10,7 @@ import {
   AiDiffBridgeProvider,
   useRegisterAiDiffHandler,
 } from '../../../components/query-editor/ai-diff-bridge-context'
+import { applyAssistantEvent } from '../../../stores/ai-store/events'
 import { useQueryStore } from '../../../stores/query-store'
 import { useSettingsStore } from '../../../stores/settings-store'
 import { useWorkspaceStore } from '../../../stores/workspace-store'
@@ -24,7 +25,17 @@ import { silenceConsole } from '../../helpers/console-test-utils'
 import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-utils'
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
-import { PANEL_SESSION_SNAPSHOT, SQL_ANSWER_CHAT } from './AiPanel.fixtures'
+import {
+  CONTINUED_EVENT,
+  CONTINUED_REQUEST,
+  CONTINUED_SNAPSHOT,
+  CONTINUED_TURN,
+  LIMIT_BANNER,
+  LIMIT_OUTCOME,
+  PANEL_SESSION_SNAPSHOT,
+  SETUP_REQUIRED_OUTCOME,
+  SQL_ANSWER_CHAT,
+} from './AiPanel.fixtures'
 
 function DiffRegistrationHost({ onDiff }: { onDiff: (sql: string, range: unknown) => void }) {
   useRegisterAiDiffHandler(TEST_TAB_ID, onDiff)
@@ -141,6 +152,29 @@ describe('AiPanel', () => {
     })
   })
 
+  it('continues a limited answer as a visible follow-up and focuses the live status', async () => {
+    const user = userEvent.setup()
+    applySnapshot({ connectionId: TEST_CONNECTION_ID, snapshot: PANEL_SESSION_SNAPSHOT })
+    useAssistantStore.setState({ outcomes: { [SQL_ANSWER_CHAT.chat]: LIMIT_OUTCOME } })
+    ipc.override('assistant_send_turn', () => ({
+      turn: CONTINUED_TURN,
+      snapshot: CONTINUED_SNAPSHOT,
+    }))
+
+    render(<AiPanel connectionId={TEST_CONNECTION_ID} onClose={vi.fn()} />)
+
+    expect(await screen.findByTestId('ai-turn-outcome')).toHaveTextContent(LIMIT_BANNER)
+    expect(screen.getByRole('button', { name: 'AI settings' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Ask again' })).not.toBeInTheDocument()
+    await user.dblClick(screen.getByRole('button', { name: 'Continue' }))
+    expect(ipc.payloads('assistant_send_turn')).toEqual([CONTINUED_REQUEST])
+    expect(screen.queryByTestId('ai-turn-outcome')).not.toBeInTheDocument()
+
+    act(() => applyAssistantEvent(CONTINUED_EVENT))
+    expect(await screen.findByTestId('ai-turn-waiting')).toHaveFocus()
+    expect(screen.getByText(CONTINUED_REQUEST.question)).toBeInTheDocument()
+  })
+
   it('shows connection errors and turn outcomes with settings and retry actions', async () => {
     const user = userEvent.setup()
     ipc.override('assistant_send_turn', () => ({
@@ -151,11 +185,7 @@ describe('AiPanel', () => {
     useAssistantStore.setState({
       connectionErrors: { [TEST_CONNECTION_ID]: 'Network dropped' },
       outcomes: {
-        [SQL_ANSWER_CHAT.chat]: {
-          outcome: 'setupRequired',
-          error: 'Model lacks native tool calling',
-          question: 'Retry question',
-        },
+        [SQL_ANSWER_CHAT.chat]: SETUP_REQUIRED_OUTCOME,
       },
     })
 

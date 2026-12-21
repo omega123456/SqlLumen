@@ -26,10 +26,14 @@ export interface EvidenceItem {
   result: RecordedResult | null
 }
 
-interface ToolPresentation {
+export type ToolCallKind = 'search' | 'read' | 'query' | 'memory' | 'external' | 'other'
+
+type ToolPresentation = {
+  kind: ToolCallKind
   icon: ComponentType<IconProps>
-  describe: (input: InputFields) => string
-}
+} & (
+  { describe: (input: InputFields) => string } | { describeItem: (item: EvidenceItem) => string }
+)
 
 interface LineRangeInput {
   startLine: number
@@ -66,46 +70,79 @@ function lineRange(input: InputFields): string {
 
 const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
   search_schema: {
+    kind: 'search',
     icon: MagnifyingGlass,
     describe: (input) => `Searched the schema${quoted(input.query)}`,
   },
   search_schema_semantic: {
+    kind: 'search',
     icon: MagnifyingGlass,
     describe: (input) => `Searched the schema index${quoted(input.query)}`,
   },
-  inspect_table: { icon: Table, describe: (input) => `Inspected ${qualifiedTable(input)}` },
+  inspect_table: {
+    kind: 'read',
+    icon: Table,
+    describe: (input) => `Inspected ${qualifiedTable(input)}`,
+  },
   search_memories: {
+    kind: 'search',
     icon: MagnifyingGlass,
     describe: (input) => `Searched saved memories${quoted(input.query)}`,
   },
   read_memory: {
+    kind: 'read',
     icon: BookmarkSimple,
     describe: () => 'Read saved memories',
   },
   save_memory: {
+    kind: 'memory',
     icon: BookmarkSimple,
     describe: (input) =>
       input.summary ? `Saved memory “${input.summary}”` : 'Saved a connection memory',
   },
   edit_memory: {
+    kind: 'memory',
     icon: PencilSimple,
     describe: (input) =>
       input.id !== null ? `Updated memory #${input.id}` : 'Updated a connection memory',
   },
   delete_memory: {
+    kind: 'memory',
     icon: Trash,
     describe: (input) =>
       input.id !== null ? `Deleted memory #${input.id}` : 'Deleted a connection memory',
   },
-  read_data: { icon: Database, describe: () => 'Read data' },
-  result_metadata: { icon: FileText, describe: () => 'Checked a stored result' },
-  result_search: { icon: MagnifyingGlass, describe: (input) => `Searched${quoted(input.query)}` },
-  result_read_lines: { icon: FileText, describe: (input) => `Read lines${lineRange(input)}` },
-  result_read_bytes: { icon: FileText, describe: () => 'Read part of a stored result' },
-  result_read_chunk: { icon: FileText, describe: () => 'Read the next part of a stored result' },
-  result_query: { icon: Table, describe: () => 'Queried a stored result' },
-  load_skill: { icon: BookOpenText, describe: (input) => `Loaded skill /${input.name ?? ''}` },
+  read_data: { kind: 'read', icon: Database, describe: () => 'Read data' },
+  result_metadata: { kind: 'read', icon: FileText, describe: () => 'Checked a stored result' },
+  result_search: {
+    kind: 'search',
+    icon: MagnifyingGlass,
+    describe: (input) => `Searched${quoted(input.query)}`,
+  },
+  result_read_lines: {
+    kind: 'read',
+    icon: FileText,
+    describe: (input) => `Read lines${lineRange(input)}`,
+  },
+  result_read_bytes: {
+    kind: 'read',
+    icon: FileText,
+    describe: () => 'Read part of a stored result',
+  },
+  result_read_chunk: {
+    kind: 'read',
+    icon: FileText,
+    describe: () => 'Read the next part of a stored result',
+  },
+  result_query: { kind: 'query', icon: Table, describe: () => 'Queried a stored result' },
+  load_skill: {
+    kind: 'other',
+    icon: BookOpenText,
+    describe: (input) => `Loaded skill /${input.name ?? ''}`,
+  },
+  call_remote_tool: { kind: 'external', icon: Wrench, describeItem: describeRemoteCall },
   search_remote_tools: {
+    kind: 'search',
     icon: Wrench,
     describe: (input) => `Searched external tools${quoted(input.query)}`,
   },
@@ -190,11 +227,25 @@ function describeRemoteCall(item: EvidenceItem): string {
   return `Used ${tool}${onTarget(target)}`
 }
 
+function toolPresentation(tool: string): ToolPresentation | undefined {
+  const isKnownTool = Object.prototype.hasOwnProperty.call(TOOL_PRESENTATIONS, tool)
+  if (!isKnownTool) return undefined
+  return TOOL_PRESENTATIONS[tool]
+}
+
+export function toolCallKind(tool: string): ToolCallKind {
+  const presentation = toolPresentation(tool)
+  if (presentation) return presentation.kind
+  if (tool.startsWith('search_schema')) return TOOL_PRESENTATIONS.search_schema.kind
+  if (tool.startsWith('result_read_')) return TOOL_PRESENTATIONS.result_read_lines.kind
+  return 'other'
+}
+
 function describeCall(item: EvidenceItem): string {
-  if (item.tool === 'call_remote_tool') return describeRemoteCall(item)
-  const presentation = TOOL_PRESENTATIONS[item.tool]
-  if (presentation) return presentation.describe(inputFields(item.input))
-  return `Used ${item.label ?? item.tool}${onTarget(item.target)}`
+  const presentation = toolPresentation(item.tool)
+  if (!presentation) return `Used ${item.label ?? item.tool}${onTarget(item.target)}`
+  if ('describeItem' in presentation) return presentation.describeItem(item)
+  return presentation.describe(inputFields(item.input))
 }
 
 export function describeEvidence(item: EvidenceItem): string {

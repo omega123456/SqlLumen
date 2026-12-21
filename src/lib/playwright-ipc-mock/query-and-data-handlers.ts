@@ -60,7 +60,7 @@ import {
   mockEnableMcpServer,
   mockMcpServers,
   mockRemoveMcpServer,
-  mockSelectMcpTool,
+  mockSelectMcpTools,
   mockSignInMcpServer,
   mockSignOutMcpServer,
 } from './mock-assistant-mcp'
@@ -222,7 +222,7 @@ export const AI_PAYLOAD_HANDLERS = {
   assistant_configure_mcp_server: mockConfigureMcpServer,
   assistant_enable_mcp_server: mockEnableMcpServer,
   assistant_authenticate_mcp_server: mockAuthenticateMcpServer,
-  assistant_select_mcp_tool: mockSelectMcpTool,
+  assistant_select_mcp_tools: mockSelectMcpTools,
   invalidate_schema_index: returnNull,
   save_memory: (payload) => getSavedMemoryFixture(payload),
   update_memory: (payload) => getUpdatedMemoryFixture(payload),

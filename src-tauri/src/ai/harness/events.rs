@@ -206,6 +206,7 @@ pub enum AssistantEventPayload {
     TurnFinished {
         outcome: TurnOutcome,
         final_round: usize,
+        round_limit: usize,
         error: Option<String>,
         read_summary: Option<ReadSummary>,
     },

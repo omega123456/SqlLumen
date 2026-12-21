@@ -125,7 +125,7 @@ commands.allow = ["assistant_refresh_mcp_server"]
 commands.deny = []
 
 [[permission]]
-identifier = "allow-assistant-select-mcp-tool"
-description = "Allow invoking the assistant_select_mcp_tool command"
-commands.allow = ["assistant_select_mcp_tool"]
+identifier = "allow-assistant-select-mcp-tools"
+description = "Allow invoking the assistant_select_mcp_tools command"
+commands.allow = ["assistant_select_mcp_tools"]
 commands.deny = []

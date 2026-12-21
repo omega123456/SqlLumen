@@ -26,6 +26,7 @@ export const AI_ASSISTANT_E2E = {
   readQuestion: 'Count failures by reason.',
   headerTitle: 'AI assistant · Commerce',
   inspectedEvidence: 'Inspected shop.deliveries',
+  groupedSteps: '4 steps, 4 calls',
   answerFragment: 'This query filters for active users',
   errorFragment: 'Connection refused',
   awaitingApproval: 'Awaiting approval',

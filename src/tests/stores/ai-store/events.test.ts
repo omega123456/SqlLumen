@@ -33,6 +33,12 @@ import {
   SKILL_INVOCATION_FIXTURE,
   assistantEvent,
 } from './store.fixtures'
+import {
+  LIMITED_OUTCOME,
+  LIVE_STREAM_ENTRIES,
+  LIVE_STREAM_EVENTS,
+  TURN_LIMIT_REACHED,
+} from './events.fixtures'
 
 beforeEach(() => {
   resetAssistantStore()
@@ -43,102 +49,14 @@ afterEach(() => {
   stopAssistantEvents()
 })
 
-function emitLiveStreamSequence(): void {
-  applyAssistantEvent(assistantEvent(SEQUENCE_FIVE, { kind: 'turnStarted', question: 'Why?' }))
-  applyAssistantEvent(
-    assistantEvent(SEQUENCE_SIX, { kind: 'modelWaiting', round: 1, phase: 'investigating' })
-  )
-  applyAssistantEvent(assistantEvent(SEQUENCE_SIX, { kind: 'thinkingDelta', round: 1, text: 'A' }))
-  applyAssistantEvent(assistantEvent(SEQUENCE_SIX, { kind: 'thinkingDelta', round: 1, text: 'B' }))
-  applyAssistantEvent(assistantEvent(SEQUENCE_SIX, { kind: 'textDelta', round: 1, text: 'Hi ' }))
-  applyAssistantEvent(assistantEvent(SEQUENCE_SIX, { kind: 'textDelta', round: 1, text: 'there' }))
-  applyAssistantEvent(
-    assistantEvent(SEQUENCE_SIX, {
-      kind: 'toolCallStarted',
-      callId: CALL_1,
-      round: 1,
-      tool: 'handbook_read_document',
-      label: null,
-      target: null,
-      input: { document: 'delivery-codes' },
-    })
-  )
-  applyAssistantEvent(
-    assistantEvent(SEQUENCE_SIX, {
-      kind: 'toolCallStarted',
-      callId: 'call-denied',
-      round: 1,
-      tool: 'read_data',
-      label: null,
-      target: null,
-      input: null,
-    })
-  )
-  applyAssistantEvent(
-    assistantEvent(SEQUENCE_SIX, {
-      kind: 'toolCallDenied',
-      callId: 'call-denied',
-      round: 1,
-      tool: 'read_data',
-      reason: 'Writes are never allowed',
-    })
-  )
-  applyAssistantEvent(
-    assistantEvent(SEQUENCE_SIX, {
-      kind: 'toolCallFinished',
-      callId: CALL_1,
-      round: 1,
-      status: 'completed',
-      message: null,
-      result: RECORDED_RESULT_FIXTURE,
-    })
-  )
-  applyAssistantEvent(
-    assistantEvent(SEQUENCE_SIX, { kind: 'hookNotice', round: 1, text: 'Repeat skipped' })
-  )
-  applyAssistantEvent(
-    assistantEvent(SEQUENCE_SIX, { kind: 'accessChanged', access: SELECT_ON_ACCESS })
-  )
-}
-
 describe('ai-store/events', () => {
   it('merges streamed thinking, text, tools, notices, approvals, operations and outcomes', () => {
-    emitLiveStreamSequence()
+    LIVE_STREAM_EVENTS.forEach(applyAssistantEvent)
 
     const state = useAssistantStore.getState()
     const live = state.liveTurns[CHAT_1]
     expect(live.phase).toBeNull()
-    expect(live.entries).toEqual([
-      { kind: 'thinking', round: 1, text: 'AB' },
-      { kind: 'text', round: 1, text: 'Hi there' },
-      {
-        kind: 'tool',
-        call: {
-          callId: CALL_1,
-          tool: 'handbook_read_document',
-          input: { document: 'delivery-codes' },
-          label: null,
-          target: null,
-          state: 'completed',
-          message: null,
-          result: RECORDED_RESULT_FIXTURE,
-        },
-      },
-      {
-        kind: 'tool',
-        call: {
-          callId: 'call-denied',
-          tool: 'read_data',
-          input: null,
-          label: null,
-          target: null,
-          state: 'denied',
-          message: 'Writes are never allowed',
-          result: null,
-        },
-      },
-      { kind: 'notice', text: 'Repeat skipped' },
-    ])
+    expect(live.entries).toEqual(LIVE_STREAM_ENTRIES)
     expect(state.evidence[evidenceKey(CHAT_1, CALL_1)]).toEqual(RECORDED_RESULT_FIXTURE)
     expect(state.connections[CONN_A].snapshot.chats[0].access).toEqual(SELECT_ON_ACCESS)
   })
@@ -215,19 +133,8 @@ describe('ai-store/events', () => {
       terminal: 'stopped',
     })
 
-    applyAssistantEvent(
-      assistantEvent(SEQUENCE_SIX, {
-        kind: 'turnFinished',
-        outcome: 'setupRequired',
-        finalRound: 0,
-        error: 'Model lacks tool calling',
-      })
-    )
-    expect(useAssistantStore.getState().outcomes[CHAT_1]).toEqual({
-      outcome: 'setupRequired',
-      error: 'Model lacks tool calling',
-      question: null,
-    })
+    applyAssistantEvent(TURN_LIMIT_REACHED)
+    expect(useAssistantStore.getState().outcomes[CHAT_1]).toEqual(LIMITED_OUTCOME)
   })
 
   it('ignores stale sequences, resyncs on sequence gaps, and tears down on sessionClosed', async () => {

@@ -29,6 +29,7 @@ import { AiWelcomeState } from './AiWelcomeState'
 import { QueryReview } from './QueryReview'
 import { HookNotice, ToolEvidence } from './ToolEvidence'
 import { StreamingCursor } from './StreamingCursor'
+import { StepsGroup } from './StepsGroup'
 import { committedEntries, liveEntries, type TimelineEntry } from './chat-timeline'
 
 const PHASE_LABELS: Record<WaitingPhase, string> = {
@@ -57,9 +58,16 @@ export interface AiChatMessagesProps {
   chat: ChatSnapshot
   onTriggerDiff?: (sql: string) => void
   onSuggestionFill: (text: string) => void
+  onLiveStatus?: (status: HTMLParagraphElement | null) => void
 }
 
-type EntryRenderer = (entry: TimelineEntry, onTriggerDiff?: (sql: string) => void) => ReactNode
+interface EntryContext {
+  chatId: string
+  onTriggerDiff?: (sql: string) => void
+  onLiveStatus?: (status: HTMLParagraphElement | null) => void
+}
+
+type EntryRenderer = (entry: TimelineEntry, context: EntryContext) => ReactNode
 
 const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
   user: (entry) => {
@@ -76,7 +84,7 @@ const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
     entry.kind === 'instructionsUpdate' ? (
       <InstructionsUpdatedMarker scopes={entry.scopes} />
     ) : null,
-  assistant: (entry, onTriggerDiff) =>
+  assistant: (entry, { onTriggerDiff }) =>
     entry.kind === 'assistant' ? (
       <AiMessageBubble
         role="assistant"
@@ -87,6 +95,8 @@ const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
       />
     ) : null,
   evidence: (entry) => (entry.kind === 'evidence' ? <ToolEvidence item={entry.item} /> : null),
+  steps: (entry, { chatId }) =>
+    entry.kind === 'steps' ? <StepsGroup chatId={chatId} group={entry} /> : null,
   readSummary: (entry) =>
     entry.kind === 'readSummary' ? (
       <p className={ASSISTANT_SUBTLE_TEXT} data-testid="ai-read-summary">
@@ -107,9 +117,14 @@ const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
         stateSince={entry.stateSince}
       />
     ) : null,
-  waiting: (entry) =>
+  waiting: (entry, { onLiveStatus }) =>
     entry.kind === 'waiting' ? (
-      <p className={ASSISTANT_SUBTLE_TEXT} data-testid="ai-turn-waiting">
+      <p
+        ref={onLiveStatus}
+        tabIndex={-1}
+        className={ASSISTANT_SUBTLE_TEXT}
+        data-testid="ai-turn-waiting"
+      >
         {entry.phase ? PHASE_LABELS[entry.phase] : WAITING_LABEL}
         <StreamingCursor />
       </p>
@@ -223,20 +238,21 @@ function useFollowLatest({ chat, activeTurn }: ChatSnapshot) {
   return { scrollRef, contentRef }
 }
 
-interface TimelineRowProps {
+interface TimelineRowProps extends EntryContext {
   entry: TimelineEntry
   committed: boolean
-  onTriggerDiff?: (sql: string) => void
 }
 
 const TimelineRow = memo(function TimelineRow({
   entry,
   committed,
+  chatId,
   onTriggerDiff,
+  onLiveStatus,
 }: TimelineRowProps) {
   return (
     <div className={committed ? 'flex flex-col ai-committed-item' : 'flex flex-col'}>
-      {ENTRY_RENDERERS[entry.kind](entry, onTriggerDiff)}
+      {ENTRY_RENDERERS[entry.kind](entry, { chatId, onTriggerDiff, onLiveStatus })}
     </div>
   )
 })
@@ -245,11 +261,13 @@ export const AiChatMessages = memo(function AiChatMessages({
   chat,
   onTriggerDiff,
   onSuggestionFill,
+  onLiveStatus,
 }: AiChatMessagesProps) {
   const { committed, live } = useTimeline(chat)
   const { scrollRef, contentRef } = useFollowLatest(chat)
   const isAnswering = chat.activeTurn !== null
   const isEmpty = committed.length === 0 && live.length === 0
+  const rows = [...committed, ...live]
   return (
     <div
       ref={scrollRef}
@@ -265,20 +283,14 @@ export const AiChatMessages = memo(function AiChatMessages({
     >
       {isEmpty && <AiWelcomeState onSuggestionClick={onSuggestionFill} />}
       <div ref={contentRef} className="flex shrink-0 flex-col gap-3.5">
-        {committed.map((entry) => (
+        {rows.map((entry, index) => (
           <TimelineRow
-            key={entry.key}
+            key={`${chat.chat}:${entry.key}`}
             entry={entry}
-            committed={true}
+            chatId={chat.chat}
+            committed={index < committed.length}
             onTriggerDiff={onTriggerDiff}
-          />
-        ))}
-        {live.map((entry) => (
-          <TimelineRow
-            key={entry.key}
-            entry={entry}
-            committed={false}
-            onTriggerDiff={onTriggerDiff}
+            onLiveStatus={onLiveStatus}
           />
         ))}
       </div>

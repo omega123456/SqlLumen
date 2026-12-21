@@ -1,4 +1,10 @@
 {
+  "stepLimits": [
+    { "saved": " 17 ", "loaded": 17 },
+    { "saved": "2", "loaded": 5 },
+    { "saved": "150", "loaded": 100 },
+    { "saved": "12.5", "loaded": null }
+  ],
   "modelSettings": {
     "ai.enabled": "true",
     "ai.endpoint": "http://127.0.0.1:9/v1",
@@ -92,6 +98,7 @@
   ],
   "serverName": "Operations handbook",
   "serverSecret": "handbook-secret-token",
+  "selectMcpTools": { "names": ["lookup", "missing_tool"], "enabled": false },
   "configuredServer": {
     "id": null,
     "destination": {

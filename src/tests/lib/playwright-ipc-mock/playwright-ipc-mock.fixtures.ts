@@ -8,6 +8,7 @@ export const FAILED_TURN: AssistantEventPayload = {
   kind: 'turnFinished',
   outcome: 'failed',
   finalRound: 0,
+  roundLimit: 25,
   readSummary: { successful: 0, limited: 0, unsuccessful: 0 },
   error: 'Connection refused: unable to reach AI endpoint',
 }

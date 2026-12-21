@@ -73,6 +73,7 @@ pub fn start(harness: &AssistantHarness, key: &ChatKey, question: &str) -> Start
             question: question.to_string(),
             model: harness.settings(),
             preparation: TurnPreparation::default(),
+            round_limit: None,
         })
         .expect("turn starts")
 }

@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AiChatMessages } from '../../../components/ai-panel/AiChatMessages'
-import { resetAssistantStore, useAssistantStore } from '../../../stores/ai-store/sessions'
-import { applyAssistantEvent } from '../../../stores/ai-store/events'
-import { silenceConsole } from '../../helpers/console-test-utils'
+import { AiChatMessages } from '../../../../components/ai-panel/AiChatMessages'
+import { resetAssistantStore, useAssistantStore } from '../../../../stores/ai-store/sessions'
+import { applyAssistantEvent } from '../../../../stores/ai-store/events'
+import { silenceConsole } from '../../../helpers/console-test-utils'
 import {
   ANSWER_TEXT,
   COMMITTED_CHAT,

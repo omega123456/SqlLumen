@@ -133,7 +133,7 @@
     "allow-assistant-sign-in-mcp-server",
     "allow-assistant-sign-out-mcp-server",
     "allow-assistant-refresh-mcp-server",
-    "allow-assistant-select-mcp-tool",
+    "allow-assistant-select-mcp-tools",
     "allow-build-schema-index",
     "allow-get-index-status",
     "allow-invalidate-schema-index",

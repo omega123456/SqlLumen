@@ -3,7 +3,6 @@ import {
   type AssistantEvent,
   type AssistantEventPayload,
   type CompactionRecord,
-  type ToolCallFinished,
 } from '../../lib/ai-commands'
 import { logFrontend } from '../../lib/app-log-commands'
 import { toErrorMessage } from '../../lib/error-message'
@@ -24,6 +23,7 @@ import {
   type LiveTurn,
 } from './sessions'
 import { withChatPatch } from './chat-patch'
+import { denyTool, finishToolEntry, withEntry } from './live-turn'
 
 type PayloadOf<TKind extends AssistantEventPayload['kind']> = Extract<
   AssistantEventPayload,
@@ -96,53 +96,6 @@ function appendDelta(live: LiveTurn, delta: StreamedDelta): LiveTurn {
   return { ...live, phase: null, entries: [...live.entries.slice(0, -1), merged] }
 }
 
-function withEntry(live: LiveTurn, entry: LiveEntry): LiveTurn {
-  return { ...live, phase: null, entries: [...live.entries, entry] }
-}
-
-function finishToolEntry(entry: LiveEntry, finished: ToolCallFinished): LiveEntry {
-  const isFinishedCall = entry.kind === 'tool' && entry.call.callId === finished.callId
-  if (!isFinishedCall) return entry
-  return {
-    kind: 'tool',
-    call: {
-      ...entry.call,
-      state: finished.status,
-      message: finished.message,
-      result: finished.result,
-    },
-  }
-}
-
-function denyTool(live: LiveTurn, denied: PayloadOf<'toolCallDenied'>): LiveTurn {
-  const started = live.entries.some(
-    (entry) => entry.kind === 'tool' && entry.call.callId === denied.callId
-  )
-  if (started) {
-    const finished: ToolCallFinished = {
-      callId: denied.callId,
-      round: denied.round,
-      status: 'denied',
-      message: denied.reason,
-      result: null,
-    }
-    return { ...live, entries: live.entries.map((entry) => finishToolEntry(entry, finished)) }
-  }
-  return withEntry(live, {
-    kind: 'tool',
-    call: {
-      callId: denied.callId,
-      tool: denied.tool,
-      input: null,
-      label: null,
-      target: null,
-      state: 'denied',
-      message: denied.reason,
-      result: null,
-    },
-  })
-}
-
 function compactionRecordOf(payload: PayloadOf<'compactionFinished'>): CompactionRecord {
   return {
     mode: payload.mode,
@@ -202,8 +155,12 @@ const EVENT_HANDLERS: EventHandlers = {
       ...live,
       recalledMemories: context.payload.memories,
     })),
-  modelWaiting: (context) =>
-    liveTurnChange(context, (live) => ({ ...live, phase: context.payload.phase })),
+  modelWaiting: ({ state, event, payload }) =>
+    liveTurnChange({ state, event, payload }, (live) => ({
+      ...live,
+      phase: payload.phase,
+      modelRound: { round: payload.round, phase: payload.phase },
+    })),
   textDelta: (context) =>
     liveTurnChange(context, (live) =>
       appendDelta(live, { kind: 'text', round: context.payload.round, text: context.payload.text })
@@ -220,6 +177,7 @@ const EVENT_HANDLERS: EventHandlers = {
     liveTurnChange(context, (live) =>
       withEntry(live, {
         kind: 'tool',
+        round: context.payload.round,
         call: {
           callId: context.payload.callId,
           tool: context.payload.tool,
@@ -286,10 +244,14 @@ const EVENT_HANDLERS: EventHandlers = {
     const { state, event, payload } = context
     if (!event.chat) return {}
     const live = state.liveTurns[event.chat]
-    const matchingTurn = live?.turnId === event.turn && payload.readSummary !== undefined
-    const change = matchingTurn
-      ? liveTurnChange(context, (turn) => ({ ...turn, readSummary: payload.readSummary }))
-      : {}
+    const change =
+      live?.turnId === event.turn
+        ? liveTurnChange(context, (turn) => ({
+            ...turn,
+            finished: true,
+            readSummary: payload.readSummary,
+          }))
+        : {}
     if (payload.outcome === 'answered') return change
     return {
       ...change,
@@ -297,6 +259,7 @@ const EVENT_HANDLERS: EventHandlers = {
         ...state.outcomes,
         [event.chat]: {
           outcome: payload.outcome,
+          roundLimit: payload.roundLimit,
           error: payload.error,
           question: state.liveTurns[event.chat]?.question ?? null,
         },

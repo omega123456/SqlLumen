@@ -2,6 +2,8 @@ use crate::ai::provider::{ConversationItem, Thinking, ToolDefinition};
 use crate::ai::tool_results::INSPECTION_LIMIT_BYTES;
 
 pub const DEFAULT_ROUND_LIMIT: usize = 25;
+pub const MIN_ROUND_LIMIT: usize = 5;
+pub const MAX_ROUND_LIMIT: usize = 100;
 pub const DEFAULT_MAX_CALLS_PER_ROUND: usize = 5;
 pub const DEFAULT_CONTEXT_WINDOW_TOKENS: usize = 32_768;
 pub const MIN_CONTEXT_WINDOW_TOKENS: usize = 4_096;

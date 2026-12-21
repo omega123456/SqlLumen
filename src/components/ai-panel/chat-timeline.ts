@@ -26,14 +26,21 @@ import {
   finishedReviewEntries,
   keepsReviewAfterFinish,
   reviewEntries,
-  reviewKey,
+  takeToolReview,
 } from './chat-timeline-reviews'
-import { inputFields, type EvidenceItem } from './tool-evidence-model'
+import { inputFields, toolCallKind, type EvidenceItem } from './tool-evidence-model'
+import { groupStepRuns, type StepGroupEntry } from './step-groups'
+import {
+  isHiddenTurnEndDenial,
+  liveAssistant,
+  liveToolRounds,
+  modelIndicators,
+  modelProjection,
+  type LiveEntryContext,
+} from './chat-live-assistant'
 import { isAssistantScope } from '../../lib/assistant-scope-display'
 
 export const LOAD_SKILL_TOOL = 'load_skill'
-
-const MEMORY_WRITE_TOOLS = new Set(['save_memory', 'edit_memory', 'delete_memory'])
 
 export type SkillRunner = 'you' | 'assistant'
 
@@ -49,8 +56,9 @@ export type TimelineEntry =
   | { kind: 'skillRun'; key: string; run: SkillRun }
   | { kind: 'recalledMemories'; key: string; memories: RecalledMemory[] }
   | { kind: 'instructionsUpdate'; key: string; scopes: ScopeLabel[] }
-  | { kind: 'assistant'; key: string; text: string; thinking: string; streaming: boolean }
-  | { kind: 'evidence'; key: string; item: EvidenceItem }
+  | AssistantEntry
+  | { kind: 'evidence'; key: string; round: number; item: EvidenceItem }
+  | StepGroupEntry
   | { kind: 'readSummary'; key: string; summary: ReadSummary }
   | { kind: 'notice'; key: string; text: string }
   | { kind: 'compaction'; key: string; record: CompactionRecord; summary: string | null }
@@ -64,12 +72,24 @@ export type TimelineEntry =
     }
   | { kind: 'waiting'; key: string; phase: WaitingPhase | null }
 
+export interface AssistantEntry {
+  kind: 'assistant'
+  key: string
+  round: number
+  role: 'prologue' | 'answer'
+  text: string
+  thinking: string
+  streaming: boolean
+  provisional?: boolean
+}
+
 type EvidenceLookup = Record<string, RecordedResult>
 
 interface RoundContext {
   chatId: string
   evidence: EvidenceLookup
   keyPrefix: string
+  round: number
 }
 
 function evidenceForCall(
@@ -174,7 +194,12 @@ function callEntriesFor(
   const skillRun = committedSkillLoad(call, result)
   if (skillRun) return [{ kind: 'skillRun', key: key, run: skillRun }]
   const entries: TimelineEntry[] = [
-    { kind: 'evidence', key: key, item: evidenceForCall(call, result, context) },
+    {
+      kind: 'evidence',
+      key: key,
+      round: context.round,
+      item: evidenceForCall(call, result, context),
+    },
   ]
   const review = committedReviewForCall(call, result, context)
   if (review) entries.push(review)
@@ -194,6 +219,8 @@ const TURN_CONVERTERS: Record<TranscriptTurn['kind'], TurnConverter> = {
           {
             kind: 'assistant',
             key: `${context.keyPrefix}-interim`,
+            round: context.round,
+            role: 'prologue',
             text: interimText,
             thinking: thinking,
             streaming: false,
@@ -212,6 +239,8 @@ const TURN_CONVERTERS: Record<TranscriptTurn['kind'], TurnConverter> = {
           {
             kind: 'assistant',
             key: context.keyPrefix,
+            round: context.round,
+            role: 'answer',
             text: turn.text,
             thinking: turn.thinking ?? '',
             streaming: false,
@@ -279,7 +308,7 @@ function turnEndEntries(
   if (!hasCalls) return []
   return turnEnd.calls.flatMap((call) => {
     const result = turnEnd.results.find((candidate) => candidate.callId === call.callId)
-    const hiddenDenied = result?.status === 'denied' && !MEMORY_WRITE_TOOLS.has(call.tool)
+    const hiddenDenied = result?.status === 'denied' && toolCallKind(call.tool) !== 'memory'
     if (hiddenDenied) return []
     return callEntriesFor(call, result, context)
   })
@@ -287,7 +316,7 @@ function turnEndEntries(
 
 export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): TimelineEntry[] {
   const summarisedIndex = newestSummarisedExchangeIndex(chat.transcript.exchanges)
-  return chat.transcript.exchanges.flatMap((exchange, exchangeIndex) => {
+  const entries = chat.transcript.exchanges.flatMap((exchange, exchangeIndex) => {
     const question = userEntry(`exchange-${exchangeIndex}`, exchange)
     const marker = compactionMarker({
       exchange: exchange,
@@ -299,6 +328,7 @@ export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): 
         chatId: chat.chat,
         evidence: evidence,
         keyPrefix: `exchange-${exchangeIndex}-turn-${turnIndex}`,
+        round: turnIndex,
       })
     )
     turns.push(
@@ -306,6 +336,7 @@ export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): 
         chatId: chat.chat,
         evidence: evidence,
         keyPrefix: `exchange-${exchangeIndex}-turn-end`,
+        round: exchange.turns.length,
       })
     )
     if (exchange.readSummary) {
@@ -324,6 +355,7 @@ export function committedEntries(chat: ChatSnapshot, evidence: EvidenceLookup): 
       ...turns,
     ]
   })
+  return groupStepRuns(entries, null)
 }
 
 function liveSkillRun(entry: Extract<LiveEntry, { kind: 'tool' }>): SkillRun | null {
@@ -338,21 +370,17 @@ function liveSkillRun(entry: Extract<LiveEntry, { kind: 'tool' }>): SkillRun | n
   })
 }
 
-function liveEntry(entry: LiveEntry, index: number, streaming: boolean): TimelineEntry {
-  const key = `live-${index}`
+function liveEntry(entry: LiveEntry, key: string, context: LiveEntryContext): TimelineEntry {
   if (entry.kind === 'tool') {
     const skillRun = liveSkillRun(entry)
     if (skillRun) return { kind: 'skillRun', key: key, run: skillRun }
-    return { kind: 'evidence', key: key, item: entry.call }
+    return { kind: 'evidence', key: key, round: entry.round, item: entry.call }
   }
   if (entry.kind === 'notice') return { kind: 'notice', key: key, text: entry.text }
   if (entry.kind === 'compaction') {
     return { kind: 'compaction', key: key, record: entry.record, summary: null }
   }
-  if (entry.kind === 'thinking') {
-    return { kind: 'assistant', key: key, text: '', thinking: entry.text, streaming: streaming }
-  }
-  return { kind: 'assistant', key: key, text: entry.text, thinking: '', streaming: streaming }
+  return liveAssistant(entry, key, context)
 }
 
 export interface ChatLiveSource {
@@ -361,21 +389,6 @@ export interface ChatLiveSource {
   operations: OperationSnapshot[]
   operationsSince: Record<string, OperationStateSince>
   finishedOperations: FinishedOperation[]
-}
-
-function takeToolReview(entry: LiveEntry, reviews: Map<string, TimelineEntry>) {
-  if (entry.kind !== 'tool') return undefined
-  const key = reviewKey(entry.call.callId)
-  const review = reviews.get(key)
-  reviews.delete(key)
-  return review
-}
-
-function modelIndicators(live: LiveTurn, pending: TimelineEntry[]) {
-  const inactive = live.readSummary !== undefined || pending.length > 0
-  if (inactive) return { waiting: false, streaming: false }
-  const waiting = live.phase !== null || live.entries.length === 0
-  return { waiting: waiting, streaming: !waiting }
 }
 
 export function liveEntries(source: ChatLiveSource): TimelineEntry[] {
@@ -392,10 +405,19 @@ export function liveEntries(source: ChatLiveSource): TimelineEntry[] {
       ]
     : []
   const entries: TimelineEntry[] = []
-  const { waiting, streaming } = modelIndicators(live, pending)
+  const { waiting, streaming } = modelIndicators(live, pending.length > 0)
+  const { investigatingRound, groupContext } = modelProjection(live)
+  const toolRounds = liveToolRounds(live.entries)
   for (const [index, entry] of live.entries.entries()) {
+    if (isHiddenTurnEndDenial(entry, live.modelRound)) continue
     const active = streaming && index === live.entries.length - 1
-    entries.push(liveEntry(entry, index, active))
+    entries.push(
+      liveEntry(entry, `live-${index}`, {
+        streaming: active,
+        toolRounds: toolRounds,
+        investigatingRound: investigatingRound,
+      })
+    )
     const review = takeToolReview(entry, reviews)
     if (review) entries.push(review)
   }
@@ -404,5 +426,5 @@ export function liveEntries(source: ChatLiveSource): TimelineEntry[] {
     entries.push({ kind: 'readSummary', key: 'live-reads', summary: live.readSummary })
   }
   if (waiting) entries.push({ kind: 'waiting', key: 'live-waiting', phase: live.phase })
-  return [...question, ...restoredReviews, ...entries]
+  return groupStepRuns([...question, ...restoredReviews, ...entries], groupContext)
 }

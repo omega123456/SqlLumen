@@ -62,6 +62,16 @@ pub struct Server {
     pub(super) credential: Option<Uuid>,
 }
 
+impl Server {
+    fn allow_tool(&mut self, name: &str, enabled: bool) {
+        if enabled {
+            self.disabled_tools.remove(name);
+            return;
+        }
+        self.disabled_tools.insert(name.to_owned());
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolSummary {
@@ -158,24 +168,28 @@ impl Mcp {
         self.replace(&mut state, Server { enabled, ..server })
     }
 
-    pub fn select_tool(&self, id: Uuid, selection: ToolSelection) -> McpResult<()> {
+    pub fn select_tools(&self, id: Uuid, selection: ToolSelection) -> McpResult<()> {
         let mut state = self.state();
         let mut server = state.server(id)?.clone();
-        let known = state
-            .catalogues
-            .get(&id)
-            .is_some_and(|catalogue| catalogue.tools.contains_key(&selection.name));
-        if !known {
-            return Err(McpError::Invalidated);
+        let all_known = selection
+            .names
+            .iter()
+            .all(|name| state.knows_tool(id, name));
+        if !all_known {
+            return Err(McpError::Invalidated.report());
         }
-        match selection.enabled {
-            true => server.disabled_tools.remove(&selection.name),
-            false => server.disabled_tools.insert(selection.name.clone()),
-        };
+        if selection.names.is_empty() {
+            return Ok(());
+        }
+        for name in &selection.names {
+            server.allow_tool(name, selection.enabled);
+        }
         let mut next = state.servers.clone();
         next.insert(id, server);
         self.persist(&mut state, next)?;
-        state.forget_selection(id, &selection.name);
+        for name in &selection.names {
+            state.forget_selection(id, name);
+        }
         Ok(())
     }
 
@@ -204,11 +218,17 @@ impl Mcp {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ToolSelection {
-    pub name: String,
+    pub names: Vec<String>,
     pub enabled: bool,
 }
 
 impl State {
+    fn knows_tool(&self, id: Uuid, name: &str) -> bool {
+        self.catalogues
+            .get(&id)
+            .is_some_and(|catalogue| catalogue.tools.contains_key(name))
+    }
+
     fn snapshot(&self, server: &Server) -> ServerSnapshot {
         let catalogue = self.catalogues.get(&server.id);
         let tools = catalogue

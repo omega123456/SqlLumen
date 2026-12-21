@@ -126,7 +126,7 @@ macro_rules! registered_command_handler {
             commands::ai::mcp::assistant_sign_in_mcp_server,
             commands::ai::mcp::assistant_sign_out_mcp_server,
             commands::ai::mcp::assistant_refresh_mcp_server,
-            commands::ai::mcp::assistant_select_mcp_tool,
+            commands::ai::mcp::assistant_select_mcp_tools,
             commands::schema_index::build_schema_index,
             commands::schema_index::force_rebuild_schema_index,
             commands::schema_index::get_index_status,

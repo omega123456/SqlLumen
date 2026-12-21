@@ -264,7 +264,7 @@ export const IPC_FIXTURES: Record<string, IpcHandler> = {
   assistant_sign_in_mcp_server: () => [],
   assistant_sign_out_mcp_server: () => [],
   assistant_refresh_mcp_server: () => [],
-  assistant_select_mcp_tool: () => [],
+  assistant_select_mcp_tools: () => [],
 
   build_schema_index: () => null,
   force_rebuild_schema_index: () => null,

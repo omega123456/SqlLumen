@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect } from 'react'
+import { memo, useCallback, useEffect, useRef } from 'react'
 import { Sparkle } from '@phosphor-icons/react'
 import type { ChatSnapshot, TurnOutcome } from '../../lib/ai-commands'
 import { ASSISTANT_SURFACE } from '../../lib/class-names-assistant'
@@ -26,6 +26,7 @@ import { ChatSelector } from './ChatSelector'
 
 const TITLE_PREFIX = 'AI assistant'
 const TITLE_SEPARATOR = ' · '
+export const CONTINUE_QUESTION = 'Continue from where you stopped.'
 
 const OUTCOME_SEVERITIES: Record<Exclude<TurnOutcome, 'answered'>, InfoBarSeverity> = {
   stopped: 'info',
@@ -35,12 +36,41 @@ const OUTCOME_SEVERITIES: Record<Exclude<TurnOutcome, 'answered'>, InfoBarSeveri
   evidenceExhausted: 'warning',
 }
 
-const OUTCOME_FALLBACK_MESSAGES: Record<Exclude<TurnOutcome, 'answered'>, string> = {
-  stopped: 'The answer was stopped.',
-  failed: 'The assistant could not answer.',
-  setupRequired: 'The selected model cannot be used by the assistant.',
-  roundLimit: 'The assistant reached its step limit before finishing.',
-  evidenceExhausted: 'The assistant ran out of room for more evidence.',
+const OUTCOME_FALLBACK_MESSAGES: Record<VisibleOutcome, (outcome: ChatOutcome) => string> = {
+  stopped: () => 'The answer was stopped.',
+  failed: () => 'The assistant could not answer.',
+  setupRequired: () => 'The selected model cannot be used by the assistant.',
+  roundLimit: ({ roundLimit }) =>
+    `The assistant used all ${roundLimit} steps before it could finish.`,
+  evidenceExhausted: () => 'The assistant ran out of room for more evidence.',
+}
+
+type VisibleOutcome = Exclude<TurnOutcome, 'answered'>
+type OutcomeAction = 'settings' | 'retry' | 'continue'
+
+const OUTCOME_ACTIONS: Record<VisibleOutcome, OutcomeAction[]> = {
+  stopped: ['retry'],
+  failed: ['retry'],
+  setupRequired: ['settings', 'retry'],
+  roundLimit: ['settings', 'continue'],
+  evidenceExhausted: ['retry'],
+}
+
+const ACTION_BUTTONS = {
+  settings: { label: 'AI settings', variant: 'default' },
+  retry: { label: 'Ask again', variant: 'default', testId: 'ai-error-retry-button' },
+  continue: { label: 'Continue', variant: 'accent' },
+} as const satisfies Record<
+  OutcomeAction,
+  {
+    label: string
+    variant: 'default' | 'accent'
+    testId?: string
+  }
+>
+
+function openAiSettings(): void {
+  useSettingsStore.getState().openDialog('ai')
 }
 
 export interface AiPanelProps {
@@ -108,34 +138,38 @@ function useDiffHandler(connectionId: string, chatId: string | null) {
   return canDiff ? handleDiff : undefined
 }
 
-function OutcomeBar({
-  outcome,
-  onRetry,
-}: {
-  outcome: ChatOutcome
-  onRetry: (() => void) | undefined
-}) {
+type OutcomeHandlers = Record<OutcomeAction, (() => void) | undefined>
+
+function OutcomeActionButton({ action, onClick }: { action: OutcomeAction; onClick?: () => void }) {
+  if (!onClick) return null
+  const button = ACTION_BUTTONS[action]
+  return (
+    <Button
+      size="sm"
+      variant={button.variant}
+      onClick={onClick}
+      data-testid={'testId' in button ? button.testId : undefined}
+    >
+      {button.label}
+    </Button>
+  )
+}
+
+function OutcomeBar({ outcome, handlers }: { outcome: ChatOutcome; handlers: OutcomeHandlers }) {
   if (outcome.outcome === 'answered') return null
-  const showsSettings = outcome.outcome === 'setupRequired'
+  const message = outcome.error ?? OUTCOME_FALLBACK_MESSAGES[outcome.outcome](outcome)
   return (
     <InfoBar
       severity={OUTCOME_SEVERITIES[outcome.outcome]}
       polite
       className="mx-3.5 mt-2 shrink-0"
-      message={outcome.error ?? OUTCOME_FALLBACK_MESSAGES[outcome.outcome]}
+      message={message}
       data-testid="ai-turn-outcome"
       actions={
         <div className="flex gap-2">
-          {showsSettings && (
-            <Button size="sm" onClick={() => useSettingsStore.getState().openDialog('ai')}>
-              AI settings
-            </Button>
-          )}
-          {onRetry && (
-            <Button size="sm" onClick={onRetry} data-testid="ai-error-retry-button">
-              Ask again
-            </Button>
-          )}
+          {OUTCOME_ACTIONS[outcome.outcome].map((action) => (
+            <OutcomeActionButton key={action} action={action} onClick={handlers[action]} />
+          ))}
         </div>
       }
     />
@@ -156,10 +190,18 @@ function retryHandler({ connectionId, chat, outcome }: RetryContext): (() => voi
     void askQuestion({ connectionId: connectionId, chatId: chat.chat, question: question })
 }
 
-function PanelNotices({ connectionId, chat }: { connectionId: string; chat: ChatSnapshot | null }) {
+function PanelNotices({
+  connectionId,
+  chat,
+  onContinue,
+}: ChatAreaProps & { onContinue: () => void }) {
   const error = useAssistantStore((state) => state.connectionErrors[connectionId] ?? null)
   const outcome = useAssistantStore((state) => (chat ? state.outcomes[chat.chat] : undefined))
-  const retry = retryHandler({ connectionId: connectionId, chat: chat, outcome: outcome })
+  const handlers = {
+    settings: openAiSettings,
+    retry: retryHandler({ connectionId: connectionId, chat: chat, outcome: outcome }),
+    continue: onContinue,
+  }
   return (
     <>
       {error && (
@@ -175,7 +217,7 @@ function PanelNotices({ connectionId, chat }: { connectionId: string; chat: Chat
           }
         />
       )}
-      {outcome && <OutcomeBar outcome={outcome} onRetry={retry} />}
+      {outcome && <OutcomeBar outcome={outcome} handlers={handlers} />}
     </>
   )
 }
@@ -187,12 +229,40 @@ interface ChatAreaProps {
   chat: ChatSnapshot | null
 }
 
+function useContinueAnswer(connectionId: string, chatId: string | null) {
+  const pendingFocus = useRef<string | null>(null)
+  const continueAnswer = async () => {
+    if (!chatId) return
+    const outcome = useAssistantStore.getState().outcomes[chatId]
+    if (outcome?.outcome !== 'roundLimit') return
+    pendingFocus.current = chatId
+    const started = await askQuestion({
+      connectionId: connectionId,
+      chatId: chatId,
+      question: CONTINUE_QUESTION,
+    })
+    if (!started) pendingFocus.current = null
+  }
+  const focusLiveStatus = useCallback(
+    (status: HTMLParagraphElement | null) => {
+      const pendingForChat = pendingFocus.current === chatId
+      if (!status) return
+      if (!pendingForChat) return
+      pendingFocus.current = null
+      status.focus()
+    },
+    [chatId]
+  )
+  return { continueAnswer, focusLiveStatus }
+}
+
 const ChatArea = memo(function ChatArea({ connectionId, chat }: ChatAreaProps) {
   const chats = useAssistantStore(
     (state) => state.connections[connectionId]?.snapshot.chats ?? EMPTY_CHATS
   )
   const chatId = chat?.chat ?? null
   const onTriggerDiff = useDiffHandler(connectionId, chatId)
+  const { continueAnswer, focusLiveStatus } = useContinueAnswer(connectionId, chatId)
   const handleSuggestionFill = useCallback(
     (text: string) => setDraft(connectionId, text),
     [connectionId]
@@ -200,12 +270,13 @@ const ChatArea = memo(function ChatArea({ connectionId, chat }: ChatAreaProps) {
   return (
     <>
       <ChatSelector connectionId={connectionId} chats={chats} selectedChatId={chatId} />
-      <PanelNotices connectionId={connectionId} chat={chat} />
+      <PanelNotices connectionId={connectionId} chat={chat} onContinue={continueAnswer} />
       {chat && (
         <AiChatMessages
           chat={chat}
           onTriggerDiff={onTriggerDiff}
           onSuggestionFill={handleSuggestionFill}
+          onLiveStatus={focusLiveStatus}
         />
       )}
     </>

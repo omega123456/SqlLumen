@@ -16,6 +16,7 @@ import type {
   TurnEndRecord,
 } from '../ai-commands'
 import { getStaticFixture } from '../../tests/playwright-fixtures'
+import { AI_STEPS_DEFAULT } from '../../stores/settings-store'
 import { emitMockEvent } from './mock-events'
 
 export const ASSISTANT_EVENT = 'assistant-event'
@@ -190,6 +191,7 @@ export function finishTurn(mockTurn: MockTurn, answer: string | null): void {
     kind: 'turnFinished',
     outcome: answer ? 'answered' : 'stopped',
     finalRound: mockTurn.rounds.length,
+    roundLimit: Number(AI_STEPS_DEFAULT),
     readSummary: mockTurn.readSummary,
     error: null,
   })
@@ -207,7 +209,7 @@ export function streamAnswer(mockTurn: MockTurn, answer: string): void {
   later(() => finishTurn(mockTurn, answer))
 }
 
-export type StepName = 'schemaStep' | 'readStep' | 'documentStep'
+export type StepName = 'schemaStep' | 'readStep' | 'documentStep' | 'searchStep' | 'detailStep'
 
 export function runToolStep(mockTurn: MockTurn, stepName: StepName): void {
   const step = getStaticFixture('aiChat')[stepName]

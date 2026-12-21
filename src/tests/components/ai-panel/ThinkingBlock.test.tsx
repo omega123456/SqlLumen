@@ -37,7 +37,9 @@ afterEach(() => {
 describe('ThinkingBlock', () => {
   it('renders with isStreaming=true — shows "Thinking…" label and content is visible', () => {
     render(<ThinkingBlock content="Let me think about this..." isStreaming={true} />)
-    expect(screen.getByTestId('thinking-block-header')).toHaveTextContent('Thinking…')
+    const header = screen.getByTestId('thinking-block-header')
+    expect(header).toHaveTextContent('Thinking…')
+    expect(header).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByTestId('thinking-block-content')).toBeVisible()
   })
 
@@ -58,9 +60,12 @@ describe('ThinkingBlock', () => {
   it('clicking header when expanded collapses content', async () => {
     const user = userEvent.setup()
     render(<ThinkingBlock content="Some reasoning" isStreaming={false} />)
-    await user.click(screen.getByTestId('thinking-block-header'))
+    const header = screen.getByTestId('thinking-block-header')
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByTestId('thinking-block-content')).toBeInTheDocument()
-    await user.click(screen.getByTestId('thinking-block-header'))
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByTestId('thinking-block-content')).not.toBeInTheDocument()
   })
 

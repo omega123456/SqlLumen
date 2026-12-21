@@ -3,7 +3,7 @@ import type {
   ConfigureMcpServerRequest,
   EnableMcpServerRequest,
   McpServerSnapshot,
-  SelectMcpToolRequest,
+  SelectMcpToolsRequest,
 } from '../ai-commands'
 import { getStaticFixture } from '../../tests/playwright-fixtures'
 import { readMockWindowFlag } from './mock-session-state'
@@ -91,10 +91,14 @@ export function mockSignOutMcpServer(serverId: string): McpServerSnapshot[] {
   return updateServer(serverId, { hasCredential: false, connected: false })
 }
 
-export function mockSelectMcpTool(request: SelectMcpToolRequest): McpServerSnapshot[] {
+export function mockSelectMcpTools(request: SelectMcpToolsRequest): McpServerSnapshot[] {
   const server = serverById(request.serverId)
+  const knownNames = new Set(server.tools.map((tool) => tool.name))
+  const allKnown = request.names.every((name) => knownNames.has(name))
+  if (!allKnown) throw new Error('The MCP tool or its permissions changed. Search again.')
+  const selectedNames = new Set(request.names)
   const tools = server.tools.map((tool) =>
-    tool.name === request.name ? { ...tool, enabled: request.enabled } : tool
+    selectedNames.has(tool.name) ? { ...tool, enabled: request.enabled } : tool
   )
   return updateServer(request.serverId, { tools: tools })
 }

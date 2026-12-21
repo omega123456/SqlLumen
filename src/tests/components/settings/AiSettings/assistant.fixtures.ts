@@ -1,4 +1,4 @@
-import type { McpServerSnapshot } from '../../../../lib/ai-commands'
+import type { McpServerSnapshot, SelectMcpToolsRequest } from '../../../../lib/ai-commands'
 import { makeMcpServerSnapshot } from '../../../helpers/ai-test-utils'
 
 export const OAUTH_SERVER: McpServerSnapshot = makeMcpServerSnapshot({
@@ -59,8 +59,16 @@ export const MCP_TEXT = {
   trust: 'Trust Operations handbook?',
   confirm: 'Enable server',
   allowSearch: 'Allow search_documents',
-  connected: 'Connected · 1 of 2 tools on',
-  toolsOff: 'Connected · 0 of 2 tools on',
+  allowNote: 'Allow create_note',
+  allowAll: 'Allow all tools for Operations handbook',
+  blockAll: 'Block all tools for Operations handbook',
+  connected: 'Connected · 1 of 2 tools allowed',
+  oneTool: 'Connected · 1 of 1 tool allowed',
+  mixedTools: '1 of 2 allowed',
+  allToolsAllowed: '2 of 2 allowed',
+  noToolsAllowed: '0 of 2 allowed',
+  toolsOff: 'Connected · 0 of 2 tools allowed',
+  storageFailure: 'MCP settings or secure storage are unavailable.',
   refresh: 'Refresh tools',
   signIn: 'Sign in with browser',
   denied: 'The MCP authorization request was denied.',
@@ -100,6 +108,29 @@ export const ALL_TOOLS_OFF: McpServerSnapshot = {
   tools: CONNECTED_OAUTH_SERVER.tools.map((tool) => ({ ...tool, enabled: false })),
 }
 
+export const ALL_TOOLS_ON: McpServerSnapshot = {
+  ...CONNECTED_OAUTH_SERVER,
+  tools: CONNECTED_OAUTH_SERVER.tools.map((tool) => ({ ...tool, enabled: true })),
+}
+
+export const SINGLE_TOOL_SERVER: McpServerSnapshot = {
+  ...CONNECTED_OAUTH_SERVER,
+  tools: CONNECTED_OAUTH_SERVER.tools.filter((tool) => tool.enabled),
+}
+
+export const DISABLED_SERVER_WITH_TOOLS: McpServerSnapshot = {
+  ...CONNECTED_OAUTH_SERVER,
+  enabled: false,
+  connected: false,
+}
+
+const BULK_NAMES = ['search_documents', 'create_note']
+
+export const BULK_TOOL_REQUESTS: SelectMcpToolsRequest[] = [
+  { serverId: OAUTH_SERVER.id, names: BULK_NAMES, enabled: true },
+  { serverId: OAUTH_SERVER.id, names: BULK_NAMES, enabled: false },
+]
+
 export const SIGNED_IN_BEARER = { ...BEARER_SERVER, hasCredential: true }
 export const REGISTRATION_FAILED: McpServerSnapshot = {
   ...OAUTH_SERVER,
@@ -118,7 +149,7 @@ export const EDITED_SERVER = {
 
 export const MCP_REQUESTS = {
   enable: [{ serverId: OAUTH_SERVER.id, enabled: true }],
-  select: [{ serverId: OAUTH_SERVER.id, name: 'search_documents', enabled: false }],
+  select: [{ serverId: OAUTH_SERVER.id, names: ['search_documents'], enabled: false }],
   oauth: [{ serverId: OAUTH_SERVER.id }],
   bearer: [{ serverId: BEARER_SERVER.id }],
   addBearer: [{ serverId: null, destination: NEW_SERVER_DESTINATION }],

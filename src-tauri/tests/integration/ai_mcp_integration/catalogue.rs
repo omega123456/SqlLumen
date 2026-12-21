@@ -1,3 +1,5 @@
+mod bounds;
+
 use super::*;
 
 #[tokio::test]
@@ -144,76 +146,6 @@ async fn wait_for_change(owner: &Mcp) {
     {
         tokio::task::yield_now().await;
     }
-}
-
-const MAX_DEFINITION: usize = 64 * KIB;
-const MAX_TOOLS: usize = 1024;
-const FULL_PAGE: usize = 128;
-
-fn page(count: usize, size: usize) -> Value {
-    let tools: Vec<_> = (0..count)
-        .map(|index| {
-            let mut tool = CATALOGUE["tool"].clone();
-            tool["name"] = json!(index.to_string());
-            tool["description"] = json!("");
-            let padding = size.saturating_sub(tool.to_string().len());
-            tool["description"] = json!("a".repeat(padding));
-            tool
-        })
-        .collect();
-    json!({"tools":tools,"nextCursor":CATALOGUE["cursor"]})
-}
-
-async fn overflow(count: usize, size: usize) {
-    let fixture = Fixture::connected().await;
-    fixture.remote.pages(vec![
-        page(count, size),
-        json!({"tools":[CATALOGUE["tool"]]}),
-    ]);
-    assert_eq!(
-        fixture.owner.refresh(fixture.id).await,
-        Err(McpError::IncompleteDiscovery)
-    );
-    assert_eq!(fixture.chat.names(&fixture.owner), Vec::<String>::new());
-    assert_eq!(
-        fixture.owner.servers()[0].error,
-        Some(McpError::IncompleteDiscovery)
-    );
-}
-
-#[tokio::test]
-async fn count_is_bounded_across_pages() {
-    overflow(MAX_TOOLS, 0).await;
-}
-
-#[tokio::test]
-async fn definition_bytes_are_bounded_across_pages() {
-    overflow(FULL_PAGE, MAX_DEFINITION).await;
-}
-
-#[tokio::test]
-async fn individual_definition_is_bounded() {
-    overflow(1, MAX_DEFINITION + 1).await;
-}
-
-#[tokio::test]
-async fn repeated_cursors_and_echoed_secrets_never_publish_partial_results() {
-    let fixture = Fixture::connected().await;
-    fixture
-        .remote
-        .pages(vec![page(1, MAX_DEFINITION), page(0, 0)]);
-    assert_eq!(
-        fixture.owner.refresh(fixture.id).await,
-        Err(McpError::IncompleteDiscovery)
-    );
-    let mut tool = CATALOGUE["tool"].clone();
-    tool["description"] = TRANSPORT["secret"].clone();
-    fixture.remote.pages(vec![json!({"tools":[tool]})]);
-    assert_eq!(
-        fixture.owner.refresh(fixture.id).await,
-        Err(McpError::IncompleteDiscovery)
-    );
-    assert_eq!(fixture.chat.names(&fixture.owner), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -367,44 +299,75 @@ async fn undiscovered_tool_and_ambiguous_server_names_are_rejected() {
     );
 }
 
-#[tokio::test]
-async fn oversized_single_match_schema_is_returned_and_callable() {
-    let fixture = Fixture::connected().await;
-    let owner = &fixture.owner;
-    let chat = &fixture.chat;
-    let large_tool = json!({
-        "name": "large_schema",
-        "description": "Oversized schema match",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "term": {
-                    "type": "string",
-                    "description": "x".repeat(INLINE_LIMIT_BYTES + KIB)
-                }
-            },
-            "required": ["term"],
-            "additionalProperties": false
-        }
-    });
+async fn catalogue_for_selection() -> Fixture {
+    let fixture = Fixture::new(Authentication::Bearer).await;
+    fixture.authenticate();
+    fixture.remote.pages(vec![json!({
+        "tools": [CATALOGUE["tool"], CATALOGUE["new"]]
+    })]);
+    fixture.owner.refresh(fixture.id).await.unwrap();
     fixture
-        .remote
-        .pages(vec![json!({"tools": [large_tool, CATALOGUE["tool"]]})]);
-    owner.refresh(fixture.id).await.unwrap();
+}
 
-    let found = chat.search_raw(owner, &CATALOGUE["all"]).await;
-    assert_eq!(found["matches"].as_array().unwrap().len(), 1);
-    assert_eq!(found["matches"][0]["name"], "large_schema");
-    assert_eq!(found["more"], true);
+fn selection(names: &str, enabled: bool) -> ToolSelection {
+    ToolSelection {
+        names: serde_json::from_value(CATALOGUE[names].clone()).unwrap(),
+        enabled,
+    }
+}
 
-    let envelope = call_envelope(
-        &text(&TRANSPORT["name"]),
-        "large_schema",
-        &CATALOGUE["arguments"],
-    );
-    let invocation = chat.invocation(owner, (CALL, &envelope));
+fn settings_writes(fixture: &Fixture) -> u64 {
+    fixture.database.lock().unwrap().total_changes()
+}
+
+#[tokio::test]
+async fn blocking_and_allowing_listed_tools_each_saves_once() {
+    let fixture = catalogue_for_selection().await;
+    let owner = &fixture.owner;
+    let before = settings_writes(&fixture);
+
+    owner
+        .select_tools(fixture.id, selection("selectedNames", false))
+        .unwrap();
+    assert_eq!(settings_writes(&fixture) - before, 1);
+    assert_eq!(json!(owner.servers()[0].tools), CATALOGUE["allBlocked"]);
+
+    let before = settings_writes(&fixture);
+    owner
+        .select_tools(fixture.id, selection("selectedNames", true))
+        .unwrap();
+    assert_eq!(settings_writes(&fixture) - before, 1);
+    assert_eq!(json!(owner.servers()[0].tools), CATALOGUE["allAllowed"]);
+}
+
+async fn assert_selection_rejected(fixture: &Fixture, names: &str, reason: McpError) {
+    let owner = &fixture.owner;
+    let before = settings_writes(fixture);
+    let call = fixture.chat.call(owner).await;
+
     assert_eq!(
-        owner.execute(invocation).await.status,
-        ToolStatus::Completed
+        owner.select_tools(fixture.id, selection(names, false)),
+        Err(reason)
     );
+    assert_eq!(settings_writes(fixture), before);
+    assert_eq!(json!(owner.servers()[0].tools), CATALOGUE["allAllowed"]);
+    assert_eq!(owner.execute(call).await.status, ToolStatus::Completed);
+}
+
+#[tokio::test]
+async fn one_unknown_tool_leaves_the_whole_selection_unchanged() {
+    let fixture = catalogue_for_selection().await;
+    assert_selection_rejected(&fixture, "namesWithUnknown", McpError::Invalidated).await;
+}
+
+#[tokio::test]
+async fn a_failed_save_leaves_the_whole_selection_unchanged() {
+    let fixture = catalogue_for_selection().await;
+    fixture
+        .database
+        .lock()
+        .unwrap()
+        .pragma_update(None, "query_only", true)
+        .unwrap();
+    assert_selection_rejected(&fixture, "selectedNames", McpError::Storage).await;
 }

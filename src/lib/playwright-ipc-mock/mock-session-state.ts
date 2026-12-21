@@ -39,6 +39,7 @@ type PlaywrightMockWindowFlag =
   | '__mockAiError__'
   | '__mockAiThinking__'
   | '__mockAiDocument__'
+  | '__mockAiGroupedSteps__'
   | '__mockAiHoldRead__'
   | '__mockAiStopFails__'
   | '__mockMcpSignInFails__'

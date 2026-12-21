@@ -49,7 +49,7 @@ import type {
   EnableMcpServerRequest,
   McpServerSnapshot,
   ReasoningLevel,
-  SelectMcpToolRequest,
+  SelectMcpToolsRequest,
   SendTurnRequest,
   SentTurn,
   SessionSnapshot,
@@ -165,7 +165,7 @@ export interface PayloadCommandMap {
   assistant_configure_mcp_server: Command<ConfigureMcpServerRequest, McpServerSnapshot[]>
   assistant_enable_mcp_server: Command<EnableMcpServerRequest, McpServerSnapshot[]>
   assistant_authenticate_mcp_server: Command<AuthenticateMcpServerRequest, McpServerSnapshot[]>
-  assistant_select_mcp_tool: Command<SelectMcpToolRequest, McpServerSnapshot[]>
+  assistant_select_mcp_tools: Command<SelectMcpToolsRequest, McpServerSnapshot[]>
 
   save_memory: Command<SaveMemoryRequest, AiMemory>
   update_memory: Command<UpdateMemoryRequest, AiMemory>

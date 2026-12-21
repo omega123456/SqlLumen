@@ -250,10 +250,10 @@ impl Fixture {
 
     fn disable_lookup(&self) {
         let selection = ToolSelection {
-            name: text(&CATALOGUE["tool"]["name"]),
+            names: vec![text(&CATALOGUE["tool"]["name"])],
             enabled: false,
         };
-        self.owner.select_tool(self.id, selection).unwrap();
+        self.owner.select_tools(self.id, selection).unwrap();
     }
 }
 

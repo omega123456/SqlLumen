@@ -24,6 +24,8 @@ export interface PlaywrightAiChatFixture {
   schemaStep: PlaywrightAssistantToolStep
   readStep: PlaywrightAssistantToolStep
   documentStep: PlaywrightAssistantToolStep
+  searchStep: PlaywrightAssistantToolStep
+  detailStep: PlaywrightAssistantToolStep
   approval: Omit<ApprovalRequest, 'identity'>
   readAnswer: string
   rejectedAnswer: string
@@ -59,6 +61,22 @@ export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
     target: 'shop.deliveries',
     result: null,
     resultContent: '{"columns":["id","status","reason"]}',
+  },
+  searchStep: {
+    callId: 'call-search-delivery',
+    tool: 'search_schema',
+    input: { query: 'delivery failures' },
+    target: null,
+    result: null,
+    resultContent: '{"tables":["shop.deliveries","shop.delivery_errors"]}',
+  },
+  detailStep: {
+    callId: 'call-inspect-errors',
+    tool: 'inspect_table',
+    input: { database: 'shop', table: 'delivery_errors' },
+    target: 'shop.delivery_errors',
+    result: null,
+    resultContent: '{"columns":["id","delivery_id","code"]}',
   },
   readStep: {
     callId: 'call-read',

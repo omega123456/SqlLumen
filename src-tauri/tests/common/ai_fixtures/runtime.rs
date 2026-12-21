@@ -232,6 +232,7 @@ impl AssistantHarness {
             question: question.to_string(),
             model: self.settings(),
             preparation: TurnPreparation::default(),
+            round_limit: None,
         })
         .await
     }

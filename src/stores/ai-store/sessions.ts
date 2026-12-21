@@ -8,17 +8,11 @@ import {
   type ApprovalSnapshot,
   type ChatKey,
   type ChatSnapshot,
-  type CompactionRecord,
-  type ModelPhase,
   type OperationSnapshot,
   type OperationTerminal,
-  type ReadSummary,
-  type RecalledMemory,
   type RecordedResult,
   type SessionDirectoryEntry,
   type SessionSnapshot,
-  type SkillInvocation,
-  type ToolStatus,
   type TurnOutcome,
 } from '../../lib/ai-commands'
 import { logFrontend } from '../../lib/app-log-commands'
@@ -27,43 +21,21 @@ import { filterRecord, withoutKey } from '../../lib/record-utils'
 import { INITIAL_ACTIVITY_FEED, type ActivityFeedStatus } from './activity-sections'
 import { INITIAL_PANE_LAYOUT, type PaneLayout } from './pane-layout'
 import type { SlashMenuItem } from '../../lib/slash-commands'
+import {
+  retainStepGroupPreferences,
+  withStepGroupPreference,
+  type StepGroupPreference,
+  type StepGroupPreferences,
+} from './step-group-preferences'
+import type { LiveTurn } from './live-turn'
+
+export type { LiveEntry, LiveToolCall, LiveToolState, LiveTurn, WaitingPhase } from './live-turn'
 
 export type ComposerCommand = SlashMenuItem
 
-export type LiveToolState = ToolStatus | 'running'
-
-export interface LiveToolCall {
-  callId: string
-  tool: string
-  input: unknown
-  label: string | null
-  target: string | null
-  state: LiveToolState
-  message: string | null
-  result: RecordedResult | null
-}
-
-export type LiveEntry =
-  | { kind: 'text'; round: number; text: string }
-  | { kind: 'thinking'; round: number; text: string }
-  | { kind: 'tool'; call: LiveToolCall }
-  | { kind: 'notice'; text: string }
-  | { kind: 'compaction'; record: CompactionRecord }
-
-export type WaitingPhase = ModelPhase | 'summarising'
-
-export interface LiveTurn {
-  turnId: string
-  question: string
-  skill?: SkillInvocation
-  recalledMemories?: RecalledMemory[]
-  phase: WaitingPhase | null
-  entries: LiveEntry[]
-  readSummary?: ReadSummary
-}
-
 export interface ChatOutcome {
   outcome: TurnOutcome
+  roundLimit: number
   error: string | null
   question: string | null
 }
@@ -96,6 +68,7 @@ export interface AssistantStoreState {
   composerCommands: Record<string, ComposerCommand>
   liveTurns: Record<string, LiveTurn>
   outcomes: Record<string, ChatOutcome>
+  stepGroups: StepGroupPreferences
   evidence: Record<string, RecordedResult>
   approvals: Record<string, ApprovalSnapshot>
   operations: Record<string, OperationSnapshot>
@@ -117,6 +90,7 @@ export function initialAssistantState(): AssistantStoreState {
     composerCommands: {},
     liveTurns: {},
     outcomes: {},
+    stepGroups: {},
     evidence: {},
     approvals: {},
     operations: {},
@@ -133,6 +107,16 @@ export function initialAssistantState(): AssistantStoreState {
 }
 
 export const useAssistantStore = create<AssistantStoreState>()(() => initialAssistantState())
+
+export function setStepGroupPreference(
+  chatId: string,
+  groupKey: string,
+  preference: StepGroupPreference
+): void {
+  useAssistantStore.setState(({ stepGroups }) => ({
+    stepGroups: withStepGroupPreference(stepGroups, { chatId, groupKey, preference }),
+  }))
+}
 
 export const evidenceKey = (chatId: string, callId: string): string => `${chatId}:${callId}`
 
@@ -217,12 +201,18 @@ export function withSnapshot(
     appliedThrough: snapshot.lastSequence,
   }
   const operations = operationsWithSnapshot(state.operations, snapshot)
+  const liveTurns = liveTurnsWithSnapshot(state.liveTurns, snapshot)
   return {
     connections: { ...state.connections, [connectionId]: connection },
     approvals: approvalsWithSnapshot(state.approvals, snapshot),
     operations: operations,
     operationsSince: withStateSince(state.operationsSince, operations),
-    liveTurns: liveTurnsWithSnapshot(state.liveTurns, snapshot),
+    liveTurns: liveTurns,
+    stepGroups: retainStepGroupPreferences(state.stepGroups, {
+      chats: snapshot.chats,
+      previousChats: previous?.snapshot.chats ?? [],
+      liveTurns: liveTurns,
+    }),
   }
 }
 
@@ -311,6 +301,7 @@ function withoutChatState(state: AssistantStoreState, chatId: string) {
   return {
     liveTurns: withoutKey(state.liveTurns, chatId),
     outcomes: withoutKey(state.outcomes, chatId),
+    stepGroups: withoutKey(state.stepGroups, chatId),
     chatAttachments: withoutKey(state.chatAttachments, chatId),
     evidence: filterRecord(state.evidence, (key) => !key.startsWith(prefix)),
     finishedOperations: filterRecord(
@@ -418,6 +409,7 @@ export function forgetConnection(connectionId: string): void {
       pendingAttachments: withoutKey(state.pendingAttachments, connectionId),
       liveTurns: filterRecord(state.liveTurns, keepChat),
       outcomes: filterRecord(state.outcomes, keepChat),
+      stepGroups: filterRecord(state.stepGroups, keepChat),
       chatAttachments: filterRecord(state.chatAttachments, keepChat),
       evidence: filterRecord(state.evidence, (key) => keepChat(key.split(':')[0])),
       approvals: session

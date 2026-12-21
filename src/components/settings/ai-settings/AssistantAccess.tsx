@@ -1,4 +1,4 @@
-import { Brain, Database, Info, SlidersHorizontal, Timer } from '@phosphor-icons/react'
+import { Brain, Database, Info, ListNumbers, SlidersHorizontal, Timer } from '@phosphor-icons/react'
 import {
   ACCESS_MODES,
   ACCESS_MODE_TEXT,
@@ -17,6 +17,9 @@ import {
   AI_READ_TIMEOUT_MIN,
   AI_REASONING_BUDGET_MAX,
   AI_REASONING_BUDGET_MIN,
+  AI_STEPS_MAX,
+  AI_STEPS_MIN,
+  AI_STEPS_SETTING,
   useSettingsStore,
   useSettingValue,
 } from '../../../stores/settings-store'
@@ -159,6 +162,15 @@ export function AssistantAccess() {
           disabled={disabled}
           min={AI_READ_TIMEOUT_MIN}
           max={AI_READ_TIMEOUT_MAX}
+        />
+        <NumericSetting
+          icon={ListNumbers}
+          settingKey={AI_STEPS_SETTING}
+          title="Steps per answer"
+          description="Each step is one round of tool calls. 5 to 100."
+          id="settings-ai-steps-per-answer"
+          min={AI_STEPS_MIN}
+          max={AI_STEPS_MAX}
         />
         <ReasoningSettings />
       </div>

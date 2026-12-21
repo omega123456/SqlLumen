@@ -13,6 +13,7 @@ import type {
 import { EMPTY_CHAT_CONTEXT } from '../ai-commands'
 import { getStaticFixture } from '../../tests/playwright-fixtures'
 import { readMockWindowFlag } from './mock-session-state'
+import { AI_STEPS_DEFAULT } from '../../stores/settings-store'
 import { requestRead } from './mock-assistant-reads'
 import {
   CHAT_TITLE_LIMIT,
@@ -110,7 +111,9 @@ function runTurnScript(mockTurn: MockTurn): void {
     mockTurn.pendingThinking = thinkingText
     emitAssistant(mockTurn, { kind: 'thinkingDelta', round: 1, text: thinkingText })
   }
+  if (readMockWindowFlag('__mockAiGroupedSteps__')) runToolStep(mockTurn, 'searchStep')
   runToolStep(mockTurn, 'schemaStep')
+  if (readMockWindowFlag('__mockAiGroupedSteps__')) runToolStep(mockTurn, 'detailStep')
   if (readMockWindowFlag('__mockAiDocument__')) runToolStep(mockTurn, 'documentStep')
   const access = mockTurn.chat.access?.effective
   if (access?.allowSelect) {
@@ -127,6 +130,7 @@ function failTurn(mockTurn: MockTurn): void {
     kind: 'turnFinished',
     outcome: 'failed',
     finalRound: 0,
+    roundLimit: Number(AI_STEPS_DEFAULT),
     readSummary: mockTurn.readSummary,
     error: getStaticFixture('aiChat').errorMessage,
   })

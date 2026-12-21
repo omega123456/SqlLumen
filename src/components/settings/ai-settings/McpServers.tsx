@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { InfoIcon, PlusIcon } from '@phosphor-icons/react'
-import { listMcpServers, type McpServerSnapshot } from '../../../lib/ai-commands'
+import {
+  configureMcpServer,
+  listMcpServers,
+  type ConfigureMcpServerRequest,
+  type McpServerSnapshot,
+} from '../../../lib/ai-commands'
 import { logFrontend } from '../../../lib/app-log-commands'
 import { toErrorMessage } from '../../../lib/error-message'
 import { Button } from '../../common/Button'
@@ -17,6 +22,7 @@ function reportFailure(failure: unknown): string {
 function useMcpServers() {
   const [servers, setServers] = useState<McpServerSnapshot[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const pendingAction = useRef<Promise<void> | null>(null)
   useEffect(() => {
     let active = true
     listMcpServers()
@@ -42,7 +48,7 @@ function useMcpServers() {
       setError(reportFailure(failure))
     }
   }
-  async function run(action: McpAction, onFailure?: (message: string) => boolean) {
+  async function applyAction(action: McpAction, onFailure?: (message: string) => boolean) {
     try {
       update(await action())
     } catch (failure) {
@@ -50,9 +56,23 @@ function useMcpServers() {
       await reload(onFailure?.(message) ? null : message)
     }
   }
+  async function run(action: McpAction, onFailure?: (message: string) => boolean) {
+    if (pendingAction.current) return
+    const applied = applyAction(action, onFailure)
+    pendingAction.current = applied
+    try {
+      await applied
+    } finally {
+      pendingAction.current = null
+    }
+  }
+  async function configure(request: ConfigureMcpServerRequest) {
+    await pendingAction.current
+    return configureMcpServer(request)
+  }
   const dismiss = () => setError(null)
   const retry = () => void reload(null)
-  return { servers, error, update, run, dismiss, retry }
+  return { servers, error, update, run, configure, dismiss, retry }
 }
 
 function PageError({ error, servers, dismiss, retry }: ReturnType<typeof useMcpServers>) {
@@ -73,7 +93,7 @@ function PageError({ error, servers, dismiss, retry }: ReturnType<typeof useMcpS
 
 export function McpServers() {
   const page = useMcpServers()
-  const { servers, update, run } = page
+  const { servers, update, run, configure } = page
   const [adding, setAdding] = useState(false)
   const [addedId, setAddedId] = useState<string>()
   function added(loaded: McpServerSnapshot[]) {
@@ -110,6 +130,7 @@ export function McpServers() {
             key={server.id}
             server={server}
             run={run}
+            configure={configure}
             onSaved={update}
             defaultOpen={server.id === addedId}
           />
@@ -118,7 +139,14 @@ export function McpServers() {
       <p className="mt-3 flex items-center gap-2 text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant">
         <InfoIcon size={14} aria-hidden /> Changes on this page apply right away.
       </p>
-      {adding && <McpServerDialog server={null} onClose={() => setAdding(false)} onSaved={added} />}
+      {adding && (
+        <McpServerDialog
+          server={null}
+          configure={configure}
+          onClose={() => setAdding(false)}
+          onSaved={added}
+        />
+      )}
     </div>
   )
 }

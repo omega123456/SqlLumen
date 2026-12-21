@@ -17,7 +17,7 @@ import {
   refreshMcpServer,
   removeMcpServer,
   saveAccessDefaults,
-  selectMcpTool,
+  selectMcpTools,
   sendTurn,
   setChatAccess,
   signInMcpServer,
@@ -40,7 +40,7 @@ import {
   SAMPLE_ENABLE_MCP_REQUEST,
   SAMPLE_MCP_SERVER,
   SAMPLE_MODELS,
-  SAMPLE_SELECT_MCP_TOOL_REQUEST,
+  SAMPLE_SELECT_MCP_TOOLS_REQUEST,
   SAMPLE_SEND_TURN_REQUEST,
   SAMPLE_SENT_TURN,
   SAMPLE_SESSION_SNAPSHOT,
@@ -123,7 +123,7 @@ describe('assistant MCP commands and events', () => {
     ipc.override('assistant_sign_in_mcp_server', () => servers)
     ipc.override('assistant_sign_out_mcp_server', () => servers)
     ipc.override('assistant_refresh_mcp_server', () => servers)
-    ipc.override('assistant_select_mcp_tool', () => servers)
+    ipc.override('assistant_select_mcp_tools', () => servers)
 
     expect(await listMcpServers()).toEqual(servers)
     expect(await configureMcpServer(SAMPLE_CONFIGURE_MCP_REQUEST)).toEqual(servers)
@@ -133,7 +133,7 @@ describe('assistant MCP commands and events', () => {
     expect(await signInMcpServer(SERVER_ID)).toEqual(servers)
     expect(await signOutMcpServer(SERVER_ID)).toEqual(servers)
     expect(await refreshMcpServer(SERVER_ID)).toEqual(servers)
-    expect(await selectMcpTool(SAMPLE_SELECT_MCP_TOOL_REQUEST)).toEqual(servers)
+    expect(await selectMcpTools(SAMPLE_SELECT_MCP_TOOLS_REQUEST)).toEqual(servers)
 
     expect(ipc.payloads('assistant_configure_mcp_server')).toEqual([SAMPLE_CONFIGURE_MCP_REQUEST])
     expect(ipc.calls('assistant_remove_mcp_server')).toEqual([{ serverId: SERVER_ID }])
@@ -144,7 +144,7 @@ describe('assistant MCP commands and events', () => {
     expect(ipc.calls('assistant_sign_in_mcp_server')).toEqual([{ serverId: SERVER_ID }])
     expect(ipc.calls('assistant_sign_out_mcp_server')).toEqual([{ serverId: SERVER_ID }])
     expect(ipc.calls('assistant_refresh_mcp_server')).toEqual([{ serverId: SERVER_ID }])
-    expect(ipc.payloads('assistant_select_mcp_tool')).toEqual([SAMPLE_SELECT_MCP_TOOL_REQUEST])
+    expect(ipc.payloads('assistant_select_mcp_tools')).toEqual([SAMPLE_SELECT_MCP_TOOLS_REQUEST])
   })
 
   it('forwards assistant-event payloads to listeners and tears down on unlisten', async () => {

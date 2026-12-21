@@ -1,6 +1,6 @@
-import type { ChatSnapshot } from '../../../lib/ai-commands'
-import type { LiveTurn } from '../../../stores/ai-store/sessions'
-import { makeChatSnapshot, makeRecordedResult } from '../../helpers/ai-test-utils'
+import type { ChatSnapshot } from '../../../../lib/ai-commands'
+import type { LiveTurn } from '../../../../stores/ai-store/sessions'
+import { makeChatSnapshot, makeRecordedResult } from '../../../helpers/ai-test-utils'
 
 const CHECK_NAMING_BODY = '1. Read the columns.\n2. Flag plural names.'
 const SLOW_QUERY_BODY = 'Run EXPLAIN ANALYZE.'
@@ -89,6 +89,7 @@ export const LIVE_SKILL_TURN: LiveTurn = {
   entries: [
     {
       kind: 'tool',
+      round: 1,
       call: {
         callId: 'call-load-3',
         tool: 'load_skill',

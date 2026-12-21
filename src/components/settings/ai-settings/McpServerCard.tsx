@@ -5,12 +5,14 @@ import {
   enableMcpServer,
   refreshMcpServer,
   removeMcpServer,
-  selectMcpTool,
+  selectMcpTools,
   signInMcpServer,
   signOutMcpServer,
+  type ConfigureMcpServerRequest,
   type McpAuthentication,
   type McpErrorCode,
   type McpServerSnapshot,
+  type SelectMcpToolsRequest,
 } from '../../../lib/ai-commands'
 import { Button } from '../../common/Button'
 import { InfoBar } from '../../common/InfoBar'
@@ -20,6 +22,7 @@ import { ConfirmDialog } from '../../dialogs/ConfirmDialog'
 import { SettingsExpander } from '../SettingsExpander'
 import { McpServerDialog } from './McpServerDialog'
 import { McpRow, McpServerTools } from './McpServerTools'
+import { allowedToolCount } from './mcp-tools'
 
 const ERROR_LABELS: Record<McpErrorCode, string> = {
   invalidDestination: 'The destination is not a trusted HTTPS address.',
@@ -59,6 +62,7 @@ interface ServerActions {
 
 interface ServerCardProps extends ServerActions {
   defaultOpen: boolean
+  configure: (request: ConfigureMcpServerRequest) => Promise<McpServerSnapshot[]>
   onSaved: (servers: McpServerSnapshot[]) => void
 }
 
@@ -67,10 +71,10 @@ function connectionState(server: McpServerSnapshot): string {
   if (server.error) return ERROR_LABELS[server.error]
   if (!server.hasCredential) return 'Not signed in'
   if (!server.connected) return 'Signed in'
-  const enabled = server.tools.filter((tool) => tool.enabled).length
+  const allowed = allowedToolCount(server)
   const singleTool = server.tools.length === 1
   const toolLabel = singleTool ? 'tool' : 'tools'
-  return `Connected · ${enabled} of ${server.tools.length} ${toolLabel} on`
+  return `Connected · ${allowed} of ${server.tools.length} ${toolLabel} allowed`
 }
 
 function signInSummary(auth: McpAuthentication): string {
@@ -190,10 +194,40 @@ function ServerWarning({ error, onEdit }: { error: McpErrorCode; onEdit: () => v
   )
 }
 
+function ServerToolControls({ server, run }: ServerActions) {
+  const [error, setError] = useState<string | null>(null)
+  function select(change: SelectMcpToolsRequest) {
+    const save = () => {
+      setError(null)
+      return selectMcpTools(change)
+    }
+    const showWarning = (message: string) => {
+      setError(message)
+      return true
+    }
+    void run(save, showWarning)
+  }
+  return (
+    <>
+      {error && (
+        <div className="pt-3 pr-4 pb-1 pl-13">
+          <InfoBar
+            severity="warning"
+            polite
+            message={error}
+            data-testid="mcp-tool-selection-error"
+          />
+        </div>
+      )}
+      <McpServerTools server={server} onChange={select} />
+    </>
+  )
+}
+
 const REGISTRATION_FAILURE =
   'The MCP sign-in server refused automatic client registration. Add a client ID.'
 
-export function McpServerCard({ server, run, defaultOpen, onSaved }: ServerCardProps) {
+export function McpServerCard({ server, run, defaultOpen, configure, onSaved }: ServerCardProps) {
   const [editing, setEditing] = useState(false)
   const [registrationFailed, setRegistrationFailed] = useState(false)
   const display: McpServerSnapshot = registrationFailed
@@ -220,10 +254,7 @@ export function McpServerCard({ server, run, defaultOpen, onSaved }: ServerCardP
       action={<EnableServer server={display} run={run} />}
     >
       {display.error && <ServerWarning error={display.error} onEdit={edit} />}
-      <McpServerTools
-        server={server}
-        onChange={(change) => void run(() => selectMcpTool(change))}
-      />
+      <ServerToolControls server={server} run={run} />
       <SignInRow
         server={display}
         run={run}
@@ -236,7 +267,12 @@ export function McpServerCard({ server, run, defaultOpen, onSaved }: ServerCardP
         </Button>
       </McpRow>
       {editing && (
-        <McpServerDialog server={server} onClose={() => setEditing(false)} onSaved={save} />
+        <McpServerDialog
+          server={server}
+          configure={configure}
+          onClose={() => setEditing(false)}
+          onSaved={save}
+        />
       )}
     </SettingsExpander>
   )

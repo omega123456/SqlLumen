@@ -37,9 +37,9 @@ pub struct AuthenticateServerRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SelectToolRequest {
+pub struct SelectToolsRequest {
     pub server_id: Uuid,
-    pub name: String,
+    pub names: Vec<String>,
     pub enabled: bool,
 }
 
@@ -163,16 +163,16 @@ pub async fn assistant_refresh_mcp_server_impl(
     servers_after(mcp, refreshed)
 }
 
-pub fn assistant_select_mcp_tool_impl(
+pub fn assistant_select_mcp_tools_impl(
     state: &AppState,
-    request: SelectToolRequest,
+    request: SelectToolsRequest,
 ) -> Result<Vec<ServerSnapshot>, String> {
     let mcp = remote_tools(state)?;
     let selection = ToolSelection {
-        name: request.name,
+        names: request.names,
         enabled: request.enabled,
     };
-    servers_after(mcp, mcp.select_tool(request.server_id, selection))
+    servers_after(mcp, mcp.select_tools(request.server_id, selection))
 }
 
 #[cfg(not(coverage))]
@@ -246,9 +246,9 @@ pub async fn assistant_refresh_mcp_server(
 
 #[cfg(not(coverage))]
 #[tauri::command]
-pub fn assistant_select_mcp_tool(
-    payload: SelectToolRequest,
+pub fn assistant_select_mcp_tools(
+    payload: SelectToolsRequest,
     state: State<'_, AppState>,
 ) -> Result<Vec<ServerSnapshot>, String> {
-    assistant_select_mcp_tool_impl(&state, payload)
+    assistant_select_mcp_tools_impl(&state, payload)
 }

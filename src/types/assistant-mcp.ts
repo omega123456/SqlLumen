@@ -58,8 +58,8 @@ export interface AuthenticateMcpServerRequest {
   secret: string
 }
 
-export interface SelectMcpToolRequest {
+export interface SelectMcpToolsRequest {
   serverId: string
-  name: string
+  names: string[]
   enabled: boolean
 }

@@ -155,6 +155,7 @@ pub struct StartTurnRequest {
     pub question: String,
     pub model: ModelSettings,
     pub preparation: TurnPreparation,
+    pub round_limit: Option<usize>,
 }
 
 pub struct StartedTurn {
@@ -528,8 +529,16 @@ impl AssistantRuntime {
         let model = request
             .model
             .with_reasoning_override(seed.reasoning_override);
+        let limits = HarnessLimits {
+            round_limit: request
+                .round_limit
+                .unwrap_or(self.limits.round_limit)
+                .max(1),
+            ..self.limits
+        };
         let launch = runner::TurnLaunch {
             runtime: Arc::clone(self),
+            limits,
             key: request.key,
             turn: turn.clone(),
             question,

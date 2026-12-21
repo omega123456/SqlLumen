@@ -141,6 +141,7 @@ test.describe('AI Assistant', () => {
   }) => {
     await openAssistant(page)
     await allowReads(page)
+    await setWindowGlobal(page, '__mockAiGroupedSteps__', true)
 
     await ask(page, AI_ASSISTANT_E2E.readQuestion)
     const review = aiPanel(page).getByTestId('ai-query-review')
@@ -153,6 +154,14 @@ test.describe('AI Assistant', () => {
       AI_ASSISTANT_E2E.readAnswerFragment
     )
     await expect(review).toContainText(AI_ASSISTANT_E2E.completedStatus)
+    const steps = aiPanel(page).getByRole('button', { name: AI_ASSISTANT_E2E.groupedSteps })
+    await expect(steps).toHaveAttribute('aria-expanded', 'false')
+    await steps.click()
+    await expect(steps).toHaveAttribute('aria-expanded', 'true')
+    await expect(
+      aiPanel(page).getByTestId('ai-steps-group').getByText(AI_ASSISTANT_E2E.inspectedEvidence)
+    ).toBeVisible()
+    await setWindowGlobal(page, '__mockAiGroupedSteps__', false)
 
     await ask(page, AI_ASSISTANT_E2E.readQuestion)
     await aiPanel(page).getByTestId('ai-reject').click()

@@ -29,7 +29,7 @@ const SEARCH_REPLY: &str = "shop.deliveries.status (varchar)";
 const FIRST_ROUND: usize = 1;
 const SECOND_ROUND: usize = 2;
 const PROBE_AND_FIRST_ROUND: usize = 2;
-const SMALL_ROUND_LIMIT: usize = 3;
+const CUSTOM_ROUND_LIMIT: usize = 5;
 const FIRST_GENERATION: u64 = 1;
 const SERVER_FAILURE: &str = "HTTP 503: overloaded";
 
@@ -220,18 +220,14 @@ async fn stopping_during_a_tool_call_cancels_the_tool() {
 }
 
 #[tokio::test]
-async fn round_limit_forces_a_final_answer() {
-    let limits = HarnessLimits {
-        round_limit: SMALL_ROUND_LIMIT,
-        max_calls_per_round: DEFAULT_MAX_CALLS_PER_ROUND,
-    };
-    let harness = AssistantHarness::with_limits(limits);
+async fn per_turn_limit_overrides_the_default_and_forces_a_final_answer() {
+    let harness = AssistantHarness::new();
     let provider =
         FakeCapabilityProvider::new(ProviderOrigin::BuiltIn, vec![search_tool(SEARCH_REPLY)]);
     harness.runtime.register_provider(provider);
     let key = harness.open_chat();
     harness.model.push(probe_round());
-    for round in 0..SMALL_ROUND_LIMIT {
+    for round in 0..CUSTOM_ROUND_LIMIT {
         let call = native_call(
             &format!("call_{round}"),
             SEARCH_TOOL,
@@ -241,11 +237,36 @@ async fn round_limit_forces_a_final_answer() {
     }
     harness.model.push(text_round(ANSWER));
 
-    let summary = harness.ask(&key, QUESTION).await;
+    let summary = harness
+        .ask_with(StartTurnRequest {
+            key,
+            question: QUESTION.to_string(),
+            model: harness.settings(),
+            preparation: TurnPreparation::default(),
+            round_limit: Some(CUSTOM_ROUND_LIMIT),
+        })
+        .await;
+    let finish = harness
+        .events
+        .events()
+        .into_iter()
+        .find_map(|event| match event.payload {
+            AssistantEventPayload::TurnFinished {
+                outcome,
+                round_limit,
+                final_round,
+                ..
+            } => Some((outcome, round_limit, final_round)),
+            _ => None,
+        });
 
     assert_eq!(
+        finish,
+        Some((summary.outcome, CUSTOM_ROUND_LIMIT, summary.final_round))
+    );
+    assert_eq!(
         (summary.outcome, summary.final_round),
-        (TurnOutcome::RoundLimit, SMALL_ROUND_LIMIT + 1)
+        (TurnOutcome::RoundLimit, CUSTOM_ROUND_LIMIT + 1)
     );
     assert_eq!(
         HarnessLimits::default(),
@@ -275,6 +296,7 @@ async fn one_turn_per_chat_while_other_chats_proceed() {
         question: QUESTION.to_string(),
         model: harness.settings(),
         preparation: TurnPreparation::default(),
+        round_limit: None,
     });
     let other_summary = harness.ask(&other, QUESTION).await;
     harness.runtime.stop_turn(&busy).expect("chat exists");

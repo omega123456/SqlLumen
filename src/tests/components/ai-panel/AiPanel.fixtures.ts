@@ -1,4 +1,5 @@
-import type { ChatSnapshot, SessionSnapshot } from '../../../lib/ai-commands'
+import type { AssistantEvent, ChatSnapshot, SessionSnapshot } from '../../../lib/ai-commands'
+import type { ChatOutcome } from '../../../stores/ai-store/sessions'
 import { makeChatSnapshot, makeSessionSnapshot } from '../../helpers/ai-test-utils'
 
 export const DIFF_TRIGGER_RANGE = {
@@ -31,3 +32,38 @@ export const PANEL_SESSION_SNAPSHOT: SessionSnapshot = makeSessionSnapshot({
   info: { connectionId: 'conn-1', profileId: 'prof-1', label: 'Commerce' },
   chats: [SQL_ANSWER_CHAT],
 })
+
+export const SETUP_REQUIRED_OUTCOME: ChatOutcome = {
+  outcome: 'setupRequired',
+  roundLimit: 25,
+  error: 'Model lacks native tool calling',
+  question: 'Retry question',
+}
+
+export const LIMIT_OUTCOME: ChatOutcome = {
+  outcome: 'roundLimit',
+  roundLimit: 12,
+  error: null,
+  question: 'Find the cause of the failed deliveries.',
+}
+export const LIMIT_BANNER = 'The assistant used all 12 steps before it could finish.'
+export const CONTINUED_TURN = 'turn-continued'
+export const CONTINUED_QUESTION = 'Continue from where you stopped.'
+export const CONTINUED_REQUEST = {
+  session: PANEL_SESSION_SNAPSHOT.session,
+  chat: SQL_ANSWER_CHAT.chat,
+  question: CONTINUED_QUESTION,
+  attachment: null,
+  skill: null,
+}
+export const CONTINUED_SNAPSHOT: SessionSnapshot = {
+  ...PANEL_SESSION_SNAPSHOT,
+  chats: [{ ...SQL_ANSWER_CHAT, activeTurn: CONTINUED_TURN }],
+}
+export const CONTINUED_EVENT: AssistantEvent = {
+  sequence: CONTINUED_SNAPSHOT.lastSequence + 1,
+  session: PANEL_SESSION_SNAPSHOT.session,
+  chat: SQL_ANSWER_CHAT.chat,
+  turn: CONTINUED_TURN,
+  payload: { kind: 'turnStarted', question: CONTINUED_QUESTION },
+}
