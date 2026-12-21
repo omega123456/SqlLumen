@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Hand, Stop } from '@phosphor-icons/react'
-import { differenceInMilliseconds, secondsToMilliseconds } from 'date-fns'
+import { differenceInMilliseconds } from 'date-fns'
 import type { OperationSnapshot, OperationState } from '../../../lib/ai-commands'
 import { joinClassNames } from '../../../lib/class-names'
 import {
@@ -16,7 +16,8 @@ import type {
 } from '../../../stores/ai-store/activity-sections'
 import { useAssistantStore } from '../../../stores/ai-store/sessions'
 import { Button } from '../../common/Button'
-import { statementOf } from '../query-review-support'
+import { approveOnceLabel, statementOf } from '../query-review-support'
+import { ReadExtensionReason } from '../ReadExtensionReason'
 import {
   ActivityRowFrame,
   ChatLink,
@@ -30,7 +31,7 @@ import {
 import type { DisplayedRow } from './displayed-rows'
 import { DeadlineBar } from './DeadlineBar'
 import { OperationStateIcon } from './OperationStateIcon'
-import { progressStatus, type RowClock } from './progress-status'
+import { progressStatus } from './progress-status'
 
 const ROW_ICON_SIZE = 14
 const NEEDS_APPROVAL_STATUS: RowStatus = { text: 'Needs your approval', tone: 'accent' }
@@ -54,6 +55,7 @@ export function ApprovalRow({ row, showsConnection }: ActivityRowProps<ApprovalI
   const rowError = useRowError(row.item.call)
   const { item } = row
   const approval = item.approval
+  const extension = approval.request.extension
   return (
     <ActivityRowFrame row={row}>
       <div className="flex items-center gap-2">
@@ -70,6 +72,7 @@ export function ApprovalRow({ row, showsConnection }: ActivityRowProps<ApprovalI
         />
       </div>
       <div className={joinClassNames(['flex flex-col gap-2', ACTIVITY_ROW_INDENT])}>
+        {extension && <ReadExtensionReason extension={extension} />}
         <SqlWell source={item} statement={approval.request.statement} expanded={expanded} />
         {expanded && <span className={ASSISTANT_SUBTLE_TEXT}>{approval.request.limits}</span>}
         <div className="flex items-center gap-1">
@@ -79,7 +82,7 @@ export function ApprovalRow({ row, showsConnection }: ActivityRowProps<ApprovalI
             onClick={() => void answerApproval({ approval: approval, decision: 'approve' })}
             data-testid="ai-approve-once"
           >
-            Approve once
+            {approveOnceLabel(approval)}
           </Button>
           <Button
             variant="subtle"
@@ -130,22 +133,20 @@ function elapsedMs(item: ActivityItem, now: number): number {
 }
 
 interface ProgressRowProps extends ActivityRowProps<ProgressItem> {
-  clock: RowClock
+  now: number
 }
 
-export function ProgressRow({ row, showsConnection, clock }: ProgressRowProps) {
+export function ProgressRow({ row, showsConnection, now }: ProgressRowProps) {
   const [expanded, setExpanded] = useState(false)
   const rowError = useRowError(row.item.call)
   const { item } = row
   const operation = item.operation
   const statement = statementOf(item)
   const hasStatement = statement.length > 0
-  const deadlineMs = secondsToMilliseconds(clock.deadlineSeconds)
   const progress = progressStatus({
     operation: operation,
-    elapsedMs: elapsedMs(item, clock.now),
+    elapsedMs: elapsedMs(item, now),
     rowError: rowError,
-    deadlineMs: deadlineMs,
   })
   return (
     <ActivityRowFrame row={row}>

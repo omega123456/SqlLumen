@@ -226,12 +226,19 @@ export interface BoundValueDisplay {
   value: string
 }
 
+export interface ReadExtension {
+  timedOutAfterSeconds: number
+  requestedSeconds: number
+  reason: string
+}
+
 export interface ApprovalRequest {
   identity: CallIdentity
   target: string
   statement: string
   boundValues: BoundValueDisplay[]
   limits: string
+  extension: ReadExtension | null
 }
 
 export interface ApprovalSnapshot {
@@ -265,6 +272,7 @@ export interface OperationDetails {
   target: string | null
   statement: string | null
   boundValues: BoundValueDisplay[]
+  timeLimitSeconds: number | null
 }
 
 export interface RowCount {

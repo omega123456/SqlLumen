@@ -1,1 +1,1 @@
-{"target":"`shop`.`items`","binds":[{"typeName":"integer","value":"1"}],"limits":"100 rows · 64 KiB · 60 s","wrong":"altered"}
+{"target":"`shop`.`items`","binds":[{"typeName":"integer","value":"1"}],"limits":"1000 rows · 64 KiB · 1 min","longerDeadlineLimits":"1000 rows · 64 KiB · 2 min","longerDeadlineSeconds":120,"wrong":"altered"}

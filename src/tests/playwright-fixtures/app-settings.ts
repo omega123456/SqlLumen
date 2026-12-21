@@ -6,7 +6,8 @@ export const AI_DEFAULT_SETTINGS: Record<string, string> = {
   'ai.temperature': '0.3',
   'ai.reasoningLevel': 'medium',
   'ai.reasoningBudgetTokens': '',
-  'ai.assistant.readTimeoutSeconds': '60',
+  'ai.assistant.readTimeoutMinutes': '1',
+  'ai.assistant.maxReadTimeoutMinutes': '5',
 }
 
 export const DEFAULT_APP_SETTINGS: Record<string, string> = {

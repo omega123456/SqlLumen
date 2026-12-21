@@ -1,11 +1,12 @@
 use crate::mysql::schema_queries::safe_identifier;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-pub const ROW_LIMIT: usize = 100;
+pub const ROW_LIMIT: usize = 1_000;
 const MAX_SOURCES: usize = 8;
 const MAX_TERMS: usize = 32;
 const MAX_LITERAL_BYTES: usize = 4096;
+const MAX_LONGER_LIMIT_REASON_CHARACTERS: usize = 200;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash)]
 #[serde(deny_unknown_fields)]
@@ -107,6 +108,18 @@ pub struct Order {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LongerLimit {
+    pub reason: String,
+}
+
+fn deserialize_longer_limit<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<LongerLimit>, D::Error> {
+    LongerLimit::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReadRequest {
     pub sources: Vec<Table>,
@@ -122,6 +135,8 @@ pub struct ReadRequest {
     #[serde(default)]
     pub order_by: Vec<Order>,
     pub limit: usize,
+    #[serde(default, deserialize_with = "deserialize_longer_limit")]
+    pub longer_limit: Option<LongerLimit>,
 }
 
 const ARRAY_ARGUMENTS: &[&str] = &[
@@ -179,6 +194,14 @@ impl ReadRequest {
             serde_json::from_value(arguments.clone()).map_err(|_| read_format_error(arguments))?;
         request.validate_shape()?;
         request.validate_grouping()?;
+        let oversized_reason = request.longer_limit.as_ref().is_some_and(|longer_limit| {
+            longer_limit.reason.chars().count() > MAX_LONGER_LIMIT_REASON_CHARACTERS
+        });
+        if oversized_reason {
+            return Err(format!(
+                "longerLimit.reason cannot exceed {MAX_LONGER_LIMIT_REASON_CHARACTERS} characters."
+            ));
+        }
         Ok(request)
     }
 
@@ -228,17 +251,47 @@ impl ReadRequest {
         if !grouped {
             return Ok(());
         }
-        let ungrouped = self
-            .projections
+        let ungrouped_projection = self.projections.iter().position(|projection| {
+            projection.aggregate.is_none() && !self.group_by.contains(&projection.column)
+        });
+        if let Some(index) = ungrouped_projection {
+            return Err(format!(
+                "projections[{index}].column is not grouped. Add that column to groupBy or remove the projection."
+            ));
+        }
+        let ungrouped_order = self
+            .order_by
             .iter()
-            .filter(|item| item.aggregate.is_none())
-            .map(|item| &item.column)
-            .chain(self.order_by.iter().map(|order| &order.column))
-            .any(|column| !self.group_by.contains(column));
-        if ungrouped {
-            return Err("Ambiguous grouped read".into());
+            .position(|order| !self.group_by.contains(&order.column));
+        if let Some(index) = ungrouped_order {
+            return Err(format!(
+                "orderBy[{index}].column is not grouped. Add that column to groupBy or remove the order entry."
+            ));
         }
         Ok(())
+    }
+
+    pub fn grouping_warning(&self) -> Option<String> {
+        let missing_keys: Vec<_> = self
+            .group_by
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| !self.has_plain_projection(key))
+            .map(|(index, _)| format!("groupBy[{index}]"))
+            .collect();
+        if missing_keys.is_empty() {
+            return None;
+        }
+        let keys = missing_keys.join(", ");
+        Some(format!(
+            "Grouped read: the rows cannot identify groups with these missing keys: {keys}. Add each missing key to projections as a column without an aggregate."
+        ))
+    }
+
+    fn has_plain_projection(&self, key: &Column) -> bool {
+        self.projections
+            .iter()
+            .any(|projection| projection.aggregate.is_none() && &projection.column == key)
     }
 
     pub fn target(&self) -> Result<String, String> {
@@ -265,6 +318,7 @@ pub fn schema() -> Value {
         "filters":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["column","comparison","literal"],"properties":{"column":column,"comparison":{"enum":["eq","ne","lt","le","gt","ge"]},"literal":literal}}},
         "matchAny":{"type":"boolean"},"groupBy":{"type":"array","items":column},
         "orderBy":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["column","descending"],"properties":{"column":column,"descending":{"type":"boolean"}}}},
-        "limit":{"type":"integer","minimum":1,"maximum":ROW_LIMIT}
+        "limit":{"type":"integer","minimum":1,"maximum":ROW_LIMIT},
+        "longerLimit":{"type":"object","additionalProperties":false,"required":["reason"],"properties":{"reason":{"type":"string","maxLength":MAX_LONGER_LIMIT_REASON_CHARACTERS}}}
     }})
 }

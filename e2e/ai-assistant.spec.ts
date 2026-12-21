@@ -186,6 +186,38 @@ test.describe('AI Assistant', () => {
     )
   })
 
+  test('an auto-read that times out can run once more only with approval', async ({ page }) => {
+    await openAssistant(page)
+    const panel = aiPanel(page)
+    const access = panel.getByTestId('ai-access-mode')
+    await access.click()
+    await page.getByRole('option', { name: AI_ASSISTANT_E2E.autoReadOption, exact: true }).click()
+    await expect(access).toHaveText(AI_ASSISTANT_E2E.autoReadLabel)
+    await setWindowGlobal(page, '__mockAiGroupedSteps__', true)
+    await setWindowGlobal(page, '__mockAiReadExtension__', true)
+
+    await ask(page, AI_ASSISTANT_E2E.readQuestion)
+    const group = panel.getByTestId('ai-steps-group')
+    const toggle = group.getByTestId('ai-steps-toggle')
+    const review = group.getByTestId('ai-query-review')
+    await expect(toggle).toContainText(AI_ASSISTANT_E2E.waitingForApproval)
+    await expect(review).toContainText(AI_ASSISTANT_E2E.extensionHeading)
+    await expect(panel.getByTestId('ai-message-assistant')).toBeHidden()
+    await review.getByRole('button', { name: AI_ASSISTANT_E2E.extensionAccept }).click()
+
+    await expect(panel.getByTestId('ai-message-assistant')).toContainText(
+      AI_ASSISTANT_E2E.readAnswerFragment
+    )
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    await expect(group.getByTestId('ai-query-step').first()).toContainText(
+      AI_ASSISTANT_E2E.timedOutReadRow
+    )
+    await expect(group.getByTestId('ai-query-step').last()).toContainText(
+      AI_ASSISTANT_E2E.extendedReadRow
+    )
+  })
+
   test('thinking block stays collapsed and expandable in history after the turn finishes', async ({
     page,
   }) => {

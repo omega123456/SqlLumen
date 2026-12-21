@@ -1,0 +1,16 @@
+{
+  "limit": 1000,
+  "firstId": 1,
+  "idColumn": "id",
+  "labelColumn": "label",
+  "plainSql": "SELECT s0.`id` AS {read} FROM `shop`.`items` AS s0 WHERE s0.`id` >= ? LIMIT 1001",
+  "plainOutput": {"rows":[],"moreRows":false,"omittedRows":false},
+  "escapedBoundary": {
+    "fullRows": 38,
+    "fullWidth": 512,
+    "tailUnit": "\u0001",
+    "tailWidth": 253,
+    "padding": "x",
+    "retainedOutput": {"rows":[],"shortenedFields":[],"moreRows":false,"omittedRows":false}
+  }
+}

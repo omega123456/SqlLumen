@@ -17,23 +17,82 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout, timeout_at};
 
 pub const MAX_BYTES: usize = 64 * KIB;
-pub const READ_TIMEOUT_SETTING: &str = "ai.assistant.readTimeoutSeconds";
-pub const DEFAULT_READ_TIMEOUT_SECONDS: u64 = 60;
-pub const MIN_READ_TIMEOUT_SECONDS: u64 = 5;
-pub const MAX_READ_TIMEOUT_SECONDS: u64 = 600;
-pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(DEFAULT_READ_TIMEOUT_SECONDS);
+pub const DEFAULT_READ_LIMIT_SETTING: &str = "ai.assistant.readTimeoutMinutes";
+pub const LONGEST_READ_LIMIT_SETTING: &str = "ai.assistant.maxReadTimeoutMinutes";
+const MIN_READ_MINUTES: u64 = 1;
+const MAX_DEFAULT_READ_MINUTES: u64 = 10;
+const MAX_LONGEST_READ_MINUTES: u64 = 30;
+const DEFAULT_READ_LIMIT: Duration = Duration::from_mins(1);
+const LONGEST_READ_LIMIT: Duration = Duration::from_mins(5);
+const SERVER_DEADLINE_GRACE: Duration = Duration::from_secs(5);
 const CLEANUP: Duration = Duration::from_secs(1);
 
-pub fn parse_read_timeout(raw: &str) -> Option<Duration> {
-    let seconds = raw.trim().parse::<u64>().ok()?;
-    let clamped = seconds.clamp(MIN_READ_TIMEOUT_SECONDS, MAX_READ_TIMEOUT_SECONDS);
-    Some(Duration::from_secs(clamped))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadLimits {
+    pub default: Duration,
+    pub longest: Duration,
 }
+
+impl Default for ReadLimits {
+    fn default() -> Self {
+        Self {
+            default: DEFAULT_READ_LIMIT,
+            longest: LONGEST_READ_LIMIT,
+        }
+    }
+}
+
+struct ReadLimitSetting {
+    key: &'static str,
+    fallback: Duration,
+    max_minutes: u64,
+}
+
+impl ReadLimitSetting {
+    fn parse(&self, raw: Option<&str>) -> Duration {
+        let Some(raw) = raw else {
+            return self.fallback;
+        };
+        let Ok(minutes) = raw.trim().parse::<u64>() else {
+            tracing::warn!(setting = self.key, value = %raw, "ignoring invalid assistant read limit; using default");
+            return self.fallback;
+        };
+        Duration::from_mins(minutes.clamp(MIN_READ_MINUTES, self.max_minutes))
+    }
+}
+
+pub fn parse_read_limits(default: Option<&str>, longest: Option<&str>) -> ReadLimits {
+    let default_setting = ReadLimitSetting {
+        key: DEFAULT_READ_LIMIT_SETTING,
+        fallback: DEFAULT_READ_LIMIT,
+        max_minutes: MAX_DEFAULT_READ_MINUTES,
+    };
+    let longest_setting = ReadLimitSetting {
+        key: LONGEST_READ_LIMIT_SETTING,
+        fallback: LONGEST_READ_LIMIT,
+        max_minutes: MAX_LONGEST_READ_MINUTES,
+    };
+    let default = default_setting.parse(default);
+    let longest = longest_setting.parse(longest).max(default);
+    ReadLimits { default, longest }
+}
+
+pub(super) fn format_read_limit(deadline: Duration) -> String {
+    let duration = jiff::SignedDuration::try_from(deadline).expect("bounded assistant deadline");
+    let minutes = duration.as_mins();
+    if duration != jiff::SignedDuration::from_mins(minutes) {
+        return format!("{} s", duration.as_secs_f64());
+    }
+    format!("{minutes} min")
+}
+
 const SESSION: &str =
     "SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone";
 const START: &str = "START TRANSACTION READ ONLY";
 const END: &str = "ROLLBACK";
 const READ_EVIDENCE_PREFIX: &str = "read:";
+const JSON_SEPARATOR_BYTES: usize = ",".len();
+const SHORTENED_FIELDS_MEMBER_BYTES: usize = r#","shortenedFields":[]"#.len();
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +102,8 @@ pub struct Output {
     shortened_fields: Vec<ShortenedRow>,
     more_rows: bool,
     omitted_rows: bool,
+    #[serde(skip)]
+    bytes_before_stop: Option<usize>,
 }
 
 struct LabelledCell {
@@ -111,22 +172,39 @@ impl Output {
         if values.next().is_some() {
             return Err(Failure::Invalidated);
         }
-        let row_index = self.rows.len();
-        self.rows.push(LabelledRow { cells });
-        self.shortened_fields
-            .extend(ShortenedRow::listing(row_index, shortened_columns));
-        let overflow = self.encode()?.len() > MAX_BYTES;
-        if overflow {
-            self.drop_last_row();
+        let row = LabelledRow { cells };
+        let shortened = ShortenedRow::listing(self.rows.len(), shortened_columns);
+        let bytes = self.size_with_row(&row, shortened.as_ref())?;
+        if bytes > MAX_BYTES {
+            self.omitted_rows = true;
+            return Ok(());
         }
+        self.rows.push(row);
+        self.shortened_fields.extend(shortened);
+        self.bytes_before_stop = Some(bytes);
         Ok(())
     }
 
-    fn drop_last_row(&mut self) {
-        self.rows.pop();
-        let kept_rows = self.rows.len();
-        self.shortened_fields.retain(|entry| entry.row < kept_rows);
-        self.omitted_rows = true;
+    fn size_with_row(
+        &self,
+        row: &LabelledRow,
+        shortened: Option<&ShortenedRow>,
+    ) -> Result<usize, Failure> {
+        let current_bytes = match self.bytes_before_stop {
+            Some(bytes) => bytes,
+            None => self.encode()?.len(),
+        };
+        let row_separator = usize::from(!self.rows.is_empty()) * JSON_SEPARATOR_BYTES;
+        let row_bytes = serde_json::to_vec(row).map_err(Failure::database)?.len();
+        let Some(entry) = shortened else {
+            return Ok(current_bytes + row_separator + row_bytes);
+        };
+        let shortened_overhead = match self.shortened_fields.is_empty() {
+            true => SHORTENED_FIELDS_MEMBER_BYTES,
+            false => JSON_SEPARATOR_BYTES,
+        };
+        let shortened_bytes = serde_json::to_vec(entry).map_err(Failure::database)?.len();
+        Ok(current_bytes + row_separator + row_bytes + shortened_overhead + shortened_bytes)
     }
 
     fn completeness(&self) -> Completeness {
@@ -179,16 +257,25 @@ pub struct Read<'a> {
 }
 
 impl Read<'_> {
+    pub(super) fn needs_approval(&self) -> bool {
+        self.invocation.permissions.effective.require_approval
+            || self.statement.review.extension.is_some()
+    }
+
     async fn setup(&self, connection: &mut Conn) -> Result<(), Failure> {
-        check_session(
+        let flavor = check_session(
             connection,
             self.lease,
             self.invocation.events.expected_zone(),
         )
         .await?;
+        let setting = flavor.deadline_setting(self.deadline + SERVER_DEADLINE_GRACE);
+        logged_query::execute(connection, LoggedStatement::text(&setting))
+            .await
+            .map_err(Failure::mysql)?;
         logged_query::execute(connection, LoggedStatement::text(START))
             .await
-            .map_err(Failure::database)?;
+            .map_err(Failure::mysql)?;
         let current = Verified::inspect(connection, &self.request)
             .await
             .map_err(|_| Failure::Invalidated)?;
@@ -276,19 +363,45 @@ impl Read<'_> {
     }
 }
 
-pub fn verify_session(row: &DecodedRow, lease: &PoolLease) -> Result<(), Failure> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerFlavor {
+    MySql8,
+    MariaDb11,
+}
+
+impl ServerFlavor {
+    fn from_version(version: &str) -> Result<Self, Failure> {
+        if version.starts_with("8.") {
+            return Ok(Self::MySql8);
+        }
+        let maria_db_11 = version.starts_with("11.") && version.contains("MariaDB");
+        if maria_db_11 {
+            return Ok(Self::MariaDb11);
+        }
+        Err(Failure::Invalidated)
+    }
+
+    fn deadline_setting(self, deadline: Duration) -> String {
+        match self {
+            Self::MySql8 => format!("SET SESSION max_execution_time = {}", deadline.as_millis()),
+            Self::MariaDb11 => format!(
+                "SET SESSION max_statement_time = {}",
+                deadline.as_secs_f64()
+            ),
+        }
+    }
+}
+
+pub fn verify_session(row: &DecodedRow, lease: &PoolLease) -> Result<ServerFlavor, Failure> {
     let isolation = row.required_text(0).map_err(Failure::database)?;
     let database = row.optional_text(1).map_err(Failure::database)?;
     let version = row.required_text(2).map_err(Failure::database)?;
-    let supported =
-        version.starts_with("8.") || (version.starts_with("11.") && version.contains("MariaDB"));
-    let valid = supported
-        && matches!(isolation.as_str(), "READ-COMMITTED" | "REPEATABLE-READ")
+    let valid = matches!(isolation.as_str(), "READ-COMMITTED" | "REPEATABLE-READ")
         && database == lease.params.default_database;
     if !valid {
         return Err(Failure::Invalidated);
     }
-    Ok(())
+    ServerFlavor::from_version(&version)
 }
 
 #[cfg(feature = "test-utils")]
@@ -302,20 +415,20 @@ pub async fn check_session(
     connection: &mut Conn,
     lease: &PoolLease,
     expected_zone: Option<&str>,
-) -> Result<(), Failure> {
+) -> Result<ServerFlavor, Failure> {
     let session = logged_query::fetch_first_decoded(connection, LoggedStatement::text(SESSION))
         .await
         .map_err(Failure::database)?
         .ok_or(Failure::Invalidated)?;
-    verify_session(&session, lease)?;
+    let flavor = verify_session(&session, lease)?;
     let Some(zone) = expected_zone else {
-        return Ok(());
+        return Ok(flavor);
     };
     let current = session.required_text(3).map_err(|_| Failure::ZoneChanged)?;
     if current != zone {
         return Err(Failure::ZoneChanged);
     }
-    Ok(())
+    Ok(flavor)
 }
 
 pub async fn discard(connection: Conn) {

@@ -5,6 +5,7 @@ import {
   millisecondsToSeconds,
   milliseconds,
   minutesToSeconds,
+  secondsToMinutes,
 } from 'date-fns'
 import { TWO_DIGIT_WIDTH } from './units'
 
@@ -59,6 +60,13 @@ function formatDurationWithUnits(ms: number, units: DurationUnits): string {
 
 export function formatSpacedDuration(ms: number): string {
   return formatDurationWithUnits(ms, SPACED_DURATION_UNITS)
+}
+
+export function formatTimeLimit(seconds: number): string {
+  const minutes = secondsToMinutes(seconds)
+  const isWholeMinutes = minutes > 0 && minutesToSeconds(minutes) === seconds
+  if (isWholeMinutes) return `${minutes} min`
+  return `${seconds}${SPACED_DURATION_UNITS.seconds}`
 }
 
 export function formatShortSeconds(ms: number): string {

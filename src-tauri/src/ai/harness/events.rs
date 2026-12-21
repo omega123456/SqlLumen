@@ -95,6 +95,7 @@ pub struct OperationDetails {
     pub target: Option<String>,
     pub statement: Option<String>,
     pub bound_values: Vec<BoundValueDisplay>,
+    pub time_limit_seconds: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

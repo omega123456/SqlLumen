@@ -15,6 +15,7 @@ import {
   makeOperationSnapshot,
   makeRecordedResult,
   makeSessionSnapshot,
+  SAMPLE_READ_LIMIT_SECONDS,
 } from '../../helpers/ai-test-utils'
 
 export const TEST_CONN = 'conn-1'
@@ -61,9 +62,25 @@ export const PENDING_APPROVAL: ApprovalSnapshot = makeApprovalSnapshot({
     target: '`shop`.`deliveries`',
     statement: 'SELECT `reason`, COUNT(*) FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
     boundValues: [{ typeName: 'string', value: 'failed' }],
-    limits: '100 rows · 64 KiB · 60 s',
+    limits: '100 rows · 64 KiB · 1 min',
+    extension: null,
   },
 })
+
+export const LONG_READ_LIMIT_SECONDS = 300
+export const EXTENSION_REASON = 'The query groups deliveries across the whole table.'
+export const EXTENSION_APPROVAL: ApprovalSnapshot = {
+  ...PENDING_APPROVAL,
+  request: {
+    ...PENDING_APPROVAL.request,
+    extension: {
+      timedOutAfterSeconds: SAMPLE_READ_LIMIT_SECONDS,
+      requestedSeconds: LONG_READ_LIMIT_SECONDS,
+      reason: EXTENSION_REASON,
+    },
+    limits: 'Up to 5 min (was 1 min) · 100 rows · 64 KiB',
+  },
+}
 
 export const RUNNING_OPERATION: OperationSnapshot = makeOperationSnapshot({
   operationId: 'op-running',
@@ -74,6 +91,7 @@ export const RUNNING_OPERATION: OperationSnapshot = makeOperationSnapshot({
     target: '`shop`.`deliveries`',
     statement: PENDING_APPROVAL.request.statement,
     boundValues: PENDING_APPROVAL.request.boundValues,
+    timeLimitSeconds: SAMPLE_READ_LIMIT_SECONDS,
   },
   state: { state: 'running' },
 })
@@ -87,6 +105,7 @@ export const REMOTE_RUNNING_OPERATION: OperationSnapshot = {
     target: 'forge-mcp',
     statement: null,
     boundValues: [],
+    timeLimitSeconds: null,
   },
 }
 

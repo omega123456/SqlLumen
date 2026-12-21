@@ -35,6 +35,7 @@ declare global {
     __mockAiDocument__?: unknown
     __mockAiGroupedSteps__?: unknown
     __mockAiHoldRead__?: unknown
+    __mockAiReadExtension__?: unknown
     __mockAiHoldRemoteCall__?: unknown
     __mockAiStopFails__?: unknown
     __mockMcpSignInFails__?: unknown

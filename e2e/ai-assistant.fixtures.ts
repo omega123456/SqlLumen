@@ -56,6 +56,13 @@ export const AI_ASSISTANT_E2E = {
   readsOffLabel: 'Reads off',
   askFirstOption: 'Ask before each read',
   askFirstLabel: 'Ask first',
+  autoReadOption: 'Read without asking',
+  autoReadLabel: 'Auto-read',
+  waitingForApproval: 'Waiting for your approval',
+  extensionHeading: 'Needs more time · up to 5 min',
+  extensionAccept: 'Allow 5 min once',
+  timedOutReadRow: 'Read data · shop.deliveries · timed out after 1 min',
+  extendedReadRow: 'Read data · shop.deliveries · 3 rows · 74 s of 5 min',
   twoChats: 2,
   contextLabel: 'Context 48%',
   contextPanel:

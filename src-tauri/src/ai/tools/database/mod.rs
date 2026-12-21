@@ -27,6 +27,7 @@ mod discovery_request;
 mod execution;
 #[cfg(feature = "test-utils")]
 pub mod execution;
+mod extension;
 #[cfg(not(feature = "test-utils"))]
 mod metadata;
 #[cfg(feature = "test-utils")]
@@ -52,6 +53,7 @@ use crate::ai::tools::state_source::StateSource;
 use crate::mysql::registry::PoolLease;
 use crate::state::AppState;
 use coordinator::{Context, Coordinator, Failure};
+use execution::{DEFAULT_READ_LIMIT_SETTING, LONGEST_READ_LIMIT_SETTING, ReadLimits};
 use futures::future::BoxFuture;
 use read_request::ReadRequest;
 use serde_json::Value;
@@ -142,10 +144,9 @@ impl DatabaseProvider {
                 registry: &state.registry,
                 lease: &lease,
                 invocation: call,
-                deadline: self.resolve_read_deadline(state),
+                limits: self.resolve_read_limits(state),
             };
-            let read = ReadRequest::parse(request.arguments).map_err(|_| Failure::Denied)?;
-            return self.coordinator.run(context, read).await;
+            return self.run_read(context, request.arguments).await;
         }
         tokio::select! {
             biased;
@@ -153,6 +154,18 @@ impl DatabaseProvider {
             ()=lease.retired.cancelled()=>Err(Failure::Invalidated),
             result=lookup(state,&lease,call)=>result.map_err(Failure::lookup),
         }
+    }
+
+    async fn run_read(
+        &self,
+        context: Context<'_>,
+        arguments: &Value,
+    ) -> Result<ToolOutcome, Failure> {
+        let read = ReadRequest::parse(arguments).map_err(|_| Failure::Denied)?;
+        let warning = read.grouping_warning();
+        let mut outcome = self.coordinator.run(context, read).await?;
+        outcome.message = outcome.message.or(warning);
+        Ok(outcome)
     }
 }
 
@@ -189,17 +202,17 @@ impl DatabaseProvider {
         discovery_request::validate(request.tool, input)
     }
 
-    fn resolve_read_deadline(&self, state: &AppState) -> std::time::Duration {
+    fn resolve_read_limits(&self, state: &AppState) -> ReadLimits {
         #[cfg(feature = "test-utils")]
-        if let Some(deadline) = *self
+        if let Some(limits) = *self
             .coordinator
-            .deadline_override
+            .limits_override
             .lock()
-            .expect("deadline override")
+            .expect("limits override")
         {
-            return deadline;
+            return limits;
         }
-        read_deadline(state)
+        read_limits(state)
     }
 
     async fn invoke(&self, call: &mut ToolInvocation) -> Result<ToolOutcome, Failure> {
@@ -238,11 +251,10 @@ impl CapabilityProvider for DatabaseProvider {
             ));
         }
         if scope.permissions.allow_select {
-            tools.push(spec(
-                READ,
-                include_str!("../../../../prompts/read-data-v1.md").trim(),
-                read_request::schema(),
-            ));
+            let description = include_str!("../../../../prompts/read-data-v1.md")
+                .trim()
+                .replace("{{row_limit}}", &read_request::ROW_LIMIT.to_string());
+            tools.push(spec(READ, &description, read_request::schema()));
         }
         tools
     }
@@ -324,26 +336,22 @@ async fn lookup(
     Ok(results.first_page(call))
 }
 
-fn read_deadline(state: &AppState) -> std::time::Duration {
+fn read_limits(state: &AppState) -> ReadLimits {
     let Ok(connection) = state.db.lock() else {
-        tracing::warn!("assistant read timeout falls back to default; DB lock poisoned");
-        return execution::DEFAULT_DEADLINE;
+        tracing::warn!("assistant read limits fall back to defaults; DB lock poisoned");
+        return ReadLimits::default();
     };
-    match crate::db::settings::get_setting(&connection, execution::READ_TIMEOUT_SETTING) {
-        Ok(Some(raw)) => execution::parse_read_timeout(&raw).unwrap_or_else(|| {
-            tracing::warn!(
-                value = %raw,
-                "ignoring invalid ai.assistant.readTimeoutSeconds; using default"
-            );
-            execution::DEFAULT_DEADLINE
-        }),
-        Ok(None) => execution::DEFAULT_DEADLINE,
+    let default = read_limit_setting(&connection, DEFAULT_READ_LIMIT_SETTING);
+    let longest = read_limit_setting(&connection, LONGEST_READ_LIMIT_SETTING);
+    execution::parse_read_limits(default.as_deref(), longest.as_deref())
+}
+
+fn read_limit_setting(connection: &rusqlite::Connection, key: &str) -> Option<String> {
+    match crate::db::settings::get_setting(connection, key) {
+        Ok(value) => value,
         Err(error) => {
-            tracing::warn!(
-                %error,
-                "failed to read ai.assistant.readTimeoutSeconds; using default"
-            );
-            execution::DEFAULT_DEADLINE
+            tracing::warn!(setting = key, %error, "failed to read assistant read limit; using default");
+            None
         }
     }
 }
@@ -369,15 +377,15 @@ impl DatabaseProvider {
         *self.coordinator.barrier.lock().expect("read barrier") = Some(barrier);
     }
 
-    pub fn override_read_deadline(&self, deadline: std::time::Duration) {
+    pub fn override_read_limits(&self, limits: ReadLimits) {
         *self
             .coordinator
-            .deadline_override
+            .limits_override
             .lock()
-            .expect("deadline override") = Some(deadline);
+            .expect("limits override") = Some(limits);
     }
 
-    pub fn resolved_read_deadline(&self, state: &AppState) -> std::time::Duration {
-        self.resolve_read_deadline(state)
+    pub fn resolved_read_limits(&self, state: &AppState) -> ReadLimits {
+        self.resolve_read_limits(state)
     }
 }

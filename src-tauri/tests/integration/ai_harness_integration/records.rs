@@ -289,6 +289,7 @@ fn operation_lists_are_ordered_and_publishers_keep_their_identity() {
         target: None,
         statement: None,
         bound_values: Vec::new(),
+        time_limit_seconds: None,
     };
 
     let first = publisher.begin_operation(details.clone());

@@ -182,6 +182,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+export function requestsLongerRead(input: unknown): boolean {
+  if (!isRecord(input)) return false
+  return isRecord(input['longerLimit'])
+}
+
 function toLineRange(range: Record<string, unknown>): LineRangeInput[] {
   const startLine = numberField(range, 'start_line')
   const endLine = numberField(range, 'end_line')

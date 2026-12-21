@@ -8,8 +8,11 @@ mod embedded_main {
     embed_migrations!("migrations/main");
 }
 
-const LATEST_MAIN_MIGRATION: i32 = 19;
-const MAIN_MIGRATION_COUNT: i64 = 19;
+mod read_timeout;
+
+const LATEST_MAIN_MIGRATION: i32 = 20;
+const MAIN_MIGRATION_COUNT: i64 = 20;
+const STRUCTURED_MEMORY_MIGRATION: i32 = 19;
 
 #[test]
 fn test_run_migrations_creates_refinery_history_table() {
@@ -261,8 +264,8 @@ fn test_v19_unifies_memories_derives_summaries_and_drops_legacy_tables() {
     .expect("seed V18 legacy memory tables");
 
     assert_eq!(
-        run_migrations(&mut conn).expect("V19 should apply"),
-        vec![19]
+        run_migrations(&mut conn).expect("V19 and later migrations should apply"),
+        (STRUCTURED_MEMORY_MIGRATION..=LATEST_MAIN_MIGRATION).collect::<Vec<_>>()
     );
     assert!(table_exists(&conn, "ai_memories"));
     assert!(!table_exists(&conn, "global_memories"));

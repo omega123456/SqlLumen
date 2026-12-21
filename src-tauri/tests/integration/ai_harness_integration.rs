@@ -3,6 +3,8 @@ mod approvals;
 mod compaction;
 mod environment;
 mod evidence;
+#[cfg(not(coverage))]
+mod grouped_reads;
 mod records;
 mod runtime;
 mod sessions;

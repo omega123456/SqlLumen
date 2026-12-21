@@ -20,7 +20,8 @@ const INVALID_FLAG: &str = "invalid";
 const QUERY_FIELD: &str = "query";
 const APPROVAL_TARGET: &str = "shop.deliveries";
 const APPROVAL_STATEMENT: &str = "SELECT `status` FROM `shop`.`deliveries` LIMIT 100";
-const APPROVAL_LIMITS: &str = "100 rows · 64 KiB · 60 s";
+const APPROVAL_LIMITS: &str = "100 rows · 64 KiB · 1 min";
+const APPROVAL_TIME_LIMIT_SECONDS: u64 = 60;
 pub const APPROVED_TEXT: &str = "approved read finished";
 
 #[derive(Clone, Debug)]
@@ -172,6 +173,7 @@ pub fn approval_request(identity: &CallIdentity) -> ApprovalRequest {
         statement: APPROVAL_STATEMENT.to_string(),
         bound_values: Vec::new(),
         limits: APPROVAL_LIMITS.to_string(),
+        extension: None,
     }
 }
 
@@ -182,6 +184,7 @@ async fn run_approved_read(invocation: ToolInvocation) -> ToolOutcome {
         target: Some(APPROVAL_TARGET.to_string()),
         statement: Some(APPROVAL_STATEMENT.to_string()),
         bound_values: Vec::new(),
+        time_limit_seconds: Some(APPROVAL_TIME_LIMIT_SECONDS),
     });
     let request = approval_request(&invocation.identity);
     let fingerprint = request.fingerprint();

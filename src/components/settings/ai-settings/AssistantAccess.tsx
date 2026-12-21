@@ -1,4 +1,12 @@
-import { Brain, Database, Info, ListNumbers, SlidersHorizontal, Timer } from '@phosphor-icons/react'
+import {
+  Brain,
+  Database,
+  HourglassMedium,
+  Info,
+  ListNumbers,
+  SlidersHorizontal,
+  Timer,
+} from '@phosphor-icons/react'
 import {
   ACCESS_MODES,
   ACCESS_MODE_TEXT,
@@ -13,8 +21,12 @@ import {
   resolveReasoningLevel,
 } from '../../../stores/ai-store/reasoning'
 import {
+  AI_MAX_READ_TIMEOUT_MAX,
+  AI_MAX_READ_TIMEOUT_MIN,
+  AI_MAX_READ_TIMEOUT_SETTING,
   AI_READ_TIMEOUT_MAX,
   AI_READ_TIMEOUT_MIN,
+  AI_READ_TIMEOUT_SETTING,
   AI_REASONING_BUDGET_MAX,
   AI_REASONING_BUDGET_MIN,
   AI_STEPS_MAX,
@@ -31,7 +43,7 @@ import { SettingsRow } from '../SettingsRow'
 import { NumericSetting } from './AiSettingControls'
 import { setPendingSetting } from './ai-settings-model'
 
-const TIMEOUT_KEY = 'ai.assistant.readTimeoutSeconds'
+const READS_DISABLED_HELP = 'Needs database reads allowed.'
 const ACCESS_OPTIONS = ACCESS_MODES.map((mode) => ({
   value: mode,
   label: ACCESS_MODE_TEXT[mode].title,
@@ -47,13 +59,13 @@ function useAccessMode(): AccessMode {
 }
 
 function changeAccess(mode: AccessMode) {
-  const store = useSettingsStore.getState()
-  const discardInvalidTimeout = mode === 'off' && !store.validateSetting(TIMEOUT_KEY)
-  if (discardInvalidTimeout) {
-    setPendingSetting(TIMEOUT_KEY, store.getSetting(TIMEOUT_KEY))
-    store.validateSetting(TIMEOUT_KEY)
+  const readsDisabled = mode === 'off'
+  if (readsDisabled) {
+    const { discardInvalidPendingChange } = useSettingsStore.getState()
+    discardInvalidPendingChange(AI_READ_TIMEOUT_SETTING)
+    discardInvalidPendingChange(AI_MAX_READ_TIMEOUT_SETTING)
   }
-  setPendingSetting(ALLOW_SELECT_SETTING_KEY, String(mode !== 'off'))
+  setPendingSetting(ALLOW_SELECT_SETTING_KEY, String(!readsDisabled))
   setPendingSetting(REQUIRE_APPROVAL_SETTING_KEY, String(mode !== 'auto'))
 }
 
@@ -145,9 +157,12 @@ function DatabaseAccessRow({ mode }: { mode: AccessMode }) {
 export function AssistantAccess() {
   const mode = useAccessMode()
   const disabled = mode === 'off'
-  const help = disabled
-    ? 'Needs database reads allowed.'
-    : 'Stop a read after this many seconds. 5 to 600.'
+  const timeoutHelp = disabled
+    ? READS_DISABLED_HELP
+    : 'Stop a read after this many minutes. 1 to 10.'
+  const maxTimeoutHelp = disabled
+    ? READS_DISABLED_HELP
+    : 'After a timeout, the assistant can ask to run the read once more for this long. Set it to the read timeout to turn this off. 1 to 30.'
   return (
     <section aria-label="Assistant access">
       <h3 className="mt-5 mb-2 text-body font-semibold">Defaults for new chats</h3>
@@ -155,13 +170,23 @@ export function AssistantAccess() {
         <DatabaseAccessRow mode={mode} />
         <NumericSetting
           icon={Timer}
-          settingKey={TIMEOUT_KEY}
-          title="Read timeout (seconds)"
-          description={help}
+          settingKey={AI_READ_TIMEOUT_SETTING}
+          title="Read timeout (minutes)"
+          description={timeoutHelp}
           id="settings-ai-read-timeout"
           disabled={disabled}
           min={AI_READ_TIMEOUT_MIN}
           max={AI_READ_TIMEOUT_MAX}
+        />
+        <NumericSetting
+          icon={HourglassMedium}
+          settingKey={AI_MAX_READ_TIMEOUT_SETTING}
+          title="Longest read you can approve (minutes)"
+          description={maxTimeoutHelp}
+          id="settings-ai-max-read-timeout"
+          disabled={disabled}
+          min={AI_MAX_READ_TIMEOUT_MIN}
+          max={AI_MAX_READ_TIMEOUT_MAX}
         />
         <NumericSetting
           icon={ListNumbers}

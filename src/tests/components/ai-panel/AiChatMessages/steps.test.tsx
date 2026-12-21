@@ -146,9 +146,10 @@ describe('AiChatMessages step groups', () => {
     const hideOne = within(group).getByRole('button', { name: 'Hide SQL for shop.deliveries' })
     expect(hideOne).toHaveAttribute('aria-expanded', 'true')
 
-    await user.click(within(group).getByRole('button', { name: 'Show all SQL (2)' }))
+    await user.click(within(group).getByRole('button', { name: 'Show all SQL (3)' }))
     const blocks = within(group).getAllByTestId('ai-query-step-sql')
     expect(blocks[1]).toHaveTextContent(TIMED_OUT_SQL_HEADING)
+    expect(blocks[2]).toHaveTextContent('Completed · 3 rows · 74 s of 5 min')
     const hideAll = within(group).getByRole('button', { name: 'Hide all SQL' })
     expect(hideAll).toHaveAttribute('aria-expanded', 'true')
     await user.click(hideAll)

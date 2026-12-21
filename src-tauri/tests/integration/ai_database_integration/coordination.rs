@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 use sqllumen_lib::ai::tools::database::{
     coordinator::{Context, Coordinator, Failure, Permit},
-    execution::{DEFAULT_DEADLINE, Read},
+    execution::{Read, ReadLimits},
     metadata::{Field, Metadata},
     read_policy::Verified,
     read_request::ReadRequest,
@@ -48,11 +48,13 @@ fn make_read<'a>(
 ) -> Read<'a> {
     let parsed = simple_request();
     let verified = verified_deliveries();
+    let deadline = ReadLimits::default().default;
     let statement = Statement::build(&StatementInput {
         request: &parsed,
         verified: &verified,
         identity: &invocation.identity,
-        deadline: DEFAULT_DEADLINE,
+        deadline,
+        extension: None,
     })
     .expect("statement");
     Read {
@@ -62,7 +64,7 @@ fn make_read<'a>(
         verified,
         statement,
         operation,
-        deadline: DEFAULT_DEADLINE,
+        deadline,
         barrier: None,
     }
 }
@@ -74,6 +76,7 @@ fn begin_op(invocation: &ToolInvocation) -> OperationHandle {
         target: Some("shop.deliveries".into()),
         statement: Some("SELECT id FROM shop.deliveries".into()),
         bound_values: Vec::new(),
+        time_limit_seconds: Some(ReadLimits::default().default.as_secs()),
     })
 }
 
@@ -151,7 +154,7 @@ fn make_ctx<'a>(
         registry: &harness.state.registry,
         lease,
         invocation,
-        deadline: DEFAULT_DEADLINE,
+        limits: ReadLimits::default(),
     }
 }
 

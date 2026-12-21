@@ -2,14 +2,18 @@ use super::*;
 use serde_json::json;
 use sqllumen_lib::ai::harness::hooks::database_safety::{SafetyRequest, SafetyVerdict, evaluate};
 use sqllumen_lib::ai::tools::database::{
-    execution::DEFAULT_DEADLINE,
+    execution::{
+        DEFAULT_READ_LIMIT_SETTING, LONGEST_READ_LIMIT_SETTING, ReadLimits, parse_read_limits,
+    },
     metadata::{Field, Metadata, decode_metadata},
     read_policy::{Category, Verified},
     read_request::{ReadRequest, Table, identifier, schema, table_schema},
     statement::{Statement, StatementInput},
 };
+use sqllumen_lib::db::settings::set_setting;
 use sqllumen_lib::mysql::cell_values::{CellValue, DecodedRow};
 use sqllumen_lib::mysql::logged_query::LoggedStatement;
+use std::time::Duration;
 
 #[tokio::test]
 async fn hook_and_executor_independently_refuse_controls_without_traffic() {
@@ -196,7 +200,8 @@ fn build_statement(request: &ReadRequest, verified: &Verified) -> Statement {
         request,
         verified,
         identity: &identity,
-        deadline: DEFAULT_DEADLINE,
+        deadline: ReadLimits::default().default,
+        extension: None,
     })
     .expect("statement builds")
 }
@@ -272,11 +277,12 @@ fn statement_builder_covers_joins_aggregates_filters_and_previews() {
     .expect("plain read parses");
     let plain_stmt = build_statement(&plain, &verified);
     assert!(matches!(plain_stmt.logged(), LoggedStatement::Text(_)));
-    assert_eq!(plain_stmt.review.limits, "100 rows · 64 KiB · 60 s");
+    let approval = data(include_str!("../../fixtures/assistant/approval.json"));
+    assert_eq!(plain_stmt.review.limits, approval["limits"]);
 }
 
 #[test]
-fn read_timeout_parser_clamps_and_reaches_statement_limits() {
+fn read_limits_parser_clamps_and_reaches_statement_limits() {
     let verified = deliveries_and_orders();
     let plain = ReadRequest::parse(&json!({
         "sources": [{"database": "shop", "table": "deliveries"}],
@@ -284,28 +290,54 @@ fn read_timeout_parser_clamps_and_reaches_statement_limits() {
         "limit": 10
     }))
     .expect("plain read parses");
-    let custom_deadline = sqllumen_lib::ai::tools::database::execution::parse_read_timeout("120")
-        .expect("120 s parses");
-    assert_eq!(
-        sqllumen_lib::ai::tools::database::execution::parse_read_timeout("1"),
-        Some(std::time::Duration::from_secs(5))
-    );
-    assert_eq!(
-        sqllumen_lib::ai::tools::database::execution::parse_read_timeout("999"),
-        Some(std::time::Duration::from_secs(600))
-    );
-    assert_eq!(
-        sqllumen_lib::ai::tools::database::execution::parse_read_timeout("abc"),
-        None
-    );
+    let fixtures = data(READ_EXTENSION);
+    for case in fixtures["readLimits"].as_array().unwrap() {
+        let limits = parse_read_limits(
+            case["storedDefault"].as_str(),
+            case["storedLongest"].as_str(),
+        );
+        assert_eq!(
+            limits,
+            ReadLimits {
+                default: Duration::from_mins(case["defaultMinutes"].as_u64().unwrap()),
+                longest: Duration::from_mins(case["longestMinutes"].as_u64().unwrap()),
+            }
+        );
+    }
+    let custom = &fixtures["customDefault"];
+    let custom_limits = parse_read_limits(custom.as_str(), None);
     let custom_stmt = Statement::build(&StatementInput {
         request: &plain,
         verified: &verified,
         identity: &sample_identity(),
-        deadline: custom_deadline,
+        deadline: custom_limits.default,
+        extension: None,
     })
     .expect("custom deadline builds");
-    assert_eq!(custom_stmt.review.limits, "100 rows · 64 KiB · 120 s");
+    let approval = data(include_str!("../../fixtures/assistant/approval.json"));
+    assert_eq!(custom_stmt.review.limits, approval["longerDeadlineLimits"]);
+}
+
+#[tokio::test]
+async fn provider_reads_both_limits_unless_tests_override_them() {
+    let server = MockMySqlServer::start_script(vec![]).await;
+    let harness = Harness::mock(&server);
+    let resolve = || harness.provider.resolved_read_limits(&harness.state);
+    let fallback_limits = ReadLimits::default();
+    assert_eq!(resolve(), fallback_limits);
+
+    let fixture = data(READ_EXTENSION);
+    let stored = &fixture["providerSettings"];
+    let default = stored["storedDefault"].as_str().unwrap();
+    let longest = stored["storedLongest"].as_str().unwrap();
+    {
+        let db = harness.state.db.lock().expect("db");
+        set_setting(&db, DEFAULT_READ_LIMIT_SETTING, default).unwrap();
+        set_setting(&db, LONGEST_READ_LIMIT_SETTING, longest).unwrap();
+    }
+    assert_eq!(resolve(), parse_read_limits(Some(default), Some(longest)));
+    harness.provider.override_read_limits(fallback_limits);
+    assert_eq!(resolve(), fallback_limits);
 }
 
 #[test]

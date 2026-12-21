@@ -170,6 +170,7 @@ fn details() -> OperationDetails {
         target: Some("shop.deliveries".to_string()),
         statement: Some("SELECT 1".to_string()),
         bound_values: Vec::new(),
+        time_limit_seconds: None,
     }
 }
 

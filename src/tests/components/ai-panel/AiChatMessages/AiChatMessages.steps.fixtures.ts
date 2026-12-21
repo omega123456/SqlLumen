@@ -15,6 +15,7 @@ import {
   NO_OPERATION_METRICS,
 } from '../../../helpers/ai-test-utils'
 import { TURN_1, assistantEvent } from '../../../stores/ai-store/store.fixtures'
+import { EXTENSION_REASON, LONG_READ_LIMIT_SECONDS } from '../assistant.fixtures'
 
 export const EARLIER_THINKING = 'First, check the schema and the saved result.'
 export const CURRENT_THINKING = 'Now check the column definitions.'
@@ -31,21 +32,23 @@ export const FINISHED_ANNOUNCEMENT = 'Finished: 1 step, 1 failed'
 export const REVIEWED_ANNOUNCEMENT = 'Finished: 1 step, 2 failed, 1 query timed out'
 export const FINISHED_HEADER = '1 step · 3 calls · 1 failed1 search · 1 memory change · 1 query'
 export const EXPECTED_FLAT_ROWS = ['Searched the schema', 'Saved a connection memoryShow']
-export const REVIEWED_GROUP_NAME = '3 steps, 7 calls, 2 failed, 2 queries: 1 timed out, 1 completed'
+export const REVIEWED_GROUP_NAME = '4 steps, 8 calls, 2 failed, 3 queries: 1 timed out, 2 completed'
 export const EXPECTED_GROUP_HEADERS = [
-  '3 steps · 7 calls · 2 failed2 queries: 1 timed out, 1 completed2 reads · 1 search · 1 memory change · 1 query',
+  '4 steps · 8 calls · 2 failed3 queries: 1 timed out, 2 completed2 reads · 1 search · 1 memory change · 1 query',
   '1 step · 3 calls3 memory changes',
 ]
 export const EXPECTED_QUERY_ROWS = [
   'Read data · shop.deliveries · 100+ rows · 0.4 sShow SQL',
-  'Read data · shop.carrier_events · timed out · 60 sShow SQL',
+  'Read data · shop.carrier_events · timed out after 1 min · 60 sShow SQL',
+  'Read data · shop.carrier_events · 3 rows · 74 s of 5 minShow SQL',
 ]
 export const COMPLETED_SQL_HEADING = 'Completed · 100+ rows · 0.4 s'
-export const TIMED_OUT_SQL_HEADING = 'Timed out after 60 s'
+export const TIMED_OUT_SQL_HEADING = 'Timed out after 1 min'
 export const NOTICE_TEXT = 'The last rounds added no new evidence.'
 export const PENDING_NAME = 'Waiting for your approval, 1 failed, 1 query: 1 needs approval'
 export const PENDING_ROW_TEXT = 'Read data · shop.deliveries · needs approval'
-export const TIMED_OUT_ROW_TEXT = 'Read data · shop.deliveries · timed out · 60 sShow SQL'
+export const TIMED_OUT_ROW_TEXT =
+  'Read data · shop.deliveries · timed out after 1 min · 60 sShow SQL'
 
 const SEARCH_CALL: ToolCallRecord = {
   callId: 'step-search',
@@ -150,7 +153,7 @@ const REVIEWED_READ: ToolResultRecord = {
   },
 }
 const TIMED_OUT_READ_CALL: ToolCallRecord = { ...READ_CALL, callId: 'step-read-carriers' }
-const TIMED_OUT_READ: ToolResultRecord = {
+const TIMED_OUT_READ = {
   ...completed(TIMED_OUT_READ_CALL),
   status: 'timedOut',
   operation: {
@@ -163,6 +166,26 @@ const TIMED_OUT_READ: ToolResultRecord = {
     },
     terminal: { terminal: 'timedOut' },
     metrics: TIMED_OUT_METRICS,
+  },
+} satisfies ToolResultRecord
+const RETRY_ELAPSED_MS = 74_000
+const RETRY_RETURNED_ROWS = 3
+const RETRY_READ_CALL: ToolCallRecord = {
+  ...TIMED_OUT_READ_CALL,
+  callId: 'step-retry-carriers',
+  arguments: { longerLimit: { reason: EXTENSION_REASON } },
+}
+const RETRY_READ: ToolResultRecord = {
+  ...completed(RETRY_READ_CALL),
+  operation: {
+    ...TIMED_OUT_READ.operation,
+    operationId: 'op-retry-carriers',
+    details: { ...TIMED_OUT_READ.operation.details, timeLimitSeconds: LONG_READ_LIMIT_SECONDS },
+    terminal: { terminal: 'completed' },
+    metrics: makeOperationMetrics({
+      rows: { returned: RETRY_RETURNED_ROWS, more: false },
+      elapsedMs: RETRY_ELAPSED_MS,
+    }),
   },
 }
 const POST_REVIEW_ROUND_CALLS = [...POST_REVIEW_CALLS, TIMED_OUT_READ_CALL]
@@ -181,10 +204,11 @@ export const REVIEWED_CHAT = makeChatSnapshot({
             calls: POST_REVIEW_ROUND_CALLS,
             results: [...POST_REVIEW_CALLS.map(completed), TIMED_OUT_READ],
           },
+          { kind: 'toolRound', interimText: null, calls: [RETRY_READ_CALL], results: [RETRY_READ] },
           ANSWER,
         ],
         turnEnd: TURN_END,
-        readSummary: { successful: 1, limited: 0, unsuccessful: 0 },
+        readSummary: { successful: 2, limited: 0, unsuccessful: 1 },
       },
     ],
   },
@@ -333,6 +357,7 @@ const REMOTE_OPERATION = makeOperationSnapshot({
     target: 'forge-mcp',
     statement: null,
     boundValues: [],
+    timeLimitSeconds: null,
   },
 })
 export const REMOTE_OPERATION_ID = REMOTE_OPERATION.operationId

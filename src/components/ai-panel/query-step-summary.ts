@@ -1,5 +1,5 @@
 import type { OperationMetrics, OperationTerminal, RowCount } from '../../lib/ai-commands'
-import { formatShortSeconds } from '../../lib/elapsed-time'
+import { formatShortSeconds, formatTimeLimit } from '../../lib/elapsed-time'
 import { reviewCallId, type ReviewEntry, type StepGroupEntry } from './step-groups'
 
 export type QueryTone = 'attention' | 'warning' | 'neutral'
@@ -124,10 +124,17 @@ function rowsText(rows: RowCount): string {
   return `${rows.returned} rows`
 }
 
-export function queryMetricsText(metrics: OperationMetrics): string {
+function elapsedText(elapsedMs: number, timeLimit: number | null): string {
+  const elapsed = formatShortSeconds(elapsedMs)
+  if (timeLimit === null) return elapsed
+  return `${elapsed} of ${formatTimeLimit(timeLimit)}`
+}
+
+export function queryMetricsText(metrics: OperationMetrics, timeLimit: number | null): string {
+  if (!metrics) return ''
   const parts: string[] = []
   if (metrics.rows) parts.push(rowsText(metrics.rows))
-  if (metrics.elapsedMs !== null) parts.push(formatShortSeconds(metrics.elapsedMs))
+  if (metrics.elapsedMs !== null) parts.push(elapsedText(metrics.elapsedMs, timeLimit))
   return parts.join(METRICS_SEPARATOR)
 }
 

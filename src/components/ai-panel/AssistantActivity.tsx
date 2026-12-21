@@ -19,11 +19,10 @@ import {
 } from './activity/activity-anchor'
 import { ApprovalRow, ProgressRow } from './activity/ActivityRows'
 import type { DisplayedRow } from './activity/displayed-rows'
-import type { RowClock } from './activity/progress-status'
 import { useActivityFlyout } from './activity/use-activity-flyout'
 import { useActivitySections } from './activity/use-activity-sections'
 import { useDisplayedRows } from './activity/use-displayed-rows'
-import { useClockNow, useReadDeadlineSeconds } from './query-review-support'
+import { useClockNow } from './query-review-support'
 
 const FLYOUT =
   'fixed bottom-8 z-40 flex max-h-lookup-dialog w-toast max-w-viewport-cap flex-col overflow-hidden rounded-overlay border border-light-stroke-flyout bg-light-surface-container-high text-body text-light-on-surface shadow-light-flyout motion-safe:animate-panel-in motion-safe:window-blurred:animate-panel-in-paused dark:border-dark-stroke-flyout dark:bg-dark-surface-container-high dark:text-dark-on-surface dark:shadow-dark-flyout'
@@ -139,7 +138,7 @@ function hasNoRows(rows: FlyoutRows): boolean {
 
 function ActivityList({ frozen }: { frozen: boolean }) {
   const sections = useActivitySections()
-  const clock: RowClock = { now: useClockNow(true), deadlineSeconds: useReadDeadlineSeconds() }
+  const now = useClockNow(true)
   const rows: FlyoutRows = {
     needsYou: useDisplayedRows(sections.needsYou, frozen),
     inProgress: useDisplayedRows(sections.inProgress, frozen),
@@ -171,7 +170,7 @@ function ActivityList({ frozen }: { frozen: boolean }) {
             key={row.item.key}
             row={row}
             showsConnection={sections.spansConnections}
-            clock={clock}
+            now={now}
           />
         )}
       />

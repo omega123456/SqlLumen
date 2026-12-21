@@ -1,15 +1,12 @@
+import { secondsToMilliseconds } from 'date-fns'
 import type { OperationSnapshot, OperationState } from '../../../lib/ai-commands'
 import { formatElapsedClock } from '../../../lib/elapsed-time'
 import type { RowStatus, StatusTone } from './ActivityRowParts'
 
-export interface RowClock {
-  now: number
-  deadlineSeconds: number
-}
-
 export interface DeadlineProgress {
   fraction: number
   nearDeadline: boolean
+  remainingMs: number
 }
 
 export interface ProgressStatus {
@@ -21,7 +18,6 @@ export interface ProgressInput {
   operation: OperationSnapshot
   elapsedMs: number
   rowError: string | null
-  deadlineMs: number
 }
 
 const NEAR_DEADLINE_FRACTION = 0.8
@@ -33,16 +29,18 @@ const SETTLED_STATUS: Record<'awaitingApproval' | 'stopping', RowStatus> = {
   stopping: { text: 'Stopping…', tone: 'muted' },
 }
 
-function hasDeadline(input: ProgressInput): boolean {
-  const isRunning = input.operation.state.state === 'running'
-  const isQuery = input.operation.details.kind === 'query'
-  return isRunning && isQuery
-}
-
-function deadlineFor(input: ProgressInput): DeadlineProgress | null {
-  if (!hasDeadline(input)) return null
-  const fraction = Math.min(1, input.elapsedMs / input.deadlineMs)
-  return { fraction: fraction, nearDeadline: fraction >= NEAR_DEADLINE_FRACTION }
+function deadlineFor({ operation, elapsedMs }: ProgressInput): DeadlineProgress | null {
+  const isRunning = operation.state.state === 'running'
+  if (!isRunning) return null
+  const timeLimit = operation.details.timeLimitSeconds ?? null
+  if (timeLimit === null) return null
+  const deadlineMs = secondsToMilliseconds(timeLimit)
+  const fraction = Math.min(1, elapsedMs / deadlineMs)
+  return {
+    fraction: fraction,
+    nearDeadline: fraction >= NEAR_DEADLINE_FRACTION,
+    remainingMs: Math.max(0, deadlineMs - elapsedMs),
+  }
 }
 
 function queuedStatus(position: number): RowStatus {
@@ -50,11 +48,10 @@ function queuedStatus(position: number): RowStatus {
   return { text: `Queued${STATUS_SEPARATOR}position ${position}`, tone: 'muted' }
 }
 
-function runningStatus(input: ProgressInput): RowStatus {
-  const elapsed = formatElapsedClock(input.elapsedMs)
-  const deadline = deadlineFor(input)
+function runningStatus(elapsedMs: number, deadline: DeadlineProgress | null): RowStatus {
+  const elapsed = formatElapsedClock(elapsedMs)
   if (!deadline) return { text: elapsed, tone: 'muted' }
-  const remaining = formatElapsedClock(Math.max(0, input.deadlineMs - input.elapsedMs))
+  const remaining = formatElapsedClock(deadline.remainingMs)
   const tone: StatusTone = deadline.nearDeadline ? 'warning' : 'muted'
   return { text: `${elapsed}${STATUS_SEPARATOR}times out in ${remaining}`, tone: tone }
 }
@@ -63,15 +60,16 @@ function stopFailedStatus(message: string): RowStatus {
   return { text: `Stop failed${STATUS_SEPARATOR}${message}`, tone: 'warning' }
 }
 
-function statusFor(input: ProgressInput): RowStatus {
+function statusFor(input: ProgressInput, deadline: DeadlineProgress | null): RowStatus {
   const state: OperationState = input.operation.state
   if (input.rowError !== null) return { text: input.rowError, tone: 'error' }
   if (state.state === 'queued') return queuedStatus(state.position)
   if (state.state === 'stopFailed') return stopFailedStatus(state.message)
-  if (state.state === 'running') return runningStatus(input)
+  if (state.state === 'running') return runningStatus(input.elapsedMs, deadline)
   return SETTLED_STATUS[state.state]
 }
 
 export function progressStatus(input: ProgressInput): ProgressStatus {
-  return { status: statusFor(input), deadline: deadlineFor(input) }
+  const deadline = deadlineFor(input)
+  return { status: statusFor(input, deadline), deadline: deadline }
 }

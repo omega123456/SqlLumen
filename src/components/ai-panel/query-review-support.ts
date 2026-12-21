@@ -3,31 +3,21 @@ import { secondsToMilliseconds } from 'date-fns'
 import type {
   ApprovalSnapshot,
   BoundValueDisplay,
+  OperationDetails,
   OperationSnapshot,
   OperationTerminal,
 } from '../../lib/ai-commands'
 import { logFrontendError } from '../../lib/app-log-commands'
+import { formatTimeLimit } from '../../lib/elapsed-time'
 import { SQL_HIGHLIGHT_CLASS_NAMES } from '../../lib/sql-highlight-class-names'
 import { SqlSyntaxHighlighter } from '../../lib/sql-syntax-highlighter'
-import {
-  AI_READ_TIMEOUT_MAX,
-  AI_READ_TIMEOUT_MIN,
-  useSettingValue,
-} from '../../stores/settings-store'
 
-const DEFAULT_READ_DEADLINE_SECONDS = 60
-const READ_TIMEOUT_SETTING_KEY = 'ai.assistant.readTimeoutSeconds'
 const CLOCK_TICK_MS = secondsToMilliseconds(1)
 
-function parseDeadlineSeconds(raw: string): number {
-  const trimmed = raw.trim()
-  if (!/^\d+$/.test(trimmed)) return DEFAULT_READ_DEADLINE_SECONDS
-  const parsed = Number(trimmed)
-  return Math.min(AI_READ_TIMEOUT_MAX, Math.max(AI_READ_TIMEOUT_MIN, parsed))
-}
-
-export function useReadDeadlineSeconds(): number {
-  return parseDeadlineSeconds(useSettingValue(READ_TIMEOUT_SETTING_KEY))
+export function approveOnceLabel(approval: ApprovalSnapshot): string {
+  const extension = approval.request.extension
+  if (!extension) return 'Approve once'
+  return `Allow ${formatTimeLimit(extension.requestedSeconds)} once`
 }
 
 export function useClockNow(ticking: boolean): number {
@@ -85,8 +75,10 @@ const TERMINAL_LABELS: Record<OperationTerminal['terminal'], string> = {
   abandoned: 'Ended without a result',
 }
 
-export function terminalLabel(terminal: OperationTerminal, deadlineSeconds: number): string {
-  if (terminal.terminal === 'timedOut') return `Timed out after ${deadlineSeconds} s`
+export function terminalLabel(terminal: OperationTerminal, details: OperationDetails): string {
+  const timeLimit = details.timeLimitSeconds ?? null
+  const timedOutWithLimit = terminal.terminal === 'timedOut' && timeLimit !== null
+  if (timedOutWithLimit) return `Timed out after ${formatTimeLimit(timeLimit)}`
   if (terminal.terminal === 'failed')
     return `${TERMINAL_LABELS.failed}${LABEL_SEPARATOR}${terminal.message}`
   if (terminal.terminal === 'invalidated') {

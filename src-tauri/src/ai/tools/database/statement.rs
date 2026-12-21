@@ -1,12 +1,15 @@
-use super::execution::MAX_BYTES;
+use super::execution::{MAX_BYTES, format_read_limit};
 use super::read_policy::{Category, Verified};
 use super::read_request::{
-    Aggregate, Column, Comparison, Literal, Projection, ReadRequest, identifier,
+    Aggregate, Column, Comparison, Literal, Projection, ROW_LIMIT, ReadRequest, identifier,
 };
-use crate::ai::harness::access::{ApprovalRequest, BoundValueDisplay};
+use crate::ai::harness::access::{ApprovalRequest, BoundValueDisplay, ReadExtension, fingerprint};
 use crate::ai::harness::session::CallIdentity;
+use crate::ai::tool_results::KIB;
 use crate::mysql::logged_query::LoggedStatement;
 use mysql_async::Value;
+use serde::Serialize;
+use std::time::Duration;
 
 const PREVIEW: usize = 512;
 const MAX_ESCAPED_CHARACTER: usize = 6;
@@ -14,12 +17,47 @@ const MAX_SCALAR_BYTES: usize = 384;
 const ENVELOPE_BYTES: usize = 512;
 const FIELD_OVERHEAD: usize = 128;
 const MORE_ROWS_PROBE: usize = 1;
+const MARKER_PLACEHOLDER: char = '\0';
 
 pub struct StatementInput<'a> {
     pub request: &'a ReadRequest,
     pub verified: &'a Verified,
     pub identity: &'a CallIdentity,
-    pub deadline: std::time::Duration,
+    pub deadline: Duration,
+    pub extension: Option<ReadExtension>,
+}
+
+impl StatementInput<'_> {
+    fn review(
+        &self,
+        statement: String,
+        bound_values: Vec<BoundValueDisplay>,
+    ) -> Result<ApprovalRequest, String> {
+        let identity = self.identity.clone();
+        let target = self.request.target()?;
+        let limits = self.limits_text();
+        let extension = self.extension.clone();
+        Ok(ApprovalRequest {
+            identity,
+            target,
+            statement,
+            bound_values,
+            limits,
+            extension,
+        })
+    }
+
+    fn limits_text(&self) -> String {
+        let rows = ROW_LIMIT;
+        let kibibytes = MAX_BYTES / KIB;
+        let deadline = format_read_limit(self.deadline);
+        if let Some(extension) = &self.extension {
+            let original =
+                format_read_limit(Duration::from_secs(extension.timed_out_after_seconds));
+            return format!("Up to {deadline} (was {original}) · {rows} rows · {kibibytes} KiB");
+        }
+        format!("{rows} rows · {kibibytes} KiB · {deadline}")
+    }
 }
 
 pub struct Statement {
@@ -27,6 +65,13 @@ pub struct Statement {
     pub marker: String,
     pub fields: Vec<FieldShape>,
     values: Vec<Value>,
+    retry_key: String,
+}
+
+#[derive(Serialize)]
+struct RetryStatement<'a> {
+    sql: &'a str,
+    bound_values: &'a [BoundValueDisplay],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,7 +196,7 @@ struct SelectList {
     worst_case: usize,
 }
 impl SelectList {
-    fn build(request: &ReadRequest, verified: &Verified, marker: &str) -> Result<Self, String> {
+    fn build(request: &ReadRequest, verified: &Verified) -> Result<Self, String> {
         let mut list = Self {
             expressions: Vec::new(),
             fields: Vec::new(),
@@ -161,7 +206,7 @@ impl SelectList {
             let preview = verified.category(&projection.column)? == Category::Character
                 && projection.aggregate != Some(Aggregate::Count);
             let alias = match list.fields.len() {
-                0 => marker.to_owned(),
+                0 => MARKER_PLACEHOLDER.to_string(),
                 index => format!("v{index}"),
             };
             let shape = FieldShape {
@@ -195,9 +240,8 @@ impl Statement {
     pub fn build(input: &StatementInput<'_>) -> Result<Self, String> {
         let request = input.request;
         let verified = input.verified;
-        let identity = input.identity;
         let marker = format!("read_{}", uuid::Uuid::new_v4().simple());
-        let list = SelectList::build(request, verified, &marker)?;
+        let list = SelectList::build(request, verified)?;
         let projection = list.expressions.join(", ");
         let mut sql = format!(
             "SELECT {projection} FROM {} AS s0",
@@ -238,19 +282,24 @@ impl Statement {
         append(&mut sql, " GROUP BY ", groups.join(", "));
         append(&mut sql, " ORDER BY ", ordering(request)?);
         sql.push_str(&format!(" LIMIT {}", request.limit + MORE_ROWS_PROBE));
-        let review = ApprovalRequest {
-            identity: identity.clone(),
-            target: request.target()?,
-            statement: sql,
-            bound_values,
-            limits: format!("100 rows · 64 KiB · {} s", input.deadline.as_secs()),
-        };
+        let retry_key = fingerprint(&RetryStatement {
+            sql: &sql,
+            bound_values: &bound_values,
+        });
+        let sql = sql.replacen(MARKER_PLACEHOLDER, &marker, 1);
+        let review = input.review(sql, bound_values)?;
+        let fields = list.fields;
         Ok(Self {
             review,
             values,
             marker,
-            fields: list.fields,
+            fields,
+            retry_key,
         })
+    }
+
+    pub fn retry_key(&self) -> &str {
+        &self.retry_key
     }
 
     pub fn logged(&self) -> LoggedStatement<'_> {

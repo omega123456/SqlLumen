@@ -17,7 +17,6 @@ import {
   targetOf,
   terminalLabel,
   useHighlightedSql,
-  useReadDeadlineSeconds,
 } from './query-review-support'
 import {
   plainTarget,
@@ -28,7 +27,7 @@ import {
 } from './query-step-summary'
 import { BoundValues, CopySqlButton } from './QuerySqlParts'
 import type { ReviewEntry } from './step-groups'
-import { describeCall, type EvidenceItem } from './tool-evidence-model'
+import { describeCall, requestsLongerRead, type EvidenceItem } from './tool-evidence-model'
 import { ToolIcon } from './ToolIcon'
 
 const SMALL_ICON_SIZE = 12
@@ -44,6 +43,16 @@ const STATUS_SUFFIXES: Record<QueryStatus, string> = {
   completed: '',
 }
 
+function statusSuffix(review: ReviewEntry, status: QueryStatus): string {
+  const finished = review.finished
+  const timedOut = finished?.terminal.terminal === 'timedOut'
+  if (timedOut) {
+    const label = terminalLabel(finished.terminal, finished.operation.details)
+    return `${LABEL_SEPARATOR}${label.toLowerCase()}`
+  }
+  return STATUS_SUFFIXES[status]
+}
+
 export interface SqlDisclosure {
   open: boolean
   onToggle: () => void
@@ -55,9 +64,10 @@ interface QueryStepRowProps {
   sql: SqlDisclosure | null
 }
 
-function finishedMetricsText(review: ReviewEntry): string {
-  if (!review.finished) return ''
-  return queryMetricsText(review.finished.metrics)
+function finishedMetricsText(item: EvidenceItem, finished: FinishedOperation): string {
+  const timeLimit = finished.operation.details.timeLimitSeconds ?? null
+  const extendedLimit = requestsLongerRead(item.input) ? timeLimit : null
+  return queryMetricsText(finished.metrics, extendedLimit)
 }
 
 interface RowTextProps {
@@ -68,13 +78,15 @@ interface RowTextProps {
 
 function RowText({ item, review, target }: RowTextProps) {
   const status = queryStatus(review)
-  const metrics = finishedMetricsText(review)
+  const metrics = review.finished ? finishedMetricsText(item, review.finished) : ''
   return (
     <span className="min-w-0 wrap-anywhere">
       {describeCall(item)}
       {LABEL_SEPARATOR}
       {target}
-      <span className={QUERY_TONE_CLASSES[QUERY_TONES[status]]}>{STATUS_SUFFIXES[status]}</span>
+      <span className={QUERY_TONE_CLASSES[QUERY_TONES[status]]}>
+        {statusSuffix(review, status)}
+      </span>
       {metrics && `${LABEL_SEPARATOR}${metrics}`}
     </span>
   )
@@ -97,21 +109,17 @@ function SqlToggleButton({ target, sql }: { target: string; sql: SqlDisclosure }
   )
 }
 
-function isCompleted(finished: FinishedOperation): boolean {
-  return finished.terminal.terminal === 'completed'
+interface SqlBlockHeadingProps {
+  finished: FinishedOperation
+  item: EvidenceItem
 }
 
-function completedMetricsText(finished: FinishedOperation): string {
-  if (!isCompleted(finished)) return ''
-  return queryMetricsText(finished.metrics)
-}
-
-function SqlBlockHeading({ finished }: { finished: FinishedOperation }) {
-  const deadlineSeconds = useReadDeadlineSeconds()
-  const metrics = completedMetricsText(finished)
+function SqlBlockHeading({ finished, item }: SqlBlockHeadingProps) {
+  const isCompleted = finished.terminal.terminal === 'completed'
+  const metrics = isCompleted ? finishedMetricsText(item, finished) : ''
   return (
     <strong className="font-semibold">
-      {terminalLabel(finished.terminal, deadlineSeconds)}
+      {terminalLabel(finished.terminal, finished.operation.details)}
       {metrics && (
         <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
           {LABEL_SEPARATOR}
@@ -122,14 +130,14 @@ function SqlBlockHeading({ finished }: { finished: FinishedOperation }) {
   )
 }
 
-function QuerySqlBlock({ review, finished }: { review: ReviewEntry; finished: FinishedOperation }) {
+function QuerySqlBlock({ review, finished, item }: SqlBlockHeadingProps & { review: ReviewEntry }) {
   const statement = statementOf(review)
   const highlightedStatement = useHighlightedSql(statement)
   return (
     <div className={ACTIVITY_ROW_INDENT}>
       <div className={ASSISTANT_SNIPPET} data-testid="ai-query-step-sql">
         <div className={ASSISTANT_SNIPPET_HEADER}>
-          <SqlBlockHeading finished={finished} />
+          <SqlBlockHeading finished={finished} item={item} />
           <CopySqlButton statement={statement} />
         </div>
         <pre className={ASSISTANT_SNIPPET_CODE}>{highlightedStatement}</pre>
@@ -153,7 +161,7 @@ export const QueryStepRow = memo(function QueryStepRow({ item, review, sql }: Qu
         <RowText item={item} review={review} target={target} />
         {sql && <SqlToggleButton target={target} sql={sql} />}
       </div>
-      {openFinished && <QuerySqlBlock review={review} finished={openFinished} />}
+      {openFinished && <QuerySqlBlock review={review} finished={openFinished} item={item} />}
     </div>
   )
 })

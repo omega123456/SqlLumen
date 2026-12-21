@@ -24,13 +24,19 @@ export interface PlaywrightAiChatFixture {
   defaults: AccessDefaults
   schemaStep: PlaywrightAssistantToolStep
   readStep: PlaywrightAssistantToolStep
+  timedOutReadStep: PlaywrightAssistantToolStep
+  extensionReadStep: PlaywrightAssistantToolStep
   documentStep: PlaywrightAssistantToolStep
   remoteStep: PlaywrightAssistantToolStep
   remoteToolName: string
   searchStep: PlaywrightAssistantToolStep
   detailStep: PlaywrightAssistantToolStep
   approval: Omit<ApprovalRequest, 'identity'>
+  extensionApproval: Omit<ApprovalRequest, 'identity'>
+  readTimeLimitSeconds: number
   readMetrics: OperationMetrics
+  timedOutMetrics: OperationMetrics
+  extensionMetrics: OperationMetrics
   rejectedMetrics: OperationMetrics
   stoppedMetrics: OperationMetrics
   readAnswer: string
@@ -42,6 +48,27 @@ export interface PlaywrightAiChatFixture {
 
 const HANDBOOK_EXCERPT =
   'Delivery service reference\nEdition 4 · Carrier exceptions\nA01  Missing label\nA02  Unreadable barcode'
+
+const READ_TIME_LIMIT_SECONDS = 60
+const EXTENSION_TIME_LIMIT_SECONDS = 300
+const EXTENSION_REASON = 'Grouping the failed deliveries took longer than the first limit.'
+const READ_STEP: PlaywrightAssistantToolStep = {
+  callId: 'call-read',
+  tool: 'read_data',
+  input: { sources: [{ database: 'shop', table: 'deliveries' }] },
+  target: '`shop`.`deliveries`',
+  result: null,
+  resultContent: '{"rows":[["Postal code",96],["Barcode",39],["Label",15]]}',
+}
+
+const READ_APPROVAL: Omit<ApprovalRequest, 'identity'> = {
+  target: '`shop`.`deliveries`',
+  statement:
+    'SELECT s0.`reason` AS `reason`, COUNT(*) AS `failures`\nFROM `shop`.`deliveries` AS s0\nWHERE s0.`status` = ?\nGROUP BY s0.`reason`\nORDER BY `failures` DESC\nLIMIT 100',
+  boundValues: [{ typeName: 'string', value: 'failed' }],
+  limits: '1000 rows · 64 KiB · 1 min',
+  extension: null,
+}
 
 export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
   connectionLabel: 'Commerce',
@@ -84,13 +111,17 @@ export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
     result: null,
     resultContent: '{"columns":["id","delivery_id","code"]}',
   },
-  readStep: {
-    callId: 'call-read',
-    tool: 'read_data',
-    input: { sources: [{ database: 'shop', table: 'deliveries' }] },
-    target: '`shop`.`deliveries`',
-    result: null,
-    resultContent: '{"rows":[["Postal code",96],["Barcode",39],["Label",15]]}',
+  readStep: READ_STEP,
+  timedOutReadStep: {
+    ...READ_STEP,
+    callId: 'call-read-timed-out',
+    resultContent:
+      'Read timed out after 1 min with no rows returned. You may retry this same read once with a 5 min limit. The user must approve it. If it is declined or fails, narrow the filters or date range, or report the result as incomplete.',
+  },
+  extensionReadStep: {
+    ...READ_STEP,
+    callId: 'call-read-extension',
+    input: { ...READ_STEP.input, longerLimit: { reason: EXTENSION_REASON } },
   },
   documentStep: {
     callId: 'call-document',
@@ -120,14 +151,20 @@ export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
     resultContent: '',
   },
   remoteToolName: 'search_documents',
-  approval: {
-    target: '`shop`.`deliveries`',
-    statement:
-      'SELECT s0.`reason` AS `reason`, COUNT(*) AS `failures`\nFROM `shop`.`deliveries` AS s0\nWHERE s0.`status` = ?\nGROUP BY s0.`reason`\nORDER BY `failures` DESC\nLIMIT 100',
-    boundValues: [{ typeName: 'string', value: 'failed' }],
-    limits: '100 rows · 64 KiB · 60 s',
+  approval: READ_APPROVAL,
+  extensionApproval: {
+    ...READ_APPROVAL,
+    limits: 'Up to 5 min (was 1 min) · 1000 rows · 64 KiB',
+    extension: {
+      timedOutAfterSeconds: READ_TIME_LIMIT_SECONDS,
+      requestedSeconds: EXTENSION_TIME_LIMIT_SECONDS,
+      reason: EXTENSION_REASON,
+    },
   },
+  readTimeLimitSeconds: READ_TIME_LIMIT_SECONDS,
   readMetrics: { rows: { returned: 3, more: false }, elapsedMs: 420 },
+  timedOutMetrics: { rows: null, elapsedMs: 60588 },
+  extensionMetrics: { rows: { returned: 3, more: false }, elapsedMs: 74000 },
   rejectedMetrics: { rows: null, elapsedMs: null },
   stoppedMetrics: { rows: null, elapsedMs: 1800 },
   readAnswer: 'Postal code checks account for **64% of failures**. The carrier rejected 96 of 150.',

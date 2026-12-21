@@ -126,6 +126,7 @@ function readDetails(target: string, statement: string) {
     target: target,
     statement: statement,
     boundValues: [],
+    timeLimitSeconds: 60,
   }
 }
 
@@ -161,7 +162,8 @@ export function assistantActivityScenario(connectionId: string, nowMs: number) {
       target: 'shop.deliveries',
       statement: DELIVERIES_STATEMENT,
       boundValues: [{ typeName: 'VARCHAR', value: 'failed' }],
-      limits: 'Read-only · up to 500 rows · stops after 60 s',
+      limits: '1000 rows · 64 KiB · 1 min',
+      extension: null,
     },
   }
   return {

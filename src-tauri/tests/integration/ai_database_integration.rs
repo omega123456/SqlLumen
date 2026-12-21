@@ -23,8 +23,12 @@ mod coordination;
 #[cfg(not(coverage))]
 mod execution;
 #[cfg(not(coverage))]
+mod extension;
+#[cfg(not(coverage))]
 mod live_reads;
 mod policy;
+#[cfg(not(coverage))]
+mod read_limits;
 #[cfg(not(coverage))]
 mod schema;
 mod verification;
@@ -33,6 +37,7 @@ const CONNECTION: &str = common::DEFAULT_CONNECTION_ID;
 const READ: &str = "read_data";
 const POLICY: &str = include_str!("../fixtures/assistant/policy.json");
 const EXECUTION: &str = include_str!("../fixtures/assistant/execution.json");
+const READ_EXTENSION: &str = include_str!("../fixtures/assistant/read-extension.json");
 const SCHEMA: &str = include_str!("../fixtures/assistant/schema.json");
 fn data(source: &str) -> Value {
     serde_json::from_str(source).unwrap()
@@ -60,18 +65,17 @@ struct WatchedRead {
 
 struct FinishedRead {
     outcome: ToolOutcome,
-    metrics: OperationMetrics,
+    operation: OperationRecord,
 }
 
 impl WatchedRead {
     async fn finish(self) -> FinishedRead {
         let outcome = self.task.await.unwrap();
-        let metrics = self
+        let operation = self
             .events
             .take_recorded_operation()
-            .expect("recorded operation")
-            .metrics;
-        FinishedRead { outcome, metrics }
+            .expect("recorded operation");
+        FinishedRead { outcome, operation }
     }
 }
 
@@ -196,7 +200,10 @@ impl Harness {
         tokio::spawn(self.provider.execute(self.read(chat, request())))
     }
     fn start_watched(&self) -> WatchedRead {
-        let invocation = self.read(&self.chat, request());
+        self.watch_read(request())
+    }
+    fn watch_read(&self, arguments: Value) -> WatchedRead {
+        let invocation = self.read(&self.chat, arguments);
         let events = invocation.events.clone();
         WatchedRead {
             task: tokio::spawn(self.provider.execute(invocation)),
@@ -255,7 +262,7 @@ fn mock_cell(value: &Value) -> MockCell {
     }
 }
 #[cfg(not(coverage))]
-fn script() -> MockScript {
+pub(super) fn script() -> MockScript {
     MockScript {
         steps: vec![
             mock_rows(SCHEMA, "metadata"),

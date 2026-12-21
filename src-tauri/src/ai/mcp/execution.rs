@@ -237,6 +237,7 @@ impl Mcp {
             target: invocation.input.target.clone(),
             statement: None,
             bound_values: Vec::new(),
+            time_limit_seconds: None,
         });
         let stop = operation.stop_signal();
         operation.update(OperationState::Queued { position: 1 });

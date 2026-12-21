@@ -28,7 +28,7 @@ async fn exact_decision_consumed_once_and_transaction_is_isolated() {
     let expected = data(EXECUTION)["expected"].clone();
     let finished = read.finish().await;
     assert_eq!(output(finished.outcome), expected);
-    let metrics = finished.metrics;
+    let metrics = finished.operation.metrics;
     let returned = expected["rows"].as_array().unwrap().len();
     assert_eq!(
         metrics.rows,
@@ -45,7 +45,7 @@ async fn exact_decision_consumed_once_and_transaction_is_isolated() {
     runtime.decide_approval(&reject).unwrap();
     let rejected = next.finish().await;
     assert_eq!(rejected.outcome.status, ToolStatus::Rejected);
-    assert_eq!(rejected.metrics, OperationMetrics::default());
+    assert_eq!(rejected.operation.metrics, OperationMetrics::default());
     assert_eq!(
         serde_json::to_value(application_text(&server)).unwrap(),
         data(EXECUTION)["controls"]
@@ -56,6 +56,7 @@ fn assert_review(review: &ApprovalRequest) -> String {
     let expected = data(APPROVAL);
     assert_eq!(review.target, expected["target"]);
     assert_eq!(review.limits, expected["limits"]);
+    assert_eq!(review.extension, None);
     assert_eq!(
         serde_json::to_value(&review.bound_values).unwrap(),
         expected["binds"]

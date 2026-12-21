@@ -168,6 +168,18 @@ impl AssistantHarness {
     }
 
     pub fn with_limits(limits: HarnessLimits) -> Self {
+        Self::with_generation_source(limits, None)
+    }
+
+    #[cfg(not(coverage))]
+    pub fn with_registry(registry: &sqllumen_lib::mysql::registry::ConnectionRegistry) -> Self {
+        Self::with_generation_source(HarnessLimits::default(), Some(Arc::new(registry.clone())))
+    }
+
+    fn with_generation_source(
+        limits: HarnessLimits,
+        pool_generations: Option<Arc<dyn PoolGenerationSource>>,
+    ) -> Self {
         let events = Arc::new(RecordingEventSink::default());
         let model = Arc::new(ScriptedModel::default());
         let factory = Arc::new(ScriptedModelFactory::new(Arc::clone(&model)));
@@ -179,7 +191,7 @@ impl AssistantHarness {
             models: Arc::clone(&factory)
                 as Arc<dyn sqllumen_lib::ai::provider::ModelProviderFactory>,
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
-            pool_generations: Arc::clone(&generations) as Arc<dyn PoolGenerationSource>,
+            pool_generations: pool_generations.unwrap_or_else(|| generations.clone()),
             results_base: results_base.path().to_path_buf(),
             limits,
         });

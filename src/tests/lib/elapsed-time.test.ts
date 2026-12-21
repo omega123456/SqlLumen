@@ -4,6 +4,7 @@ import {
   formatElapsedTime,
   formatShortSeconds,
   formatSpacedDuration,
+  formatTimeLimit,
 } from '../../lib/elapsed-time'
 import { EXPECTED_ONE_HOUR_TWO_MIN_THREE_SEC } from './elapsed-time.expected'
 
@@ -17,6 +18,9 @@ const JUST_UNDER_ONE_SECOND_MS = 999
 const ONE_AND_A_QUARTER_SECONDS_MS = 1_250
 const FOUR_TENTHS_OF_A_SECOND_MS = 420
 const SIXTY_SECONDS_AND_A_BIT_MS = 60_012
+const SUB_MINUTE_LIMIT_SECONDS = 45
+const ONE_MINUTE_LIMIT_SECONDS = 60
+const UNEVEN_LIMIT_SECONDS = 90
 
 describe('formatElapsedTime', () => {
   it('returns "0s" for 0ms', () => expect(formatElapsedTime(0)).toBe('0s'))
@@ -48,6 +52,12 @@ describe('elapsedParts', () => {
 })
 
 describe('short durations', () => {
+  it('formats a read limit in whole minutes without rounding other limits', () => {
+    expect(formatTimeLimit(SUB_MINUTE_LIMIT_SECONDS)).toBe('45 s')
+    expect(formatTimeLimit(ONE_MINUTE_LIMIT_SECONDS)).toBe('1 min')
+    expect(formatTimeLimit(UNEVEN_LIMIT_SECONDS)).toBe('90 s')
+  })
+
   it('shows milliseconds below one second', () => {
     expect(formatSpacedDuration(JUST_UNDER_ONE_SECOND_MS)).toBe('999 ms')
   })

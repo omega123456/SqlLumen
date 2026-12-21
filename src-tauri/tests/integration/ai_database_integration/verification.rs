@@ -463,33 +463,9 @@ fn current_context_render_formats_clock_omits_oversized_db_and_rejects_invalid_r
 }
 
 #[tokio::test]
-async fn read_deadline_settings_and_provider_dispatch_guards_work_without_live_mysql() {
-    use sqllumen_lib::ai::tools::database::execution::{DEFAULT_DEADLINE, READ_TIMEOUT_SETTING};
-    use sqllumen_lib::db::settings::set_setting;
-    use std::time::Duration;
-
+async fn provider_dispatch_guards_work_without_live_mysql() {
     let server = MockMySqlServer::start_script(vec![]).await;
     let harness = Harness::mock(&server);
-    assert_eq!(
-        harness.provider.resolved_read_deadline(&harness.state),
-        DEFAULT_DEADLINE
-    );
-    for (raw, expected) in [("120", 120), ("1", 5), ("9999", 600), ("bad", 60)] {
-        let db = harness.state.db.lock().expect("db");
-        set_setting(&db, READ_TIMEOUT_SETTING, raw).expect("set timeout");
-        drop(db);
-        assert_eq!(
-            harness.provider.resolved_read_deadline(&harness.state),
-            Duration::from_secs(expected)
-        );
-    }
-    harness
-        .provider
-        .override_read_deadline(Duration::from_secs(7));
-    assert_eq!(
-        harness.provider.resolved_read_deadline(&harness.state),
-        Duration::from_secs(7)
-    );
 
     let mut stale = harness.call("search_schema", json!({"query": "x"}));
     stale.identity.pool_generation = Some(ExecutionPoolGeneration(999));

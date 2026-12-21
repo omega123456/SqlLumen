@@ -1,0 +1,7 @@
+[
+  { "seconds": "60", "minutes": "1" },
+  { "seconds": "90", "minutes": "2" },
+  { "seconds": "600", "minutes": "10" },
+  { "seconds": "5", "minutes": "1" },
+  { "seconds": "601", "minutes": "10" }
+]

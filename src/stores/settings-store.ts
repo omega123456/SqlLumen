@@ -4,7 +4,16 @@ import { DEFAULT_UPDATE_INTERVAL } from '../lib/update-intervals'
 import type { SettingsSection } from '../types/schema'
 
 import { logFrontendError } from '../lib/app-log-commands'
-import { ACCESS_SETTING_KEYS, applyAccessDefaults, defaultsFromSettings } from './ai-store/access'
+import {
+  ACCESS_SETTING_KEYS,
+  ALLOW_SELECT_SETTING_KEY,
+  applyAccessDefaults,
+  defaultsFromSettings,
+} from './ai-store/access'
+
+export const AI_READ_TIMEOUT_SETTING = 'ai.assistant.readTimeoutMinutes'
+export const AI_MAX_READ_TIMEOUT_SETTING = 'ai.assistant.maxReadTimeoutMinutes'
+const AI_READ_LIMIT_SETTINGS = [AI_READ_TIMEOUT_SETTING, AI_MAX_READ_TIMEOUT_SETTING]
 
 export const AI_STEPS_SETTING = 'ai.assistant.stepsPerAnswer'
 export const AI_STEPS_DEFAULT = '25'
@@ -44,9 +53,10 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   'ai.reasoningLevel': 'medium',
   'ai.reasoningBudgetTokens': '',
   'ai.contextWindow': '32768',
-  'ai.assistant.allowSelect': 'false',
+  [ALLOW_SELECT_SETTING_KEY]: 'false',
   'ai.assistant.requireApproval': 'true',
-  'ai.assistant.readTimeoutSeconds': '60',
+  [AI_READ_TIMEOUT_SETTING]: '1',
+  [AI_MAX_READ_TIMEOUT_SETTING]: '5',
   [AI_STEPS_SETTING]: AI_STEPS_DEFAULT,
   'ai.rememberScope': 'connection',
 }
@@ -100,11 +110,13 @@ export const AI_REASONING_BUDGET_MAX = 131_072
 export const AI_REASONING_BUDGET_ERROR =
   'Enter a whole number from 1,024 to 131,072, or leave blank for the level default.'
 
-export const AI_READ_TIMEOUT_MIN = 5
+export const AI_READ_TIMEOUT_MIN = 1
+export const AI_READ_TIMEOUT_MAX = 10
+export const AI_READ_TIMEOUT_ERROR = 'Enter a whole number from 1 to 10.'
 
-export const AI_READ_TIMEOUT_MAX = 600
-
-export const AI_READ_TIMEOUT_ERROR = 'Enter a whole number from 5 to 600.'
+export const AI_MAX_READ_TIMEOUT_MIN = 1
+export const AI_MAX_READ_TIMEOUT_MAX = 30
+export const AI_MAX_READ_TIMEOUT_ERROR = 'Enter a whole number from 1 to 30.'
 
 export const AI_STEPS_MIN = 5
 
@@ -112,7 +124,34 @@ export const AI_STEPS_MAX = 100
 
 export const AI_STEPS_ERROR = 'Enter a whole number from 5 to 100.'
 
-export const SETTINGS_VALIDATORS: Record<string, (value: string) => string | null> = {
+type ReadEffectiveSetting = (key: string) => string
+
+type SettingValidator = (value: string, read: ReadEffectiveSetting) => string | null
+
+function isWholeNumberInRange(value: string, minimum: number, maximum: number): boolean {
+  const trimmed = value.trim()
+  if (!/^\d+$/.test(trimmed)) return false
+  const number = Number(trimmed)
+  return number >= minimum && number <= maximum
+}
+
+function readTimeoutError(value: string): string | null {
+  const valid = isWholeNumberInRange(value, AI_READ_TIMEOUT_MIN, AI_READ_TIMEOUT_MAX)
+  return valid ? null : AI_READ_TIMEOUT_ERROR
+}
+
+function maxReadTimeoutError(value: string, read: ReadEffectiveSetting): string | null {
+  const valid = isWholeNumberInRange(value, AI_MAX_READ_TIMEOUT_MIN, AI_MAX_READ_TIMEOUT_MAX)
+  if (!valid) return AI_MAX_READ_TIMEOUT_ERROR
+  const timeout = read(AI_READ_TIMEOUT_SETTING)
+  if (readTimeoutError(timeout)) return null
+  const timeoutMinutes = Number(timeout)
+  const capCoversTimeout = Number(value) >= timeoutMinutes
+  if (capCoversTimeout) return null
+  return `Must be at least the read timeout (${timeoutMinutes} min).`
+}
+
+export const SETTINGS_VALIDATORS: Record<string, SettingValidator> = {
   'results.maxRows': (value) => {
     const trimmed = value.trim()
     if (!/^\d+$/.test(trimmed)) return RESULTS_MAX_ROWS_ERROR
@@ -135,13 +174,17 @@ export const SETTINGS_VALIDATORS: Record<string, (value: string) => string | nul
     const isWithinRange = parsed >= AI_STEPS_MIN && parsed <= AI_STEPS_MAX
     return isWithinRange ? null : AI_STEPS_ERROR
   },
-  'ai.assistant.readTimeoutSeconds': (value) => {
-    const trimmed = value.trim()
-    if (!/^\d+$/.test(trimmed)) return AI_READ_TIMEOUT_ERROR
-    const parsed = Number(trimmed)
-    const isWithinRange = parsed >= AI_READ_TIMEOUT_MIN && parsed <= AI_READ_TIMEOUT_MAX
-    return isWithinRange ? null : AI_READ_TIMEOUT_ERROR
-  },
+  [AI_READ_TIMEOUT_SETTING]: readTimeoutError,
+  [AI_MAX_READ_TIMEOUT_SETTING]: maxReadTimeoutError,
+}
+
+const VALIDATION_DEPENDENTS: Partial<Record<string, string[]>> = {
+  [ALLOW_SELECT_SETTING_KEY]: AI_READ_LIMIT_SETTINGS,
+  [AI_READ_TIMEOUT_SETTING]: [AI_MAX_READ_TIMEOUT_SETTING],
+}
+
+function validationDependents(key: string): string[] {
+  return VALIDATION_DEPENDENTS[key] ?? []
 }
 
 function isKeyInSection(settingKey: string, section: SettingsSection): boolean {
@@ -165,6 +208,7 @@ interface SettingsState {
 
   loadSettings: () => Promise<void>
   setPendingChange: (key: string, value: string) => void
+  discardInvalidPendingChange: (key: string) => void
   validateSetting: (key: string) => boolean
   save: () => Promise<void>
   discard: () => void
@@ -192,18 +236,42 @@ async function loadSettings(): Promise<void> {
   }
 }
 
-function setPendingChange(key: string, value: string): void {
-  const state = useSettingsStore.getState()
-  const newPending = { ...state.pendingChanges, [key]: value }
+function updatePendingChanges(pendingChanges: Record<string, string>): void {
   useSettingsStore.setState({
-    pendingChanges: newPending,
-    isDirty: Object.keys(newPending).length > 0,
+    pendingChanges: pendingChanges,
+    isDirty: Object.keys(pendingChanges).length > 0,
   })
 }
 
-function validateSetting(key: string): boolean {
+function setPendingChange(key: string, value: string): void {
+  const state = useSettingsStore.getState()
+  updatePendingChanges({ ...state.pendingChanges, [key]: value })
+  validationDependents(key).forEach(validateSetting)
+}
+
+function discardInvalidPendingChange(key: string): void {
+  const { pendingChanges } = useSettingsStore.getState()
+  if (!(key in pendingChanges)) return
+  if (validateSetting(key)) return
+  const remaining = { ...pendingChanges }
+  delete remaining[key]
+  updatePendingChanges(remaining)
+  validateSetting(key)
+  validationDependents(key).forEach(validateSetting)
+}
+
+function settingValidationError(key: string): string | null {
   const validator = SETTINGS_VALIDATORS[key]
-  const error = validator ? validator(useSettingsStore.getState().getEffectiveSetting(key)) : null
+  if (!validator) return null
+  const { getEffectiveSetting: read } = useSettingsStore.getState()
+  const readsDisabled = read(ALLOW_SELECT_SETTING_KEY) !== 'true'
+  const limitDisabled = AI_READ_LIMIT_SETTINGS.includes(key) && readsDisabled
+  if (limitDisabled) return null
+  return validator(read(key), read)
+}
+
+function validateSetting(key: string): boolean {
+  const error = settingValidationError(key)
   const current = useSettingsStore.getState().validationErrors
   if (error === (current[key] ?? null)) return error === null
   const next = { ...current }
@@ -246,9 +314,8 @@ async function saveAccessSettings(entries: SettingEntry[]): Promise<string[]> {
 
 async function save(): Promise<void> {
   const pendingKeys = Object.keys(useSettingsStore.getState().pendingChanges)
-  const allValid = pendingKeys
-    .map((key) => useSettingsStore.getState().validateSetting(key))
-    .every(Boolean)
+  const keysToValidate = new Set(pendingKeys.flatMap((key) => [key, ...validationDependents(key)]))
+  const allValid = [...keysToValidate].map(validateSetting).every(Boolean)
   const hasValidationErrors = Object.keys(useSettingsStore.getState().validationErrors).length > 0
   const canSave = allValid && !hasValidationErrors
   if (!canSave) return
@@ -331,6 +398,7 @@ export const useSettingsStore = create<SettingsState>()(() => ({
   dialogSection: undefined,
   loadSettings: loadSettings,
   setPendingChange: setPendingChange,
+  discardInvalidPendingChange: discardInvalidPendingChange,
   validateSetting: validateSetting,
   save: save,
   discard: discard,

@@ -18,6 +18,7 @@ import type {
   TurnEndRecord,
 } from '../ai-commands'
 import { getStaticFixture } from '../../tests/playwright-fixtures'
+import type { PlaywrightAssistantToolStep } from '../../tests/playwright-fixtures/ai-chat'
 import { AI_STEPS_DEFAULT } from '../../stores/settings-store'
 import { emitMockEvent } from './mock-events'
 
@@ -45,7 +46,10 @@ export interface PendingRemoteCall {
   mockTurn: MockTurn
 }
 
+export type ReviewedReadStepName = 'readStep' | 'extensionReadStep'
+
 export interface PendingRead {
+  stepName: ReviewedReadStepName
   approval: ApprovalSnapshot
   operation: OperationSnapshot
   mockTurn: MockTurn
@@ -219,9 +223,15 @@ export function streamAnswer(mockTurn: MockTurn, answer: string): void {
 }
 
 export type StepName =
-  'schemaStep' | 'readStep' | 'documentStep' | 'remoteStep' | 'searchStep' | 'detailStep'
+  | ReviewedReadStepName
+  | 'timedOutReadStep'
+  | 'schemaStep'
+  | 'documentStep'
+  | 'remoteStep'
+  | 'searchStep'
+  | 'detailStep'
 
-export function runToolStep(mockTurn: MockTurn, stepName: StepName): void {
+export function startToolStep(mockTurn: MockTurn, stepName: StepName): PlaywrightAssistantToolStep {
   const step = getStaticFixture('aiChat')[stepName]
   emitAssistant(mockTurn, {
     kind: 'toolCallStarted',
@@ -232,12 +242,17 @@ export function runToolStep(mockTurn: MockTurn, stepName: StepName): void {
     target: step.target,
     input: step.input,
   })
+  return step
+}
+
+export function runToolStep(mockTurn: MockTurn, stepName: StepName): void {
+  startToolStep(mockTurn, stepName)
   finishToolStep(mockTurn, { stepName: stepName, status: 'completed' })
 }
 
 export interface StepFinish {
   stepName: StepName
-  status: 'completed' | 'rejected' | 'cancelled'
+  status: 'completed' | 'rejected' | 'cancelled' | 'timedOut'
   operation?: OperationRecord
 }
 
@@ -279,7 +294,7 @@ export function finishToolStep(
   const step = getStaticFixture('aiChat')[stepName]
   const roundThinking = mockTurn.pendingThinking
   mockTurn.pendingThinking = null
-  if (stepName === 'readStep') {
+  if (step.tool === 'read_data') {
     const outcome = status === 'completed' ? 'successful' : 'unsuccessful'
     mockTurn.readSummary[outcome] += 1
   }

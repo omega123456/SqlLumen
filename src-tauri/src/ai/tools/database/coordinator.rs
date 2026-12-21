@@ -1,8 +1,11 @@
-use super::execution::Read;
+use super::execution::{Read, ReadLimits, format_read_limit};
+use super::extension::{ReadAttempt, RetryLedger, RetryTimeout};
 use super::read_policy::Verified;
 use super::read_request::ReadRequest;
 use super::statement::{Statement, StatementInput};
-use crate::ai::harness::access::{ApprovalGrant, ApprovalOutcome, ApprovalWait, GrantCheck};
+use crate::ai::harness::access::{
+    ApprovalGrant, ApprovalOutcome, ApprovalWait, GrantCheck, ReadExtension,
+};
 use crate::ai::harness::events::{
     OperationDetails, OperationKind, OperationState, OperationTerminal,
 };
@@ -10,6 +13,7 @@ use crate::ai::harness::session::{ChatId, OperationId};
 use crate::ai::tools::contracts::{ToolInvocation, ToolOutcome, ToolStatus};
 use crate::mysql::registry::{ConnectionRegistry, PoolLease};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -20,6 +24,8 @@ const ZONE_CHANGED: &str =
 const FAILED: &str = "Database read failed. It was not replayed.";
 const LOOKUP_FAILED: &str = "Search failed. It was not replayed.";
 const UNCERTAIN: &str = "Stop unconfirmed. The original checkout was discarded.";
+const RETRY_REFUSED: &str =
+    "A longer limit is only allowed once, right after this same read timed out.";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Failure {
@@ -30,6 +36,7 @@ pub enum Failure {
     Rejected,
     Cancelled,
     Timeout,
+    RetryRefused,
     Stopped,
     Unconfirmed,
     Interrupted,
@@ -46,10 +53,16 @@ impl Failure {
     }
     pub fn mysql(error: mysql_async::Error) -> Self {
         const INTERRUPTED: u16 = 1317;
-        if matches!(&error,mysql_async::Error::Server(server) if server.code==INTERRUPTED) {
-            return Self::Interrupted;
+        const MYSQL_EXECUTION_TIMEOUT: u16 = 3024;
+        const MARIADB_STATEMENT_TIMEOUT: u16 = 1969;
+        let mysql_async::Error::Server(server) = &error else {
+            return Self::database(error);
+        };
+        match server.code {
+            INTERRUPTED => Self::Interrupted,
+            MYSQL_EXECUTION_TIMEOUT | MARIADB_STATEMENT_TIMEOUT => Self::Timeout,
+            _ => Self::database(error),
         }
-        Self::database(error)
     }
     pub fn outcome(self) -> ToolOutcome {
         match self {
@@ -60,6 +73,7 @@ impl Failure {
                 ToolOutcome::ended(ToolStatus::Cancelled, "Read cancelled.")
             }
             Self::Timeout => ToolOutcome::ended(ToolStatus::TimedOut, "Read timed out."),
+            Self::RetryRefused => ToolOutcome::ended(ToolStatus::Denied, RETRY_REFUSED),
             Self::Unconfirmed => ToolOutcome::ended(ToolStatus::Failed, UNCERTAIN),
             Self::Denied => {
                 ToolOutcome::ended(ToolStatus::Denied, "Read refused by database policy.")
@@ -93,6 +107,54 @@ impl Failure {
     }
 }
 
+enum TimeoutNotice {
+    RetryAllowed,
+    RequestsOff,
+    TimedOutAgain,
+    Superseded,
+}
+
+impl TimeoutNotice {
+    fn outcome(self, deadline: Duration, longest: Duration) -> ToolOutcome {
+        let limit = format_read_limit(deadline);
+        let message = match self {
+            Self::RetryAllowed => {
+                let cap = format_read_limit(longest);
+                format!(
+                    "Read timed out after {limit} with no rows returned. You may retry this same read once with a {cap} limit. The user must approve it. If it is declined or fails, narrow the filters or date range, or report the result as incomplete."
+                )
+            }
+            Self::RequestsOff => format!(
+                "Read timed out after {limit} with no rows returned. Longer reads are off in settings. Narrow the filters or date range, or report the result as incomplete."
+            ),
+            Self::TimedOutAgain => format!(
+                "Read timed out again after {limit}, the longest allowed. Do not retry. Narrow the read or report the result as incomplete."
+            ),
+            Self::Superseded => format!(
+                "Read timed out after {limit} with no rows returned. This read is no longer eligible for a longer limit. Narrow the read or report the result as incomplete."
+            ),
+        };
+        ToolOutcome::ended(ToolStatus::TimedOut, message)
+    }
+}
+
+struct TimeoutRead<'a> {
+    read: &'a Read<'a>,
+    attempt: &'a ReadAttempt,
+    longest: Duration,
+}
+
+struct PreparedRead {
+    verified: Verified,
+    statement: Statement,
+    deadline: Duration,
+}
+
+struct ReadBudget {
+    deadline: Duration,
+    extension: Option<ReadExtension>,
+}
+
 struct Entry {
     id: OperationId,
     connection: String,
@@ -102,11 +164,12 @@ struct Entry {
 #[derive(Default)]
 pub struct Coordinator {
     entries: Mutex<Vec<Entry>>,
+    retries: Mutex<RetryLedger>,
     changes: watch::Sender<u64>,
     #[cfg(feature = "test-utils")]
     pub barrier: Mutex<Option<super::ReadBarrier>>,
     #[cfg(feature = "test-utils")]
-    pub deadline_override: Mutex<Option<std::time::Duration>>,
+    pub limits_override: Mutex<Option<ReadLimits>>,
 }
 
 pub struct Ticket<'a> {
@@ -183,30 +246,25 @@ impl Coordinator {
         context: Context<'_>,
         request: ReadRequest,
     ) -> Result<ToolOutcome, Failure> {
-        let current = context.invocation.access.current();
-        let allowed = current == Some(context.invocation.permissions)
-            && context.invocation.permissions.effective.allow_select;
-        if !allowed {
-            return Err(Failure::Invalidated);
-        }
-        let verified = tokio::select! {
-            biased;
-            failure=context.invalidated()=>return Err(failure),
-            result=context.inspect(&request)=>result?,
-        };
-        let statement = Statement::build(&StatementInput {
-            request: &request,
-            verified: &verified,
-            identity: &context.invocation.identity,
-            deadline: context.deadline,
-        })
-        .map_err(|_| Failure::Denied)?;
+        let started = self
+            .retries
+            .lock()
+            .expect("retry ledger poisoned")
+            .begin(&context.invocation.identity.chat);
+        let PreparedRead {
+            verified,
+            statement,
+            deadline,
+        } = context
+            .prepare_read(&request, started.previous_timeout.as_ref())
+            .await?;
         let details = OperationDetails {
             kind: OperationKind::Query,
             label: format!("Read {}", statement.review.target),
             target: Some(statement.review.target.clone()),
             statement: Some(statement.review.statement.clone()),
             bound_values: statement.review.bound_values.clone(),
+            time_limit_seconds: Some(deadline.as_secs()),
         };
         let operation = context.invocation.events.begin_operation(details);
         let read = Read {
@@ -216,7 +274,7 @@ impl Coordinator {
             verified,
             statement,
             operation: &operation,
-            deadline: context.deadline,
+            deadline,
             #[cfg(feature = "test-utils")]
             barrier: self.barrier.lock().expect("barrier lock").clone(),
         };
@@ -226,8 +284,52 @@ impl Coordinator {
             Err(error) => error.terminal(),
         };
         let rows = result.as_ref().ok().and_then(|outcome| outcome.row_count);
+        let outcome = match result {
+            Err(Failure::Timeout) => Ok(self.timeout_outcome(&TimeoutRead {
+                read: &read,
+                attempt: &started.attempt,
+                longest: context.limits.longest,
+            })),
+            result => result,
+        };
         operation.finish_with(terminal, rows);
-        result
+        outcome
+    }
+
+    fn timeout_outcome(&self, timeout: &TimeoutRead<'_>) -> ToolOutcome {
+        let notice = self.timeout_notice(timeout);
+        notice.outcome(timeout.read.deadline, timeout.longest)
+    }
+
+    fn timeout_notice(&self, timeout: &TimeoutRead<'_>) -> TimeoutNotice {
+        let read = timeout.read;
+        if read.statement.review.extension.is_some() {
+            return TimeoutNotice::TimedOutAgain;
+        }
+        if timeout.longest <= read.deadline {
+            return TimeoutNotice::RequestsOff;
+        }
+        let invalidated =
+            read.lease.retired.is_cancelled() || read.invocation.cancellation.is_cancelled();
+        if invalidated {
+            return TimeoutNotice::Superseded;
+        }
+        let recorded = self
+            .retries
+            .lock()
+            .expect("retry ledger poisoned")
+            .record_timeout(
+                timeout.attempt,
+                RetryTimeout {
+                    key: read.statement.retry_key().to_owned(),
+                    deadline: read.deadline,
+                    pool_generation: read.lease.generation,
+                },
+            );
+        if !recorded {
+            return TimeoutNotice::Superseded;
+        }
+        TimeoutNotice::RetryAllowed
     }
 
     async fn schedule(
@@ -259,9 +361,79 @@ pub struct Context<'a> {
     pub registry: &'a ConnectionRegistry,
     pub lease: &'a PoolLease,
     pub invocation: &'a ToolInvocation,
-    pub deadline: std::time::Duration,
+    pub limits: ReadLimits,
 }
 impl Context<'_> {
+    async fn prepare_read(
+        &self,
+        request: &ReadRequest,
+        previous_timeout: Option<&RetryTimeout>,
+    ) -> Result<PreparedRead, Failure> {
+        let current = self.invocation.access.current();
+        let allowed = current == Some(self.invocation.permissions)
+            && self.invocation.permissions.effective.allow_select;
+        if !allowed {
+            return Err(Failure::Invalidated);
+        }
+        let ReadBudget {
+            deadline,
+            extension,
+        } = self.budget(request, previous_timeout)?;
+        let verified = tokio::select! {
+            biased;
+            failure = self.invalidated() => return Err(failure),
+            result = self.inspect(request) => result?,
+        };
+        let statement = Statement::build(&StatementInput {
+            request,
+            verified: &verified,
+            identity: &self.invocation.identity,
+            deadline,
+            extension,
+        })
+        .map_err(|_| Failure::Denied)?;
+        let matches_timeout =
+            previous_timeout.is_some_and(|timeout| timeout.key == statement.retry_key());
+        let wrong_retry_statement = request.longer_limit.is_some() && !matches_timeout;
+        if wrong_retry_statement {
+            return Err(Failure::RetryRefused);
+        }
+        Ok(PreparedRead {
+            verified,
+            statement,
+            deadline,
+        })
+    }
+
+    fn budget(
+        &self,
+        request: &ReadRequest,
+        previous_timeout: Option<&RetryTimeout>,
+    ) -> Result<ReadBudget, Failure> {
+        let Some(longer_limit) = &request.longer_limit else {
+            return Ok(ReadBudget {
+                deadline: self.limits.default,
+                extension: None,
+            });
+        };
+        let timeout = previous_timeout.ok_or(Failure::RetryRefused)?;
+        let longest = self.limits.longest;
+        let can_extend = longest > self.limits.default
+            && longest > timeout.deadline
+            && timeout.pool_generation == self.lease.generation;
+        if !can_extend {
+            return Err(Failure::RetryRefused);
+        }
+        Ok(ReadBudget {
+            deadline: longest,
+            extension: Some(ReadExtension {
+                timed_out_after_seconds: timeout.deadline.as_secs(),
+                requested_seconds: longest.as_secs(),
+                reason: longer_limit.reason.clone(),
+            }),
+        })
+    }
+
     async fn inspect(&self, request: &ReadRequest) -> Result<Verified, Failure> {
         let mut connection = self
             .lease
@@ -281,7 +453,7 @@ impl Context<'_> {
         }
     }
     pub async fn approval(&self, read: &Read<'_>) -> Result<Option<ApprovalGrant>, Failure> {
-        if !self.invocation.permissions.effective.require_approval {
+        if !read.needs_approval() {
             return Ok(None);
         }
         let stop = read.operation.stop_signal();
@@ -342,7 +514,7 @@ impl<'a> Permit<'a> {
         if !valid {
             return Err(Failure::Invalidated);
         }
-        if !current.effective.require_approval {
+        if !read.needs_approval() {
             return Ok(());
         }
         let grant = self.grant.as_ref().ok_or(Failure::Denied)?;

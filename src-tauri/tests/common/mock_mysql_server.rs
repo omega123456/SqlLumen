@@ -14,7 +14,7 @@ use opensrv_mysql::{
 use opensrv_rustls::ServerConfig;
 
 use crate::common::column_definition_patch::{
-    ColumnDefinitionPatch, ColumnOverrides, MockColumnOverride,
+    ColumnDefinitionPatch, MockColumnOverride, PacketOverrides,
 };
 use crate::common::first_packet_reader::FirstPacketReader;
 use std::collections::{HashMap, HashSet};
@@ -387,6 +387,7 @@ pub struct MockScript {
     pub kill_hits_next_statement: bool,
     pub rejected_username: Option<&'static str>,
     pub column_overrides: HashMap<&'static str, MockColumnOverride>,
+    pub error_codes: HashMap<&'static [u8], u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -534,10 +535,15 @@ const FIRST_MOCK_CONNECTION_ID: u32 = 1;
 
 const QUERY_INTERRUPTED_MESSAGE: &[u8] = b"Query execution was interrupted";
 
+struct OneShotReply {
+    kind: MockQueryKind,
+    step: MockQueryStep,
+}
+
 #[derive(Clone)]
 struct MockMySqlBackend {
     steps: Arc<Vec<MockQueryStep>>,
-    one_shot_replies: Arc<Mutex<Vec<MockQueryStep>>>,
+    one_shot_replies: Arc<Mutex<Vec<OneShotReply>>>,
     /// Built up front because opensrv's result writer borrows the columns for the whole reply.
     multi_result_steps: Arc<Vec<(MockMultiResultStep, Vec<Column>)>>,
     unsupported_prepared_prefixes: Arc<Vec<String>>,
@@ -551,7 +557,7 @@ struct MockMySqlBackend {
     recorded_queries: Arc<Mutex<Vec<RecordedQuery>>>,
     connection_id: u32,
     rejected_username: Option<&'static str>,
-    column_overrides: ColumnOverrides,
+    packet_overrides: PacketOverrides,
 }
 
 const VERSION_STATEMENT_ID: u32 = 1;
@@ -586,7 +592,7 @@ impl MockMySqlBackend {
             recorded_queries: Arc::default(),
             connection_id: FIRST_MOCK_CONNECTION_ID,
             rejected_username: None,
-            column_overrides: Arc::default(),
+            packet_overrides: PacketOverrides::default(),
         }
     }
 
@@ -679,12 +685,17 @@ impl MockMySqlBackend {
         }
     }
 
-    fn take_text_reply(&self, normalized: &str) -> Option<MockQueryStep> {
-        let mut replies = self.one_shot_replies.lock().expect("text replies");
-        let index = replies
-            .iter()
-            .position(|step| Self::normalize_query(step.query).eq_ignore_ascii_case(normalized))?;
-        Some(replies.remove(index))
+    fn take_one_shot_reply(&self, kind: MockQueryKind, query: &str) -> Option<MockQueryStep> {
+        let mut replies = self.one_shot_replies.lock().expect("one-shot replies");
+        if replies.is_empty() {
+            return None;
+        }
+        let matches_query = query_matcher(query);
+        let index = replies.iter().position(|reply| {
+            let same_kind = reply.kind == kind;
+            same_kind && matches_query(reply.step.query)
+        })?;
+        Some(replies.remove(index).step)
     }
 
     fn find_step(&self, query: &str) -> Option<MockQueryStep> {
@@ -790,16 +801,24 @@ fn find_by_query<'items, T>(
     query: &str,
     query_of: impl Fn(&T) -> &str,
 ) -> Option<&'items T> {
+    let matches_query = query_matcher(query);
+    items.iter().find(|item| matches_query(query_of(item)))
+}
+
+fn query_matcher(query: &str) -> impl Fn(&str) -> bool {
     let normalized = MockMySqlBackend::normalize_query(query);
     let template = normalized
         .split_whitespace()
         .map(statement_token)
         .collect::<Vec<_>>()
         .join(" ");
-    items.iter().find(|item| {
-        let expected = MockMySqlBackend::normalize_query(query_of(item));
-        expected.eq_ignore_ascii_case(&normalized) || expected.eq_ignore_ascii_case(&template)
-    })
+    move |expected| {
+        let expected = MockMySqlBackend::normalize_query(expected);
+        if expected.eq_ignore_ascii_case(&normalized) {
+            return true;
+        }
+        expected.eq_ignore_ascii_case(&template)
+    }
 }
 
 fn statement_token(token: &str) -> &str {
@@ -962,6 +981,9 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
             .lock()
             .expect("executions")
             .push(execution);
+        if let Some(step) = self.take_one_shot_reply(MockQueryKind::Prepared, sql) {
+            return Self::write_step(&step, results).await;
+        }
         if let Some(prepared) = self.find_stream_step(sql) {
             let guard = self.kill.begin(u64::from(self.connection_id), sql);
             return Self::write_stream_step(prepared, guard, results).await;
@@ -1045,7 +1067,7 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
                 .await;
         }
 
-        if let Some(step) = self.take_text_reply(&normalized) {
+        if let Some(step) = self.take_one_shot_reply(MockQueryKind::Text, &normalized) {
             return Self::write_step(&step, results).await;
         }
 
@@ -1068,7 +1090,7 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
 
 pub struct MockMySqlServer {
     pub port: u16,
-    one_shot_replies: Arc<Mutex<Vec<MockQueryStep>>>,
+    one_shot_replies: Arc<Mutex<Vec<OneShotReply>>>,
     accept_task: tokio::task::JoinHandle<()>,
     connections: Arc<AtomicUsize>,
     live_connections: Arc<AtomicUsize>,
@@ -1117,7 +1139,10 @@ impl MockMySqlServer {
             .hits_next_statement
             .store(script.kill_hits_next_statement, Ordering::SeqCst);
         backend.rejected_username = script.rejected_username;
-        backend.column_overrides = Arc::new(script.column_overrides);
+        backend.packet_overrides = PacketOverrides {
+            columns: Arc::new(script.column_overrides),
+            error_codes: Arc::new(script.error_codes),
+        };
         backend
     }
 
@@ -1181,10 +1206,18 @@ impl MockMySqlServer {
     }
 
     pub fn reply_once_to_text(&self, step: MockQueryStep) {
+        self.reply_once(MockQueryKind::Text, step);
+    }
+
+    pub fn reply_once_to_prepared(&self, step: MockQueryStep) {
+        self.reply_once(MockQueryKind::Prepared, step);
+    }
+
+    fn reply_once(&self, kind: MockQueryKind, step: MockQueryStep) {
         self.one_shot_replies
             .lock()
-            .expect("text replies")
-            .push(step);
+            .expect("one-shot replies")
+            .push(OneShotReply { kind, step });
     }
 
     pub fn prepared_executions(&self) -> Vec<PreparedExecution> {
@@ -1369,7 +1402,7 @@ async fn serve_mysql_protocol(
     let options = IntermediaryOptions::default();
     let tls_config = tls.filter(|_| client_wants_tls);
     let Some(tls_config) = tls_config else {
-        let patched_writer = ColumnDefinitionPatch::new(writer, backend.column_overrides.clone());
+        let patched_writer = ColumnDefinitionPatch::new(writer, backend.packet_overrides.clone());
         return plain_run_with_options(backend, patched_writer, options, handshake).await;
     };
     secure_run_with_options(backend, writer, options, tls_config, handshake).await

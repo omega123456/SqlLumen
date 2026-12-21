@@ -5,6 +5,7 @@ import {
   makeOperationMetrics,
   makeOperationSnapshot,
   NO_OPERATION_METRICS,
+  SAMPLE_READ_LIMIT_SECONDS,
 } from '../../../helpers/ai-test-utils'
 import {
   APPROVAL_1_SNAPSHOT,
@@ -71,6 +72,7 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
                     target: '`shop`.`deliveries`',
                     statement: 'SELECT COUNT(*) FROM `shop`.`deliveries` WHERE `status` = ?',
                     boundValues: [{ typeName: 'string', value: 'failed' }],
+                    timeLimitSeconds: SAMPLE_READ_LIMIT_SECONDS,
                   },
                   terminal: { terminal: 'completed' },
                   metrics: makeOperationMetrics(),
@@ -104,6 +106,7 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
                     target: 'forge-mcp',
                     statement: null,
                     boundValues: [],
+                    timeLimitSeconds: null,
                   },
                   terminal: { terminal: 'completed' },
                   metrics: NO_OPERATION_METRICS,

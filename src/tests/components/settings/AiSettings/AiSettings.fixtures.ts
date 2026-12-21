@@ -9,6 +9,7 @@ export const FIELDS = {
   enabled: 'settings-ai-enabled',
   access: 'settings-ai-access',
   timeout: 'settings-ai-read-timeout',
+  maxTimeout: 'settings-ai-max-read-timeout',
   steps: 'settings-ai-steps-per-answer',
   reasoning: 'settings-ai-reasoning-level',
   budget: 'settings-ai-reasoning-budget',
@@ -45,7 +46,13 @@ export const BOTH_SELECTIONS = { ...CHAT_SELECTION, ...EMBEDDING_SELECTION }
 export const PARAMETERS = { 'ai.temperature': '0.7', 'ai.contextWindow': '65536' }
 export const CONNECTION_CHANGES = { ...PARAMETERS, 'ai.endpoint': CHANGED_AI_ENDPOINT }
 export const REASONING = { 'ai.reasoningLevel': 'high', 'ai.reasoningBudgetTokens': '8192' }
-export const DEFAULTS = { temperature: '0.3', context: '32768', timeout: '60', reasoning: 'Medium' }
+export const DEFAULTS = {
+  temperature: '0.3',
+  context: '32768',
+  timeout: '1',
+  maxTimeout: '5',
+  reasoning: 'Medium',
+}
 export const INVALID_BUDGET = '500'
 export const STEP_LIMIT = {
   defaultValue: '25',
@@ -53,8 +60,12 @@ export const STEP_LIMIT = {
   validValue: '45',
   error: 'Enter a whole number from 5 to 100.',
 }
-export const INVALID_TIMEOUT = '2'
-export const VALID_TIMEOUT = '120'
+export const READ_LIMITS = {
+  invalidTimeout: '11',
+  validTimeout: '10',
+  committedTimeout: '3',
+  conflictingCap: '2',
+}
 export const ASK_ACCESS = {
   'ai.assistant.allowSelect': 'true',
   'ai.assistant.requireApproval': 'true',

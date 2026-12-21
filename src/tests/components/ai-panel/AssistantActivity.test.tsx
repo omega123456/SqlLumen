@@ -16,7 +16,7 @@ import {
 import { useConnectionStore } from '../../../stores/connection-store'
 import { createDeferred } from '../../helpers/assertion-utils'
 import { hasFrontendLog, ipc } from '../../ipc-mock'
-import { FIRST_CHAT, TEST_CONN, TWO_CHAT_SESSION } from './assistant.fixtures'
+import { EXTENSION_REASON, FIRST_CHAT, TEST_CONN, TWO_CHAT_SESSION } from './assistant.fixtures'
 import {
   APPROVAL_ONLY_FEED,
   COLLAPSED_STATEMENT,
@@ -121,7 +121,9 @@ describe('AssistantActivity', () => {
       'Needs your approval'
     )
     expect(screen.queryByText(EXPECTED_LIMITS)).not.toBeInTheDocument()
-    expect(within(needsYou).getByTestId('ai-review-sql').textContent).toBe(COLLAPSED_STATEMENT)
+    const sql = within(needsYou).getByTestId('ai-review-sql')
+    expect(sql.textContent).toBe(COLLAPSED_STATEMENT)
+    expect(within(needsYou).getByText(`Reason: ${EXTENSION_REASON}`)).toAppearBefore(sql)
 
     await user.click(within(needsYou).getByRole('button', { name: 'Show full SQL' }))
     expect(within(needsYou).getByText(EXPECTED_LIMITS)).toBeInTheDocument()
@@ -129,7 +131,7 @@ describe('AssistantActivity', () => {
       EXPECTED_BOUND_VALUES
     )
 
-    await user.click(within(needsYou).getByTestId('ai-approve-once'))
+    await user.click(within(needsYou).getByRole('button', { name: 'Allow 5 min once' }))
     expect(ipc.payloads('assistant_decide_approval')).toEqual(EXPECTED_APPROVE_PAYLOAD)
 
     ipc.override('assistant_decide_approval', () => {
@@ -277,7 +279,7 @@ describe('AssistantActivity', () => {
       }))
     ).toEqual(EXPECTED_DEADLINE_BARS)
     expect(within(inProgress).getByText(EXPECTED_CONNECTION_LABEL)).toBeInTheDocument()
-    expect(trigger()).toHaveAccessibleName('Assistant activity: 1 stop failed, 3 running, 2 queued')
+    expect(trigger()).toHaveAccessibleName('Assistant activity: 1 stop failed, 4 running, 2 queued')
 
     act(() => {
       vi.advanceTimersByTime(secondsToMilliseconds(1))

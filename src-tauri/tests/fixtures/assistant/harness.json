@@ -434,7 +434,7 @@
   },
   "recoveredContext": {
     "usage": {
-      "inputTokens": 2378,
+      "inputTokens": 2531,
       "summaryPointTokens": 57344,
       "replyReserveTokens": 8192,
       "contextWindowTokens": 65536,
@@ -454,7 +454,7 @@
   },
   "calibratedContext": {
     "usage": {
-      "inputTokens": 8046,
+      "inputTokens": 8074,
       "summaryPointTokens": 10752,
       "replyReserveTokens": 1536,
       "contextWindowTokens": 12288,

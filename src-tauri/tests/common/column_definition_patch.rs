@@ -10,6 +10,9 @@ use tokio::io::AsyncWrite;
 
 const PACKET_HEADER_LENGTH: usize = 4;
 const PAYLOAD_LENGTH_BYTES: usize = 3;
+const ERROR_PACKET_MARKER: u8 = 0xFF;
+const SQL_STATE_MARKER: u8 = b'#';
+const SQL_STATE_LENGTH: usize = 5;
 const COLUMN_DEFINITION_MARKER: [u8; 4] = [3, b'd', b'e', b'f'];
 const STRINGS_BEFORE_NAME: usize = 4;
 const FIXED_FIELDS_LENGTH_PREFIX: usize = 1;
@@ -34,17 +37,21 @@ pub struct MockColumnOverride {
     pub decimals: Option<u8>,
 }
 
-pub type ColumnOverrides = Arc<HashMap<&'static str, MockColumnOverride>>;
+#[derive(Clone, Default)]
+pub struct PacketOverrides {
+    pub columns: Arc<HashMap<&'static str, MockColumnOverride>>,
+    pub error_codes: Arc<HashMap<&'static [u8], u16>>,
+}
 
 pub struct ColumnDefinitionPatch<W> {
     inner: W,
-    overrides: ColumnOverrides,
+    overrides: PacketOverrides,
     incomplete: Vec<u8>,
     outgoing: Vec<u8>,
 }
 
 impl<W: AsyncWrite + Unpin> ColumnDefinitionPatch<W> {
-    pub fn new(inner: W, overrides: ColumnOverrides) -> Self {
+    pub fn new(inner: W, overrides: PacketOverrides) -> Self {
         Self {
             inner,
             overrides,
@@ -56,7 +63,9 @@ impl<W: AsyncWrite + Unpin> ColumnDefinitionPatch<W> {
     fn move_complete_packets_to_outgoing(&mut self) {
         while let Some(packet_length) = complete_packet_length(&self.incomplete) {
             let mut packet: Vec<u8> = self.incomplete.drain(..packet_length).collect();
-            patch_column_definition(&mut packet[PACKET_HEADER_LENGTH..], &self.overrides);
+            let payload = &mut packet[PACKET_HEADER_LENGTH..];
+            patch_column_definition(payload, &self.overrides.columns);
+            patch_error_code(payload, &self.overrides.error_codes);
             self.outgoing.extend_from_slice(&packet);
         }
     }
@@ -117,6 +126,27 @@ fn complete_packet_length(buffered: &[u8]) -> Option<usize> {
     let packet_length = PACKET_HEADER_LENGTH + payload_length;
     let is_complete = buffered.len() >= packet_length;
     is_complete.then_some(packet_length)
+}
+
+// opensrv-mysql 0.7 does not include newer MySQL or MariaDB error codes.
+fn patch_error_code(payload: &mut [u8], error_codes: &HashMap<&'static [u8], u16>) {
+    let [
+        ERROR_PACKET_MARKER,
+        code_low,
+        code_high,
+        SQL_STATE_MARKER,
+        state_and_message @ ..,
+    ] = payload
+    else {
+        return;
+    };
+    let Some(message) = state_and_message.get(SQL_STATE_LENGTH..) else {
+        return;
+    };
+    let Some(code) = error_codes.get(message) else {
+        return;
+    };
+    [*code_low, *code_high] = code.to_le_bytes();
 }
 
 struct FixedFieldOffsets {

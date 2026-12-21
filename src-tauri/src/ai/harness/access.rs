@@ -277,19 +277,32 @@ pub struct BoundValueDisplay {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ReadExtension {
+    pub timed_out_after_seconds: u64,
+    pub requested_seconds: u64,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ApprovalRequest {
     pub identity: CallIdentity,
     pub target: String,
     pub statement: String,
     pub bound_values: Vec<BoundValueDisplay>,
     pub limits: String,
+    pub extension: Option<ReadExtension>,
 }
 
 impl ApprovalRequest {
     pub fn fingerprint(&self) -> String {
-        let encoded = serde_json::to_vec(self).unwrap_or_default();
-        hex::encode(Sha256::digest(encoded))
+        fingerprint(self)
     }
+}
+
+pub(crate) fn fingerprint(value: &impl Serialize) -> String {
+    let encoded = serde_json::to_vec(value).unwrap_or_default();
+    hex::encode(Sha256::digest(encoded))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -11,17 +11,19 @@ import {
   ASSISTANT_SNIPPET_HEADER,
   ASSISTANT_SUBTLE_TEXT,
 } from '../../lib/class-names-assistant'
+import { formatTimeLimit } from '../../lib/elapsed-time'
 import { answerApproval, stopActivityOperation } from '../../stores/ai-store/activity'
 import type { FinishedOperation } from '../../stores/ai-store/sessions'
 import { Button } from '../common/Button'
+import { ReadExtensionReason } from './ReadExtensionReason'
 import {
+  approveOnceLabel,
   LABEL_SEPARATOR,
   statementOf,
   targetOf,
   terminalLabel,
   useClockNow,
   useHighlightedSql,
-  useReadDeadlineSeconds,
 } from './query-review-support'
 import { BoundValues, CopySqlButton } from './QuerySqlParts'
 
@@ -55,11 +57,21 @@ function useSecondsSince(startedAt: number | null): number | null {
   return Math.max(0, differenceInSeconds(now, startedAt))
 }
 
-function stateLabel(props: QueryReviewProps, deadlineSeconds: number): string {
-  if (props.finished) return terminalLabel(props.finished.terminal, deadlineSeconds)
-  const state = props.operation?.state
-  if (!state) return STATE_LABELS.awaitingApproval
-  return operationStateLabel(state)
+function pendingApproval(props: QueryReviewProps): ApprovalSnapshot | null {
+  if (props.finished) return null
+  const state = props.operation?.state.state ?? 'awaitingApproval'
+  if (state !== 'awaitingApproval') return null
+  return props.approval
+}
+
+function stateLabel(props: QueryReviewProps): string {
+  const { finished, operation } = props
+  if (finished) return terminalLabel(finished.terminal, finished.operation.details)
+  const extension = pendingApproval(props)?.request.extension
+  if (extension)
+    return `Needs more time${LABEL_SEPARATOR}up to ${formatTimeLimit(extension.requestedSeconds)}`
+  if (!operation) return STATE_LABELS.awaitingApproval
+  return operationStateLabel(operation.state)
 }
 
 function elapsedSuffix(elapsed: number | null): string {
@@ -83,14 +95,11 @@ function StateHeading({ label, elapsed }: StateHeadingProps) {
   )
 }
 
-function ReviewActions(
-  props: QueryReviewProps & { elapsed: number | null; deadlineSeconds: number }
-) {
-  const { approval, operation, finished, elapsed, deadlineSeconds } = props
+function ReviewActions(props: QueryReviewProps & { elapsed: number | null }) {
+  const { operation, finished, elapsed } = props
   if (finished) return null
-  const state = operation?.state.state ?? 'awaitingApproval'
-  const awaitingDecision = approval !== null && state === 'awaitingApproval'
-  if (awaitingDecision) {
+  const approval = pendingApproval(props)
+  if (approval) {
     return (
       <div className={ASSISTANT_SNIPPET_FOOTER}>
         <Button
@@ -99,7 +108,7 @@ function ReviewActions(
           onClick={() => void answerApproval({ approval: approval, decision: 'approve' })}
           data-testid="ai-approve-once"
         >
-          Approve once
+          {approveOnceLabel(approval)}
         </Button>
         <Button
           size="sm"
@@ -112,7 +121,7 @@ function ReviewActions(
     )
   }
   if (!operation) return null
-  return <StopAction operation={operation} elapsed={elapsed} deadlineSeconds={deadlineSeconds} />
+  return <StopAction operation={operation} elapsed={elapsed} />
 }
 
 const STOP_LABELS: Partial<Record<OperationState['state'], string>> = {
@@ -125,19 +134,13 @@ const STOP_LABELS: Partial<Record<OperationState['state'], string>> = {
 function StopAction({
   operation,
   elapsed,
-  deadlineSeconds,
 }: {
   operation: OperationSnapshot
   elapsed: number | null
-  deadlineSeconds: number
 }) {
   const label = STOP_LABELS[operation.state.state]
   if (!label) return null
-  const remaining = remainingSeconds({
-    operation: operation,
-    elapsed: elapsed,
-    deadlineSeconds: deadlineSeconds,
-  })
+  const remaining = remainingSeconds(operation, elapsed)
   const showsRemaining = remaining > 0
   return (
     <div className={ASSISTANT_SNIPPET_FOOTER}>
@@ -160,19 +163,11 @@ function StopAction({
   )
 }
 
-function remainingSeconds({
-  operation,
-  elapsed,
-  deadlineSeconds,
-}: {
-  operation: OperationSnapshot
-  elapsed: number | null
-  deadlineSeconds: number
-}): number {
-  const isRunning = operation.state.state === 'running'
-  if (!isRunning) return 0
+function remainingSeconds(operation: OperationSnapshot, elapsed: number | null): number {
   if (elapsed === null) return 0
-  return deadlineSeconds - elapsed
+  const timeLimit = operation.details.timeLimitSeconds ?? null
+  if (timeLimit === null) return 0
+  return timeLimit - elapsed
 }
 
 function useRunningSeconds(props: QueryReviewProps): number | null {
@@ -183,7 +178,7 @@ function useRunningSeconds(props: QueryReviewProps): number | null {
 
 function SqlReview(props: QueryReviewProps) {
   const { approval, showTarget = true } = props
-  const deadlineSeconds = useReadDeadlineSeconds()
+  const extension = pendingApproval(props)?.request.extension
   const elapsed = useRunningSeconds(props)
   const statement = statementOf(props)
   const highlightedStatement = useHighlightedSql(statement)
@@ -197,14 +192,19 @@ function SqlReview(props: QueryReviewProps) {
       )}
       <div className={ASSISTANT_SNIPPET}>
         <div className={ASSISTANT_SNIPPET_HEADER}>
-          <StateHeading label={stateLabel(props, deadlineSeconds)} elapsed={elapsed} />
+          <StateHeading label={stateLabel(props)} elapsed={elapsed} />
           <CopySqlButton statement={statement} />
         </div>
+        {extension && (
+          <div className="border-b border-light-stroke-control-bottom px-3 py-2 dark:border-dark-stroke-control-bottom">
+            <ReadExtensionReason extension={extension} />
+          </div>
+        )}
         <pre className={ASSISTANT_SNIPPET_CODE} data-testid="ai-review-sql">
           {highlightedStatement}
         </pre>
         <BoundValues approval={approval} operation={props.operation} />
-        <ReviewActions {...props} elapsed={elapsed} deadlineSeconds={deadlineSeconds} />
+        <ReviewActions {...props} elapsed={elapsed} />
       </div>
       {approval && <p className={ASSISTANT_SUBTLE_TEXT}>{approval.request.limits}</p>}
     </div>

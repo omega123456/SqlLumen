@@ -1,0 +1,51 @@
+{
+  "retryAllowed": "Read timed out after 1 min with no rows returned. You may retry this same read once with a 5 min limit. The user must approve it. If it is declined or fails, narrow the filters or date range, or report the result as incomplete.",
+  "requestsOff": "Read timed out after 1 min with no rows returned. Longer reads are off in settings. Narrow the filters or date range, or report the result as incomplete.",
+  "timedOutAgain": "Read timed out again after 5 min, the longest allowed. Do not retry. Narrow the read or report the result as incomplete.",
+  "retryRefused": "A longer limit is only allowed once, right after this same read timed out.",
+  "extension": {
+    "timedOutAfterSeconds": 60,
+    "requestedSeconds": 300,
+    "reason": "The complete result needs more time."
+  },
+  "limits": "Up to 5 min (was 1 min) · 1000 rows · 64 KiB",
+  "retryRefusedBeforeTimeout": [],
+  "customDefault": "2",
+  "providerSettings": {"storedDefault": "3", "storedLongest": "8"},
+  "readLimits": [
+    {"storedDefault": null, "storedLongest": null, "defaultMinutes": 1, "longestMinutes": 5},
+    {"storedDefault": "0", "storedLongest": "0", "defaultMinutes": 1, "longestMinutes": 1},
+    {"storedDefault": "999", "storedLongest": "999", "defaultMinutes": 10, "longestMinutes": 30},
+    {"storedDefault": "abc", "storedLongest": "abc", "defaultMinutes": 1, "longestMinutes": 5},
+    {"storedDefault": " 7 ", "storedLongest": "2", "defaultMinutes": 7, "longestMinutes": 7}
+  ],
+  "retryControls": [
+    "SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone",
+    "SET SESSION max_execution_time = 65000",
+    "START TRANSACTION READ ONLY",
+    "SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone",
+    "SET SESSION max_execution_time = 305000",
+    "START TRANSACTION READ ONLY",
+    "ROLLBACK"
+  ],
+  "mysql": {
+    "version": "8.4.1",
+    "code": 3024,
+    "message": "Query execution was interrupted, maximum statement execution time exceeded",
+    "controls": [
+      "SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone",
+      "SET SESSION max_execution_time = 65000",
+      "START TRANSACTION READ ONLY"
+    ]
+  },
+  "mariaDb": {
+    "version": "11.4.2-MariaDB",
+    "code": 1969,
+    "message": "Query execution was interrupted (max_statement_time exceeded)",
+    "controls": [
+      "SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone",
+      "SET SESSION max_statement_time = 65",
+      "START TRANSACTION READ ONLY"
+    ]
+  }
+}

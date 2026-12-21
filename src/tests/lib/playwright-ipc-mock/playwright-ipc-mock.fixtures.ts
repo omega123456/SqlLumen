@@ -188,4 +188,5 @@ export const HELD_REMOTE_CALL_DETAILS = {
   target: 'Operations handbook',
   statement: null,
   boundValues: [],
+  timeLimitSeconds: null,
 }

@@ -1,0 +1,211 @@
+{
+  "question": "How many items are there for each item ID?",
+  "answer": "The returned groups each contain one item.",
+  "description": "Read up to 1000 rows using inspected names. Approval may be required.",
+  "maximum": 1000,
+  "count": 1,
+  "cases": [
+    {
+      "id": "missing-group",
+      "arguments": {
+        "sources": [
+          {
+            "database": "shop",
+            "table": "items"
+          }
+        ],
+        "projections": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            }
+          },
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "aggregate": "count"
+          }
+        ],
+        "limit": 2
+      },
+      "message": "Status: failed.\nprojections[0].column is not grouped. Add that column to groupBy or remove the projection."
+    },
+    {
+      "id": "ungrouped-order",
+      "arguments": {
+        "sources": [
+          {
+            "database": "shop",
+            "table": "items"
+          }
+        ],
+        "projections": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "aggregate": "count"
+          }
+        ],
+        "groupBy": [
+          {
+            "source": 0,
+            "name": "id"
+          }
+        ],
+        "orderBy": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "descending": false
+          },
+          {
+            "column": {
+              "source": 0,
+              "name": "label"
+            },
+            "descending": false
+          }
+        ],
+        "limit": 2
+      },
+      "message": "Status: failed.\norderBy[1].column is not grouped. Add that column to groupBy or remove the order entry."
+    },
+    {
+      "id": "anonymous-inline",
+      "arguments": {
+        "sources": [
+          {
+            "database": "shop",
+            "table": "items"
+          }
+        ],
+        "projections": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "aggregate": "count"
+          }
+        ],
+        "groupBy": [
+          {
+            "source": 0,
+            "name": "id"
+          }
+        ],
+        "orderBy": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "descending": false
+          }
+        ],
+        "limit": 2
+      },
+      "sql": "SELECT COUNT(s0.`id`) AS {read} FROM `shop`.`items` AS s0 GROUP BY s0.`id` ORDER BY s0.`id` ASC LIMIT 3",
+      "message": "Grouped read: the rows cannot identify groups with these missing keys: groupBy[0]. Add each missing key to projections as a column without an aggregate.\n{\"rows\":[{\"count_id\":1},{\"count_id\":1}],\"moreRows\":false,\"omittedRows\":false}"
+    },
+    {
+      "id": "anonymous-stored",
+      "arguments": {
+        "sources": [
+          {
+            "database": "shop",
+            "table": "items"
+          }
+        ],
+        "projections": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "aggregate": "count"
+          }
+        ],
+        "groupBy": [
+          {
+            "source": 0,
+            "name": "id"
+          }
+        ],
+        "orderBy": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "descending": false
+          }
+        ],
+        "limit": 1000
+      },
+      "sql": "SELECT COUNT(s0.`id`) AS {read} FROM `shop`.`items` AS s0 GROUP BY s0.`id` ORDER BY s0.`id` ASC LIMIT 1001",
+      "message": "Grouped read: the rows cannot identify groups with these missing keys: groupBy[0]. Add each missing key to projections as a column without an aggregate.\nLarge result from read_data stored as {reference} (15047 bytes kept of 15047 bytes, complete).\nQuery its records with result_query (see Preview), find text with result_search, or read raw ranges.\nPreview:\nJSON document. Shape:\n(root): object with 3 keys\n/moreRows: false\n/omittedRows: false\n/rows: array of 1000 (first is object)\nFirst record /rows/0: {\"count_id\":1}\nUse result_query with path \"/rows\" to filter these 1000 records.\nresult_query examples (also pass the reference):\n{\"group_by\":\"/count_id\",\"path\":\"/rows\"} counts records per count_id\n{\"path\":\"/rows\",\"where\":[{\"field\":\"/count_id\",\"op\":\"eq\",\"value\":1}]} keeps matching records\n"
+    },
+    {
+      "id": "labeled",
+      "arguments": {
+        "sources": [
+          {
+            "database": "shop",
+            "table": "items"
+          }
+        ],
+        "projections": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            }
+          },
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "aggregate": "count"
+          }
+        ],
+        "groupBy": [
+          {
+            "source": 0,
+            "name": "id"
+          }
+        ],
+        "orderBy": [
+          {
+            "column": {
+              "source": 0,
+              "name": "id"
+            },
+            "descending": false
+          }
+        ],
+        "limit": 2
+      },
+      "sql": "SELECT s0.`id` AS {read}, COUNT(s0.`id`) AS v1 FROM `shop`.`items` AS s0 GROUP BY s0.`id` ORDER BY s0.`id` ASC LIMIT 3",
+      "rows": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "message": "{\"rows\":[{\"id\":1,\"count_id\":1},{\"id\":2,\"count_id\":1}],\"moreRows\":false,\"omittedRows\":false}"
+    }
+  ]
+}

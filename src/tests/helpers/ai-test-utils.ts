@@ -28,6 +28,7 @@ const SAMPLE_STORED_BYTES = 188416
 const SAMPLE_SQL_END_COLUMN = 20
 const SAMPLE_RETURNED_ROWS = 7
 const SAMPLE_ELAPSED_MS = 400
+export const SAMPLE_READ_LIMIT_SECONDS = 60
 
 function effectiveAccessValue(setting: AccessOverrides['allowSelect'], fallback: boolean): boolean {
   if (setting === 'inherit') return fallback
@@ -105,7 +106,8 @@ export function makeApprovalSnapshot(overrides?: Partial<ApprovalSnapshot>): App
       target: '`shop`.`deliveries`',
       statement: 'SELECT `id`, `status` FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
       boundValues: [{ typeName: 'string', value: 'failed' }],
-      limits: '100 rows · 64 KiB · 60 s',
+      limits: '100 rows · 64 KiB · 1 min',
+      extension: null,
     },
     ...overrides,
   }
@@ -121,6 +123,7 @@ export function makeOperationSnapshot(overrides?: Partial<OperationSnapshot>): O
       target: '`shop`.`deliveries`',
       statement: 'SELECT `id`, `status` FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
       boundValues: [{ typeName: 'string', value: 'failed' }],
+      timeLimitSeconds: SAMPLE_READ_LIMIT_SECONDS,
     },
     state: { state: 'running' },
     ...overrides,

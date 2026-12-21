@@ -117,7 +117,7 @@ impl CapabilityProvider for MemoryProvider {
                 MemoryToolSpec {
                     name: SAVE_MEMORY_TOOL,
                     kind: ToolKind::MemoryWrite,
-                    description: "Save a connection-only memory. Call when asked or during memory_review for a verified non-obvious fact not in Saved Memories (concept-to-table mappings when names differ or decoys exist, joins, filters, gotchas). Never save results, raw column lists or guesses.",
+                    description: "Save a connection-only memory when asked or during memory_review for a new, verified business or schema fact. Skip timings, paging and tool limits. Examples: 'The retry worked after a timeout' or 'All current rows have one status' → NONE.",
                 },
                 save_schema(),
             ),
@@ -125,7 +125,7 @@ impl CapabilityProvider for MemoryProvider {
                 MemoryToolSpec {
                     name: EDIT_MEMORY_TOOL,
                     kind: ToolKind::MemoryWrite,
-                    description: "Update an existing connection-scoped memory by id instead of creating a duplicate. Group and global memories are read-only.",
+                    description: "Correct a connection memory by id instead of saving a duplicate. Apply the same rules as save_memory. Group and global memories are read-only.",
                 },
                 edit_schema(),
             ),
@@ -216,7 +216,7 @@ fn save_schema() -> Value {
             "type": {
                 "type": "string",
                 "enum": MEMORY_TYPES,
-                "description": "domain (business rules or concept-to-table mappings), schema (non-obvious joins/conventions), gotcha (traps/timezones/data quirks), or preference (user style/corrections)"
+                "description": "domain (business rules or table mappings), schema (non-obvious joins), gotcha (stable exceptions such as a column's time zone), preference (explicit user preferences)"
             },
             "summary": {
                 "type": "string",
@@ -228,7 +228,7 @@ fn save_schema() -> Value {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": MEMORY_CONTENT_MAX_CHARS,
-                "description": "Clear, concise note with why and how to apply it"
+                "description": "State only the fact or preference. Omit the investigation and query results."
             }
         },
         "required": ["type", "summary", "content"]

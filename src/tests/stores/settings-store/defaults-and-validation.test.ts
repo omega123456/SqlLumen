@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { act } from '@testing-library/react'
 import {
+  AI_MAX_READ_TIMEOUT_ERROR,
+  AI_MAX_READ_TIMEOUT_SETTING,
   AI_READ_TIMEOUT_ERROR,
+  AI_READ_TIMEOUT_SETTING,
   AI_REASONING_BUDGET_ERROR,
   useSettingsStore,
   SETTINGS_DEFAULTS,
@@ -11,6 +14,10 @@ import {
 import { registerSettingsStoreSetup } from './test-helpers'
 
 const { mockSetSetting } = registerSettingsStoreSetup()
+const { getEffectiveSetting } = useSettingsStore.getInitialState()
+const ALLOW_SELECT = 'ai.assistant.allowSelect'
+const LONGER_TIMEOUT = '10'
+const COMMITTED_CAP = '8'
 
 describe('useSettingsStore defaults and validation', () => {
   describe('results.tableTabsInBottomPanel', () => {
@@ -93,7 +100,8 @@ describe('useSettingsStore defaults and validation', () => {
     it('provides access and reasoning defaults', () => {
       expect(SETTINGS_DEFAULTS['ai.assistant.allowSelect']).toBe('false')
       expect(SETTINGS_DEFAULTS['ai.assistant.requireApproval']).toBe('true')
-      expect(SETTINGS_DEFAULTS['ai.assistant.readTimeoutSeconds']).toBe('60')
+      expect(SETTINGS_DEFAULTS[AI_READ_TIMEOUT_SETTING]).toBe('1')
+      expect(SETTINGS_DEFAULTS[AI_MAX_READ_TIMEOUT_SETTING]).toBe('5')
       expect(SETTINGS_DEFAULTS['ai.reasoningLevel']).toBe('medium')
       expect(SETTINGS_DEFAULTS['ai.reasoningBudgetTokens']).toBe('')
     })
@@ -121,7 +129,7 @@ describe('useSettingsStore defaults and validation', () => {
       ['', RESULTS_MAX_ROWS_ERROR],
       ['abc', RESULTS_MAX_ROWS_ERROR],
     ])('validates %j', (value, expected) => {
-      expect(SETTINGS_VALIDATORS['results.maxRows'](value)).toBe(expected)
+      expect(SETTINGS_VALIDATORS['results.maxRows'](value, getEffectiveSetting)).toBe(expected)
     })
 
     it('validateSetting records and clears the error without clamping the value', () => {
@@ -199,20 +207,63 @@ describe('useSettingsStore defaults and validation', () => {
       ['12.5', AI_REASONING_BUDGET_ERROR],
       ['abc', AI_REASONING_BUDGET_ERROR],
     ])('validates ai.reasoningBudgetTokens %j', (value, expected) => {
-      expect(SETTINGS_VALIDATORS['ai.reasoningBudgetTokens'](value)).toBe(expected)
+      expect(SETTINGS_VALIDATORS['ai.reasoningBudgetTokens'](value, getEffectiveSetting)).toBe(
+        expected
+      )
     })
 
     it.each([
-      ['5', null],
-      ['60', null],
-      ['600', null],
-      ['4', AI_READ_TIMEOUT_ERROR],
-      ['601', AI_READ_TIMEOUT_ERROR],
-      ['12.5', AI_READ_TIMEOUT_ERROR],
+      ['1', null],
+      ['10', null],
+      ['0', AI_READ_TIMEOUT_ERROR],
+      ['11', AI_READ_TIMEOUT_ERROR],
+      ['1.5', AI_READ_TIMEOUT_ERROR],
       ['', AI_READ_TIMEOUT_ERROR],
       ['abc', AI_READ_TIMEOUT_ERROR],
-    ])('validates ai.assistant.readTimeoutSeconds %j', (value, expected) => {
-      expect(SETTINGS_VALIDATORS['ai.assistant.readTimeoutSeconds'](value)).toBe(expected)
+    ])('validates ai.assistant.readTimeoutMinutes %j', (value, expected) => {
+      expect(SETTINGS_VALIDATORS[AI_READ_TIMEOUT_SETTING](value, getEffectiveSetting)).toBe(
+        expected
+      )
     })
+
+    it.each([
+      ['1', null],
+      ['30', null],
+      ['0', AI_MAX_READ_TIMEOUT_ERROR],
+      ['31', AI_MAX_READ_TIMEOUT_ERROR],
+    ])('validates ai.assistant.maxReadTimeoutMinutes %j', (value, expected) => {
+      expect(SETTINGS_VALIDATORS[AI_MAX_READ_TIMEOUT_SETTING](value, getEffectiveSetting)).toBe(
+        expected
+      )
+    })
+
+    it.each([
+      { source: 'default', cap: null },
+      { source: 'committed', cap: COMMITTED_CAP },
+    ])(
+      'revalidates the $source cap when only the timeout changes',
+      async ({ cap: committedCap }) => {
+        const settings: Record<string, string> = { [ALLOW_SELECT]: 'true' }
+        if (committedCap !== null) settings[AI_MAX_READ_TIMEOUT_SETTING] = committedCap
+        useSettingsStore.setState({ settings: settings })
+        const { setPendingChange, save } = useSettingsStore.getState()
+        const cap = getEffectiveSetting(AI_MAX_READ_TIMEOUT_SETTING)
+        setPendingChange(AI_READ_TIMEOUT_SETTING, LONGER_TIMEOUT)
+
+        const changed = useSettingsStore.getState()
+        expect(changed.pendingChanges).toEqual({ [AI_READ_TIMEOUT_SETTING]: LONGER_TIMEOUT })
+        expect(changed.validationErrors).toEqual({
+          [AI_MAX_READ_TIMEOUT_SETTING]: 'Must be at least the read timeout (10 min).',
+        })
+        expect(getEffectiveSetting(AI_MAX_READ_TIMEOUT_SETTING)).toBe(cap)
+        await save()
+        expect(mockSetSetting).not.toHaveBeenCalled()
+
+        setPendingChange(AI_READ_TIMEOUT_SETTING, cap)
+        expect(useSettingsStore.getState().validationErrors).toEqual({})
+        await save()
+        expect(mockSetSetting).toHaveBeenCalledExactlyOnceWith(AI_READ_TIMEOUT_SETTING, cap)
+      }
+    )
   })
 })

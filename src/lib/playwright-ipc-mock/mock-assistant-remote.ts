@@ -33,6 +33,7 @@ export function holdRemoteCall(mockTurn: MockTurn): void {
       target: step.target,
       statement: null,
       boundValues: [],
+      timeLimitSeconds: null,
     },
     state: { state: 'running' },
   }

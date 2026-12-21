@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { AI_CHAT_FIXTURE } from '../../playwright-fixtures/ai-chat'
 import {
   playwrightIpcMockHandler,
   resetPlaywrightSessionAllocator,
@@ -39,6 +40,7 @@ describe('playwrightIpcMockHandler', () => {
       __mockAiError__?: boolean
       __mockAiDocument__?: boolean
       __mockAiHoldRead__?: boolean
+      __mockAiReadExtension__?: boolean
       __mockAiHoldRemoteCall__?: boolean
       __mockAiStopFails__?: boolean
       __TAURI_INTERNALS__: { runCallback: (id: number, data: EmittedAssistantEvent) => void }
@@ -52,6 +54,11 @@ describe('playwrightIpcMockHandler', () => {
 
     function emittedKinds(runCallback: RunCallbackMock): string[] {
       return runCallback.mock.calls.map(([, data]) => data.payload.payload.kind)
+    }
+
+    function lastEmittedKind(runCallback: RunCallbackMock): string | undefined {
+      const kinds = emittedKinds(runCallback)
+      return kinds[kinds.length - 1]
     }
 
     function startSessionChat(): { session: string; chat: string } {
@@ -85,6 +92,7 @@ describe('playwrightIpcMockHandler', () => {
       delete mockAiWindow().__mockAiError__
       delete mockAiWindow().__mockAiDocument__
       delete mockAiWindow().__mockAiHoldRead__
+      delete mockAiWindow().__mockAiReadExtension__
       delete mockAiWindow().__mockAiHoldRemoteCall__
       delete mockAiWindow().__mockAiStopFails__
       vi.restoreAllMocks()
@@ -109,7 +117,7 @@ describe('playwrightIpcMockHandler', () => {
       expect(kinds).toContain('toolCallStarted')
       expect(kinds).toContain('toolCallFinished')
       expect(kinds).toContain('textDelta')
-      expect(kinds[kinds.length - 1]).toBe('turnFinished')
+      expect(lastEmittedKind(runCallback)).toBe('turnFinished')
     })
 
     it('emits thinkingDelta and document excerpts when configured, or failed outcome on error', () => {
@@ -133,6 +141,58 @@ describe('playwrightIpcMockHandler', () => {
       const lastPayload =
         runCallback.mock.calls[runCallback.mock.calls.length - 1][1].payload.payload
       expect(lastPayload).toEqual(FAILED_TURN)
+    })
+
+    it('simulates an automatic read timing out before requesting extension approval', () => {
+      const { session, chat } = startSessionChat()
+      invokeMock('assistant_set_chat_access', {
+        payload: {
+          session: session,
+          chat: chat,
+          overrides: { allowSelect: 'on', requireApproval: 'off' },
+        },
+      })
+      mockAiWindow().__mockAiReadExtension__ = true
+
+      invokeMock('assistant_send_turn', {
+        payload: { session: session, chat: chat, question: 'Count failures', attachment: null },
+      })
+      vi.runAllTimers()
+
+      const snapshot = invokeMock<SessionSnapshot>('assistant_session_snapshot', {
+        connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
+      })
+      const [approval] = snapshot.pendingApprovals
+      expect(approval.request).toEqual({
+        ...AI_CHAT_FIXTURE.extensionApproval,
+        identity: approval.request.identity,
+      })
+      expect(snapshot.operations[0].details.timeLimitSeconds).toBe(
+        AI_CHAT_FIXTURE.extensionApproval.extension?.requestedSeconds
+      )
+      const readEvents = runCallback.mock.calls.map(([, event]) => event.payload.payload)
+      const firstFinish = readEvents.find((event) => event.kind === 'operationFinished')
+      expect(firstFinish?.terminal.terminal).toBe('timedOut')
+      expect(firstFinish?.metrics).toEqual(AI_CHAT_FIXTURE.timedOutMetrics)
+      expect(lastEmittedKind(runCallback)).toBe('approvalRequested')
+
+      invokeMock('assistant_decide_approval', {
+        payload: {
+          approvalId: approval.approvalId,
+          session: session,
+          chat: chat,
+          fingerprint: approval.fingerprint,
+          decision: 'approve',
+        },
+      })
+      vi.runAllTimers()
+
+      const completed = runCallback.mock.calls
+        .map(([, event]) => event.payload.payload)
+        .filter((event) => event.kind === 'operationFinished')
+        .find((event) => event.terminal.terminal === 'completed')
+      expect(completed?.metrics).toEqual(AI_CHAT_FIXTURE.extensionMetrics)
+      expect(lastEmittedKind(runCallback)).toBe('turnFinished')
     })
 
     it('handles read approval, failed stop retry, and stop cancellation', () => {

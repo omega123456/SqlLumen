@@ -1,8 +1,10 @@
 import type {
   ApprovalDecisionInput,
+  ApprovalRequest,
   ApprovalSnapshot,
   ChatKey,
   OperationSnapshot,
+  OperationState,
 } from '../ai-commands'
 import { getStaticFixture } from '../../tests/playwright-fixtures'
 import { readMockWindowFlag } from './mock-session-state'
@@ -16,47 +18,88 @@ import {
   identityFor,
   later,
   nextId,
+  startToolStep,
   streamAnswer,
   type MockTurn,
   type PendingRead,
+  type ReviewedReadStepName,
+  type StepName,
 } from './mock-assistant-state'
 import { stopRemoteCall } from './mock-assistant-remote'
 
 const NO_LONGER_PENDING_MESSAGE = 'The approval request is no longer pending'
 
-export function requestRead(mockTurn: MockTurn): void {
+interface ReadSetup {
+  state: OperationState
+  request: Omit<ApprovalRequest, 'identity'>
+}
+
+function beginRead(
+  mockTurn: MockTurn,
+  stepName: StepName,
+  { state, request }: ReadSetup
+): OperationSnapshot {
+  const step = startToolStep(mockTurn, stepName)
   const fixture = getStaticFixture('aiChat')
-  const step = fixture.readStep
-  const identity = identityFor(mockTurn, step.callId)
-  emitAssistant(mockTurn, {
-    kind: 'toolCallStarted',
-    callId: step.callId,
-    round: mockTurn.rounds.length + 1,
-    tool: step.tool,
-    label: null,
-    target: step.target,
-    input: step.input,
-  })
+  const timeLimit = request.extension?.requestedSeconds ?? fixture.readTimeLimitSeconds
   const operation: OperationSnapshot = {
     operationId: nextId('operation'),
-    identity: identity,
+    identity: identityFor(mockTurn, step.callId),
     details: {
       kind: 'query',
       label: step.tool,
       target: step.target,
-      statement: fixture.approval.statement,
-      boundValues: fixture.approval.boundValues,
+      statement: request.statement,
+      boundValues: request.boundValues,
+      timeLimitSeconds: timeLimit,
     },
-    state: { state: 'awaitingApproval' },
+    state: state,
   }
+  emitAssistant(mockTurn, { kind: 'operationUpdated', operation: operation })
+  return operation
+}
+
+function requestApproval(
+  mockTurn: MockTurn,
+  stepName: ReviewedReadStepName,
+  request: ReadSetup['request']
+): void {
+  const operation = beginRead(mockTurn, stepName, {
+    state: { state: 'awaitingApproval' },
+    request: request,
+  })
   const approval: ApprovalSnapshot = {
     approvalId: nextId('approval'),
     fingerprint: nextId('fingerprint'),
-    request: { ...fixture.approval, identity: identity },
+    request: { ...request, identity: operation.identity },
   }
-  assistantState.reads.set(approval.approvalId, { approval, operation, mockTurn })
-  emitAssistant(mockTurn, { kind: 'operationUpdated', operation: operation })
+  assistantState.reads.set(approval.approvalId, { stepName, approval, operation, mockTurn })
   emitAssistant(mockTurn, { kind: 'approvalRequested', approval: approval })
+}
+
+function timeOutFirstRead(mockTurn: MockTurn): void {
+  const fixture = getStaticFixture('aiChat')
+  const operation = beginRead(mockTurn, 'timedOutReadStep', {
+    state: { state: 'running' },
+    request: fixture.approval,
+  })
+  finishOperationStep(mockTurn, operation, {
+    stepName: 'timedOutReadStep',
+    status: 'timedOut',
+    terminal: { terminal: 'timedOut' },
+    metrics: fixture.timedOutMetrics,
+  })
+  requestApproval(mockTurn, 'extensionReadStep', fixture.extensionApproval)
+}
+
+export function requestRead(mockTurn: MockTurn): void {
+  const requireApproval = mockTurn.chat.access?.effective.requireApproval
+  const simulatesExtension = readMockWindowFlag('__mockAiReadExtension__') && !requireApproval
+  if (simulatesExtension) {
+    timeOutFirstRead(mockTurn)
+    return
+  }
+  requestApproval(mockTurn, 'readStep', getStaticFixture('aiChat').approval)
 }
 
 function settleRead(read: PendingRead, decision: 'approve' | 'reject'): void {
@@ -64,7 +107,7 @@ function settleRead(read: PendingRead, decision: 'approve' | 'reject'): void {
   const fixture = getStaticFixture('aiChat')
   if (decision === 'reject') {
     finishOperationStep(mockTurn, operation, {
-      stepName: 'readStep',
+      stepName: read.stepName,
       status: 'rejected',
       terminal: { terminal: 'rejected' },
       metrics: fixture.rejectedMetrics,
@@ -83,11 +126,12 @@ function completeRead(read: PendingRead): void {
   const { mockTurn, operation } = read
   const fixture = getStaticFixture('aiChat')
   assistantState.reads.delete(read.approval.approvalId)
+  const isExtension = read.stepName === 'extensionReadStep'
   finishOperationStep(mockTurn, operation, {
-    stepName: 'readStep',
+    stepName: read.stepName,
     status: 'completed',
     terminal: { terminal: 'completed' },
-    metrics: fixture.readMetrics,
+    metrics: isExtension ? fixture.extensionMetrics : fixture.readMetrics,
   })
   later(() => streamAnswer(mockTurn, fixture.readAnswer))
 }
@@ -131,7 +175,7 @@ export function mockStopOperation(operationId: string): boolean {
   assistantState.reads.delete(read.approval.approvalId)
   later(() => {
     finishOperationStep(read.mockTurn, stopping, {
-      stepName: 'readStep',
+      stepName: read.stepName,
       status: 'cancelled',
       terminal: { terminal: 'stopped' },
       metrics: getStaticFixture('aiChat').stoppedMetrics,

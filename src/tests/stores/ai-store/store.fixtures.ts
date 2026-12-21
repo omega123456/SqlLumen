@@ -13,6 +13,7 @@ import type {
 } from '../../../lib/ai-commands'
 import { EMPTY_CHAT_CONTEXT } from '../../../lib/ai-commands'
 import type { AttachedSelection } from '../../../stores/ai-store/sessions'
+import { SAMPLE_READ_LIMIT_SECONDS } from '../../helpers/ai-test-utils'
 
 export const CONN_A = 'conn-a'
 export const CONN_B = 'conn-b'
@@ -107,7 +108,8 @@ export const APPROVAL_1_SNAPSHOT: ApprovalSnapshot = {
     target: '`shop`.`deliveries`',
     statement: 'SELECT `id` FROM `shop`.`deliveries` WHERE `status` = ? LIMIT 100',
     boundValues: [{ typeName: 'string', value: 'failed' }],
-    limits: '100 rows · 64 KiB · 60 s',
+    limits: '100 rows · 64 KiB · 1 min',
+    extension: null,
   },
 }
 
@@ -126,7 +128,8 @@ export const APPROVAL_B_SNAPSHOT: ApprovalSnapshot = {
     target: '`billing`.`invoices`',
     statement: 'SELECT `id` FROM `billing`.`invoices` LIMIT 100',
     boundValues: [],
-    limits: '100 rows · 64 KiB · 60 s',
+    limits: '100 rows · 64 KiB · 1 min',
+    extension: null,
   },
 }
 
@@ -139,6 +142,7 @@ export const OPERATION_1_SNAPSHOT: OperationSnapshot = {
     target: '`shop`.`deliveries`',
     statement: APPROVAL_1_SNAPSHOT.request.statement,
     boundValues: APPROVAL_1_SNAPSHOT.request.boundValues,
+    timeLimitSeconds: SAMPLE_READ_LIMIT_SECONDS,
   },
   state: { state: 'running' },
 }
@@ -159,6 +163,7 @@ export const OPERATION_B_SNAPSHOT: OperationSnapshot = {
     target: '`billing`.`invoices`',
     statement: 'SELECT `id` FROM `billing`.`invoices` LIMIT 100',
     boundValues: [],
+    timeLimitSeconds: SAMPLE_READ_LIMIT_SECONDS,
   },
   state: { state: 'queued', position: 2 },
 }
