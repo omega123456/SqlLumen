@@ -8,6 +8,7 @@ import type {
 import type { LiveEntry, LiveTurn } from '../../../../stores/ai-store/sessions'
 import {
   makeApprovalSnapshot,
+  makeCallIdentity,
   makeChatSnapshot,
   makeOperationSnapshot,
 } from '../../../helpers/ai-test-utils'
@@ -267,3 +268,50 @@ export const FINISHED_EVENT = assistantEvent(5, {
 export const OPEN_GROUP_PREFERENCES = {
   'steps-step-search': { open: true, showReasoning: true },
 }
+
+const REMOTE_CALL_ID = 'step-remote'
+const REMOTE_OPERATION = makeOperationSnapshot({
+  operationId: 'op-remote',
+  identity: makeCallIdentity({ call: REMOTE_CALL_ID }),
+  details: {
+    kind: 'remoteCall',
+    label: 'codemap_trace',
+    target: 'forge-mcp',
+    statement: null,
+    boundValues: [],
+  },
+})
+export const REMOTE_OPERATION_ID = REMOTE_OPERATION.operationId
+export const REMOTE_ROW_TEXT = 'Used codemap_trace on forge-mcp…Stop'
+export const REMOTE_LONG_RUNNING_ROW_TEXT = 'Used codemap_trace on forge-mcp… · 3 sStop'
+export const REMOTE_RUNNING_NAME = 'Used codemap_trace on forge-mcp…, 1 failed'
+export const REMOTE_STOP_NAME = 'Stop codemap_trace'
+export const REMOTE_OPERATION_EVENT = assistantEvent(3, {
+  kind: 'operationUpdated',
+  operation: REMOTE_OPERATION,
+})
+export const REMOTE_CALL_STARTED_EVENT = assistantEvent(4, {
+  kind: 'toolCallStarted',
+  callId: REMOTE_CALL_ID,
+  round: 1,
+  tool: 'call_remote_tool',
+  label: 'codemap_trace',
+  target: 'forge-mcp',
+  input: { server: 'forge-mcp', tool: 'codemap_trace', arguments: {} },
+})
+export const REMOTE_CALL_FINISHED_EVENTS = [
+  assistantEvent(5, {
+    kind: 'operationFinished',
+    operationId: REMOTE_OPERATION.operationId,
+    identity: REMOTE_OPERATION.identity,
+    terminal: { terminal: 'completed' },
+  }),
+  assistantEvent(6, {
+    kind: 'toolCallFinished',
+    callId: REMOTE_CALL_ID,
+    round: 1,
+    status: 'completed',
+    message: null,
+    result: null,
+  }),
+]

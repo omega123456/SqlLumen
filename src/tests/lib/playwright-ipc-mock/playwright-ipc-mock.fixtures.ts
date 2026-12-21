@@ -181,3 +181,11 @@ export const MOCK_GLOBAL_PREVIEW = {
 export const MOCK_DELETED_SKILL_ID = 1
 
 export const MOCK_REMAINING_SKILL_IDS = [2, 3, 4, 5]
+
+export const HELD_REMOTE_CALL_DETAILS = {
+  kind: 'remoteCall',
+  label: 'search_documents',
+  target: 'Operations handbook',
+  statement: null,
+  boundValues: [],
+}

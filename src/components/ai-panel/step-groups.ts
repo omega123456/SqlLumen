@@ -2,6 +2,7 @@ import { stepGroupKey } from '../../stores/ai-store/step-group-preferences'
 import type { TimelineEntry } from './chat-timeline'
 import {
   describeEvidence,
+  isFailedCall,
   toolCallKind,
   type EvidenceItem,
   type ToolCallKind,
@@ -9,7 +10,6 @@ import {
 
 const MIN_GROUPED_CALLS = 3
 const COUNT_SEPARATOR = ' · '
-const FAILED_STATES = new Set<EvidenceItem['state']>(['failed', 'timedOut', 'unavailable'])
 
 export interface StepRound {
   round: number
@@ -156,7 +156,7 @@ function liveHeadline(calls: EvidenceItem[]): string {
 
 export function stepGroupSummary({ rounds, live }: StepGroupEntry) {
   const calls = rounds.flatMap((round) => round.calls)
-  const failures = calls.filter((call) => FAILED_STATES.has(call.state))
+  const failures = calls.filter(isFailedCall)
   const stepCount = rounds.filter((round) => round.calls.length > 0).length
   const steps = counted(stepCount, { singular: 'step', plural: 'steps' })
   const callCount = counted(calls.length, { singular: 'call', plural: 'calls' })

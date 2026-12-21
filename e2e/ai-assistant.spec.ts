@@ -227,6 +227,31 @@ test.describe('AI Assistant', () => {
     )
   })
 
+  test('a running external call stays in its step group and stops from its own row', async ({
+    page,
+  }) => {
+    await page.clock.install()
+    await openAssistant(page)
+    await setWindowGlobal(page, '__mockAiGroupedSteps__', true)
+    await setWindowGlobal(page, '__mockAiHoldRemoteCall__', true)
+    await ask(page, AI_ASSISTANT_E2E.question)
+
+    const group = aiPanel(page).getByTestId('ai-steps-group')
+    const remoteRow = group.getByTestId('ai-tool-evidence').last()
+    await expect(remoteRow).toHaveAttribute('data-operation-state', 'running')
+    await expect(group.getByTestId('ai-steps-toggle')).toHaveAttribute('aria-expanded', 'true')
+    await expect(aiPanel(page).getByTestId('ai-steps-group')).toHaveCount(1)
+    await page.clock.fastForward(AI_ASSISTANT_E2E.remoteRevealAfterMs)
+    await remoteRow.getByRole('button', { name: AI_ASSISTANT_E2E.remoteStop }).click()
+
+    const toggle = group.getByTestId('ai-steps-toggle')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    await expect(group.getByTestId('ai-tool-evidence').last()).toHaveText(
+      AI_ASSISTANT_E2E.remoteStoppedEvidence
+    )
+  })
+
   test('large results show only the normal tool description', async ({ page }) => {
     await openAssistant(page)
     await setWindowGlobal(page, '__mockAiDocument__', true)

@@ -8,7 +8,11 @@ import {
   type AssistantEvent,
   type SessionSnapshot,
 } from '../../../lib/ai-commands'
-import { ASSISTANT_EVENT_HANDLER_ID, FAILED_TURN } from './playwright-ipc-mock.fixtures'
+import {
+  ASSISTANT_EVENT_HANDLER_ID,
+  FAILED_TURN,
+  HELD_REMOTE_CALL_DETAILS,
+} from './playwright-ipc-mock.fixtures'
 import {
   FIRST_PLAYWRIGHT_SESSION_ID,
   SECOND_PLAYWRIGHT_SESSION_ID,
@@ -35,6 +39,7 @@ describe('playwrightIpcMockHandler', () => {
       __mockAiError__?: boolean
       __mockAiDocument__?: boolean
       __mockAiHoldRead__?: boolean
+      __mockAiHoldRemoteCall__?: boolean
       __mockAiStopFails__?: boolean
       __TAURI_INTERNALS__: { runCallback: (id: number, data: EmittedAssistantEvent) => void }
     }
@@ -80,6 +85,7 @@ describe('playwrightIpcMockHandler', () => {
       delete mockAiWindow().__mockAiError__
       delete mockAiWindow().__mockAiDocument__
       delete mockAiWindow().__mockAiHoldRead__
+      delete mockAiWindow().__mockAiHoldRemoteCall__
       delete mockAiWindow().__mockAiStopFails__
       vi.restoreAllMocks()
       vi.useRealTimers()
@@ -176,6 +182,31 @@ describe('playwrightIpcMockHandler', () => {
       expect(failedStop.operations[0].state.state).toBe('stopFailed')
 
       mockAiWindow().__mockAiStopFails__ = false
+      expect(
+        playwrightIpcMockHandler('assistant_stop_operation', { operationId: operationId })
+      ).toBe(true)
+      vi.runAllTimers()
+      const afterStop = invokeMock<SessionSnapshot>('assistant_session_snapshot', {
+        connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
+      })
+      expect(afterStop.operations).toEqual([])
+    })
+
+    it('holds a remote tool call until it is stopped', () => {
+      const { session, chat } = startSessionChat()
+      mockAiWindow().__mockAiHoldRemoteCall__ = true
+      invokeMock('assistant_send_turn', {
+        payload: { session: session, chat: chat, question: 'Find incidents', attachment: null },
+      })
+      vi.runAllTimers()
+
+      const running = invokeMock<SessionSnapshot>('assistant_session_snapshot', {
+        connectionId: FIRST_PLAYWRIGHT_SESSION_ID,
+      })
+      expect(running.operations.map((operation) => operation.details)).toEqual([
+        HELD_REMOTE_CALL_DETAILS,
+      ])
+      const operationId = running.operations[0].operationId
       expect(
         playwrightIpcMockHandler('assistant_stop_operation', { operationId: operationId })
       ).toBe(true)

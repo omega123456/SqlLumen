@@ -6,6 +6,7 @@ import { FOCUS_RING } from '../../lib/focus-ring'
 import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
 import { ASSISTANT_SUBTLE_TEXT } from '../../lib/class-names-assistant'
 import { setStepGroupPreference, useAssistantStore } from '../../stores/ai-store/sessions'
+import { StepGroupFocusContext } from './step-group-focus'
 import { StreamingCursor } from './StreamingCursor'
 import { ToolEvidence } from './ToolEvidence'
 import { stepGroupSummary, type StepGroupEntry, type StepRound } from './step-groups'
@@ -24,7 +25,13 @@ function useStepGroupBody(followsStream: boolean) {
     },
     [scrollRef]
   )
-  return { headerRef: headerRef, attachBody: attachBody, contentRef: contentRef }
+  const focusHeader = useCallback(() => headerRef.current?.focus(), [])
+  return {
+    headerRef: headerRef,
+    focusHeader: focusHeader,
+    attachBody: attachBody,
+    contentRef: contentRef,
+  }
 }
 
 function useFinishedAnnouncement(live: boolean, message: string): string {
@@ -181,7 +188,7 @@ export const StepsGroup = memo(function StepsGroup({ chatId, group }: StepsGroup
   const disclosure = useGroupDisclosure(group, chatId)
   const { expanded, toggle } = disclosure
   const followsStream = live && expanded
-  const { headerRef, attachBody, contentRef } = useStepGroupBody(followsStream)
+  const { headerRef, focusHeader, attachBody, contentRef } = useStepGroupBody(followsStream)
   const summary = stepGroupSummary(group)
   const announcement = useFinishedAnnouncement(live, summary.announcement)
 
@@ -206,12 +213,14 @@ export const StepsGroup = memo(function StepsGroup({ chatId, group }: StepsGroup
         <StepHeaderText summary={summary} />
       </Button>
       {expanded && (
-        <GroupBody
-          group={group}
-          disclosure={disclosure}
-          attachBody={attachBody}
-          contentRef={contentRef}
-        />
+        <StepGroupFocusContext value={focusHeader}>
+          <GroupBody
+            group={group}
+            disclosure={disclosure}
+            attachBody={attachBody}
+            contentRef={contentRef}
+          />
+        </StepGroupFocusContext>
       )}
       <span className="sr-only" role="status" aria-live="polite">
         {announcement}

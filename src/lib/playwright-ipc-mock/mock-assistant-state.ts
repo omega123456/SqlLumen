@@ -38,6 +38,11 @@ export interface MockTurn {
   readSummary: ReadSummary
 }
 
+export interface PendingRemoteCall {
+  operation: OperationSnapshot
+  mockTurn: MockTurn
+}
+
 export interface PendingRead {
   approval: ApprovalSnapshot
   operation: OperationSnapshot
@@ -51,6 +56,7 @@ interface MockAssistantState {
   sessions: Map<string, SessionSnapshot>
   turns: Map<string, MockTurn>
   reads: Map<string, PendingRead>
+  remoteCalls: Map<string, PendingRemoteCall>
 }
 
 function freshAssistantState(): MockAssistantState {
@@ -61,6 +67,7 @@ function freshAssistantState(): MockAssistantState {
     sessions: new Map(),
     turns: new Map(),
     reads: new Map(),
+    remoteCalls: new Map(),
   }
 }
 
@@ -209,7 +216,8 @@ export function streamAnswer(mockTurn: MockTurn, answer: string): void {
   later(() => finishTurn(mockTurn, answer))
 }
 
-export type StepName = 'schemaStep' | 'readStep' | 'documentStep' | 'searchStep' | 'detailStep'
+export type StepName =
+  'schemaStep' | 'readStep' | 'documentStep' | 'remoteStep' | 'searchStep' | 'detailStep'
 
 export function runToolStep(mockTurn: MockTurn, stepName: StepName): void {
   const step = getStaticFixture('aiChat')[stepName]

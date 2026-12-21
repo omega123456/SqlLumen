@@ -20,6 +20,7 @@ import {
   type MockTurn,
   type PendingRead,
 } from './mock-assistant-state'
+import { stopRemoteCall } from './mock-assistant-remote'
 
 const NO_LONGER_PENDING_MESSAGE = 'The approval request is no longer pending'
 
@@ -132,6 +133,8 @@ function readOfOperation(operationId: string): PendingRead | undefined {
 }
 
 export function mockStopOperation(operationId: string): boolean {
+  const remoteCall = assistantState.remoteCalls.get(operationId)
+  if (remoteCall) return stopRemoteCall(remoteCall)
   const read = readOfOperation(operationId)
   if (!read) return false
   const stopping: OperationSnapshot = { ...read.operation, state: { state: 'stopping' } }

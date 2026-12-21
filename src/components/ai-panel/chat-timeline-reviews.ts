@@ -6,6 +6,7 @@ import type {
   OperationStateSince,
 } from '../../stores/ai-store/sessions'
 import type { TimelineEntry } from './chat-timeline'
+import { REMOTE_CALL_TOOL, type LiveCallOperation } from './tool-evidence-model'
 
 export interface ReviewSource {
   approvals: ApprovalSnapshot[]
@@ -13,7 +14,16 @@ export interface ReviewSource {
   operationsSince: Record<string, OperationStateSince>
 }
 
+export interface ChatLiveSource extends ReviewSource {
+  liveTurn: LiveTurn | undefined
+  finishedOperations: FinishedOperation[]
+}
+
 export function keepsReviewAfterFinish(details: OperationDetails): boolean {
+  return details.kind === 'query'
+}
+
+export function showsReviewCard(details: OperationDetails): boolean {
   return details.kind === 'query'
 }
 
@@ -35,7 +45,8 @@ export function reviewEntries({
   operationsSince,
 }: ReviewSource): TimelineEntry[] {
   const reviewedCalls = new Set(operations.map((operation) => operation.identity.call))
-  const operationReviews: TimelineEntry[] = operations.map((operation) => ({
+  const reviewedOperations = operations.filter((operation) => showsReviewCard(operation.details))
+  const operationReviews: TimelineEntry[] = reviewedOperations.map((operation) => ({
     kind: 'review',
     key: reviewKey(operation.identity.call),
     approval:
@@ -73,4 +84,45 @@ export function finishedReviewEntries(
       finished: finished,
       stateSince: null,
     }))
+}
+
+export type LiveCalls = Map<string, LiveCallOperation>
+
+export function liveCallOperations({ operations, operationsSince }: ReviewSource): LiveCalls {
+  const rowOperations = operations.filter((operation) => !showsReviewCard(operation.details))
+  return new Map(
+    rowOperations.map((operation) => [
+      operation.identity.call,
+      { operation: operation, since: operationsSince[operation.operationId]?.since ?? null },
+    ])
+  )
+}
+
+export function withLiveCall(entry: TimelineEntry, liveCalls: LiveCalls): TimelineEntry {
+  if (entry.kind !== 'evidence') return entry
+  const live = liveCalls.get(entry.item.callId)
+  if (!live) return entry
+  liveCalls.delete(entry.item.callId)
+  return { ...entry, item: { ...entry.item, live: live } }
+}
+
+const UNMATCHED_CALL_ROUND = 0
+
+export function unmatchedLiveCallEntries(liveCalls: LiveCalls): TimelineEntry[] {
+  return [...liveCalls.entries()].map(([callId, live]) => ({
+    kind: 'evidence',
+    key: `live-call-${callId}`,
+    round: UNMATCHED_CALL_ROUND,
+    item: {
+      callId: callId,
+      tool: REMOTE_CALL_TOOL,
+      label: live.operation.details.label,
+      target: live.operation.details.target,
+      input: null,
+      state: 'running',
+      message: null,
+      result: null,
+      live: live,
+    },
+  }))
 }

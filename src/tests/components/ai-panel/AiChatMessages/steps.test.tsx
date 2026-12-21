@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiChatMessages } from '../../../../components/ai-panel/AiChatMessages'
 import { applyAssistantEvent } from '../../../../stores/ai-store/events'
@@ -37,6 +37,14 @@ import {
   PROVISIONAL_TEXT,
   PROVISIONAL_TEXT_EVENT,
   READ_TIMED_OUT_EVENT,
+  REMOTE_CALL_FINISHED_EVENTS,
+  REMOTE_CALL_STARTED_EVENT,
+  REMOTE_LONG_RUNNING_ROW_TEXT,
+  REMOTE_OPERATION_EVENT,
+  REMOTE_OPERATION_ID,
+  REMOTE_ROW_TEXT,
+  REMOTE_RUNNING_NAME,
+  REMOTE_STOP_NAME,
   REVIEWED_ANNOUNCEMENT,
   REVIEWED_CHAT,
   START_READ_REVIEW,
@@ -50,6 +58,7 @@ const GROUP_TEST_ID = 'ai-steps-group'
 const GROUP_TOGGLE_TEST_ID = 'ai-steps-toggle'
 const SHOW_REASONING = 'Show reasoning'
 const HIDE_REASONING = 'Hide reasoning'
+const LONG_RUNNING_MS = 3000
 
 function snapshotFor(chat: ChatSnapshot) {
   applySnapshot({ connectionId: CONNECTION_ID, snapshot: makeSessionSnapshot({ chats: [chat] }) })
@@ -58,6 +67,11 @@ function snapshotFor(chat: ChatSnapshot) {
 function showLiveGroup() {
   snapshotFor(LIVE_CHAT)
   useAssistantStore.setState({ liveTurns: { [LIVE_CHAT.chat]: LIVE_GROUP } })
+}
+
+function lastRow(group: HTMLElement): HTMLElement {
+  const rows = within(group).getAllByTestId('ai-tool-evidence')
+  return rows[rows.length - 1]
 }
 
 beforeEach(resetAssistantStore)
@@ -184,6 +198,36 @@ describe('AiChatMessages step groups', () => {
 
     act(() => applyAssistantEvent(READ_TIMED_OUT_EVENT))
     expect(status.textContent).toBe(REVIEWED_ANNOUNCEMENT)
+  })
+
+  it('keeps the live group open around a running remote call and hands focus to its header when the call ends', async () => {
+    showLiveGroup()
+    render(<AiChatMessages chat={LIVE_CHAT} onSuggestionFill={vi.fn()} />)
+    const group = await screen.findByTestId(GROUP_TEST_ID)
+
+    act(() => [FAILED_QUERY_EVENT, REMOTE_OPERATION_EVENT].forEach(applyAssistantEvent))
+    expect(lastRow(group).textContent).toBe(REMOTE_ROW_TEXT)
+
+    act(() => {
+      useAssistantStore.setState({
+        operationsSince: {
+          [REMOTE_OPERATION_ID]: { state: 'running', since: Date.now() - LONG_RUNNING_MS },
+        },
+      })
+      applyAssistantEvent(REMOTE_CALL_STARTED_EVENT)
+    })
+    expect(screen.getAllByTestId(GROUP_TEST_ID)).toEqual([group])
+    const header = within(group).getByRole('button', { name: REMOTE_RUNNING_NAME })
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    expect(lastRow(group).textContent).toBe(REMOTE_LONG_RUNNING_ROW_TEXT)
+    expect(lastRow(group)).toHaveAttribute('data-operation-state', 'running')
+    expect(screen.queryByTestId('ai-query-review')).not.toBeInTheDocument()
+
+    const stop = within(group).getByRole('button', { name: REMOTE_STOP_NAME })
+    act(() => stop.focus())
+    act(() => REMOTE_CALL_FINISHED_EVENTS.forEach(applyAssistantEvent))
+    await waitFor(() => expect(header).toHaveFocus())
+    expect(stop).not.toBeInTheDocument()
   })
 
   it('keeps explicit disclosure choices through commit and reopening the chat, then prunes compacted groups', async () => {

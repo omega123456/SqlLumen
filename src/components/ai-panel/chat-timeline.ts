@@ -18,15 +18,17 @@ import {
   evidenceKey,
   type FinishedOperation,
   type LiveEntry,
-  type LiveTurn,
-  type OperationStateSince,
   type WaitingPhase,
 } from '../../stores/ai-store/sessions'
 import {
   finishedReviewEntries,
   keepsReviewAfterFinish,
+  liveCallOperations,
   reviewEntries,
   takeToolReview,
+  unmatchedLiveCallEntries,
+  type ChatLiveSource,
+  withLiveCall,
 } from './chat-timeline-reviews'
 import { inputFields, toolCallKind, type EvidenceItem } from './tool-evidence-model'
 import { groupStepRuns, type StepGroupEntry } from './step-groups'
@@ -383,18 +385,11 @@ function liveEntry(entry: LiveEntry, key: string, context: LiveEntryContext): Ti
   return liveAssistant(entry, key, context)
 }
 
-export interface ChatLiveSource {
-  liveTurn: LiveTurn | undefined
-  approvals: ApprovalSnapshot[]
-  operations: OperationSnapshot[]
-  operationsSince: Record<string, OperationStateSince>
-  finishedOperations: FinishedOperation[]
-}
-
 export function liveEntries(source: ChatLiveSource): TimelineEntry[] {
   const live = source.liveTurn
   const pending = reviewEntries(source)
-  if (!live) return pending
+  const liveCalls = liveCallOperations(source)
+  if (!live) return [...pending, ...unmatchedLiveCallEntries(liveCalls)]
   const finished = finishedReviewEntries(source.finishedOperations, live)
   const reviews = new Map([...finished, ...pending].map((review) => [review.key, review]))
   const question: TimelineEntry[] = live.question
@@ -405,22 +400,23 @@ export function liveEntries(source: ChatLiveSource): TimelineEntry[] {
       ]
     : []
   const entries: TimelineEntry[] = []
-  const { waiting, streaming } = modelIndicators(live, pending.length > 0)
+  const hasPendingOperation = pending.length > 0 || liveCalls.size > 0
+  const { waiting, streaming } = modelIndicators(live, hasPendingOperation)
   const { investigatingRound, groupContext } = modelProjection(live)
   const toolRounds = liveToolRounds(live.entries)
   for (const [index, entry] of live.entries.entries()) {
     if (isHiddenTurnEndDenial(entry, live.modelRound)) continue
     const active = streaming && index === live.entries.length - 1
-    entries.push(
-      liveEntry(entry, `live-${index}`, {
-        streaming: active,
-        toolRounds: toolRounds,
-        investigatingRound: investigatingRound,
-      })
-    )
+    const timelineEntry = liveEntry(entry, `live-${index}`, {
+      streaming: active,
+      toolRounds: toolRounds,
+      investigatingRound: investigatingRound,
+    })
+    entries.push(withLiveCall(timelineEntry, liveCalls))
     const review = takeToolReview(entry, reviews)
     if (review) entries.push(review)
   }
+  entries.push(...unmatchedLiveCallEntries(liveCalls))
   const restoredReviews = reviews.values()
   if (live.readSummary) {
     entries.push({ kind: 'readSummary', key: 'live-reads', summary: live.readSummary })

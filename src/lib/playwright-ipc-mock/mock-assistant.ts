@@ -15,6 +15,7 @@ import { getStaticFixture } from '../../tests/playwright-fixtures'
 import { readMockWindowFlag } from './mock-session-state'
 import { AI_STEPS_DEFAULT } from '../../stores/settings-store'
 import { requestRead } from './mock-assistant-reads'
+import { holdRemoteCall } from './mock-assistant-remote'
 import {
   CHAT_TITLE_LIMIT,
   MOCK_CHAT_CREATED_AT,
@@ -40,12 +41,15 @@ export function mockSessionSnapshot(connectionId: string): SessionSnapshot {
   const reads = [...assistantState.reads.values()].filter(
     (read) => read.mockTurn.connectionId === connectionId
   )
+  const remoteCalls = [...assistantState.remoteCalls.values()].filter(
+    (remoteCall) => remoteCall.mockTurn.connectionId === connectionId
+  )
   return {
     ...snapshot,
     lastSequence: assistantState.sequence,
     chats: snapshot.chats.map(refreshedAccess),
     pendingApprovals: reads.map((read) => read.approval),
-    operations: reads.map((read) => read.operation),
+    operations: [...reads, ...remoteCalls].map((pending) => pending.operation),
   }
 }
 
@@ -96,6 +100,13 @@ export function mockSetAccessDefaults(defaults: AccessDefaults): AccessDefaults 
   return defaults
 }
 
+function runScriptedToolSteps(mockTurn: MockTurn): void {
+  if (readMockWindowFlag('__mockAiGroupedSteps__')) runToolStep(mockTurn, 'searchStep')
+  runToolStep(mockTurn, 'schemaStep')
+  if (readMockWindowFlag('__mockAiGroupedSteps__')) runToolStep(mockTurn, 'detailStep')
+  if (readMockWindowFlag('__mockAiDocument__')) runToolStep(mockTurn, 'documentStep')
+}
+
 function runTurnScript(mockTurn: MockTurn): void {
   emitAssistant(mockTurn, {
     kind: 'turnStarted',
@@ -111,10 +122,11 @@ function runTurnScript(mockTurn: MockTurn): void {
     mockTurn.pendingThinking = thinkingText
     emitAssistant(mockTurn, { kind: 'thinkingDelta', round: 1, text: thinkingText })
   }
-  if (readMockWindowFlag('__mockAiGroupedSteps__')) runToolStep(mockTurn, 'searchStep')
-  runToolStep(mockTurn, 'schemaStep')
-  if (readMockWindowFlag('__mockAiGroupedSteps__')) runToolStep(mockTurn, 'detailStep')
-  if (readMockWindowFlag('__mockAiDocument__')) runToolStep(mockTurn, 'documentStep')
+  runScriptedToolSteps(mockTurn)
+  if (readMockWindowFlag('__mockAiHoldRemoteCall__')) {
+    holdRemoteCall(mockTurn)
+    return
+  }
   const access = mockTurn.chat.access?.effective
   if (access?.allowSelect) {
     requestRead(mockTurn)

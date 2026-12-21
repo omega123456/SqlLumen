@@ -40,3 +40,6 @@ export const ASSISTANT_SUBTLE_TEXT =
   'text-meta wrap-anywhere text-light-on-surface-variant dark:text-dark-on-surface-variant'
 
 export const ACTIVITY_ROW_INDENT = 'pl-5.5'
+
+export const ASSISTANT_ROW_ACTION =
+  'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-control px-1 text-meta font-semibold text-light-primary hover:bg-light-fill-subtle-hover dark:text-dark-primary dark:hover:bg-dark-fill-subtle-hover'

@@ -200,3 +200,32 @@ export const MALFORMED_REMOTE_EVIDENCE: EvidenceItem = {
   message: 'The arguments do not match the current MCP schema.',
   result: null,
 }
+
+export const RUNNING_REMOTE_EVIDENCE: EvidenceItem = {
+  callId: 'call-remote-running',
+  tool: 'call_remote_tool',
+  label: 'codemap_trace',
+  target: 'forge-mcp',
+  input: { server: 'forge-mcp', tool: 'codemap_trace', arguments: { path: '/bookings' } },
+  state: 'running',
+  message: null,
+  result: null,
+}
+
+export const REMOTE_STOP_FAILED_MESSAGE = 'The server did not confirm the stop'
+
+export const LIVE_CALL_TEXT = {
+  description: 'Used codemap_trace on forge-mcp…',
+  oneSecond: ' · 1 s',
+  nextUp: '· queued, next up',
+  secondInLine: '· queued, position 2',
+  stop: 'Stop codemap_trace',
+  cancel: 'Cancel codemap_trace',
+  retry: 'Try stop again codemap_trace',
+  stopping: 'Stopping…',
+  stoppingAnnouncement: 'Stopping codemap_trace',
+  stopFailedLine: `Stop failed · ${REMOTE_STOP_FAILED_MESSAGE}`,
+  stopFailedAnnouncement: `Stop failed: ${REMOTE_STOP_FAILED_MESSAGE}`,
+  failedRow: 'Used codemap_trace on forge-mcp · failed: Upstream error',
+  stoppedRow: 'Used codemap_trace on forge-mcp · stopped',
+}

@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryReview } from '../../../components/ai-panel/QueryReview'
 import { ipc } from '../../ipc-mock'
 import {
   PENDING_APPROVAL,
   QUEUED_OPERATION,
-  REMOTE_RUNNING_OPERATION,
   RUNNING_OPERATION,
   STOP_FAILED_OPERATION,
   STOPPING_OPERATION,
@@ -106,30 +105,5 @@ describe('QueryReview', () => {
     )
     expect(screen.getByRole('status')).toHaveTextContent('Timed out after 60 s')
     expect(screen.queryByTestId('ai-stop-operation')).not.toBeInTheDocument()
-  })
-
-  it('shows a remote tool call as a status card without SQL or a read deadline', async () => {
-    const user = userEvent.setup()
-    const { rerender } = render(
-      <QueryReview approval={null} operation={REMOTE_RUNNING_OPERATION} stateSince={Date.now()} />
-    )
-    const card = screen.getByTestId('ai-remote-call-review')
-    expect(within(card).getByRole('status')).toHaveTextContent('Running')
-    expect(screen.queryByTestId('ai-review-sql')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Copy SQL' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/remaining/)).not.toBeInTheDocument()
-    await user.click(screen.getByTestId('ai-stop-operation'))
-    expect(ipc.calls('assistant_stop_operation')).toEqual([
-      { operationId: REMOTE_RUNNING_OPERATION.operationId },
-    ])
-
-    rerender(
-      <QueryReview
-        approval={null}
-        operation={REMOTE_RUNNING_OPERATION}
-        finished={{ operation: REMOTE_RUNNING_OPERATION, terminal: { terminal: 'timedOut' } }}
-      />
-    )
-    expect(screen.getByRole('status')).toHaveTextContent(/^Timed out$/)
   })
 })

@@ -41,6 +41,7 @@ type PlaywrightMockWindowFlag =
   | '__mockAiDocument__'
   | '__mockAiGroupedSteps__'
   | '__mockAiHoldRead__'
+  | '__mockAiHoldRemoteCall__'
   | '__mockAiStopFails__'
   | '__mockMcpSignInFails__'
 

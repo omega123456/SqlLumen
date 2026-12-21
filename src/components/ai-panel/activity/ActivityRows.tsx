@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { Hand, Hourglass, Stop, WarningCircle } from '@phosphor-icons/react'
+import { useState } from 'react'
+import { Hand, Stop } from '@phosphor-icons/react'
 import { differenceInMilliseconds, secondsToMilliseconds } from 'date-fns'
 import type { OperationSnapshot, OperationState } from '../../../lib/ai-commands'
 import { joinClassNames } from '../../../lib/class-names'
@@ -16,7 +16,6 @@ import type {
 } from '../../../stores/ai-store/activity-sections'
 import { useAssistantStore } from '../../../stores/ai-store/sessions'
 import { Button } from '../../common/Button'
-import { StatusSpinner } from '../../layout/status-bar/StatusIndicators'
 import { statementOf } from '../query-review-support'
 import {
   ActivityRowFrame,
@@ -30,6 +29,7 @@ import {
 } from './ActivityRowParts'
 import type { DisplayedRow } from './displayed-rows'
 import { DeadlineBar } from './DeadlineBar'
+import { OperationStateIcon } from './OperationStateIcon'
 import { progressStatus, type RowClock } from './progress-status'
 
 const ROW_ICON_SIZE = 14
@@ -102,26 +102,6 @@ const STOP_LABELS: Partial<Record<OperationState['state'], string>> = {
   stopFailed: 'Try again',
 }
 
-const STATE_ICONS: Record<OperationState['state'], ReactNode> = {
-  awaitingApproval: <Hand size={ROW_ICON_SIZE} className={ASSISTANT_ACCENT_ICON} aria-hidden />,
-  queued: (
-    <Hourglass
-      size={ROW_ICON_SIZE}
-      className="text-light-on-surface-variant dark:text-dark-on-surface-variant"
-      aria-hidden
-    />
-  ),
-  running: <StatusSpinner />,
-  stopping: <StatusSpinner />,
-  stopFailed: (
-    <WarningCircle
-      size={ROW_ICON_SIZE}
-      className="text-light-warning dark:text-dark-warning"
-      aria-hidden
-    />
-  ),
-}
-
 function StopButton({ operation }: { operation: OperationSnapshot }) {
   const label = STOP_LABELS[operation.state.state]
   if (!label) return null
@@ -170,9 +150,7 @@ export function ProgressRow({ row, showsConnection, clock }: ProgressRowProps) {
   return (
     <ActivityRowFrame row={row}>
       <div className="flex items-center gap-2">
-        <span className="flex w-3.5 shrink-0 justify-center">
-          {STATE_ICONS[operation.state.state]}
-        </span>
+        <OperationStateIcon state={operation.state.state} />
         <ChatLink item={item} />
         <StopButton operation={operation} />
         {hasStatement && (

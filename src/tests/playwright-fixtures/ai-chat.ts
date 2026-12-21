@@ -24,6 +24,8 @@ export interface PlaywrightAiChatFixture {
   schemaStep: PlaywrightAssistantToolStep
   readStep: PlaywrightAssistantToolStep
   documentStep: PlaywrightAssistantToolStep
+  remoteStep: PlaywrightAssistantToolStep
+  remoteToolName: string
   searchStep: PlaywrightAssistantToolStep
   detailStep: PlaywrightAssistantToolStep
   approval: Omit<ApprovalRequest, 'identity'>
@@ -105,6 +107,15 @@ export const AI_CHAT_FIXTURE: PlaywrightAiChatFixture = {
     },
     resultContent: HANDBOOK_EXCERPT,
   },
+  remoteStep: {
+    callId: 'call-remote',
+    tool: 'call_remote_tool',
+    input: { server: 'Operations handbook', tool: 'search_documents', arguments: {} },
+    target: 'Operations handbook',
+    result: null,
+    resultContent: '',
+  },
+  remoteToolName: 'search_documents',
   approval: {
     target: '`shop`.`deliveries`',
     statement:

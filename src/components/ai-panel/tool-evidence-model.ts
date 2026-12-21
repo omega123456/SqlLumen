@@ -11,7 +11,7 @@ import {
   Wrench,
   type IconProps,
 } from '@phosphor-icons/react'
-import type { RecordedResult } from '../../lib/ai-commands'
+import type { OperationSnapshot, RecordedResult } from '../../lib/ai-commands'
 import type { MemoryType } from '../../lib/ai-memory-commands'
 import type { LiveToolState } from '../../stores/ai-store/sessions'
 
@@ -24,7 +24,15 @@ export interface EvidenceItem {
   state: LiveToolState
   message: string | null
   result: RecordedResult | null
+  live?: LiveCallOperation | null
 }
+
+export interface LiveCallOperation {
+  operation: OperationSnapshot
+  since: number | null
+}
+
+export const REMOTE_CALL_TOOL = 'call_remote_tool'
 
 export type ToolCallKind = 'search' | 'read' | 'query' | 'memory' | 'external' | 'other'
 
@@ -140,7 +148,7 @@ const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
     icon: BookOpenText,
     describe: (input) => `Loaded skill /${input.name ?? ''}`,
   },
-  call_remote_tool: { kind: 'external', icon: Wrench, describeItem: describeRemoteCall },
+  [REMOTE_CALL_TOOL]: { kind: 'external', icon: Wrench, describeItem: describeRemoteCall },
   search_remote_tools: {
     kind: 'search',
     icon: Wrench,
@@ -210,6 +218,12 @@ export const DEFAULT_TOOL_ICON: ComponentType<IconProps> = Wrench
 export const TOOL_ICONS: Record<string, ComponentType<IconProps>> = Object.fromEntries(
   Object.entries(TOOL_PRESENTATIONS).map(([tool, presentation]) => [tool, presentation.icon])
 )
+
+const FAILED_CALL_STATES = new Set<LiveToolState>(['failed', 'timedOut', 'unavailable'])
+
+export function isFailedCall(item: EvidenceItem): boolean {
+  return FAILED_CALL_STATES.has(item.state)
+}
 
 function onTarget(target: string | null): string {
   return target ? ` on ${target}` : ''

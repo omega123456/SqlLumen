@@ -1,9 +1,8 @@
-import { memo, type ComponentType } from 'react'
+import { memo } from 'react'
 import { differenceInSeconds } from 'date-fns'
 import { Copy, Database, Stop } from '@phosphor-icons/react'
 import type {
   ApprovalSnapshot,
-  OperationKind,
   OperationSnapshot,
   OperationState,
   OperationTerminal,
@@ -59,11 +58,8 @@ function operationStateLabel(state: OperationState): string {
   return STATE_LABELS[state.state]
 }
 
-type DeadlineSeconds = number | null
-
-function terminalLabel(terminal: OperationTerminal, deadlineSeconds: DeadlineSeconds): string {
-  const namesDeadline = terminal.terminal === 'timedOut' && deadlineSeconds !== null
-  if (namesDeadline) return `Timed out after ${deadlineSeconds} s`
+function terminalLabel(terminal: OperationTerminal, deadlineSeconds: number): string {
+  if (terminal.terminal === 'timedOut') return `Timed out after ${deadlineSeconds} s`
   if (terminal.terminal === 'failed')
     return `${TERMINAL_LABELS.failed}${LABEL_SEPARATOR}${terminal.message}`
   if (terminal.terminal === 'invalidated') {
@@ -90,7 +86,7 @@ function targetOf({ approval, operation }: ReviewSource): string {
   return approval?.request.target ?? operation?.details.target ?? operation?.details.label ?? ''
 }
 
-function stateLabel(props: QueryReviewProps, deadlineSeconds: DeadlineSeconds): string {
+function stateLabel(props: QueryReviewProps, deadlineSeconds: number): string {
   if (props.finished) return terminalLabel(props.finished.terminal, deadlineSeconds)
   const state = props.operation?.state
   if (!state) return STATE_LABELS.awaitingApproval
@@ -119,7 +115,7 @@ function StateHeading({ label, elapsed }: StateHeadingProps) {
 }
 
 function ReviewActions(
-  props: QueryReviewProps & { elapsed: number | null; deadlineSeconds: DeadlineSeconds }
+  props: QueryReviewProps & { elapsed: number | null; deadlineSeconds: number }
 ) {
   const { approval, operation, finished, elapsed, deadlineSeconds } = props
   if (finished) return null
@@ -164,7 +160,7 @@ function StopAction({
 }: {
   operation: OperationSnapshot
   elapsed: number | null
-  deadlineSeconds: DeadlineSeconds
+  deadlineSeconds: number
 }) {
   const label = STOP_LABELS[operation.state.state]
   if (!label) return null
@@ -222,12 +218,11 @@ function remainingSeconds({
 }: {
   operation: OperationSnapshot
   elapsed: number | null
-  deadlineSeconds: DeadlineSeconds
+  deadlineSeconds: number
 }): number {
   const isRunning = operation.state.state === 'running'
   if (!isRunning) return 0
   if (elapsed === null) return 0
-  if (deadlineSeconds === null) return 0
   return deadlineSeconds - elapsed
 }
 
@@ -235,18 +230,6 @@ function useRunningSeconds(props: QueryReviewProps): number | null {
   const isRunning = !props.finished && props.operation?.state.state === 'running'
   const runningSince = isRunning ? (props.stateSince ?? null) : null
   return useSecondsSince(runningSince)
-}
-
-function RemoteCallReview(props: QueryReviewProps) {
-  const elapsed = useRunningSeconds(props)
-  return (
-    <div className={ASSISTANT_SNIPPET} data-testid="ai-remote-call-review">
-      <div className={ASSISTANT_SNIPPET_HEADER}>
-        <StateHeading label={stateLabel(props, null)} elapsed={elapsed} />
-      </div>
-      <ReviewActions {...props} elapsed={elapsed} deadlineSeconds={null} />
-    </div>
-  )
 }
 
 function SqlReview(props: QueryReviewProps) {
@@ -282,12 +265,6 @@ function SqlReview(props: QueryReviewProps) {
   )
 }
 
-const REVIEWS: Record<OperationKind, ComponentType<QueryReviewProps>> = {
-  query: SqlReview,
-  remoteCall: RemoteCallReview,
-}
-
 export const QueryReview = memo(function QueryReview(props: QueryReviewProps) {
-  const Review = REVIEWS[props.operation?.details.kind ?? 'query']
-  return <Review {...props} />
+  return <SqlReview {...props} />
 })
