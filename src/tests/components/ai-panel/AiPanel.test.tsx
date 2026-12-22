@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.unmock('react-markdown')
 vi.unmock('remark-gfm')
@@ -26,12 +26,11 @@ import { resetSettingsStore, settingsWith } from '../../helpers/settings-test-ut
 import { resetWorkspaceStore } from '../../helpers/workspace-test-utils'
 import { TEST_CONNECTION_ID, TEST_TAB_ID } from '../../helpers/test-constants'
 import {
+  CONTINUABLE_ANSWERS,
   CONTINUED_EVENT,
   CONTINUED_REQUEST,
   CONTINUED_SNAPSHOT,
   CONTINUED_TURN,
-  LIMIT_BANNER,
-  LIMIT_OUTCOME,
   PANEL_SESSION_SNAPSHOT,
   SETUP_REQUIRED_OUTCOME,
   SQL_ANSWER_CHAT,
@@ -152,28 +151,32 @@ describe('AiPanel', () => {
     })
   })
 
-  it('continues a limited answer as a visible follow-up and focuses the live status', async () => {
-    const user = userEvent.setup()
-    applySnapshot({ connectionId: TEST_CONNECTION_ID, snapshot: PANEL_SESSION_SNAPSHOT })
-    useAssistantStore.setState({ outcomes: { [SQL_ANSWER_CHAT.chat]: LIMIT_OUTCOME } })
-    ipc.override('assistant_send_turn', () => ({
-      turn: CONTINUED_TURN,
-      snapshot: CONTINUED_SNAPSHOT,
-    }))
+  it.each(CONTINUABLE_ANSWERS)(
+    'continues a $outcome.outcome answer as a visible follow-up and focuses the live status',
+    async ({ outcome, banner, actions }) => {
+      const user = userEvent.setup()
+      applySnapshot({ connectionId: TEST_CONNECTION_ID, snapshot: PANEL_SESSION_SNAPSHOT })
+      useAssistantStore.setState({ outcomes: { [SQL_ANSWER_CHAT.chat]: outcome } })
+      ipc.override('assistant_send_turn', () => ({
+        turn: CONTINUED_TURN,
+        snapshot: CONTINUED_SNAPSHOT,
+      }))
 
-    render(<AiPanel connectionId={TEST_CONNECTION_ID} onClose={vi.fn()} />)
+      render(<AiPanel connectionId={TEST_CONNECTION_ID} onClose={vi.fn()} />)
 
-    expect(await screen.findByTestId('ai-turn-outcome')).toHaveTextContent(LIMIT_BANNER)
-    expect(screen.getByRole('button', { name: 'AI settings' })).toBeEnabled()
-    expect(screen.queryByRole('button', { name: 'Ask again' })).not.toBeInTheDocument()
-    await user.dblClick(screen.getByRole('button', { name: 'Continue' }))
-    expect(ipc.payloads('assistant_send_turn')).toEqual([CONTINUED_REQUEST])
-    expect(screen.queryByTestId('ai-turn-outcome')).not.toBeInTheDocument()
+      const outcomeBar = await screen.findByTestId('ai-turn-outcome')
+      expect(outcomeBar).toHaveTextContent(banner)
+      const actionButtons = within(outcomeBar).getAllByRole('button')
+      expect(actionButtons.map((button) => button.textContent)).toEqual(actions)
+      await user.dblClick(screen.getByRole('button', { name: 'Continue' }))
+      expect(ipc.payloads('assistant_send_turn')).toEqual([CONTINUED_REQUEST])
+      expect(screen.queryByTestId('ai-turn-outcome')).not.toBeInTheDocument()
 
-    act(() => applyAssistantEvent(CONTINUED_EVENT))
-    expect(await screen.findByTestId('ai-turn-waiting')).toHaveFocus()
-    expect(screen.getByText(CONTINUED_REQUEST.question)).toBeInTheDocument()
-  })
+      act(() => applyAssistantEvent(CONTINUED_EVENT))
+      expect(await screen.findByTestId('ai-turn-waiting')).toHaveFocus()
+      expect(screen.getByText(CONTINUED_REQUEST.question)).toBeInTheDocument()
+    }
+  )
 
   it('shows connection errors and turn outcomes with settings and retry actions', async () => {
     const user = userEvent.setup()
@@ -208,9 +211,9 @@ describe('AiPanel', () => {
       {
         session: PANEL_SESSION_SNAPSHOT.session,
         chat: SQL_ANSWER_CHAT.chat,
-        question: 'Retry question',
+        question: SETUP_REQUIRED_OUTCOME.question,
         attachment: null,
-        skill: null,
+        skill: SETUP_REQUIRED_OUTCOME.skill,
       },
     ])
   })

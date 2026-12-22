@@ -8,7 +8,8 @@ use std::sync::LazyLock;
 use serde_json::{Value, json};
 use sqllumen_lib::ai::provider::{
     ConversationItem, HttpModelProviderFactory, ModelProviderFactory, ModelSettings, ProviderError,
-    ProviderRound, RoundDelta, RoundOutput, RoundRequest, Thinking, ToolChoice, ToolDefinition,
+    ProviderRound, RoundDelta, RoundOutput, RoundRequest, RoundThinking, Thinking, ToolChoice,
+    ToolDefinition,
 };
 use tokio_util::sync::CancellationToken;
 use wiremock::MockServer;
@@ -61,6 +62,7 @@ pub fn question_request() -> RoundRequest {
         ],
         tools: vec![search_tool()],
         tool_choice: ToolChoice::Auto,
+        thinking: RoundThinking::AsConfigured,
         max_output_tokens: TEST_MAX_OUTPUT_TOKENS,
     }
 }

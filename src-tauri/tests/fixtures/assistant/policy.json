@@ -3,7 +3,25 @@
 "read":{"sources":[{"database":"shop","table":"items"}],"projections":[{"column":{"source":0,"name":"id"}}],"filters":[{"column":{"source":0,"name":"id"},"comparison":"ge","literal":{"type":"integer","value":1}}],"limit":100},
 "denied":[{"sql":"DELETE FROM shop.items"},{"operation":"UPDATE"},{"operation":"LOCK TABLES"},{"for_update":true},{"get_lock":true},{"operation":"BEGIN"},{"operation":"START TRANSACTION READ ONLY"},{"operation":"SAVEPOINT"},{"operation":"COMMIT"},{"operation":"ROLLBACK"},{"autocommit":false},{"operation":"SET SESSION"},{"operation":"CALL"}],
 "invalid":[{"limit":1001},{"sources":[]},{"projections":[{"expression":"NOW()"}]},{"orderBy":[{"sql":"id FOR UPDATE"}]},{"filters":[{"literal":{"type":"text","value":"x"},"comparison":"raw"}]},{"sources":[{"database":"shop","table":"items; DROP TABLE items"}]}],
-"unsafeMetadata":[{"index":2,"value":"VIEW"},{"index":2,"value":"SEQUENCE"},{"index":2,"value":"TEMPORARY"},{"index":3,"value":"MyISAM"},{"index":9,"value":"VIRTUAL GENERATED"},{"index":10,"value":12},{"index":11,"value":"update"},{"index":14,"value":257}],
+"unsafeMetadata":[
+  {"index":2,"value":"VIEW","message":"Read refused. shop.items (VIEW, InnoDB): only ordinary InnoDB tables can be read."},
+  {"index":2,"value":"SEQUENCE","message":"Read refused. shop.items (SEQUENCE, InnoDB): only ordinary InnoDB tables can be read."},
+  {"index":2,"value":"TEMPORARY","message":"Read refused. shop.items (TEMPORARY, InnoDB): only ordinary InnoDB tables can be read."},
+  {"index":3,"value":"MyISAM","message":"Read refused. shop.items (BASE TABLE, MyISAM): only ordinary InnoDB tables can be read."},
+  {"index":9,"value":"VIRTUAL GENERATED","message":"Read refused. shop.items.id (int): generated columns cannot be read."},
+  {"index":10,"value":12,"message":"Read refused. shop.items.id (int): generated columns cannot be read."},
+  {"index":11,"value":"update","message":"Read refused. shop.items.id (int): this login has no SELECT privilege on the column."},
+  {"index":14,"value":257,"message":"Read refused. shop.items.id (int): the type declaration is longer than 256 characters."}],
+"columnRefusals":[
+  "shop.deliveries.flags (set): SET columns cannot be read",
+  "shop.deliveries.extra (json): JSON columns cannot be read",
+  "shop.deliveries.digest (binary): binary columns cannot be read",
+  "shop.deliveries.raw (varchar): binary columns cannot be read",
+  "shop.deliveries.area (geometry): columns of this type cannot be read",
+  "shop.deliveries.state (enum): the type declaration is longer than 256 characters"
+],
+"enumSql":"SELECT LEFT(s0.`state`, 512) AS {read}, COALESCE(CHAR_LENGTH(s0.`state`) > 512, 0) AS shortened0 FROM `shop`.`deliveries` AS s0 JOIN `shop`.`orders` AS s1 ON s0.`state` = s1.`note` WHERE s0.`state` = ? LIMIT 6",
+"enumIndexRefusal":"shop.deliveries.state (enum): compare this column with text",
 "formatErrors":[
   {"arguments":{"filters":"[], \"limit\": 10, \"sources\": []"},"error":"Invalid filters: expected a JSON array. Pass each argument separately, not inside a string. Always include sources, projections and limit."},
   {"arguments":{"limit":10,"projections":"[], \"sources\": []"},"error":"Invalid projections: expected a JSON array. Pass each argument separately, not inside a string. Always include sources, projections and limit."},
@@ -11,5 +29,5 @@
   {"arguments":{"projections":[{"column":{"source":0,"name":"id"}},{"column":"status","source":0}]},"error":"Invalid projections[1].column: expected an object like {\"source\":0,\"name\":\"id\"}. Use the zero-based index in sources and the inspected column name."},
   {"arguments":{"sources":[],"projections":[]},"error":"Missing limit: pass sources, projections and limit as separate top-level arguments."}
 ],
-"binary":"payload","text":"label","literal":"BEGIN; LOCK TABLES; COMMIT"
+"binary":"payload","binaryRefusal":"Read refused. shop.items.payload (blob): binary columns cannot be read.","text":"label","literal":"BEGIN; LOCK TABLES; COMMIT"
 }

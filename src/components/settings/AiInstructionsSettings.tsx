@@ -1,4 +1,5 @@
 import { InfoIcon } from '@phosphor-icons/react'
+import { editInstructions, revertInstructions } from '../../stores/ai-instructions-store'
 import { ComposedPreview } from './ai-instructions/ComposedPreview'
 import { ConnectionScopePicker } from './ai-instructions/ConnectionScopePicker'
 import { InstructionCard } from './ai-instructions/InstructionCard'
@@ -36,9 +37,9 @@ export function AiInstructionsSettings() {
             target={target}
             value={drafts.draftFor(target)}
             dirty={drafts.isDirty(target)}
-            onChange={(text) => drafts.edit(target, text)}
+            onChange={(text) => editInstructions(target, text)}
             onSave={() => void drafts.save(target)}
-            onRevert={() => drafts.revert(target)}
+            onRevert={() => revertInstructions(target)}
           />
         ))}
       </div>

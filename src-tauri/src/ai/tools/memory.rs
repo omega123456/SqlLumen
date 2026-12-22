@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -529,12 +530,15 @@ async fn run_search(
             tracing::warn!(%error, "assistant memory search: semantic search failed; using lexical search");
             Vec::new()
         });
-    let memories = match semantic.is_empty() {
-        false => semantic,
-        true => match run_lexical(state, owners, query) {
-            Ok(rows) => rows,
-            Err(message) => return ToolOutcome::ended(ToolStatus::Failed, message),
-        },
+    let keyword_search = LexicalSearch {
+        connection_id: &owners.connection_id,
+        group_id,
+        query,
+        limit: SEARCH_LIMIT,
+    };
+    let memories = match with_keyword_matches(state, &keyword_search, semantic) {
+        Ok(memories) => memories,
+        Err(message) => return ToolOutcome::ended(ToolStatus::Failed, message),
     };
     let rows: Vec<Value> = memories
         .into_iter()
@@ -544,20 +548,24 @@ async fn run_search(
     render_memory_rows(rows, invocation.budget, SEARCH_LIMIT)
 }
 
-fn run_lexical(
+fn with_keyword_matches(
     state: &AppState,
-    owners: &ConnectionOwners,
-    query: &str,
+    search: &LexicalSearch<'_>,
+    semantic: Vec<AiMemory>,
 ) -> Result<Vec<AiMemory>, String> {
     let conn = lock_db(state)?;
-    let group_id = owners.group.as_ref().map(|group| group.id.as_str());
-    let search = LexicalSearch {
-        connection_id: &owners.connection_id,
-        group_id,
-        query,
-        limit: SEARCH_LIMIT,
-    };
-    storage::search_memories_lexical(&conn, &search).map_err(|error| error.to_string())
+    if semantic.is_empty() {
+        return storage::search_memories_lexical(&conn, search);
+    }
+    let mut merged = storage::search_memories_without_vectors(&conn, search)?;
+    let unindexed_ids: HashSet<i64> = merged.iter().map(|memory| memory.id).collect();
+    merged.extend(
+        semantic
+            .into_iter()
+            .filter(|memory| !unindexed_ids.contains(&memory.id)),
+    );
+    merged.truncate(search.limit);
+    Ok(merged)
 }
 
 async fn run_save(

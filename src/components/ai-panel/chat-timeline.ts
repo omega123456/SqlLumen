@@ -3,7 +3,6 @@ import type {
   ChatSnapshot,
   CompactionRecord,
   Exchange,
-  OperationRecord,
   OperationSnapshot,
   ReadSummary,
   RecalledMemory,
@@ -21,6 +20,7 @@ import {
   type WaitingPhase,
 } from '../../stores/ai-store/sessions'
 import {
+  committedOperationSnapshot,
   finishedReviewEntries,
   keepsReviewAfterFinish,
   liveCallOperations,
@@ -32,6 +32,7 @@ import {
 } from './chat-timeline-reviews'
 import { inputFields, toolCallKind, type EvidenceItem } from './tool-evidence-model'
 import { groupStepRuns, type StepGroupEntry } from './step-groups'
+import { hasVisibleThinking } from './visible-thinking'
 import {
   isHiddenTurnEndDenial,
   liveAssistant,
@@ -108,26 +109,6 @@ function evidenceForCall(
     state: result?.status ?? 'cancelled',
     message: result?.message ?? null,
     result: context.evidence[evidenceKey(context.chatId, call.callId)] ?? null,
-  }
-}
-
-function committedOperationSnapshot(
-  callId: string,
-  chatId: string,
-  operation: OperationRecord
-): OperationSnapshot {
-  return {
-    operationId: operation.operationId,
-    identity: {
-      session: '',
-      connectionId: '',
-      chat: chatId,
-      turn: '',
-      call: callId,
-      poolGeneration: null,
-    },
-    details: operation.details,
-    state: { state: 'running' },
   }
 }
 
@@ -235,20 +216,23 @@ const TURN_CONVERTERS: Record<TranscriptTurn['kind'], TurnConverter> = {
     })
     return [...prologue, ...callEntries]
   },
-  assistantText: (turn, context) =>
-    turn.kind === 'assistantText'
-      ? [
-          {
-            kind: 'assistant',
-            key: context.keyPrefix,
-            round: context.round,
-            role: 'answer',
-            text: turn.text,
-            thinking: turn.thinking ?? '',
-            streaming: false,
-          },
-        ]
-      : [],
+  assistantText: (turn, context) => {
+    if (turn.kind !== 'assistantText') return []
+    const thinking = turn.thinking ?? ''
+    const hasNothingToShow = turn.text === '' && !hasVisibleThinking(thinking)
+    if (hasNothingToShow) return []
+    return [
+      {
+        kind: 'assistant',
+        key: context.keyPrefix,
+        round: context.round,
+        role: 'answer',
+        text: turn.text,
+        thinking: thinking,
+        streaming: false,
+      },
+    ]
+  },
   userNotice: (turn, context) =>
     turn.kind === 'userNotice'
       ? [{ kind: 'notice', key: context.keyPrefix, round: context.round, text: turn.text }]

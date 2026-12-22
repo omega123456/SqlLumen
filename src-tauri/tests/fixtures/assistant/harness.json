@@ -111,50 +111,11 @@
       }
     }
   ],
-  "accessAfterDefaults": [
-    {
-      "overrides": {
-        "allowSelect": "on",
-        "requireApproval": "inherit"
-      },
-      "defaults": {
-        "allowSelect": true,
-        "requireApproval": false
-      },
-      "effective": {
-        "schemaInspection": true,
-        "allowSelect": true,
-        "requireApproval": false
-      },
-      "revision": {
-        "global": 1,
-        "chat": 1
-      }
-    },
-    {
-      "overrides": {
-        "allowSelect": "inherit",
-        "requireApproval": "inherit"
-      },
-      "defaults": {
-        "allowSelect": true,
-        "requireApproval": false
-      },
-      "effective": {
-        "schemaInspection": true,
-        "allowSelect": true,
-        "requireApproval": false
-      },
-      "revision": {
-        "global": 1,
-        "chat": 0
-      }
-    }
-  ],
-  "accessAfterOff": {
+  "cutOffBeforeAnswer": "[This reply reached the output limit before it contained an answer.]",
+  "accessAfterDefaults": {
     "overrides": {
-      "allowSelect": "off",
-      "requireApproval": "on"
+      "allowSelect": "inherit",
+      "requireApproval": "inherit"
     },
     "defaults": {
       "allowSelect": true,
@@ -162,11 +123,30 @@
     },
     "effective": {
       "schemaInspection": true,
+      "allowSelect": true,
+      "requireApproval": false
+    },
+    "revision": {
+      "global": 0,
+      "chat": 0
+    }
+  },
+  "accessAfterOff": {
+    "overrides": {
+      "allowSelect": "off",
+      "requireApproval": "on"
+    },
+    "defaults": {
+      "allowSelect": false,
+      "requireApproval": true
+    },
+    "effective": {
+      "schemaInspection": true,
       "allowSelect": false,
       "requireApproval": true
     },
     "revision": {
-      "global": 1,
+      "global": 0,
       "chat": 2
     }
   },

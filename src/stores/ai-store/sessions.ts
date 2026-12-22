@@ -6,6 +6,7 @@ import {
   sendTurn,
   stopTurn,
   type ApprovalSnapshot,
+  type AssistantEvent,
   type ChatKey,
   type ChatSnapshot,
   type OperationMetrics,
@@ -23,14 +24,24 @@ import { INITIAL_ACTIVITY_FEED, type ActivityFeedStatus } from './activity-secti
 import { INITIAL_PANE_LAYOUT, type PaneLayout } from './pane-layout'
 import type { SlashMenuItem } from '../../lib/slash-commands'
 import {
-  retainStepGroupPreferences,
   withStepGroupPreference,
   type StepGroupPreference,
   type StepGroupPreferences,
 } from './step-group-preferences'
 import type { LiveTurn } from './live-turn'
+import { withStateSince, type OperationStateSince } from './operation-state'
+import {
+  approvalSession,
+  keepOtherSessions,
+  lastChatId,
+  operationSession,
+  withSnapshot,
+  type SnapshotApplication,
+} from './snapshots'
 
 export type { LiveEntry, LiveToolCall, LiveToolState, LiveTurn, WaitingPhase } from './live-turn'
+
+export type { OperationStateSince } from './operation-state'
 
 export type ComposerCommand = SlashMenuItem
 
@@ -39,6 +50,7 @@ export interface ChatOutcome {
   roundLimit: number
   error: string | null
   question: string | null
+  skill: string | null
 }
 
 export interface FinishedOperation {
@@ -50,7 +62,6 @@ export interface FinishedOperation {
 export interface ConnectionAssistant {
   snapshot: SessionSnapshot
   selectedChatId: string | null
-  appliedThrough: number
 }
 
 export interface AttachedSelection {
@@ -82,6 +93,7 @@ export interface AssistantStoreState {
   pane: PaneLayout
   directory: SessionDirectoryEntry[]
   activityFeed: ActivityFeedStatus
+  recentEvents: AssistantEvent[]
   lastSequence: number
 }
 
@@ -104,6 +116,7 @@ export function initialAssistantState(): AssistantStoreState {
     pane: INITIAL_PANE_LAYOUT,
     directory: [],
     activityFeed: INITIAL_ACTIVITY_FEED,
+    recentEvents: [],
     lastSequence: 0,
   }
 }
@@ -121,102 +134,6 @@ export function setStepGroupPreference(
 }
 
 export const evidenceKey = (chatId: string, callId: string): string => `${chatId}:${callId}`
-
-function keepOtherSessions<TItem>(
-  items: Record<string, TItem>,
-  session: string,
-  sessionOf: (item: TItem) => string
-): Record<string, TItem> {
-  return filterRecord(items, (_key, item) => sessionOf(item) !== session)
-}
-
-const approvalSession = (approval: ApprovalSnapshot): string => approval.request.identity.session
-const operationSession = (operation: OperationSnapshot): string => operation.identity.session
-const lastChatId = (chats: ChatSnapshot[]): string | null => chats[chats.length - 1]?.chat ?? null
-
-function approvalsWithSnapshot(
-  approvals: Record<string, ApprovalSnapshot>,
-  snapshot: SessionSnapshot
-): Record<string, ApprovalSnapshot> {
-  const merged = keepOtherSessions(approvals, snapshot.session, approvalSession)
-  for (const approval of snapshot.pendingApprovals) merged[approval.approvalId] = approval
-  return merged
-}
-
-function operationsWithSnapshot(
-  operations: Record<string, OperationSnapshot>,
-  snapshot: SessionSnapshot
-): Record<string, OperationSnapshot> {
-  const merged = keepOtherSessions(operations, snapshot.session, operationSession)
-  for (const operation of snapshot.operations) merged[operation.operationId] = operation
-  return merged
-}
-
-function liveTurnsWithSnapshot(
-  liveTurns: Record<string, LiveTurn>,
-  snapshot: SessionSnapshot
-): Record<string, LiveTurn> {
-  const kept = { ...liveTurns }
-  for (const chat of snapshot.chats) {
-    if (chat.activeTurn === null) delete kept[chat.chat]
-  }
-  return kept
-}
-
-function chooseSelectedChat(previous: string | null, chats: ChatSnapshot[]): string | null {
-  if (chats.some((chat) => chat.chat === previous)) return previous
-  return lastChatId(chats)
-}
-
-export interface OperationStateSince {
-  state: OperationSnapshot['state']['state']
-  since: number
-}
-
-export function withStateSince(
-  previous: Record<string, OperationStateSince>,
-  operations: Record<string, OperationSnapshot>
-): Record<string, OperationStateSince> {
-  const now = Date.now()
-  const next: Record<string, OperationStateSince> = {}
-  for (const [operationId, operation] of Object.entries(operations)) {
-    const known = previous[operationId]
-    const unchanged = known?.state === operation.state.state
-    next[operationId] = unchanged ? known : { state: operation.state.state, since: now }
-  }
-  return next
-}
-
-export interface SnapshotApplication {
-  connectionId: string
-  snapshot: SessionSnapshot
-}
-
-export function withSnapshot(
-  state: AssistantStoreState,
-  { connectionId, snapshot }: SnapshotApplication
-): Partial<AssistantStoreState> {
-  const previous = state.connections[connectionId]
-  const connection: ConnectionAssistant = {
-    snapshot: snapshot,
-    selectedChatId: chooseSelectedChat(previous?.selectedChatId ?? null, snapshot.chats),
-    appliedThrough: snapshot.lastSequence,
-  }
-  const operations = operationsWithSnapshot(state.operations, snapshot)
-  const liveTurns = liveTurnsWithSnapshot(state.liveTurns, snapshot)
-  return {
-    connections: { ...state.connections, [connectionId]: connection },
-    approvals: approvalsWithSnapshot(state.approvals, snapshot),
-    operations: operations,
-    operationsSince: withStateSince(state.operationsSince, operations),
-    liveTurns: liveTurns,
-    stepGroups: retainStepGroupPreferences(state.stepGroups, {
-      chats: snapshot.chats,
-      previousChats: previous?.snapshot.chats ?? [],
-      liveTurns: liveTurns,
-    }),
-  }
-}
 
 export function applySnapshot(application: SnapshotApplication): void {
   useAssistantStore.setState((state) => withSnapshot(state, application))
@@ -271,12 +188,19 @@ export async function newChat(connectionId: string): Promise<void> {
   }
 }
 
-export async function ensureConnectionChat(connectionId: string): Promise<void> {
-  const snapshot = await refreshConnection(connectionId)
-  if (!snapshot) return
+async function createChatIfNoneLeft(
+  connectionId: string,
+  snapshot: SessionSnapshot
+): Promise<void> {
   const hasChats = snapshot.chats.length > 0
   if (hasChats) return
   await newChat(connectionId)
+}
+
+export async function ensureConnectionChat(connectionId: string): Promise<void> {
+  const snapshot = await refreshConnection(connectionId)
+  if (!snapshot) return
+  await createChatIfNoneLeft(connectionId, snapshot)
 }
 
 export function selectChat(connectionId: string, chatId: string | null): void {
@@ -320,6 +244,7 @@ export async function removeChat(connectionId: string, chatId: string): Promise<
     const snapshot = await deleteChat(key)
     useAssistantStore.setState((state) => withoutChatState(state, chatId))
     applySnapshot({ connectionId: connectionId, snapshot: snapshot })
+    await createChatIfNoneLeft(connectionId, snapshot)
   } catch (error) {
     reportConnectionError(connectionId, error)
   }
@@ -336,26 +261,27 @@ export interface QuestionSubmission {
   skill?: string
 }
 
-function takePendingAttachment(connectionId: string): AttachedSelection | null {
-  const attachment = useAssistantStore.getState().pendingAttachments[connectionId] ?? null
-  useAssistantStore.setState((state) => ({
-    pendingAttachments: withoutKey(state.pendingAttachments, connectionId),
-  }))
-  return attachment
-}
-
-function recordChatAttachment(chatId: string, attachment: AttachedSelection | null): void {
+function moveAttachmentToChat(
+  { connectionId, chatId }: QuestionSubmission,
+  attachment: AttachedSelection | null
+): void {
   if (!attachment) return
-  useAssistantStore.setState((state) => ({
-    chatAttachments: { ...state.chatAttachments, [chatId]: attachment },
-  }))
+  useAssistantStore.setState(({ chatAttachments, pendingAttachments }) => {
+    const isStillPending = pendingAttachments[connectionId] === attachment
+    return {
+      chatAttachments: { ...chatAttachments, [chatId]: attachment },
+      pendingAttachments: isStillPending
+        ? withoutKey(pendingAttachments, connectionId)
+        : pendingAttachments,
+    }
+  })
 }
 
 export async function askQuestion(submission: QuestionSubmission): Promise<boolean> {
   const { connectionId, chatId, question, skill } = submission
   const key = chatKeyFor(connectionId, chatId)
   if (!key) return false
-  const attachment = takePendingAttachment(connectionId)
+  const attachment = useAssistantStore.getState().pendingAttachments[connectionId] ?? null
   useAssistantStore.setState((state) => ({ outcomes: withoutKey(state.outcomes, chatId) }))
   try {
     const sent = await sendTurn({
@@ -365,7 +291,7 @@ export async function askQuestion(submission: QuestionSubmission): Promise<boole
       attachment: attachment ? { tabId: attachment.tabId, sql: attachment.sql } : null,
       skill: skill ?? null,
     })
-    recordChatAttachment(chatId, attachment)
+    moveAttachmentToChat(submission, attachment)
     useAssistantStore.setState((state) => ({
       composerCommands: withoutKey(state.composerCommands, connectionId),
     }))

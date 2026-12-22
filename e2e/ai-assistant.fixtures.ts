@@ -13,9 +13,32 @@ export function streamingAnswer(chatId: string, text: string) {
     liveTurns: {
       [chatId]: {
         turnId: 'streaming-answer',
+        startedSequence: 1,
         question: AI_ASSISTANT_E2E.question,
         phase: null,
         entries: [{ kind: 'text', round: 1, text: text }],
+      },
+    },
+  }
+}
+
+export function contextChanged(session: string, chatId: string) {
+  return {
+    sequence: 1,
+    session: session,
+    chat: chatId,
+    turn: 'streaming-answer',
+    payload: {
+      kind: 'contextChanged',
+      context: {
+        usage: {
+          inputTokens: 16_384,
+          summaryPointTokens: 28_672,
+          replyReserveTokens: 4_096,
+          contextWindowTokens: 32_768,
+          estimated: false,
+        },
+        compaction: null,
       },
     },
   }
@@ -65,6 +88,7 @@ export const AI_ASSISTANT_E2E = {
   extendedReadRow: 'Read data · shop.deliveries · 3 rows · 74 s of 5 min',
   twoChats: 2,
   contextLabel: 'Context 48%',
+  changedContextLabel: 'Context 57%',
   contextPanel:
     'Context window48%Last input13,800 tokensSummary starts at28,672 tokens' +
     'Reserved for the replyMaximum reply length, including thinking4,096 tokens' +

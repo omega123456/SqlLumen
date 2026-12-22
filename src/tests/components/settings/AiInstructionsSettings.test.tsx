@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiInstructionsSettings } from '../../../components/settings/AiInstructionsSettings'
+import { resetAiInstructionsStore } from '../../../stores/ai-instructions-store'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { ipc, expectToast } from '../../ipc-mock'
 import { silenceConsole } from '../../helpers/console-test-utils'
@@ -35,6 +36,7 @@ function cardScopes(): string[] {
 
 beforeEach(() => {
   silenceConsole()
+  resetAiInstructionsStore()
   seedConnections()
   ipc.override('list_ai_instructions', () => STORED_INSTRUCTIONS)
   ipc.override('preview_ai_instructions', () => COMMERCE_PREVIEW)

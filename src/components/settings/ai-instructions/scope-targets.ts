@@ -1,11 +1,9 @@
 import { DatabaseIcon, FolderOpenIcon, GlobeIcon } from '@phosphor-icons/react'
-import type { AssistantScope } from '../../../lib/ai-instructions-commands'
+import type { InstructionOwner } from '../../../stores/ai-instructions-store'
 import type { ConnectionGroup, SavedConnection } from '../../../types/connection'
 import type { ScopeCardHeading } from '../ScopeCardHeader'
 
-export interface ScopeTarget {
-  scope: AssistantScope
-  ownerId: string | null
+export interface ScopeTarget extends InstructionOwner {
   qualifiedLabel: string
   heading: ScopeCardHeading
 }
@@ -56,20 +54,6 @@ export function scopeTargets(source: ScopeTargetSource): ScopeTarget[] {
   const group = source.groups.find((candidate) => candidate.id === connection.groupId)
   const groupTargets = group ? [groupTarget(source, group)] : []
   return [GLOBAL_TARGET, ...groupTargets, connectionTarget(connection)]
-}
-
-export function ownerKey(scope: AssistantScope, ownerId: string | null): string {
-  return `${scope}:${ownerId ?? ''}`
-}
-
-export interface OwnedRecord {
-  scope: AssistantScope
-  groupId: string | null
-  connectionId: string | null
-}
-
-export function recordOwnerKey(record: OwnedRecord): string {
-  return ownerKey(record.scope, record.groupId ?? record.connectionId)
 }
 
 export function connectionDescription(

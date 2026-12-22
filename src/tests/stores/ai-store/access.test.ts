@@ -89,14 +89,13 @@ describe('ai-store/access', () => {
     })
   })
 
-  it('loads and saves global access defaults and refreshes connected sessions', async () => {
+  it('loads and saves global access defaults without touching open chats', async () => {
     applySnapshot({ connectionId: CONN_A, snapshot: SESSION_A_SNAPSHOT })
     ipc.override('assistant_access_defaults', () => DEFAULT_DEFAULTS)
     ipc.override('assistant_set_access_defaults', () => SELECT_ON_DEFAULTS)
-    ipc.override('assistant_session_snapshot', () => SESSION_A_SNAPSHOT)
 
     expect(await loadAccessDefaults()).toEqual(DEFAULT_DEFAULTS)
     expect(await applyAccessDefaults(SELECT_ON_DEFAULTS)).toEqual(SELECT_ON_DEFAULTS)
-    expect(ipc.calls('assistant_session_snapshot')).toEqual([{ connectionId: CONN_A }])
+    expect(ipc.calls('assistant_session_snapshot')).toEqual([])
   })
 })

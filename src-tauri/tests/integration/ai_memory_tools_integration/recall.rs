@@ -121,12 +121,29 @@ async fn memory_write_cap_hook_denies_fourth_write_in_single_turn() {
     assert_eq!(denied_count, 1);
 }
 
+#[derive(Default)]
 struct StubRecallSource {
     items: Vec<RecalledMemory>,
+    excluded: std::sync::Mutex<Vec<Vec<i64>>>,
+}
+
+fn stub_memory(id: i64) -> RecalledMemory {
+    RecalledMemory {
+        id,
+        scope: MemoryScope::Connection,
+        memory_type: MemoryType::Gotcha,
+        summary: "Timestamps use Europe/London".to_string(),
+        content: "events.created_at is stored in Europe/London".to_string(),
+        updated_at: 1_745_107_200,
+    }
 }
 
 impl MemoryRecallSource for StubRecallSource {
     fn recall(&self, request: MemoryRecallRequest) -> BoxFuture<'static, Vec<RecalledMemory>> {
+        self.excluded
+            .lock()
+            .unwrap()
+            .push(request.exclude_ids.clone());
         let matched: Vec<RecalledMemory> = self
             .items
             .iter()
@@ -155,14 +172,8 @@ fn count_recalled_events(harness: &AssistantHarness) -> usize {
 async fn turn_runner_emits_memories_recalled_and_deduplicates_surfaced_memories_across_turns() {
     let harness = AssistantHarness::new();
     let stub = Arc::new(StubRecallSource {
-        items: vec![RecalledMemory {
-            id: 42,
-            scope: MemoryScope::Connection,
-            memory_type: MemoryType::Gotcha,
-            summary: "Timestamps use Europe/London".to_string(),
-            content: "events.created_at is stored in Europe/London".to_string(),
-            updated_at: 1_745_107_200,
-        }],
+        items: vec![stub_memory(42)],
+        ..StubRecallSource::default()
     });
     harness
         .runtime
@@ -200,4 +211,120 @@ async fn turn_runner_emits_memories_recalled_and_deduplicates_surfaced_memories_
             .recalled_memories
             .is_none()
     );
+}
+
+fn memory_tool(name: &str, evidence: &str) -> FakeTool {
+    let reply = ToolOutcome::completed_text("{}").evidenced(vec![evidence.to_string()]);
+    FakeTool::new(
+        name,
+        ToolKind::MemoryWrite,
+        FakeBehaviour::Reply(Box::new(reply)),
+    )
+}
+
+#[tokio::test]
+async fn a_discarded_turn_only_keeps_earlier_surfaced_memories_that_still_exist() {
+    const KEPT_ID: i64 = 41;
+    const DELETED_ID: i64 = 42;
+    const LATE_ID: i64 = 43;
+    let harness = AssistantHarness::new();
+    let tools = FakeCapabilityProvider::new(
+        ProviderOrigin::BuiltIn,
+        vec![
+            memory_tool(DELETE_MEMORY_TOOL, "memory-deleted:42"),
+            memory_tool(SAVE_MEMORY_TOOL, "memory:43"),
+        ],
+    );
+    harness.runtime.register_provider(tools);
+    let recall = Arc::new(StubRecallSource {
+        items: vec![stub_memory(KEPT_ID), stub_memory(DELETED_ID)],
+        ..StubRecallSource::default()
+    });
+    harness.runtime.set_memory_recall_source(recall.clone());
+    let key = harness.open_chat();
+    harness.model.push_all(vec![
+        probe_round(),
+        text_round("First answer."),
+        tool_round(vec![
+            native_call("delete", DELETE_MEMORY_TOOL, json!({ "id": DELETED_ID })),
+            native_call("save", SAVE_MEMORY_TOOL, json!({ "id": LATE_ID })),
+        ]),
+        ScriptedRound::Fail(ProviderError::new(ProviderErrorKind::Server, "HTTP 503")),
+        text_round("Second answer."),
+    ]);
+
+    let first = harness.ask(&key, "Check event timestamps").await;
+    let failed = harness.ask(&key, "Clean up the memories").await;
+    let third = harness.ask(&key, "Check them again").await;
+
+    assert_eq!(
+        [first.outcome, failed.outcome, third.outcome],
+        [
+            TurnOutcome::Answered,
+            TurnOutcome::Failed,
+            TurnOutcome::Answered
+        ]
+    );
+    assert_eq!(
+        *recall.excluded.lock().unwrap(),
+        vec![vec![], vec![KEPT_ID, DELETED_ID], vec![KEPT_ID]]
+    );
+}
+
+#[tokio::test]
+async fn keyword_matches_without_vectors_lead_a_search_but_stay_out_of_automatic_recall() {
+    sqllumen_lib::init_sqlite_vec();
+    let embed_server = wiremock::MockServer::start().await;
+    common::mock_http::mount_json(
+        &embed_server,
+        common::mock_http::EMBEDDINGS_PATH,
+        json!({ "data": [{ "embedding": [1.0, 0.0, 0.0, 0.0], "index": 0 }] }),
+    )
+    .await;
+    let endpoint =
+        common::mock_http::server_endpoint(&embed_server, common::mock_http::CHAT_COMPLETIONS_PATH);
+    let (state, session) = seed_recall_state(&endpoint);
+    let fixture = ToolFixture::with_session(state, session);
+    let write = |summary| MemoryWrite {
+        owner: MemoryOwner::global(),
+        memory_type: MemoryType::Domain,
+        summary,
+        content: "Saved while the embedding model was offline",
+        source: MemorySource::Manual,
+    };
+    let (indexed, unindexed) = {
+        let conn = fixture.state.db.lock().unwrap();
+        let indexed = storage::list_memories_scoped(
+            &conn,
+            MemoryScope::Connection,
+            Some(&fixture.connection_id),
+        )
+        .unwrap()[0]
+            .id;
+        let unindexed = storage::insert_memory(&conn, &write("Refund window")).unwrap();
+        storage::insert_memory(&conn, &write("Unrelated")).unwrap();
+        (indexed, unindexed)
+    };
+
+    let found = fixture
+        .run_json(SEARCH_MEMORIES_TOOL, json!({ "query": "refund" }))
+        .await;
+    let recalled = fixture
+        .provider
+        .recall(MemoryRecallRequest {
+            session: fixture.session.clone(),
+            question: "refund".to_string(),
+            exclude_ids: Vec::new(),
+        })
+        .await;
+
+    let found_ids: Vec<Option<i64>> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_i64())
+        .collect();
+    let recalled_ids: Vec<i64> = recalled.iter().map(|memory| memory.id).collect();
+    assert_eq!(found_ids, [Some(unindexed), Some(indexed)]);
+    assert_eq!(recalled_ids, [indexed]);
 }

@@ -7,7 +7,6 @@ import {
   type ChatAccessSnapshot,
 } from '../../lib/ai-commands'
 import {
-  refreshAllConnections,
   refreshConnection,
   reportConnectionError,
   useAssistantStore,
@@ -108,8 +107,6 @@ export function loadAccessDefaults(): Promise<AccessDefaults> {
   return fetchAccessDefaults()
 }
 
-export async function applyAccessDefaults(defaults: AccessDefaults): Promise<AccessDefaults> {
-  const saved = await saveAccessDefaults(defaults)
-  await refreshAllConnections()
-  return saved
+export function applyAccessDefaults(defaults: AccessDefaults): Promise<AccessDefaults> {
+  return saveAccessDefaults(defaults)
 }

@@ -18,8 +18,10 @@ import {
 import {
   APPROVAL_1,
   APPROVAL_1_SNAPSHOT,
+  APPROVAL_2,
   CALL_1,
   CHAT_1,
+  CHAT_1_SNAPSHOT,
   CONN_A,
   OP_1,
   OPERATION_1_SNAPSHOT,
@@ -32,12 +34,16 @@ import {
   SESSION_A_SNAPSHOT,
   SUMMARISED_RECORD,
   SKILL_INVOCATION_FIXTURE,
+  TURN_1,
   assistantEvent,
 } from './store.fixtures'
 import {
   LIMITED_OUTCOME,
   LIVE_STREAM_ENTRIES,
   LIVE_STREAM_EVENTS,
+  NEXT_APPROVAL,
+  STATE_CHANGES_DURING_SNAPSHOT,
+  STOPPING_OPERATION,
   TURN_LIMIT_REACHED,
 } from './events.fixtures'
 
@@ -98,6 +104,66 @@ describe('ai-store/events', () => {
       { kind: 'compaction', record: SUMMARISED_RECORD },
     ])
     expect(state.connections[CONN_A].snapshot.chats[0].context).toEqual(REPORTED_CONTEXT)
+
+    applyAssistantEvent(TURN_LIMIT_REACHED)
+    expect(useAssistantStore.getState().outcomes[CHAT_1]).toEqual({
+      ...LIMITED_OUTCOME,
+      question: 'Why?',
+      skill: SKILL_INVOCATION_FIXTURE.name,
+    })
+  })
+
+  it('keeps state changes that a snapshot taken before them does not hold', () => {
+    STATE_CHANGES_DURING_SNAPSHOT.forEach(receiveAssistantEvent)
+
+    applySnapshot({ connectionId: CONN_A, snapshot: SESSION_A_SNAPSHOT })
+
+    const state = useAssistantStore.getState()
+    expect(state.approvals).toEqual({ [APPROVAL_2]: NEXT_APPROVAL })
+    expect(state.operations).toEqual({ [OP_1]: STOPPING_OPERATION })
+    expect(state.connections[CONN_A].snapshot.chats[0]).toEqual({
+      ...CHAT_1_SNAPSHOT,
+      access: SELECT_ON_ACCESS,
+      reasoning: 'high',
+      context: REPORTED_CONTEXT,
+    })
+  })
+
+  it('keeps streamed text once while snapshots and events overtake each other', () => {
+    const lateTextSequence = SEQUENCE_SIX + 1
+    const finishedSequence = lateTextSequence + 1
+    const answeringSnapshot = {
+      ...SESSION_A_SNAPSHOT,
+      lastSequence: lateTextSequence,
+      chats: [{ ...CHAT_1_SNAPSHOT, activeTurn: TURN_1 }],
+    }
+    const finishedSnapshot = { ...SESSION_A_SNAPSHOT, lastSequence: finishedSequence }
+    receiveAssistantEvent(assistantEvent(SEQUENCE_FIVE, { kind: 'turnStarted', question: 'Why?' }))
+    receiveAssistantEvent(
+      assistantEvent(SEQUENCE_SIX, { kind: 'textDelta', round: 1, text: 'Hi ' })
+    )
+    flushPendingDeltas()
+
+    applySnapshot({ connectionId: CONN_A, snapshot: SESSION_A_SNAPSHOT })
+    applySnapshot({ connectionId: CONN_A, snapshot: answeringSnapshot })
+    receiveAssistantEvent(
+      assistantEvent(lateTextSequence, { kind: 'textDelta', round: 1, text: 'there' })
+    )
+    flushPendingDeltas()
+    expect(useAssistantStore.getState().liveTurns[CHAT_1].entries).toEqual([
+      { kind: 'text', round: 1, text: 'Hi there' },
+    ])
+
+    applySnapshot({ connectionId: CONN_A, snapshot: finishedSnapshot })
+    applySnapshot({ connectionId: CONN_A, snapshot: answeringSnapshot })
+    applyAssistantEvent(
+      assistantEvent(lateTextSequence, { kind: 'hookNotice', round: 1, text: 'Late' })
+    )
+    applyAssistantEvent({ ...TURN_LIMIT_REACHED, sequence: finishedSequence })
+    const settled = useAssistantStore.getState()
+    expect(settled.connections[CONN_A].snapshot).toEqual(finishedSnapshot)
+    expect(settled.liveTurns).toEqual({})
+    expect(settled.outcomes[CHAT_1]).toEqual(LIMITED_OUTCOME)
   })
 
   it('tracks approvals, operation updates, finished operations and turn outcomes', () => {

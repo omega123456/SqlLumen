@@ -39,6 +39,7 @@ pub enum TurnOutcome {
     SetupRequired,
     RoundLimit,
     EvidenceExhausted,
+    OutputLimit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

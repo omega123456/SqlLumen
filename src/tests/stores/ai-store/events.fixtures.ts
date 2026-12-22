@@ -1,6 +1,12 @@
+import type { ApprovalSnapshot, OperationSnapshot } from '../../../lib/ai-commands'
 import type { ChatOutcome, LiveEntry } from '../../../stores/ai-store/sessions'
 import {
+  APPROVAL_1,
+  APPROVAL_1_SNAPSHOT,
+  APPROVAL_2,
   CALL_1,
+  OPERATION_1_SNAPSHOT,
+  REPORTED_CONTEXT,
   RECORDED_RESULT_FIXTURE,
   SELECT_ON_ACCESS,
   SEQUENCE_FIVE,
@@ -112,6 +118,7 @@ export const LIMITED_OUTCOME: ChatOutcome = {
   roundLimit: 37,
   error: null,
   question: null,
+  skill: null,
 }
 
 export const TURN_LIMIT_REACHED = assistantEvent(SEQUENCE_SIX, {
@@ -121,3 +128,19 @@ export const TURN_LIMIT_REACHED = assistantEvent(SEQUENCE_SIX, {
   roundLimit: LIMITED_OUTCOME.roundLimit,
   error: LIMITED_OUTCOME.error,
 })
+
+export const NEXT_APPROVAL: ApprovalSnapshot = { ...APPROVAL_1_SNAPSHOT, approvalId: APPROVAL_2 }
+
+export const STOPPING_OPERATION: OperationSnapshot = {
+  ...OPERATION_1_SNAPSHOT,
+  state: { state: 'stopping' },
+}
+
+export const STATE_CHANGES_DURING_SNAPSHOT = [
+  assistantEvent(5, { kind: 'approvalResolved', approvalId: APPROVAL_1, resolution: 'approved' }),
+  assistantEvent(6, { kind: 'approvalRequested', approval: NEXT_APPROVAL }),
+  assistantEvent(7, { kind: 'operationUpdated', operation: STOPPING_OPERATION }),
+  assistantEvent(8, { kind: 'accessChanged', access: SELECT_ON_ACCESS }),
+  assistantEvent(9, { kind: 'reasoningChanged', reasoning: 'high' }),
+  assistantEvent(10, { kind: 'contextChanged', context: REPORTED_CONTEXT }),
+]

@@ -23,6 +23,7 @@ pub struct MockSession<'a> {
     pub default_database: Option<&'a str>,
     pub read_only: bool,
     pub port: u16,
+    pub server_version: &'a str,
 }
 
 impl<'a> MockSession<'a> {
@@ -33,6 +34,7 @@ impl<'a> MockSession<'a> {
             default_database: None,
             read_only: false,
             port: UNREACHABLE_MYSQL_PORT,
+            server_version: REGISTERED_SERVER_VERSION,
         }
     }
 }
@@ -121,7 +123,7 @@ fn connected_entry(
         session_id: session.session_id.to_string(),
         profile_id: session.profile_id.to_string(),
         status: ConnectionStatus::Connected,
-        server_version: REGISTERED_SERVER_VERSION.to_string(),
+        server_version: session.server_version.to_string(),
         cancellation_token: tokio_util::sync::CancellationToken::new(),
         connection_params,
         read_only: session.read_only,

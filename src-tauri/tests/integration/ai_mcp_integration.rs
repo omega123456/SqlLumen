@@ -50,6 +50,12 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap().to_owned()
 }
 
+async fn wait_until_connected(owner: &Mcp) {
+    while !owner.servers()[0].connected {
+        tokio::task::yield_now().await;
+    }
+}
+
 fn call_envelope(server: &str, tool: &str, arguments: &Value) -> Value {
     json!({
         "server": server,

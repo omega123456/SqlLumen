@@ -1,4 +1,9 @@
-import type { ApprovalSnapshot, OperationDetails, OperationSnapshot } from '../../lib/ai-commands'
+import type {
+  ApprovalSnapshot,
+  OperationDetails,
+  OperationRecord,
+  OperationSnapshot,
+} from '../../lib/ai-commands'
 import type {
   FinishedOperation,
   LiveEntry,
@@ -25,6 +30,26 @@ export function keepsReviewAfterFinish(details: OperationDetails): boolean {
 
 export function showsReviewCard(details: OperationDetails): boolean {
   return details.kind === 'query'
+}
+
+export function committedOperationSnapshot(
+  callId: string,
+  chatId: string,
+  operation: OperationRecord
+): OperationSnapshot {
+  return {
+    operationId: operation.operationId,
+    identity: {
+      session: '',
+      connectionId: '',
+      chat: chatId,
+      turn: '',
+      call: callId,
+      poolGeneration: null,
+    },
+    details: operation.details,
+    state: { state: 'running' },
+  }
 }
 
 export function reviewKey(callId: string): string {

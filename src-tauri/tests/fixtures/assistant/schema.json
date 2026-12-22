@@ -225,7 +225,7 @@
         "key": "",
         "nullable": true,
         "generated": false,
-        "selectable": true
+        "selectable": false
       }
     ]
   },

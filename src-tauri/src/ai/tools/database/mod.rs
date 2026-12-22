@@ -42,6 +42,10 @@ mod read_request;
 pub mod read_request;
 pub(crate) mod semantic_search;
 #[cfg(not(feature = "test-utils"))]
+mod server_support;
+#[cfg(feature = "test-utils")]
+pub mod server_support;
+#[cfg(not(feature = "test-utils"))]
 mod statement;
 #[cfg(feature = "test-utils")]
 pub mod statement;
@@ -57,6 +61,7 @@ use execution::{DEFAULT_READ_LIMIT_SETTING, LONGEST_READ_LIMIT_SETTING, ReadLimi
 use futures::future::BoxFuture;
 use read_request::ReadRequest;
 use serde_json::Value;
+use server_support::{UNSUPPORTED_SERVER, is_known_to_refuse_reads};
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -65,6 +70,7 @@ const SEMANTIC: &str = "search_schema_semantic";
 const DETAILS: &str = "inspect_table";
 const READ: &str = "read_data";
 const SEARCH_LIMIT: usize = 100;
+const DETAILS_DESCRIPTION: &str = "Check live fields and visible foreign keys for exact database and table. Optionally filter by column substring. Up to 20 records per page. Send cursor alone for more. Verify keys, time types and selectability before reading.";
 
 #[derive(Clone)]
 pub struct DatabaseProvider {
@@ -91,6 +97,13 @@ impl DatabaseProvider {
         self.state
             .read(|state| semantic_search::available(state, scope))
             .unwrap_or(false)
+    }
+
+    fn server_refuses_reads(&self, scope: &AvailabilityScope<'_>) -> bool {
+        self.state
+            .read(|state| reported_server_version(state, scope))
+            .flatten()
+            .is_some_and(|version| is_known_to_refuse_reads(&version))
     }
 
     async fn dispatch(
@@ -169,6 +182,18 @@ impl DatabaseProvider {
     }
 }
 
+fn reported_server_version(state: &AppState, scope: &AvailabilityScope<'_>) -> Option<String> {
+    let session = state.assistant.session_info(scope.session)?;
+    state.registry.server_version(&session.connection_id)
+}
+
+fn details_description(server_refuses_reads: bool) -> String {
+    if server_refuses_reads {
+        return format!("{DETAILS_DESCRIPTION} {UNSUPPORTED_SERVER}");
+    }
+    DETAILS_DESCRIPTION.into()
+}
+
 fn kind(tool: &str) -> Option<ToolKind> {
     match tool {
         DIRECT | SEMANTIC => Some(ToolKind::SchemaSearch),
@@ -231,6 +256,7 @@ impl CapabilityProvider for DatabaseProvider {
         ProviderOrigin::BuiltIn
     }
     fn tools(&self, scope: &AvailabilityScope<'_>) -> Vec<ToolSpec> {
+        let server_refuses_reads = self.server_refuses_reads(scope);
         let mut tools = vec![
             spec(
                 DIRECT,
@@ -239,7 +265,7 @@ impl CapabilityProvider for DatabaseProvider {
             ),
             spec(
                 DETAILS,
-                "Check live fields and visible foreign keys for exact database and table. Optionally filter by column substring. Up to 20 records per page. Send cursor alone for more. Verify keys, time types and selectability before reading.",
+                &details_description(server_refuses_reads),
                 discovery_request::schema(DETAILS),
             ),
         ];
@@ -250,7 +276,8 @@ impl CapabilityProvider for DatabaseProvider {
                 discovery_request::schema(SEMANTIC),
             ));
         }
-        if scope.permissions.allow_select {
+        let offers_reads = scope.permissions.allow_select && !server_refuses_reads;
+        if offers_reads {
             let description = include_str!("../../../../prompts/read-data-v1.md")
                 .trim()
                 .replace("{{row_limit}}", &read_request::ROW_LIMIT.to_string());
@@ -261,6 +288,7 @@ impl CapabilityProvider for DatabaseProvider {
     fn validate(&self, request: &ValidationRequest<'_>) -> Result<ValidatedInput, String> {
         let input = ValidatedInput::new(request.arguments.clone());
         match request.tool {
+            READ if self.server_refuses_reads(request.scope) => Err(UNSUPPORTED_SERVER.into()),
             READ if request.scope.permissions.allow_select => {
                 Ok(input.with_target(ReadRequest::parse(request.arguments)?.target()?))
             }

@@ -13,6 +13,7 @@ import {
   AI_ASSISTANT_E2E,
   AI_SKILLS_E2E,
   STREAM_STAGES,
+  contextChanged,
   streamingAnswer,
 } from './ai-assistant.fixtures'
 
@@ -33,6 +34,17 @@ async function openAssistant(page: Page) {
 async function ask(page: Page, question: string) {
   await aiPanel(page).getByTestId('ai-chat-textarea').fill(question)
   await aiPanel(page).getByTestId('ai-send-button').click()
+}
+
+async function emitAssistantEvent(page: Page, event: ReturnType<typeof contextChanged>) {
+  await page.evaluate(
+    (assistantEvent) =>
+      window.__TAURI_INTERNALS__?.invoke('plugin:event|emit', {
+        event: 'assistant-event',
+        payload: assistantEvent,
+      }),
+    event
+  )
 }
 
 async function allowReads(page: Page) {
@@ -90,9 +102,9 @@ test.describe('AI Assistant', () => {
   test('follows a growing answer unless the reader scrolls up', async ({ page }) => {
     await openAssistant(page)
     const store = await readWindowStore<{
-      connections: Record<string, { selectedChatId: string }>
+      connections: Record<string, { selectedChatId: string; snapshot: { session: string } }>
     }>(page, '__aiStore__')
-    const { selectedChatId } = Object.values(store.connections)[0]
+    const { selectedChatId, snapshot } = Object.values(store.connections)[0]
     const log = aiPanel(page).getByRole('log')
     const cursor = log.getByTestId('ai-streaming-cursor')
     const stream = async (text: string) => {
@@ -116,6 +128,13 @@ test.describe('AI Assistant', () => {
     await readerScrolls(-READER_WHEEL_DELTA_PX)
     await expect(cursor).not.toBeInViewport()
     await stream(STREAM_STAGES.paused)
+    await expect(log).toHaveJSProperty('scrollTop', 0)
+
+    await emitAssistantEvent(page, contextChanged(snapshot.session, selectedChatId))
+    await expect(aiPanel(page).getByTestId('ai-context-meter')).toHaveText(
+      AI_ASSISTANT_E2E.changedContextLabel
+    )
+    await scrollHandlersSettle()
     await expect(log).toHaveJSProperty('scrollTop', 0)
 
     await readerScrolls(READER_WHEEL_DELTA_PX)

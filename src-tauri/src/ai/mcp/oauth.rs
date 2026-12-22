@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::credentials::{self, Access, Grant, RENEWAL_MARGIN, Secret};
 use super::transport::{DEADLINE, Network};
-use super::{Authentication, Mcp, McpError, McpResult, Server};
+use super::{Authentication, Mcp, McpError, McpResult, Server, State};
 use crate::ai::tool_results::KIB;
 use crate::timestamps::unix_seconds_now;
 
@@ -164,6 +164,26 @@ async fn validate_endpoints(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug)]
+enum GrantFailure {
+    Rejected(McpError),
+    Retryable(McpError),
+}
+
+impl GrantFailure {
+    fn reason(self) -> McpError {
+        match self {
+            Self::Rejected(reason) | Self::Retryable(reason) => reason,
+        }
+    }
+}
+
+impl From<McpError> for GrantFailure {
+    fn from(reason: McpError) -> Self {
+        Self::Retryable(reason)
+    }
+}
+
 struct Authorization {
     network: Network,
     manager: AuthorizationManager,
@@ -173,9 +193,9 @@ struct Authorization {
 }
 
 impl Authorization {
-    async fn discover(network: Network, server: &Server) -> McpResult<Self> {
+    async fn discover(network: Network, server: &Server) -> Result<Self, GrantFailure> {
         let Authentication::OAuth { issuer, .. } = &server.destination.authentication else {
-            return Err(McpError::Authentication);
+            return Err(McpError::Authentication.into());
         };
         let resource = network.url(&server.destination.endpoint)?;
         let pinned = issuer
@@ -201,7 +221,7 @@ impl Authorization {
             source,
             AuthorizationMetadataSource::ProtectedResourceMetadata
         ) {
-            return Err(unexpected_metadata_source(&network, source));
+            return Err(unexpected_metadata_source(&network, source).into());
         }
         let metadata = resolution.metadata;
         let actual = metadata
@@ -210,7 +230,8 @@ impl Authorization {
             .ok_or_else(|| missing_issuer(&network))?;
         let changed = issuer.as_ref().is_some_and(|expected| expected != &actual);
         if changed {
-            return Err(issuer_mismatch(&network, issuer.as_deref(), &actual));
+            let reason = issuer_mismatch(&network, issuer.as_deref(), &actual);
+            return Err(GrantFailure::Rejected(reason));
         }
         let authority = trusted_issuer.settle(network.url(&actual)?);
         validate_endpoints(&network, authority, &metadata).await?;
@@ -227,16 +248,13 @@ impl Authorization {
         })
     }
 
-    async fn renew(mut self, grant: Grant) -> McpResult<Secret> {
+    async fn renew(mut self, grant: Grant) -> Result<Secret, GrantFailure> {
         let changed = self.token_endpoint != grant.token_endpoint
             || grant.credentials.issuer.as_ref() != Some(&self.issuer);
         if changed {
             let signed_in_with = grant.credentials.issuer.as_deref();
-            return Err(issuer_changed_since_sign_in(
-                &self.network,
-                signed_in_with,
-                &self.issuer,
-            ));
+            let reason = issuer_changed_since_sign_in(&self.network, signed_in_with, &self.issuer);
+            return Err(GrantFailure::Rejected(reason));
         }
         self.store
             .save(grant.credentials)
@@ -248,7 +266,7 @@ impl Authorization {
             .await
             .map_err(|_| McpError::Authentication)?;
         if !initialized {
-            return Err(McpError::Authentication);
+            return Err(McpError::Authentication.into());
         }
         let authorization = self
             .manager
@@ -256,13 +274,14 @@ impl Authorization {
             .await
             .map_err(|_| McpError::InvalidMetadata)?;
         if resource(&authorization)? != grant.resource {
-            return Err(McpError::InvalidMetadata);
+            return Err(GrantFailure::Rejected(McpError::InvalidMetadata));
         }
         self.manager
             .refresh_token()
             .await
-            .map_err(|error| oauth_failure(&self.network, &error, McpError::Authentication))?;
-        saved_grant(self.store, grant.resource, self.token_endpoint).await
+            .map_err(|error| refresh_failure(&self.network, &error))?;
+        let renewed = saved_grant(self.store, grant.resource, self.token_endpoint).await?;
+        Ok(renewed)
     }
 
     async fn login(self, server: &Server, browser: Browser) -> McpResult<Secret> {
@@ -344,6 +363,17 @@ fn issuer_changed_since_sign_in(
 fn oauth_failure(network: &Network, error: &AuthError, reported: McpError) -> McpError {
     network.diagnose(|| tracing::warn!(%error, ?reported, "MCP OAuth step failed"));
     reported
+}
+
+fn refresh_failure(network: &Network, error: &AuthError) -> GrantFailure {
+    let rejected = matches!(
+        error,
+        AuthError::TokenRefreshRejected(_) | AuthError::AuthorizationRequired
+    );
+    if rejected {
+        return GrantFailure::Rejected(oauth_failure(network, error, McpError::Authentication));
+    }
+    GrantFailure::Retryable(oauth_failure(network, error, McpError::Unavailable))
 }
 
 fn session_failure(network: &Network, error: &AuthError) -> McpError {
@@ -476,7 +506,9 @@ impl Mcp {
         let server = login.server.clone();
         let network = self.0.network.clone();
         let task = self.0.network.runtime.spawn(async move {
-            let auth = Authorization::discover(network, &server).await?;
+            let auth = Authorization::discover(network, &server)
+                .await
+                .map_err(GrantFailure::reason)?;
             auth.login(&server, browser).await
         });
         let mut task = AbortOnDropHandle::new(task);
@@ -524,25 +556,33 @@ impl Mcp {
             .await
             .map_err(|_| McpError::Unavailable)?;
         let mut state = self.state();
-        if state.server(server.id)? != server {
+        let current = state.server(server.id)?.clone();
+        if current.credential != server.credential {
             return Err(McpError::Invalidated);
         }
-        let saved = result.and_then(|renewed| {
-            let access = renewed.access(&server.destination.authentication)?;
-            credentials::save(server, renewed)?;
-            Ok(access)
-        });
-        if let Err(error) = saved {
-            let disconnected = Server {
-                credential: None,
-                ..server.clone()
-            };
-            self.replace(&mut state, disconnected)?;
-            state
-                .failures
-                .insert(server.id, self.0.network.report(error));
-            credentials::remove(server)?;
+        match result {
+            Ok(renewed) => {
+                let access = renewed.access(&server.destination.authentication)?;
+                credentials::save(server, renewed)?;
+                Ok(access)
+            }
+            Err(GrantFailure::Retryable(reason)) => Err(reason),
+            Err(GrantFailure::Rejected(reason)) => {
+                self.drop_rejected_grant(&mut state, &current)?;
+                state
+                    .failures
+                    .insert(server.id, self.0.network.report(reason));
+                Err(reason)
+            }
         }
-        saved
+    }
+
+    fn drop_rejected_grant(&self, state: &mut State, server: &Server) -> McpResult<()> {
+        let disconnected = Server {
+            credential: None,
+            ..server.clone()
+        };
+        self.replace(state, disconnected)?;
+        credentials::remove(server)
     }
 }

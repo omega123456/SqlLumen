@@ -135,6 +135,14 @@ impl ChatResults {
         self.store.as_ref()
     }
 
+    pub fn references(&self) -> Vec<ResultReference> {
+        self.store
+            .iter()
+            .flat_map(|store| store.entries())
+            .map(|entry| entry.reference)
+            .collect()
+    }
+
     pub fn store_text(&self, request: StoreText<'_>) -> RecordedResult {
         let fits_inline = request.text.len() <= INLINE_LIMIT_BYTES;
         let stays_inline = fits_inline || request.retention == Retention::Inline;

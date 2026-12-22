@@ -98,10 +98,22 @@ async fn reconnect_and_restart_keep_exceptions_and_admit_new_namespaced_tools() 
     );
 }
 
-async fn wait_until_connected(owner: &Mcp) {
-    while !owner.servers()[0].connected {
-        tokio::task::yield_now().await;
-    }
+#[tokio::test]
+async fn renaming_a_server_keeps_its_tools_under_the_new_name() {
+    let fixture = Fixture::connected().await;
+    let owner = &fixture.owner;
+    let requests = fixture.remote.sequence();
+    let renamed = Destination {
+        name: "Renamed handbook".into(),
+        ..owner.servers()[0].destination.clone()
+    };
+
+    owner.configure(Some(fixture.id), renamed).unwrap();
+
+    assert!(owner.servers()[0].connected);
+    assert_eq!(fixture.remote.sequence(), requests);
+    let entry = fixture.chat.select(owner, "byName").await;
+    assert_eq!(entry["server"], "Renamed handbook");
 }
 
 #[tokio::test]

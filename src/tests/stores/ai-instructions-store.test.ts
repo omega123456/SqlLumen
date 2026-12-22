@@ -1,9 +1,13 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { ipc } from '../ipc-mock'
 import {
+  draftInstructionsFor,
+  editInstructions,
+  hasUnsavedInstructions,
   loadProfileInstructions,
   refreshLoadedProfiles,
   resetAiInstructionsStore,
+  saveInstructions,
   useAiInstructionsStore,
 } from '../../stores/ai-instructions-store'
 import { silenceConsole } from '../helpers/console-test-utils'
@@ -11,6 +15,7 @@ import {
   COMMERCE_PREVIEW,
   COMMERCE_SKILLS,
   SKILLS_PROFILE_ID,
+  STORED_INSTRUCTIONS,
 } from '../helpers/ai-instructions-fixtures'
 
 const LOAD_FAILURE = '[ai-instructions] could not load instructions and skills: offline'
@@ -38,5 +43,20 @@ describe('ai-instructions-store', () => {
     expect(ipc.payloads('log_frontend')).toEqual([
       expect.objectContaining({ level: 'warn', message: LOAD_FAILURE }),
     ])
+  })
+
+  it('keeps text typed while a save is running as an unsaved draft', async () => {
+    const owner = { scope: 'global', ownerId: null } as const
+    ipc.override('save_ai_instructions', () => {
+      editInstructions(owner, 'Typed during the save.')
+      return STORED_INSTRUCTIONS
+    })
+    editInstructions(owner, STORED_INSTRUCTIONS[0].content)
+
+    await saveInstructions(owner)
+
+    const state = useAiInstructionsStore.getState()
+    expect(draftInstructionsFor(state, owner)).toBe('Typed during the save.')
+    expect(hasUnsavedInstructions(state)).toBe(true)
   })
 })

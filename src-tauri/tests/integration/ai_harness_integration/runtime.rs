@@ -70,7 +70,7 @@ fn storage_initialisation_reports_cleanup_and_unsafe_roots_disable_large_results
 }
 
 #[tokio::test]
-async fn stricter_defaults_invalidate_pending_reads_and_operations_can_be_stopped() {
+async fn turning_reads_off_invalidates_pending_reads_and_operations_can_be_stopped() {
     let tools = tool_harness(vec![FakeTool::new(
         READ_TOOL,
         ToolKind::DatabaseRead,
@@ -95,10 +95,15 @@ async fn stricter_defaults_invalidate_pending_reads_and_operations_can_be_stoppe
         .clone();
     let stopped = tools.harness.runtime.stop_operation(&operation);
     let stopping = tools.harness.runtime.list_operations()[0].state.clone();
+    let reads_off = AccessOverrides {
+        allow_select: AccessSetting::Off,
+        require_approval: AccessSetting::Inherit,
+    };
     tools
         .harness
         .runtime
-        .set_access_defaults(AccessDefaults::default());
+        .set_chat_access(&key, reads_off)
+        .expect("reads turned off");
     started.completion.await.expect("turn completes");
 
     assert!(stopped);
@@ -120,5 +125,4 @@ async fn stricter_defaults_invalidate_pending_reads_and_operations_can_be_stoppe
             .map(|access| access.effective.allow_select),
         Ok(true)
     );
-    tools.harness.runtime.forget_tool_support();
 }

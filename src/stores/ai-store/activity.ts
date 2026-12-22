@@ -15,29 +15,15 @@ import {
   reportConnectionError,
   selectChat,
   useAssistantStore,
-  withStateSince,
   type AssistantStoreState,
 } from './sessions'
 import type { ActivityFeedStatus } from './activity-sections'
+import { withActivity } from './snapshots'
 
 export async function loadActivity(): Promise<void> {
   try {
     const activity = await fetchActivity()
-    useAssistantStore.setState((state) => {
-      const approvals = Object.fromEntries(
-        activity.pendingApprovals.map((approval) => [approval.approvalId, approval])
-      )
-      const operations = Object.fromEntries(
-        activity.operations.map((operation) => [operation.operationId, operation])
-      )
-      return {
-        directory: activity.sessions,
-        approvals: approvals,
-        operations: operations,
-        operationsSince: withStateSince(state.operationsSince, operations),
-        activityFeed: { ...state.activityFeed, loaded: true, error: null },
-      }
-    })
+    useAssistantStore.setState((state) => withActivity(state, activity))
   } catch (error) {
     reportActivityError(error)
   }

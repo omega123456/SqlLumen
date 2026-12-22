@@ -45,7 +45,7 @@ const UNKNOWN_CHAT_OPERATION: OperationSnapshot = {
 
 export const MIXED_ACTIVITY_SOURCE: ActivitySource = {
   connections: {
-    [CONN_A]: { snapshot: SESSION_A_SNAPSHOT, selectedChatId: null, appliedThrough: 4 },
+    [CONN_A]: { snapshot: SESSION_A_SNAPSHOT, selectedChatId: null },
   },
   directory: [
     {

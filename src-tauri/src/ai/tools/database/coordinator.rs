@@ -1,7 +1,8 @@
 use super::execution::{Read, ReadLimits, format_read_limit};
 use super::extension::RetryLedger;
-use super::read_policy::Verified;
+use super::read_policy::{Refusal, Verified};
 use super::read_request::ReadRequest;
+use super::server_support::UNSUPPORTED_SERVER;
 use super::statement::{Statement, StatementInput};
 use crate::ai::harness::access::{
     ApprovalGrant, ApprovalOutcome, ApprovalWait, GrantCheck, ReadExtension,
@@ -26,7 +27,7 @@ const LOOKUP_FAILED: &str = "Search failed. It was not replayed.";
 const UNCERTAIN: &str = "Stop unconfirmed. The original checkout was discarded.";
 const RETRY_REFUSED: &str = "No unused retry is available for this exact read in this chat. A retry requires the same SQL and bound values.";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Debug)]
 pub enum Failure {
     Database,
     Lookup,
@@ -40,8 +41,19 @@ pub enum Failure {
     Unconfirmed,
     Interrupted,
     Denied,
+    Refused(Refusal),
+    UnsupportedServer,
 }
 impl Failure {
+    pub fn refused(refusal: Refusal) -> Self {
+        tracing::warn!(
+            subject = %refusal.subject,
+            kind = refusal.kind.as_deref().unwrap_or_default(),
+            reason = %refusal.reason,
+            "assistant read refused by database policy"
+        );
+        Self::Refused(refusal)
+    }
     pub fn database(_error: impl std::fmt::Display) -> Self {
         tracing::warn!("assistant database operation failed");
         Self::Database
@@ -77,11 +89,15 @@ impl Failure {
             Self::Denied => {
                 ToolOutcome::ended(ToolStatus::Denied, "Read refused by database policy.")
             }
+            Self::Refused(refusal) => {
+                ToolOutcome::ended(ToolStatus::Denied, format!("Read refused. {refusal}."))
+            }
+            Self::UnsupportedServer => ToolOutcome::ended(ToolStatus::Denied, UNSUPPORTED_SERVER),
             Self::Database | Self::Interrupted => ToolOutcome::ended(ToolStatus::Failed, FAILED),
             Self::Lookup => ToolOutcome::ended(ToolStatus::Failed, LOOKUP_FAILED),
         }
     }
-    pub fn terminal(self) -> OperationTerminal {
+    pub fn terminal(&self) -> OperationTerminal {
         match self {
             Self::Invalidated => OperationTerminal::Invalidated {
                 reason: STALE.into(),
@@ -98,6 +114,9 @@ impl Failure {
             },
             Self::Lookup => OperationTerminal::Failed {
                 message: LOOKUP_FAILED.into(),
+            },
+            Self::UnsupportedServer => OperationTerminal::Failed {
+                message: UNSUPPORTED_SERVER.into(),
             },
             _ => OperationTerminal::Failed {
                 message: FAILED.into(),
@@ -356,7 +375,7 @@ impl Context<'_> {
             deadline: self.limits.default,
             extension: None,
         })
-        .map_err(|_| Failure::Denied)?;
+        .map_err(|reason| Failure::refused(request.refusal(reason)))?;
         let mut deadline = self.limits.default;
         if let Some(longer_limit) = &request.longer_limit {
             let original = coordinator
@@ -386,7 +405,7 @@ impl Context<'_> {
             .map_err(Failure::database)?;
         Verified::inspect(&mut connection, request)
             .await
-            .map_err(|_| Failure::Denied)
+            .map_err(Failure::from)
     }
     pub async fn invalidated(&self) -> Failure {
         tokio::select! {

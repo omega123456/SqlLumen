@@ -4,11 +4,15 @@ use sqllumen_lib::ai::harness::access::{ApprovalOutcome, EffectivePermissions};
 use sqllumen_lib::ai::tools::database::{
     coordinator::{Failure, resolve},
     execution::{MAX_BYTES, Output, RowShape, verify_session},
+    server_support::{ServerFlavor, UNSUPPORTED_SERVER},
     statement::FieldShape,
 };
 use sqllumen_lib::mysql::cell_values::{CellValue, DecodedRow};
+use sqllumen_lib::mysql::pool::UNKNOWN_SERVER_VERSION;
 
-const READ_KEY: &str = "fixture-read";
+fn read_input() -> ValidatedInput {
+    ValidatedInput::new(json!("fixture-read"))
+}
 
 fn field(label: &str, preview: bool) -> FieldShape {
     FieldShape {
@@ -41,7 +45,7 @@ fn output_budget_enforces_row_and_byte_ceilings() {
         output.push_row(row, &shape).expect("push");
     }
     assert_eq!(
-        output.outcome(READ_KEY).expect("outcome").status,
+        output.outcome(&read_input()).expect("outcome").status,
         ToolStatus::Completed
     );
 
@@ -58,7 +62,7 @@ fn output_budget_enforces_row_and_byte_ceilings() {
         )
         .expect("handles byte overflow");
     assert_eq!(
-        overflow.outcome(READ_KEY).expect("overflow").status,
+        overflow.outcome(&read_input()).expect("overflow").status,
         ToolStatus::Completed
     );
 
@@ -69,6 +73,34 @@ fn output_budget_enforces_row_and_byte_ceilings() {
             .is_err()
     );
     assert!(invalid.push_row(sample_row(1, "a", 9), &shape).is_err());
+}
+
+fn first_row_only(rows: [&str; 2], input: &ValidatedInput) -> Vec<String> {
+    let fields = [field("name", false)];
+    let shape = RowShape {
+        fields: &fields,
+        limit: 1,
+    };
+    let mut output = Output::default();
+    for text in rows {
+        let row = DecodedRow::from_cells(vec![CellValue::Text(text.into())]);
+        output.push_row(row, &shape).expect("push");
+    }
+    output.outcome(input).expect("outcome").evidence
+}
+
+#[test]
+fn incomplete_reads_prove_progress_only_through_new_rows() {
+    let first_page = ValidatedInput::new(json!({"page": 1})).with_target("`shop`.`items`");
+    let second_page = ValidatedInput::new(json!({"page": 2})).with_target("`shop`.`items`");
+    let other_table = ValidatedInput::new(json!({"page": 1})).with_target("`shop`.`orders`");
+
+    let first = first_row_only(["a", "b"], &first_page);
+
+    assert_eq!(first.len(), 1);
+    assert_eq!(first_row_only(["a", "c"], &second_page), first);
+    assert_ne!(first_row_only(["b", "c"], &second_page), first);
+    assert_ne!(first_row_only(["a", "b"], &other_table), first);
 }
 
 #[test]
@@ -98,7 +130,7 @@ fn failure_mappings_cover_all_variants_mysql_codes_and_approval_outcomes() {
         Failure::Denied,
     ];
     for failure in failures {
-        let _ = (failure.outcome(), failure.terminal());
+        let _ = (failure.terminal(), failure.outcome());
     }
     assert!(matches!(
         resolve(ApprovalOutcome::Rejected),
@@ -116,17 +148,96 @@ fn failure_mappings_cover_all_variants_mysql_codes_and_approval_outcomes() {
     ));
 }
 
+fn session_row(version: &str) -> DecodedRow {
+    DecodedRow::from_cells(vec![
+        CellValue::Text("REPEATABLE-READ".into()),
+        CellValue::Null,
+        CellValue::Text(version.into()),
+    ])
+}
+
+struct OfferedTools {
+    reads: bool,
+    names_supported_versions: bool,
+    accepts_read: bool,
+}
+
+fn offered_tools(server_version: &str) -> OfferedTools {
+    let harness = Harness::reporting_version(server_version);
+    let scope = AvailabilityScope {
+        session: &harness.session,
+        chat: &harness.chat,
+        permissions: &EffectivePermissions {
+            schema_inspection: true,
+            allow_select: true,
+            require_approval: true,
+        },
+    };
+    let specs = harness.provider.tools(&scope);
+    let details = specs
+        .iter()
+        .find(|spec| spec.definition.name == "inspect_table")
+        .expect("inspect_table is always offered");
+    let accepted = harness.provider.validate(&ValidationRequest {
+        tool: READ,
+        arguments: &request(),
+        scope: &scope,
+    });
+    OfferedTools {
+        reads: specs.iter().any(|spec| spec.definition.name == READ),
+        names_supported_versions: details.definition.description.contains(UNSUPPORTED_SERVER),
+        accepts_read: accepted.is_ok(),
+    }
+}
+
+#[test]
+fn only_known_unsupported_servers_lose_reads_and_get_the_supported_versions() {
+    let supported_or_unknown = [
+        "8.0.36",
+        "8.4.1-cloud",
+        "11.4.2-MariaDB-log",
+        "5.5.5-11.4.2-MariaDB",
+        UNKNOWN_SERVER_VERSION,
+    ];
+    for version in supported_or_unknown {
+        let offered = offered_tools(version);
+        assert!(offered.reads && offered.accepts_read, "{version}");
+        assert!(!offered.names_supported_versions, "{version}");
+    }
+    let unsupported = [
+        "5.7.44",
+        "9.1.0",
+        "10.11.6-MariaDB",
+        "5.5.5-10.6.12-MariaDB",
+        "11.0.0",
+    ];
+    for version in unsupported {
+        let offered = offered_tools(version);
+        assert!(!offered.reads && !offered.accepts_read, "{version}");
+        assert!(offered.names_supported_versions, "{version}");
+    }
+}
+
 #[tokio::test]
 async fn memory_search_session_check_and_provider_validation_work_without_live_mysql() {
     let server = MockMySqlServer::start_script(vec![]).await;
     let harness = Harness::mock(&server);
     let lease = harness.state.registry.lease(CONNECTION).expect("lease");
-    let ok_session = DecodedRow::from_cells(vec![
-        CellValue::Text("REPEATABLE-READ".into()),
-        CellValue::Null,
-        CellValue::Text("8.4.1".into()),
-    ]);
-    assert!(verify_session(&ok_session, &lease).is_ok());
+    assert_eq!(
+        verify_session(&session_row("8.4.1"), &lease).unwrap(),
+        ServerFlavor::MySql8
+    );
+    let renamed_mariadb = session_row("5.5.5-11.4.2-MariaDB");
+    assert_eq!(
+        verify_session(&renamed_mariadb, &lease).unwrap(),
+        ServerFlavor::MariaDb11
+    );
+    let unsupported = verify_session(&session_row("10.11.6-MariaDB"), &lease).unwrap_err();
+    assert!(matches!(unsupported, Failure::UnsupportedServer));
+    assert_eq!(
+        unsupported.outcome(),
+        ToolOutcome::ended(ToolStatus::Denied, UNSUPPORTED_SERVER)
+    );
     let bad_session = DecodedRow::from_cells(vec![
         CellValue::Text("SERIALIZABLE".into()),
         CellValue::Null,
@@ -573,6 +684,23 @@ fn metadata_row(column: &str, key: &str, privileges: &str) -> DecodedRow {
     ])
 }
 
+fn selectable_columns(
+    metadata: sqllumen_lib::ai::tools::database::metadata::Metadata,
+) -> Vec<String> {
+    use sqllumen_lib::ai::tools::database::{discovery::Record, metadata::render_details};
+    render_details(metadata, Vec::new(), None)
+        .expect("details")
+        .records
+        .into_iter()
+        .filter_map(|record| match record {
+            Record::Field {
+                column, selectable, ..
+            } => selectable.then_some(column),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn metadata_decoding_and_details_rendering_handle_columns_relations_and_ambiguity() {
     use sqllumen_lib::ai::tools::database::metadata::{decode_metadata, render_details};
@@ -614,6 +742,17 @@ fn metadata_decoding_and_details_rendering_handle_columns_relations_and_ambiguit
         CellValue::Text("users".into()),
         CellValue::Text("id".into()),
     ])];
+    let mut unreadable_type = meta.clone();
+    unreadable_type.columns[0].kind = "json".into();
+    let mut view = meta.clone();
+    view.object_type = "VIEW".into();
+    let mut other_engine = meta.clone();
+    other_engine.engine = Some("MyISAM".into());
+    assert_eq!(selectable_columns(meta.clone()), ["id", "user_id"]);
+    assert_eq!(selectable_columns(unreadable_type), ["user_id"]);
+    assert_eq!(selectable_columns(view), Vec::<String>::new());
+    assert_eq!(selectable_columns(other_engine), Vec::<String>::new());
+
     let all = render_details(meta.clone(), rels.clone(), None).expect("all details");
     assert_eq!(all.records.len(), 3);
     assert!(all.exhaustive);

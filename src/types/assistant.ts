@@ -377,7 +377,13 @@ export interface ApprovalDecisionInput {
 export type ModelPhase = 'investigating' | 'finalAnswer' | 'reviewingMemories'
 
 export type TurnOutcome =
-  'answered' | 'stopped' | 'failed' | 'setupRequired' | 'roundLimit' | 'evidenceExhausted'
+  | 'answered'
+  | 'stopped'
+  | 'failed'
+  | 'setupRequired'
+  | 'roundLimit'
+  | 'evidenceExhausted'
+  | 'outputLimit'
 
 export interface ToolCallFinished {
   callId: string

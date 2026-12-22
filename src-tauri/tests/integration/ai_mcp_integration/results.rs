@@ -239,15 +239,7 @@ fn remote_tool_argument_validator_enforces_schema_constraints() {
     });
     assert!(validate_arguments(&schema, &valid).is_ok());
 
-    let invalid_schemas_and_values = [
-        (json!("not-object"), valid.clone()),
-        (json!({"type": "unknown"}), json!(1)),
-        (json!({"properties": "bad"}), json!({})),
-        (json!({"additionalProperties": "bad"}), json!({})),
-        (json!({"minLength": "bad"}), json!("ab")),
-        (json!({"minimum": "bad"}), json!(1)),
-        (json!({"minimum": 1}), json!("not-num")),
-        (json!({"unsupportedKeyword": true}), json!({})),
+    let invalid_values = [
         (
             schema.clone(),
             json!({"tags": [], "count": 5, "ratio": 1.0, "active": true, "note": "ok", "kind": "a", "version": 2, "empty": null}),
@@ -265,10 +257,93 @@ fn remote_tool_argument_validator_enforces_schema_constraints() {
             json!({"tags": ["ab"], "count": 5, "ratio": 2.0, "active": true, "note": "ok", "kind": "a", "version": 2, "empty": null, "extra": 1}),
         ),
     ];
-    for (bad_schema, candidate) in invalid_schemas_and_values {
+    for (strict_schema, candidate) in invalid_values {
         assert_eq!(
-            validate_arguments(&bad_schema, &candidate),
+            validate_arguments(&strict_schema, &candidate),
             Err(McpError::InvalidArguments)
+        );
+    }
+}
+
+#[test]
+fn remote_tool_argument_validator_refuses_broken_schemas_and_mismatched_values() {
+    use sqllumen_lib::ai::mcp::validate_arguments;
+
+    let refused = [
+        (json!("not-object"), json!({})),
+        (json!({"type": "unknown"}), json!(1)),
+        (json!({"properties": "bad"}), json!({})),
+        (json!({"additionalProperties": "bad"}), json!({"extra": 1})),
+        (json!({"minLength": "bad"}), json!("ab")),
+        (json!({"minimum": "bad"}), json!(1)),
+        (json!({"type": ["string", "null"]}), json!(1)),
+        (json!({"type": "integer"}), json!(1.5)),
+        (
+            json!({"additionalProperties": {"type": "string"}}),
+            json!({"extra": 1}),
+        ),
+        (
+            json!({"properties": {"legacy": false}}),
+            json!({"legacy": 1}),
+        ),
+        (json!({"items": {"type": "string"}}), json!([1])),
+    ];
+    for (schema, candidate) in refused {
+        assert_eq!(
+            validate_arguments(&schema, &candidate),
+            Err(McpError::InvalidArguments),
+            "{schema} accepts {candidate}"
+        );
+    }
+}
+
+#[test]
+fn remote_tool_argument_validator_accepts_everything_the_schema_allows() {
+    use sqllumen_lib::ai::mcp::validate_arguments;
+
+    let accepted = [
+        (
+            json!({"anyOf": [{"required": ["id"]}], "pattern": "^a", "format": "uuid"}),
+            json!({}),
+        ),
+        (json!({"type": ["string", "null"]}), json!(null)),
+        (json!({"type": "integer", "enum": [1, 2]}), json!(1.0)),
+        (json!({"const": 2}), json!(2.0)),
+        (
+            json!({"additionalProperties": {"type": "string"}}),
+            json!({"extra": "text"}),
+        ),
+        (
+            json!({"properties": {"any": true}, "additionalProperties": false}),
+            json!({"any": [1, "two"]}),
+        ),
+        (
+            json!({"patternProperties": {"^x-": {}}, "additionalProperties": false}),
+            json!({"x-trace": 1}),
+        ),
+        (
+            json!({
+                "minLength": 5, "maxLength": 1, "minItems": 5, "maxItems": 0, "minimum": 9,
+                "maximum": 0, "required": ["id"], "properties": {"id": false},
+                "additionalProperties": false, "items": false
+            }),
+            json!(true),
+        ),
+        (
+            json!({"prefixItems": [{"type": "string"}], "items": {"type": "integer"}}),
+            json!(["first", 2]),
+        ),
+        (
+            json!({"items": [{"type": "string"}, {"type": "integer"}]}),
+            json!(["first", 2]),
+        ),
+        (json!({"minItems": 1.0}), json!(["one"])),
+    ];
+    for (schema, candidate) in accepted {
+        assert_eq!(
+            validate_arguments(&schema, &candidate),
+            Ok(()),
+            "{schema} refuses {candidate}"
         );
     }
 }

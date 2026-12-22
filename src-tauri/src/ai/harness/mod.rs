@@ -17,7 +17,7 @@ mod runner;
 pub mod session;
 pub mod transcript;
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -82,7 +82,7 @@ pub struct AssistantRuntime {
     pool_generations: Arc<dyn PoolGenerationSource>,
     results_base: PathBuf,
     results_root: OnceLock<Result<ResultRoot, StorageError>>,
-    tool_support: Mutex<HashMap<String, NativeToolSupport>>,
+    models_with_tool_support: Mutex<HashSet<String>>,
     limits: HarnessLimits,
 }
 
@@ -215,7 +215,7 @@ impl AssistantRuntime {
             pool_generations: parts.pool_generations,
             results_base: parts.results_base,
             results_root: OnceLock::new(),
-            tool_support: Mutex::new(HashMap::new()),
+            models_with_tool_support: Mutex::default(),
             limits: parts.limits,
         };
         runtime.register_provider(Arc::new(ResultInspectionProvider));
@@ -406,7 +406,6 @@ impl AssistantRuntime {
 
     pub fn set_access_defaults(&self, defaults: AccessDefaults) {
         self.access.set_defaults(defaults);
-        self.invalidate_approvals_without_select();
     }
 
     pub fn set_chat_access(
@@ -560,33 +559,21 @@ impl AssistantRuntime {
         }
     }
 
-    fn cached_tool_support(&self, settings: &ModelSettings) -> Option<NativeToolSupport> {
-        self.tool_support
+    fn is_known_to_support_tools(&self, settings: &ModelSettings) -> bool {
+        self.models_with_tool_support
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&settings.capability_key())
-            .cloned()
+            .contains(&settings.capability_key())
     }
 
     fn remember_tool_support(&self, settings: &ModelSettings, support: &NativeToolSupport) {
-        let conclusive = matches!(
-            support,
-            NativeToolSupport::Supported | NativeToolSupport::Unsupported { .. }
-        );
-        if !conclusive {
+        if *support != NativeToolSupport::Supported {
             return;
         }
-        self.tool_support
+        self.models_with_tool_support
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(settings.capability_key(), support.clone());
-    }
-
-    pub fn forget_tool_support(&self) {
-        self.tool_support
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+            .insert(settings.capability_key());
     }
 }
 

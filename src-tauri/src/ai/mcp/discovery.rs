@@ -28,6 +28,7 @@ const MAX_MATCHES: usize = 5;
 const MAX_DESCRIPTION: usize = 512;
 const MAX_QUERY: usize = 512;
 const MAX_NAMED_SERVERS: usize = 5;
+const RETRY_GROWTH: u32 = 2;
 const SERVER_LIST_SEPARATOR: &str = ", ";
 pub(super) const SEARCH: &str = "search_remote_tools";
 pub(super) const CALL: &str = "call_remote_tool";
@@ -68,6 +69,13 @@ pub(super) enum Staleness {
 impl Catalogue {
     pub fn current(&self) -> bool {
         self.staleness().is_none()
+    }
+
+    fn still_current(self) -> McpResult<Self> {
+        if self.current() {
+            return Ok(self);
+        }
+        Err(McpError::IncompleteDiscovery)
     }
 
     pub fn staleness(&self) -> Option<Staleness> {
@@ -190,7 +198,7 @@ impl Mcp {
     pub async fn refresh(&self, id: Uuid) -> McpResult<()> {
         self.refresh_generation(RefreshTarget {
             id,
-            expected: None,
+            expected: ExpectedCatalogue::Any,
             mode: RefreshMode::Replace,
         })
         .await
@@ -199,7 +207,15 @@ impl Mcp {
     pub(super) fn rediscover(&self, id: Uuid, generation: Uuid) {
         self.spawn_refresh(RefreshTarget {
             id,
-            expected: Some(generation),
+            expected: ExpectedCatalogue::Generation(generation),
+            mode: RefreshMode::Replace,
+        });
+    }
+
+    pub(super) fn reconnect(&self, id: Uuid) {
+        self.spawn_refresh(RefreshTarget {
+            id,
+            expected: ExpectedCatalogue::Missing,
             mode: RefreshMode::Replace,
         });
     }
@@ -207,42 +223,52 @@ impl Mcp {
     pub fn reconnect_enabled(&self) {
         let reconnectable = self.state().reconnectable();
         for id in reconnectable {
-            self.spawn_refresh(RefreshTarget {
-                id,
-                expected: None,
-                mode: RefreshMode::Replace,
-            });
+            self.reconnect(id);
         }
     }
 
     fn spawn_refresh(&self, target: RefreshTarget) {
-        let owner = self.clone();
-        self.0.network.runtime.spawn(async move {
-            owner.refresh_in_background(target).await;
+        self.schedule_refresh(ScheduledRefresh {
+            target,
+            delay: Duration::ZERO,
+            failed_attempts: 0,
         });
+    }
+
+    fn schedule_refresh(&self, scheduled: ScheduledRefresh) {
+        let owner = Arc::downgrade(&self.0);
+        self.0
+            .network
+            .runtime
+            .spawn(run_scheduled_refresh(owner, scheduled));
     }
 
     fn schedule_renewal(&self, id: Uuid, catalogue: &Catalogue) {
         let Some(delay) = catalogue.access.renewal_delay() else {
             return;
         };
-        let renewal = Renewal {
-            id,
-            generation: catalogue.generation,
+        self.schedule_refresh(ScheduledRefresh {
+            target: RefreshTarget {
+                id,
+                expected: ExpectedCatalogue::Generation(catalogue.generation),
+                mode: RefreshMode::Renewal,
+            },
             delay,
-        };
-        let owner = Arc::downgrade(&self.0);
-        self.0.network.runtime.spawn(renew_after(owner, renewal));
+            failed_attempts: 0,
+        });
     }
 
-    async fn refresh_in_background(&self, target: RefreshTarget) {
-        let Err(error) = self.refresh_generation(target).await else {
+    async fn refresh_in_background(&self, scheduled: ScheduledRefresh) {
+        let Err(error) = self.refresh_generation(scheduled.target).await else {
             return;
         };
         if error == McpError::Invalidated {
             return;
         }
         self.0.network.report(error);
+        if error.is_retryable() {
+            self.schedule_refresh(scheduled.retried(self.0.retries));
+        }
     }
 
     async fn refresh_generation(&self, target: RefreshTarget) -> McpResult<()> {
@@ -276,7 +302,8 @@ impl Mcp {
                 in_flight.is_some_and(|active| active.mode == RefreshMode::Replace)
             }
         };
-        let stale = !server.enabled || expected.is_some() && expected != current || blocked;
+        let applicable = server.enabled && expected.matches(&server, current);
+        let stale = !applicable || blocked;
         if stale {
             return Err(McpError::Invalidated);
         }
@@ -292,7 +319,8 @@ impl Mcp {
         let name = server.destination.name.clone();
         let result = tokio::time::timeout(DEADLINE, self.discover(server, pending.generation))
             .await
-            .unwrap_or(Err(McpError::TimedOut));
+            .unwrap_or(Err(McpError::TimedOut))
+            .and_then(Catalogue::still_current);
         let mut state = self.state();
         if state.refreshing.get(&id) != Some(&pending) {
             return Err(McpError::Invalidated);
@@ -301,15 +329,11 @@ impl Mcp {
         let catalogue = match result {
             Ok(catalogue) => catalogue,
             Err(error) => {
-                state.invalidate(id);
-                state.failures.insert(id, self.0.network.report(error));
+                self.0.network.report(error);
+                state.refresh_failed(id, FailedRefresh { pending, error });
                 return Err(error);
             }
         };
-        if !catalogue.current() {
-            state.invalidate(id);
-            return Err(McpError::IncompleteDiscovery);
-        }
         self.0.network.diagnose(|| {
             tracing::info!(
                 server = %name,
@@ -450,6 +474,19 @@ impl State {
         self.cancel_waiters(&tool_key);
     }
 
+    fn refresh_failed(&mut self, id: Uuid, failed: FailedRefresh) {
+        if !failed.keeps_catalogue() {
+            self.invalidate(id);
+        }
+        let still_serving = self
+            .catalogues
+            .get(&id)
+            .is_some_and(|catalogue| catalogue.current());
+        if !still_serving {
+            self.failures.insert(id, failed.error);
+        }
+    }
+
     pub fn report_stale_catalogues(&self) {
         let enabled = self.servers.values().filter(|server| server.enabled);
         for server in enabled {
@@ -574,35 +611,94 @@ fn is_discovered(
         .is_some_and(|digest| *digest == tool.schema_digest)
 }
 
+#[derive(Clone, Copy)]
+enum ExpectedCatalogue {
+    Any,
+    Generation(Uuid),
+    Missing,
+}
+
+impl ExpectedCatalogue {
+    fn matches(self, server: &Server, current: Option<Uuid>) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Generation(generation) => current == Some(generation),
+            Self::Missing => current.is_none() && server.credential.is_some(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct RefreshTarget {
     id: Uuid,
-    expected: Option<Uuid>,
+    expected: ExpectedCatalogue,
     mode: RefreshMode,
 }
 
+impl RefreshTarget {
+    fn after_failure(self) -> Self {
+        match self.mode {
+            RefreshMode::Renewal => self,
+            RefreshMode::Replace => Self {
+                expected: ExpectedCatalogue::Missing,
+                ..self
+            },
+        }
+    }
+}
+
 struct Refresh {
-    expected: Option<Uuid>,
+    expected: ExpectedCatalogue,
     pending: PendingRefresh,
 }
 
-struct Renewal {
-    id: Uuid,
-    generation: Uuid,
-    delay: Duration,
+struct FailedRefresh {
+    pending: PendingRefresh,
+    error: McpError,
 }
 
-async fn renew_after(owner: Weak<Core>, renewal: Renewal) {
-    tokio::time::sleep(renewal.delay).await;
+impl FailedRefresh {
+    fn keeps_catalogue(&self) -> bool {
+        self.pending.mode == RefreshMode::Renewal && self.error.is_retryable()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ScheduledRefresh {
+    target: RefreshTarget,
+    delay: Duration,
+    failed_attempts: u32,
+}
+
+impl ScheduledRefresh {
+    fn retried(self, retries: RetryDelays) -> Self {
+        Self {
+            target: self.target.after_failure(),
+            delay: retries.after(self.failed_attempts),
+            failed_attempts: self.failed_attempts.saturating_add(1),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RetryDelays {
+    pub first: Duration,
+    pub longest: Duration,
+}
+
+impl RetryDelays {
+    fn after(self, failed_attempts: u32) -> Duration {
+        let growth = RETRY_GROWTH.saturating_pow(failed_attempts);
+        self.first.saturating_mul(growth).min(self.longest)
+    }
+}
+
+async fn run_scheduled_refresh(owner: Weak<Core>, scheduled: ScheduledRefresh) {
+    tokio::time::sleep(scheduled.delay).await;
     let Some(core) = owner.upgrade() else {
         return;
     };
-    Mcp(core)
-        .refresh_in_background(RefreshTarget {
-            id: renewal.id,
-            expected: Some(renewal.generation),
-            mode: RefreshMode::Renewal,
-        })
-        .await;
+    Mcp(core).refresh_in_background(scheduled).await;
 }
 
 pub(super) fn search(

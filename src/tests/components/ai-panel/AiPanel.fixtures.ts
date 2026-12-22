@@ -38,15 +38,28 @@ export const SETUP_REQUIRED_OUTCOME: ChatOutcome = {
   roundLimit: 25,
   error: 'Model lacks native tool calling',
   question: 'Retry question',
+  skill: 'check-naming',
 }
 
-export const LIMIT_OUTCOME: ChatOutcome = {
+const LIMIT_OUTCOME: ChatOutcome = {
   outcome: 'roundLimit',
   roundLimit: 12,
   error: null,
   question: 'Find the cause of the failed deliveries.',
+  skill: null,
 }
-export const LIMIT_BANNER = 'The assistant used all 12 steps before it could finish.'
+export const CONTINUABLE_ANSWERS = [
+  {
+    outcome: LIMIT_OUTCOME,
+    banner: 'The assistant used all 12 steps before it could finish.',
+    actions: ['AI settings', 'Continue'],
+  },
+  {
+    outcome: { ...LIMIT_OUTCOME, outcome: 'outputLimit' },
+    banner: 'The answer was cut off.',
+    actions: ['Continue'],
+  },
+] satisfies { outcome: ChatOutcome; banner: string; actions: string[] }[]
 export const CONTINUED_TURN = 'turn-continued'
 export const CONTINUED_QUESTION = 'Continue from where you stopped.'
 export const CONTINUED_REQUEST = {

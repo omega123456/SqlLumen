@@ -59,6 +59,21 @@ fn servers_after(mcp: &Mcp, result: McpResult<()>) -> Result<Vec<ServerSnapshot>
     Ok(mcp.servers())
 }
 
+async fn servers_after_refresh(
+    mcp: &Mcp,
+    server_id: Uuid,
+    result: McpResult<()>,
+) -> Result<Vec<ServerSnapshot>, String> {
+    result.map_err(explain)?;
+    if !mcp.is_enabled(server_id) {
+        return Ok(mcp.servers());
+    }
+    if let Err(error) = mcp.refresh(server_id).await {
+        tracing::warn!(reason = ?error, "enabled MCP server could not list its tools yet");
+    }
+    Ok(mcp.servers())
+}
+
 #[cfg(target_os = "macos")]
 fn browser_command(url: &str) -> Command {
     let mut command = Command::new("open");
@@ -114,23 +129,17 @@ pub async fn assistant_enable_mcp_server_impl(
     request: EnableServerRequest,
 ) -> Result<Vec<ServerSnapshot>, String> {
     let mcp = remote_tools(state)?;
-    mcp.enable(request.server_id, request.enabled)
-        .map_err(explain)?;
-    if !request.enabled {
-        return Ok(mcp.servers());
-    }
-    if let Err(error) = mcp.refresh(request.server_id).await {
-        tracing::warn!(reason = ?error, "enabled MCP server could not list its tools yet");
-    }
-    Ok(mcp.servers())
+    let saved = mcp.enable(request.server_id, request.enabled);
+    servers_after_refresh(mcp, request.server_id, saved).await
 }
 
-pub fn assistant_authenticate_mcp_server_impl(
+pub async fn assistant_authenticate_mcp_server_impl(
     state: &AppState,
     request: AuthenticateServerRequest,
 ) -> Result<Vec<ServerSnapshot>, String> {
     let mcp = remote_tools(state)?;
-    servers_after(mcp, mcp.authenticate(request.server_id, request.secret))
+    let authenticated = mcp.authenticate(request.server_id, request.secret);
+    servers_after_refresh(mcp, request.server_id, authenticated).await
 }
 
 pub async fn assistant_sign_in_mcp_server_impl(
@@ -143,7 +152,7 @@ pub async fn assistant_sign_in_mcp_server_impl(
         cancellation: CancellationToken::new(),
     };
     let authorized = mcp.authorize(server_id, login).await;
-    servers_after(mcp, authorized)
+    servers_after_refresh(mcp, server_id, authorized).await
 }
 
 pub fn assistant_sign_out_mcp_server_impl(
@@ -210,11 +219,11 @@ pub async fn assistant_enable_mcp_server(
 
 #[cfg(not(coverage))]
 #[tauri::command]
-pub fn assistant_authenticate_mcp_server(
+pub async fn assistant_authenticate_mcp_server(
     payload: AuthenticateServerRequest,
     state: State<'_, AppState>,
 ) -> Result<Vec<ServerSnapshot>, String> {
-    assistant_authenticate_mcp_server_impl(&state, payload)
+    assistant_authenticate_mcp_server_impl(&state, payload).await
 }
 
 #[cfg(not(coverage))]

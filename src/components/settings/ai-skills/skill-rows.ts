@@ -1,5 +1,6 @@
 import type { AiSkill, EffectiveSkills } from '../../../lib/ai-instructions-commands'
-import { recordOwnerKey, type ScopeTarget } from '../ai-instructions/scope-targets'
+import { recordOwnerKey } from '../../../lib/assistant-owner-keys'
+import type { ScopeTarget } from '../ai-instructions/scope-targets'
 import { targetKeyOf } from './skill-editor-model'
 import type { SkillRowData } from './SkillCard'
 

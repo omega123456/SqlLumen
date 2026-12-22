@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -288,6 +288,10 @@ impl Mcp {
         }
         state.invalidate(pending.server);
         state.failures.insert(pending.server, error);
+        drop(state);
+        if error != McpError::Authentication {
+            self.reconnect(pending.server);
+        }
     }
 }
 
@@ -371,45 +375,142 @@ pub fn validate_arguments(schema: &Value, value: &Value) -> McpResult<()> {
 }
 
 fn validate(schema: &Value, value: &Value) -> McpResult<()> {
-    let rules = schema.as_object().ok_or(McpError::InvalidArguments)?;
-    for (keyword, constraint) in rules {
-        let valid = match keyword.as_str() {
-            "type" => matches_type(constraint, value),
-            "properties" => properties(constraint, value),
-            "required" => constraint.as_array().is_some_and(|keys| {
-                keys.iter()
-                    .all(|key| key.as_str().is_some_and(|key| value.get(key).is_some()))
-            }),
-            "additionalProperties" => additional(schema, value),
-            "items" => value
-                .as_array()
-                .is_some_and(|items| items.iter().all(|item| validate(constraint, item).is_ok())),
-            "enum" => constraint
-                .as_array()
-                .is_some_and(|choices| choices.contains(value)),
-            "const" => constraint == value,
-            "minLength" | "maxLength" => value
-                .as_str()
-                .is_some_and(|text| size_matches(keyword, text.chars().count(), constraint)),
-            "minItems" | "maxItems" => value
-                .as_array()
-                .is_some_and(|items| size_matches(keyword, items.len(), constraint)),
-            "minimum" | "maximum" => numeric_limit(keyword, value, constraint),
-            "title" | "description" | "default" | "examples" | "$schema" => true,
-            _ => false,
-        };
-        if !valid {
-            return Err(McpError::InvalidArguments);
-        }
+    if !accepts(schema, value) {
+        return Err(McpError::InvalidArguments);
     }
     Ok(())
 }
 
-fn matches_type(constraint: &Value, value: &Value) -> bool {
-    match constraint.as_str() {
+fn accepts(schema: &Value, value: &Value) -> bool {
+    match schema {
+        Value::Bool(accepts_everything) => *accepts_everything,
+        Value::Object(rules) => rules.iter().all(|(keyword, constraint)| {
+            let rule = Rule {
+                keyword,
+                constraint,
+                siblings: rules,
+            };
+            rule.accepts(value)
+        }),
+        _ => false,
+    }
+}
+
+struct Rule<'schema> {
+    keyword: &'schema str,
+    constraint: &'schema Value,
+    siblings: &'schema Map<String, Value>,
+}
+
+impl Rule<'_> {
+    fn accepts(&self, value: &Value) -> bool {
+        match self.keyword {
+            "type" => matches_any_type(self.constraint, value),
+            "enum" => self
+                .constraint
+                .as_array()
+                .is_some_and(|choices| choices.iter().any(|choice| same_value(choice, value))),
+            "const" => same_value(self.constraint, value),
+            _ => self.accepts_by_value_type(value),
+        }
+    }
+
+    fn accepts_by_value_type(&self, value: &Value) -> bool {
+        match value {
+            Value::Object(fields) => self.accepts_object(fields),
+            Value::Array(items) => self.accepts_array(items),
+            Value::String(text) => self.accepts_text(text),
+            Value::Number(_) => self.accepts_number(value),
+            Value::Bool(_) | Value::Null => true,
+        }
+    }
+
+    fn accepts_object(&self, fields: &Map<String, Value>) -> bool {
+        match self.keyword {
+            "properties" => self.accepts_properties(fields),
+            "required" => self
+                .constraint
+                .as_array()
+                .is_some_and(|names| names.iter().all(|name| has_field(fields, name))),
+            "additionalProperties" => self.accepts_additional(fields),
+            _ => true,
+        }
+    }
+
+    fn accepts_properties(&self, fields: &Map<String, Value>) -> bool {
+        let Some(schemas) = self.constraint.as_object() else {
+            return false;
+        };
+        schemas
+            .iter()
+            .all(|(name, schema)| fields.get(name).is_none_or(|field| accepts(schema, field)))
+    }
+
+    fn accepts_additional(&self, fields: &Map<String, Value>) -> bool {
+        if self.siblings.contains_key("patternProperties") {
+            return true;
+        }
+        let declared = self.siblings.get("properties");
+        fields
+            .iter()
+            .filter(|(name, _)| declared.is_none_or(|schemas| schemas.get(name).is_none()))
+            .all(|(_, field)| accepts(self.constraint, field))
+    }
+
+    fn accepts_array(&self, items: &[Value]) -> bool {
+        match self.keyword {
+            "items" => self.accepts_items(items),
+            "minItems" => is_at_least(&Value::from(items.len()), self.constraint),
+            "maxItems" => is_at_most(&Value::from(items.len()), self.constraint),
+            _ => true,
+        }
+    }
+
+    fn accepts_items(&self, items: &[Value]) -> bool {
+        let one_schema_per_position = self.constraint.is_array();
+        if one_schema_per_position {
+            return true;
+        }
+        let positioned_items = self
+            .siblings
+            .get("prefixItems")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        items
+            .iter()
+            .skip(positioned_items)
+            .all(|item| accepts(self.constraint, item))
+    }
+
+    fn accepts_text(&self, text: &str) -> bool {
+        match self.keyword {
+            "minLength" => is_at_least(&Value::from(text.chars().count()), self.constraint),
+            "maxLength" => is_at_most(&Value::from(text.chars().count()), self.constraint),
+            _ => true,
+        }
+    }
+
+    fn accepts_number(&self, number: &Value) -> bool {
+        match self.keyword {
+            "minimum" => is_at_least(number, self.constraint),
+            "maximum" => is_at_most(number, self.constraint),
+            _ => true,
+        }
+    }
+}
+
+fn matches_any_type(constraint: &Value, value: &Value) -> bool {
+    let Some(names) = constraint.as_array() else {
+        return matches_type(constraint, value);
+    };
+    names.iter().any(|name| matches_type(name, value))
+}
+
+fn matches_type(name: &Value, value: &Value) -> bool {
+    match name.as_str() {
         Some("object") => value.is_object(),
         Some("array") => value.is_array(),
-        Some("integer") => value.is_i64() || value.is_u64(),
+        Some("integer") => is_whole_number(value),
         Some("number") => value.is_number(),
         Some("boolean") => value.is_boolean(),
         Some("string") => value.is_string(),
@@ -418,51 +519,26 @@ fn matches_type(constraint: &Value, value: &Value) -> bool {
     }
 }
 
-fn properties(constraint: &Value, value: &Value) -> bool {
-    let Some(fields) = constraint.as_object() else {
-        return false;
-    };
-    fields.iter().all(|(name, schema)| {
-        value
-            .get(name)
-            .is_none_or(|field| validate(schema, field).is_ok())
-    })
+fn is_whole_number(value: &Value) -> bool {
+    value.as_f64().is_some_and(|number| number.fract() == 0.0)
 }
 
-fn additional(schema: &Value, value: &Value) -> bool {
-    let Some(allow) = schema["additionalProperties"].as_bool() else {
-        return false;
-    };
-    allow
-        || value.as_object().is_some_and(|fields| {
-            fields
-                .keys()
-                .all(|key| schema["properties"].get(key).is_some())
-        })
+fn same_value(expected: &Value, value: &Value) -> bool {
+    let same_number = expected.is_number() && expected.as_f64() == value.as_f64();
+    expected == value || same_number
 }
 
-fn size_matches(keyword: &str, size: usize, constraint: &Value) -> bool {
-    let Some(limit) = constraint
-        .as_u64()
-        .and_then(|limit| usize::try_from(limit).ok())
-    else {
-        return false;
-    };
-    if keyword.starts_with("min") {
-        return size >= limit;
+fn has_field(fields: &Map<String, Value>, name: &Value) -> bool {
+    name.as_str().is_some_and(|name| fields.contains_key(name))
+}
+
+fn is_at_least(number: &Value, limit: &Value) -> bool {
+    match (number.as_f64(), limit.as_f64()) {
+        (Some(number), Some(limit)) => number >= limit,
+        _ => false,
     }
-    size <= limit
 }
 
-fn numeric_limit(keyword: &str, value: &Value, constraint: &Value) -> bool {
-    let Some(number) = value.as_f64() else {
-        return false;
-    };
-    let Some(limit) = constraint.as_f64() else {
-        return false;
-    };
-    if keyword == "minimum" {
-        return number >= limit;
-    }
-    number <= limit
+fn is_at_most(number: &Value, limit: &Value) -> bool {
+    is_at_least(limit, number)
 }

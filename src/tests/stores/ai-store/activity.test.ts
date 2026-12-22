@@ -17,6 +17,7 @@ import {
   setPaneOpen,
   stopActivityOperation,
 } from '../../../stores/ai-store/activity'
+import { receiveAssistantEvent } from '../../../stores/ai-store/events'
 import { DEFAULT_PANE_WIDTH_PX } from '../../../stores/ai-store/pane-layout'
 import {
   applySnapshot,
@@ -27,6 +28,8 @@ import {
   ACTIVITY_SNAPSHOT_FIXTURE,
   APPROVAL_1,
   APPROVAL_1_SNAPSHOT,
+  APPROVAL_2,
+  APPROVAL_B_SNAPSHOT,
   CHAT_1,
   CHAT_B1,
   CONN_A,
@@ -34,9 +37,12 @@ import {
   CUSTOM_PANE_WIDTH,
   DEBOUNCE_MS,
   OP_1,
+  OP_2,
+  OPERATION_B_SNAPSHOT,
   RESTORED_PANE_WIDTH,
   SESSION_A_SNAPSHOT,
   SESSION_B_SNAPSHOT,
+  assistantEvent,
 } from './store.fixtures'
 import { INITIAL_ACTIVITY_FEED } from '../../../stores/ai-store/activity-sections'
 import {
@@ -90,6 +96,35 @@ describe('ai-store/activity', () => {
 
     setActivityOpen(false)
     expect(useAssistantStore.getState().pane.activityOpen).toBe(false)
+  })
+
+  it('does not bring back work that ended while the activity was loading', async () => {
+    const { lastSequence } = ACTIVITY_SNAPSHOT_FIXTURE
+    applySnapshot({
+      connectionId: CONN_A,
+      snapshot: {
+        ...SESSION_A_SNAPSHOT,
+        lastSequence: lastSequence + 1,
+        pendingApprovals: [],
+        operations: [],
+      },
+    })
+    ipc.override('assistant_activity', () => {
+      receiveAssistantEvent(
+        assistantEvent(
+          lastSequence + 1,
+          { kind: 'approvalResolved', approvalId: APPROVAL_2, resolution: 'rejected' },
+          APPROVAL_B_SNAPSHOT.request.identity
+        )
+      )
+      return ACTIVITY_SNAPSHOT_FIXTURE
+    })
+
+    await loadActivity()
+
+    const state = useAssistantStore.getState()
+    expect(state.approvals).toEqual({})
+    expect(state.operations).toEqual({ [OP_2]: OPERATION_B_SNAPSHOT })
   })
 
   it('submits approval decisions and focuses the originating connection and chat on review', async () => {

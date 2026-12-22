@@ -70,12 +70,18 @@ async fn unverifiable_objects_and_columns_never_reach_review_or_data_sql() {
     for change in fixture["unsafeMetadata"].as_array().unwrap() {
         let mut script = script();
         let index: usize = serde_json::from_value(change["index"].clone()).unwrap();
-        script.steps[0].rows[0][index] = mock_cell(&change["value"]);
+        script.steps[0]
+            .rows
+            .iter_mut()
+            .for_each(|row| row[index] = mock_cell(&change["value"]));
         let server = MockMySqlServer::start_with(script).await;
         let harness = Harness::mock(&server);
         harness.permissions(true, true);
         let task = harness.start(&harness.chat);
-        assert_eq!(task.await.unwrap().status, ToolStatus::Denied);
+        assert_eq!(
+            task.await.unwrap(),
+            ToolOutcome::ended(ToolStatus::Denied, change["message"].as_str().unwrap())
+        );
         assert!(harness.state.assistant.approvals().pending().is_empty());
         assert!(application_text(&server).is_empty());
         let queries = server
@@ -97,8 +103,8 @@ async fn binary_projection_denied_before_approval() {
     arguments["projections"][0]["column"]["name"] = data(POLICY)["binary"].clone();
     let call = harness.call(READ, arguments);
     assert_eq!(
-        harness.provider.execute(call).await.status,
-        ToolStatus::Denied
+        harness.provider.execute(call).await,
+        ToolOutcome::ended(ToolStatus::Denied, fixture_text(POLICY, "binaryRefusal"))
     );
     assert!(harness.state.assistant.approvals().pending().is_empty());
     assert_eq!(
@@ -109,6 +115,38 @@ async fn binary_projection_denied_before_approval() {
             .collect::<Vec<_>>(),
         vec![data(SCHEMA)["metadata"]["sql"].clone()]
     );
+}
+
+#[cfg(not(coverage))]
+fn failing_metadata_lookup() -> MockQueryStep {
+    MockQueryStep::error(
+        mock_rows(SCHEMA, "metadata").query,
+        opensrv_mysql::ErrorKind::ER_SERVER_SHUTDOWN,
+        b"Server shutdown in progress",
+    )
+}
+
+#[cfg(not(coverage))]
+#[tokio::test]
+async fn a_failed_metadata_lookup_is_a_database_failure_before_review_and_inside_the_read() {
+    let failed = ToolOutcome::ended(
+        ToolStatus::Failed,
+        "Database read failed. It was not replayed.",
+    );
+    let mut broken = script();
+    broken.steps[0] = failing_metadata_lookup();
+
+    let server = MockMySqlServer::start_with(broken.clone()).await;
+    let harness = Harness::mock(&server);
+    harness.permissions(true, false);
+    assert_eq!(harness.start(&harness.chat).await.unwrap(), failed);
+
+    let server = MockMySqlServer::start_with(broken).await;
+    server.reply_once_to_prepared(mock_rows(SCHEMA, "metadata"));
+    let harness = Harness::mock(&server);
+    harness.permissions(true, false);
+    assert_eq!(harness.start(&harness.chat).await.unwrap(), failed);
+    assert_eq!(server.prepared_executions().len(), 2);
 }
 
 fn meta_row(name: &str, kind: &str, charset: Option<&str>) -> DecodedRow {
@@ -389,4 +427,79 @@ fn metadata_decoding_rejects_empty_mismatch_and_duplicates() {
     };
     assert!(decode_metadata(vec![sample.clone()], &wrong).is_err());
     assert!(decode_metadata(vec![sample, meta_row("ID", "bigint", None)], &table).is_err());
+}
+
+fn column_refusal(field: Field) -> Option<String> {
+    let request = json!({
+        "sources": [{"database": "shop", "table": "deliveries"}],
+        "projections": [{"column": {"source": 0, "name": field.name}}],
+        "limit": 5
+    });
+    let mut verified = deliveries_and_orders();
+    verified.0[0].columns.push(field);
+    let refusal = verified
+        .validate(&ReadRequest::parse(&request).expect("read parses"))
+        .err()?;
+    Some(refusal.to_string())
+}
+
+#[test]
+fn refused_columns_name_their_type_and_reason() {
+    let mut long_enum = plain_field("state", "enum", Some("utf8mb4"));
+    long_enum.complete = false;
+    let refused = [
+        plain_field("flags", "set", Some("utf8mb4")),
+        plain_field("extra", "json", None),
+        plain_field("digest", "binary", None),
+        plain_field("raw", "varchar", Some("binary")),
+        plain_field("area", "geometry", None),
+        long_enum,
+    ];
+
+    let refusals: Vec<Option<String>> = refused.into_iter().map(column_refusal).collect();
+
+    assert_eq!(json!(refusals), data(POLICY)["columnRefusals"]);
+}
+
+#[test]
+fn enum_columns_read_filter_and_join_as_label_text() {
+    let mut verified = deliveries_and_orders();
+    verified.0[0]
+        .columns
+        .push(plain_field("state", "enum", Some("utf8mb4")));
+    let request = |literal: Value| {
+        ReadRequest::parse(&json!({
+            "sources": [
+                {"database": "shop", "table": "deliveries"},
+                {"database": "shop", "table": "orders"}
+            ],
+            "joins": [{"left": {"source": 0, "name": "state"}, "right": {"source": 1, "name": "note"}}],
+            "projections": [{"column": {"source": 0, "name": "state"}}],
+            "filters": [{"column": {"source": 0, "name": "state"}, "comparison": "eq", "literal": literal}],
+            "limit": 5
+        }))
+        .expect("read parses")
+    };
+    let by_label = request(json!({"type": "text", "value": "failed"}));
+    let by_index = request(json!({"type": "integer", "value": 2}));
+
+    verified.validate(&by_label).expect("labels are text");
+    let statement = build_statement(&by_label, &verified);
+    let sql = statement
+        .review
+        .statement
+        .replace(&statement.marker, "{read}");
+
+    assert_eq!(sql, data(POLICY)["enumSql"]);
+    assert_eq!(
+        statement.review.bound_values,
+        [BoundValueDisplay {
+            type_name: "text".into(),
+            value: "failed".into()
+        }]
+    );
+    assert_eq!(
+        verified.validate(&by_index).unwrap_err().to_string(),
+        data(POLICY)["enumIndexRefusal"]
+    );
 }

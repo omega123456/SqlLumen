@@ -79,6 +79,14 @@ impl ContextBudgets {
     pub fn summary_max_tokens(&self) -> usize {
         self.summary_word_limit * WORDS_PER_TOKEN_DENOMINATOR / WORDS_PER_TOKEN_NUMERATOR
     }
+
+    pub fn summary_output_cap(&self, input_tokens: usize) -> Option<usize> {
+        let smallest_cap = self.summary_max_tokens();
+        let largest_cap = self.reply_reserve.max(smallest_cap);
+        [largest_cap, smallest_cap]
+            .into_iter()
+            .find(|cap| input_tokens.saturating_add(*cap) <= self.context_window)
+    }
 }
 
 pub fn effective_thinking(context_window: usize, requested: Thinking) -> Thinking {

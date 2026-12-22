@@ -269,6 +269,11 @@ pub fn update_memory(
     let memory_type = update.memory_type.unwrap_or(existing.memory_type);
     let summary = update.summary.unwrap_or(&existing.summary);
     let content = update.content.unwrap_or(&existing.content);
+    let vector_is_outdated = owner != existing.owner()
+        || embedding_text(summary, content) != embedding_text(&existing.summary, &existing.content);
+    if vector_is_outdated {
+        delete_memory_vector_scoped(conn, existing.owner(), existing.id)?;
+    }
     let now = unix_seconds_now();
 
     conn.execute(
@@ -348,7 +353,23 @@ pub struct LexicalSearch<'a> {
 pub fn search_memories_lexical(
     conn: &Connection,
     search: &LexicalSearch<'_>,
-) -> Result<Vec<AiMemory>> {
+) -> Result<Vec<AiMemory>, String> {
+    let mut matches = rank_memories_lexically(conn, search).map_err(|error| error.to_string())?;
+    matches.truncate(search.limit);
+    Ok(matches)
+}
+
+pub fn search_memories_without_vectors(
+    conn: &Connection,
+    search: &LexicalSearch<'_>,
+) -> Result<Vec<AiMemory>, String> {
+    let matches = rank_memories_lexically(conn, search).map_err(|error| error.to_string())?;
+    let mut unindexed = without_vectors(conn, matches)?;
+    unindexed.truncate(search.limit);
+    Ok(unindexed)
+}
+
+fn rank_memories_lexically(conn: &Connection, search: &LexicalSearch<'_>) -> Result<Vec<AiMemory>> {
     let sql = format!(
         "SELECT {MEMORY_COLUMNS} FROM ai_memories
          WHERE scope = 'global'
@@ -384,7 +405,6 @@ pub fn search_memories_lexical(
             .then_with(|| right.1.updated_at.cmp(&left.1.updated_at))
             .then_with(|| right.1.id.cmp(&left.1.id))
     });
-    scored.truncate(search.limit);
     Ok(scored.into_iter().map(|(_, memory)| memory).collect())
 }
 
@@ -468,7 +488,7 @@ pub fn delete_vector_from_table(conn: &Connection, table: &str, memory_id: i64) 
     match result {
         Ok(_) => Ok(()),
         Err(error) if error.to_string().contains("no such table") => {
-            tracing::warn!(
+            tracing::debug!(
                 table,
                 memory_id,
                 "delete_vector_from_table: vec table does not exist, skipping"
@@ -488,36 +508,40 @@ pub fn delete_memory_vector_scoped(
     delete_vector_from_table(conn, &table, memory_id).map_err(|error| error.to_string())
 }
 
-pub fn has_any_memories_without_vec_tables(conn: &Connection) -> Result<bool> {
-    let mut stmt =
-        conn.prepare("SELECT DISTINCT scope, group_id, connection_id FROM ai_memories")?;
-    let scopes = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, Option<String>>(2)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>>>()?;
-    for (scope_text, group_id, connection_id) in scopes {
-        let Some(scope) = MemoryScope::parse(&scope_text) else {
-            continue;
-        };
-        let owner_id = match scope {
-            MemoryScope::Connection => connection_id.as_deref(),
-            MemoryScope::Group => group_id.as_deref(),
-            MemoryScope::Global => None,
-        };
-        let Ok(table) = vec_table_for_scope(scope, owner_id) else {
-            continue;
-        };
-        let chunks = format!("{table}_chunks");
-        if !table_exists(conn, &table)? || !table_exists(conn, &chunks)? {
-            return Ok(true);
+fn has_memory_vector(conn: &Connection, memory: &AiMemory) -> Result<bool, String> {
+    let table = vec_table_for_scope(memory.scope, memory.owner_id())?;
+    if !table_exists(conn, &table).map_err(|error| error.to_string())? {
+        return Ok(false);
+    }
+    let sql = format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1)");
+    conn.query_row(&sql, params![memory.id], |row| row.get(0))
+        .map_err(|error| error.to_string())
+}
+
+pub fn without_vectors(
+    conn: &Connection,
+    memories: Vec<AiMemory>,
+) -> Result<Vec<AiMemory>, String> {
+    let mut missing = Vec::new();
+    for memory in memories {
+        if !has_memory_vector(conn, &memory)? {
+            missing.push(memory);
         }
     }
-    Ok(false)
+    Ok(missing)
+}
+
+pub fn list_memory_ids_without_vectors(conn: &Connection) -> Result<Vec<i64>, String> {
+    let memories = list_all_memories(conn).map_err(|error| error.to_string())?;
+    let missing = without_vectors(conn, memories)?;
+    Ok(missing.into_iter().map(|memory| memory.id).collect())
+}
+
+fn list_all_memories(conn: &Connection) -> Result<Vec<AiMemory>> {
+    let sql = format!("SELECT {MEMORY_COLUMNS} FROM ai_memories ORDER BY id");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], map_memory_row)?;
+    rows.collect()
 }
 
 fn invalid_text(column: usize, text: &str) -> rusqlite::Error {

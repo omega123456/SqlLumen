@@ -6,7 +6,8 @@ import {
   type AiSkill,
   type SkillDraft,
 } from '../../../lib/ai-instructions-commands'
-import { ownerKey, recordOwnerKey, type ScopeTarget } from '../ai-instructions/scope-targets'
+import { ownerKey, recordOwnerKey } from '../../../lib/assistant-owner-keys'
+import type { ScopeTarget } from '../ai-instructions/scope-targets'
 
 const SKILL_NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 

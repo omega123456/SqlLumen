@@ -12,6 +12,7 @@ import {
   setDraft,
   useAssistantStore,
   type ChatOutcome,
+  type QuestionSubmission,
 } from '../../stores/ai-store/sessions'
 import { attachmentDiffStatus, diffAvailability } from '../../stores/ai-store/attachments'
 import { useQueryStore } from '../../stores/query-store'
@@ -34,6 +35,7 @@ const OUTCOME_SEVERITIES: Record<Exclude<TurnOutcome, 'answered'>, InfoBarSeveri
   setupRequired: 'warning',
   roundLimit: 'warning',
   evidenceExhausted: 'warning',
+  outputLimit: 'warning',
 }
 
 const OUTCOME_FALLBACK_MESSAGES: Record<VisibleOutcome, (outcome: ChatOutcome) => string> = {
@@ -43,6 +45,7 @@ const OUTCOME_FALLBACK_MESSAGES: Record<VisibleOutcome, (outcome: ChatOutcome) =
   roundLimit: ({ roundLimit }) =>
     `The assistant used all ${roundLimit} steps before it could finish.`,
   evidenceExhausted: () => 'The assistant ran out of room for more evidence.',
+  outputLimit: () => 'The answer was cut off.',
 }
 
 type VisibleOutcome = Exclude<TurnOutcome, 'answered'>
@@ -54,6 +57,13 @@ const OUTCOME_ACTIONS: Record<VisibleOutcome, OutcomeAction[]> = {
   setupRequired: ['settings', 'retry'],
   roundLimit: ['settings', 'continue'],
   evidenceExhausted: ['retry'],
+  outputLimit: ['continue'],
+}
+
+function canContinue(outcome: ChatOutcome | undefined): boolean {
+  if (!outcome) return false
+  if (outcome.outcome === 'answered') return false
+  return OUTCOME_ACTIONS[outcome.outcome].includes('continue')
 }
 
 const ACTION_BUTTONS = {
@@ -183,11 +193,15 @@ interface RetryContext {
 }
 
 function retryHandler({ connectionId, chat, outcome }: RetryContext): (() => void) | undefined {
-  const question = outcome?.question
   if (!chat) return undefined
-  if (!question) return undefined
-  return () =>
-    void askQuestion({ connectionId: connectionId, chatId: chat.chat, question: question })
+  if (!outcome?.question) return undefined
+  const submission: QuestionSubmission = {
+    connectionId: connectionId,
+    chatId: chat.chat,
+    question: outcome.question,
+    skill: outcome.skill ?? undefined,
+  }
+  return () => void askQuestion(submission)
 }
 
 function PanelNotices({
@@ -233,8 +247,7 @@ function useContinueAnswer(connectionId: string, chatId: string | null) {
   const pendingFocus = useRef<string | null>(null)
   const continueAnswer = async () => {
     if (!chatId) return
-    const outcome = useAssistantStore.getState().outcomes[chatId]
-    if (outcome?.outcome !== 'roundLimit') return
+    if (!canContinue(useAssistantStore.getState().outcomes[chatId])) return
     pendingFocus.current = chatId
     const started = await askQuestion({
       connectionId: connectionId,

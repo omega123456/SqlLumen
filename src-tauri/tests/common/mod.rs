@@ -239,6 +239,7 @@ fn app_state_with_db(conn: Connection) -> AppState {
         session_profile_map: Default::default(),
         session_ref_counts: Default::default(),
         http_client: sqllumen_lib::http_client(),
+        memory_vector_rebuild: Default::default(),
         embedding_cache: sqllumen_lib::schema_index::embeddings_cache::EmbeddingCache::new(),
     }
 }

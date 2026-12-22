@@ -4,11 +4,30 @@ use crate::mysql::cell_values::DecodedRow;
 use crate::mysql::logged_query::{LoggedStatement, fetch_decoded};
 use mysql_async::Conn;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 const COLUMNS: &str = "SELECT c.TABLE_SCHEMA, c.TABLE_NAME, t.TABLE_TYPE, t.ENGINE, c.COLUMN_NAME, c.DATA_TYPE, LEFT(c.COLUMN_TYPE, 256), c.CHARACTER_SET_NAME, c.COLLATION_NAME, c.EXTRA, COALESCE(CHAR_LENGTH(c.GENERATION_EXPRESSION), 0), c.PRIVILEGES, c.IS_NULLABLE, c.COLUMN_KEY, CHAR_LENGTH(c.COLUMN_TYPE) FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME WHERE c.TABLE_SCHEMA = ? AND c.TABLE_NAME = ? ORDER BY c.ORDINAL_POSITION LIMIT 1025";
 const RELATIONS: &str = "SELECT k.COLUMN_NAME, k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = k.REFERENCED_TABLE_SCHEMA AND c.TABLE_NAME = k.REFERENCED_TABLE_NAME AND c.COLUMN_NAME = k.REFERENCED_COLUMN_NAME WHERE k.TABLE_SCHEMA = ? AND k.TABLE_NAME = ? ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION LIMIT 256";
 const MAX_COLUMNS: usize = 1024;
-const MAX_TYPE_LENGTH: u64 = 256;
+pub const MAX_TYPE_LENGTH: u64 = 256;
+const NOT_VISIBLE: &str = "no such table is visible to this login";
+const UNVERIFIABLE: &str = "the table metadata could not be verified";
+const AMBIGUOUS: &str = "the table metadata is ambiguous";
+
+#[derive(Debug)]
+pub enum LookupError {
+    Database(mysql_async::Error),
+    Unverifiable(String),
+}
+
+impl fmt::Display for LookupError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Database(error) => error.fmt(formatter),
+            Self::Unverifiable(reason) => formatter.write_str(reason),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,7 +84,7 @@ fn statement<'a>(sql: &'a str, table: &Table) -> LoggedStatement<'a> {
 }
 
 pub fn decode_metadata(rows: Vec<DecodedRow>, table: &Table) -> Result<Metadata, String> {
-    let first = rows.first().ok_or("No visible metadata")?;
+    let first = rows.first().ok_or(NOT_VISIBLE)?;
     let mut metadata = Metadata {
         database: first.required_text(0)?,
         table: first.required_text(1)?,
@@ -77,7 +96,7 @@ pub fn decode_metadata(rows: Vec<DecodedRow>, table: &Table) -> Result<Metadata,
         || metadata.table != table.table
         || rows.len() > MAX_COLUMNS;
     if invalid {
-        return Err("Unverifiable table".into());
+        return Err(UNVERIFIABLE.into());
     }
     let mut names = std::collections::HashSet::new();
     for row in rows {
@@ -88,18 +107,18 @@ pub fn decode_metadata(rows: Vec<DecodedRow>, table: &Table) -> Result<Metadata,
             || row.optional_text(3)? != metadata.engine
             || !names.insert(field.name.to_lowercase());
         if ambiguous {
-            return Err("Ambiguous metadata".into());
+            return Err(AMBIGUOUS.into());
         }
         metadata.columns.push(field);
     }
     Ok(metadata)
 }
 
-pub async fn lookup(connection: &mut Conn, table: &Table) -> Result<Metadata, String> {
+pub async fn lookup(connection: &mut Conn, table: &Table) -> Result<Metadata, LookupError> {
     let rows = fetch_decoded(connection, statement(COLUMNS, table))
         .await
-        .map_err(|error| error.to_string())?;
-    decode_metadata(rows, table)
+        .map_err(LookupError::Database)?;
+    decode_metadata(rows, table).map_err(LookupError::Unverifiable)
 }
 
 pub(super) async fn details(
@@ -107,7 +126,9 @@ pub(super) async fn details(
     table: &Table,
     column: Option<&str>,
 ) -> Result<Discovery, String> {
-    let metadata = lookup(connection, table).await?;
+    let metadata = lookup(connection, table)
+        .await
+        .map_err(|error| error.to_string())?;
     let rows = fetch_decoded(connection, statement(RELATIONS, table))
         .await
         .map_err(|error| error.to_string())?;
@@ -124,18 +145,18 @@ pub fn render_details(
     let exhaustive = rows.len() < RELATIONSHIP_LIMIT;
     let mut relationships = relationships(rows, &qualified)?;
     let mut records = Vec::new();
-    for field in metadata.columns {
+    for field in &metadata.columns {
         if !field.name.to_lowercase().contains(&filter) {
             continue;
         }
         records.push(Record::Field {
             table: qualified.clone(),
             column: field.name.clone(),
-            kind: field.kind,
+            kind: field.kind.clone(),
             nullable: field.nullable == "YES",
-            key: field.key,
+            key: field.key.clone(),
             generated: field.generated,
-            selectable: field.selectable,
+            selectable: metadata.is_readable(field),
         });
         records.extend(relationships.remove(&field.name).unwrap_or_default());
     }

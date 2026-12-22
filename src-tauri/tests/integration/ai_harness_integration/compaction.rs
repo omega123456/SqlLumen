@@ -10,13 +10,13 @@ use sqllumen_lib::ai::harness::compaction::{SummaryLimits, validate_summary};
 use sqllumen_lib::ai::harness::events::{AssistantEventPayload, CompactionMode, TurnOutcome};
 use sqllumen_lib::ai::harness::session::ChatKey;
 use sqllumen_lib::ai::provider::{
-    ConversationItem, ProviderError, ProviderErrorKind, ReasoningLevel, Thinking,
+    ConversationItem, ProviderError, ProviderErrorKind, ReasoningLevel, RoundThinking, Thinking,
 };
-use sqllumen_lib::ai::tool_results::{Completeness, ResultReference};
+use sqllumen_lib::ai::tool_results::{Completeness, INLINE_LIMIT_BYTES, ResultReference};
 use sqllumen_lib::ai::tools::memory::SAVE_MEMORY_TOOL;
 use sqllumen_lib::ai::tools::{ProviderOrigin, ToolKind, ToolStatus};
 
-use super::{SEARCH_TOOL, fixture, fixture_text, search_tool, transcript};
+use super::{BIG_TOOL, SEARCH_TOOL, fixture, fixture_text, search_tool, tool_harness, transcript};
 use crate::common::ai_fixtures::{
     AssistantHarness, FakeBehaviour, FakeCapabilityProvider, FakeTool, ScriptedRound,
     TEST_CONTEXT_WINDOW, event_kinds, native_call, probe_round, reported_text_round,
@@ -34,6 +34,7 @@ const OVERSIZED_QUESTION_CHARACTERS: usize = 7_900;
 const SUMMARY_WORD_LIMIT: usize = 40;
 const SHORT_ANSWER: &str = "Answer.";
 const QUESTION_PHRASE: &str = "where are late deliveries ";
+const DEFAULT_REPLY_RESERVE: u32 = 8_192;
 const ONE_EXCHANGE: usize = 1;
 const NO_ROUNDS_LEFT: usize = 0;
 const CONTEXT_FAILURE: &str = "The conversation no longer fits the model's context window.";
@@ -144,6 +145,18 @@ fn budgets_follow_the_context_window_and_token_estimates() {
         ],
     });
     assert_eq!(snapshot, fixture("budgets"));
+
+    let roomy_input = budgets.context_window - budgets.reply_reserve;
+    let tight_input = budgets.context_window - budgets.summary_max_tokens();
+    assert_eq!(
+        [roomy_input, tight_input, tight_input + 1]
+            .map(|input_tokens| budgets.summary_output_cap(input_tokens)),
+        [
+            Some(budgets.reply_reserve),
+            Some(budgets.summary_max_tokens()),
+            None
+        ]
+    );
 }
 
 #[test]
@@ -234,6 +247,8 @@ async fn provider_overflow_compacts_and_retries_once() {
         panic!("expected a probe, two questions, a summary and a retry")
     };
     assert!(compaction.tools.is_empty());
+    assert_eq!(compaction.thinking, RoundThinking::Off);
+    assert_eq!(compaction.max_output_tokens, DEFAULT_REPLY_RESERVE);
     let [
         ConversationItem::System { .. },
         ConversationItem::User { text },
@@ -251,6 +266,45 @@ async fn provider_overflow_compacts_and_retries_once() {
         fixture("overflowSummaryRecords")
     );
     assert_eq!(harness.model.remaining(), NO_ROUNDS_LEFT);
+}
+
+#[tokio::test]
+async fn a_second_summary_keeps_references_that_only_the_first_summary_holds() {
+    let document = FakeTool::new(
+        BIG_TOOL,
+        ToolKind::SchemaMetadata,
+        FakeBehaviour::Text("x".repeat(INLINE_LIMIT_BYTES + 1)),
+    );
+    let tools = tool_harness(vec![document]);
+    let harness = &tools.harness;
+    let key = harness.open_chat();
+    let fetch = native_call("call_fetch", BIG_TOOL, json!({}));
+    harness.model.push_all(vec![
+        probe_round(),
+        tool_round(vec![fetch]),
+        text_round(SHORT_ANSWER),
+    ]);
+    harness.ask(&key, "Fetch the handbook").await;
+    let stored = &transcript(harness, &key)["exchanges"][0]["turns"][0]["results"][0];
+    let reference = stored["reference"].as_str().expect("stored reference");
+    let summary_text = fixture_text("validSummary").replace("None yet.", reference);
+
+    for question in ["What does it say?", "And after that?"] {
+        let overflow = ProviderError::new(ProviderErrorKind::ContextExceeded, "context length");
+        harness.model.push_all(vec![
+            ScriptedRound::Fail(overflow),
+            text_round(&summary_text),
+            text_round(SHORT_ANSWER),
+        ]);
+        harness.ask(&key, question).await;
+    }
+
+    let snapshot = harness.runtime.snapshot(&key.session).expect("snapshot");
+    assert_eq!(
+        compaction_modes(harness),
+        vec![CompactionMode::Summarised, CompactionMode::Summarised]
+    );
+    assert_eq!(snapshot.chats[0].summary, Some(summary_text));
 }
 
 #[tokio::test]

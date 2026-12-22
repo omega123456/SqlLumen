@@ -200,21 +200,24 @@ async fn caps_and_cancellable_queue_survive_access_change() {
         .request_stop(&queued().unwrap().operation_id)
         .unwrap();
     assert_eq!(duplicate.await.unwrap().status, ToolStatus::Cancelled);
-    let another = || {
-        harness.start(
-            &harness
-                .state
-                .assistant
-                .create_chat(&harness.session, None)
-                .unwrap(),
-        )
+    let another_chat = || {
+        harness
+            .state
+            .assistant
+            .create_chat(&harness.session, None)
+            .unwrap()
     };
-    let second = another();
-    let third = another();
+    let second = harness.start(&another_chat());
+    let third = harness.start(&another_chat());
     active(&server, 3).await;
-    let fourth = another();
+    let queued_chat = another_chat();
+    let fourth = harness.start(&queued_chat);
     assert!(wait_until(BACKGROUND_WORK_DEADLINE, || queued().is_some()).await);
-    harness.permissions(true, true);
+    let approval_required = AccessOverrides {
+        allow_select: AccessSetting::Inherit,
+        require_approval: AccessSetting::On,
+    };
+    harness.override_access(&queued_chat, approval_required);
     assert_eq!(fourth.await.unwrap().status, ToolStatus::Invalidated);
     harness.permissions(false, true);
     for task in [first, second, third] {

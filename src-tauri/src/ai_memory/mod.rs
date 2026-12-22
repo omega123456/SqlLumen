@@ -1,3 +1,4 @@
+pub mod backfill;
 pub mod embed;
 pub mod index;
 pub mod reembed;

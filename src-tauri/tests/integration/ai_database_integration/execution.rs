@@ -4,6 +4,7 @@ use sqllumen_lib::ai::tool_results::{Completeness, KIB};
 use sqllumen_lib::ai::tools::database::{
     ReadBarrier,
     execution::{DEFAULT_READ_LIMIT_SETTING, ReadLimits},
+    server_support::UNSUPPORTED_SERVER,
 };
 use std::time::Duration;
 
@@ -159,7 +160,8 @@ async fn exact_byte_and_row_ceiling_is_complete_and_a_probe_row_marks_more_rows(
         serde_json::from_str::<Value>(&text.text).unwrap(),
         boundary_expectation(&probed, true)
     );
-    assert_eq!(probed.outcome.evidence, Vec::<String>::new());
+    assert_ne!(probed.outcome.evidence, vec![probed.evidence_key.clone()]);
+    assert_eq!(probed.outcome.evidence.len(), 1);
     assert_eq!(
         probed.outcome.row_count,
         Some(RowCount {
@@ -244,6 +246,34 @@ async fn refuses_serializable_failed_setup_and_ddl_error_without_replay() {
         assert_eq!(
             serde_json::json!(application_text(&server)),
             data(EXECUTION)[controls]
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_server_found_to_be_unsupported_during_the_read_is_named_as_the_reason() {
+    let mut old_version = script();
+    old_version.steps[1].rows[0][2] = MockCell::Bytes(b"5.7.44");
+    let mut missing_variable = script();
+    missing_variable.steps[1] = MockQueryStep::error(
+        mock_rows(EXECUTION, "session").query,
+        ErrorKind::ER_UNKNOWN_SYSTEM_VARIABLE,
+        b"Unknown system variable 'transaction_isolation'",
+    );
+    for scenario in [old_version, missing_variable] {
+        let server = MockMySqlServer::start_with(scenario).await;
+        let harness = Harness::mock(&server);
+        harness.permissions(true, false);
+        let finished = harness.start_watched().finish().await;
+        assert_eq!(
+            finished.outcome,
+            ToolOutcome::ended(ToolStatus::Denied, UNSUPPORTED_SERVER)
+        );
+        assert_eq!(
+            finished.operation.terminal,
+            OperationTerminal::Failed {
+                message: UNSUPPORTED_SERVER.into()
+            }
         );
     }
 }

@@ -83,6 +83,7 @@ export const SKILL_CHAT: ChatSnapshot = makeChatSnapshot({
 
 export const LIVE_SKILL_TURN: LiveTurn = {
   turnId: 'turn-skills',
+  startedSequence: 1,
   question: 'order_items',
   skill: { ...CHECK_NAMING_RUN, callId: 'call-skill-3' },
   phase: null,

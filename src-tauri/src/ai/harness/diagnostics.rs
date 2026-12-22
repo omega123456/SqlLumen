@@ -96,6 +96,7 @@ pub fn log_model_output(turn: &TurnId, round: usize, output: &RoundOutput) {
         thinking = output.thinking.as_str(),
         tool_calls = tool_calls_json(&output.tool_calls),
         prompt_tokens = ?output.prompt_tokens,
+        reached_output_limit = output.reached_output_limit,
         "assistant model output"
     );
 }

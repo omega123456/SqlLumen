@@ -223,12 +223,12 @@ const FOLLOW_INSTANTLY: StickToBottomOptions = { initial: 'instant', resize: 'in
 
 const JUMP_TO_LATEST: ScrollToBottomOptions = { animation: 'instant', ignoreEscapes: true }
 
-function useFollowLatest({ chat, activeTurn }: ChatSnapshot) {
+function useFollowLatest({ chat: chatId, activeTurn }: ChatSnapshot) {
   const { scrollRef, contentRef, scrollToBottom } = useStickToBottom(FOLLOW_INSTANTLY)
 
   useLayoutEffect(() => {
     scrollToBottom(JUMP_TO_LATEST)
-  }, [chat, scrollToBottom])
+  }, [chatId, scrollToBottom])
 
   useLayoutEffect(() => {
     if (activeTurn === null) return

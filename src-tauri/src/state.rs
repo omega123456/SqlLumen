@@ -236,6 +236,7 @@ pub struct AppState {
     pub session_ref_counts: Arc<Mutex<HashMap<String, usize>>>,
     pub http_client: reqwest::Client,
     pub embedding_cache: crate::schema_index::embeddings_cache::EmbeddingCache,
+    pub memory_vector_rebuild: crate::ai_memory::backfill::VectorRebuildSlot,
 }
 
 impl AppState {

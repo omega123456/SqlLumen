@@ -92,14 +92,14 @@ async fn executing_checkout_refuses_a_changed_zone_before_starting_the_transacti
         .unwrap_err();
     let message = fixture["changed"].as_str().unwrap();
     assert_eq!(
-        failure.outcome(),
-        ToolOutcome::ended(ToolStatus::Invalidated, message)
-    );
-    assert_eq!(
         failure.terminal(),
         OperationTerminal::Invalidated {
             reason: message.into()
         }
+    );
+    assert_eq!(
+        failure.outcome(),
+        ToolOutcome::ended(ToolStatus::Invalidated, message)
     );
     assert_eq!(
         application_text(&server),

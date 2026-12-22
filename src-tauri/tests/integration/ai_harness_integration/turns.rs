@@ -18,13 +18,15 @@ use super::{
 };
 use crate::common::ai_fixtures::{
     AssistantHarness, FakeBehaviour, FakeCapabilityProvider, FakeTool, RecordedInvocation,
-    ScriptedRound, TEST_CONNECTION_ID, TEST_CONNECTION_LABEL, event_kinds, native_call,
-    probe_round, text_round, tool_round,
+    ScriptedRound, TEST_CONNECTION_ID, TEST_CONNECTION_LABEL, cut_off_round, event_kinds,
+    native_call, probe_round, text_round, tool_round,
 };
 use crate::common::log_capture::LogCaptureGuard;
 
 const QUESTION: &str = "Where is shipment status stored?";
 const ANSWER: &str = "Shipment status lives in shop.deliveries.status.";
+const PARTIAL_ANSWER: &str = "Shipment status lives";
+const CONTINUE_QUESTION: &str = "Continue";
 const SEARCH_REPLY: &str = "shop.deliveries.status (varchar)";
 const FIRST_ROUND: usize = 1;
 const SECOND_ROUND: usize = 2;
@@ -138,22 +140,110 @@ fn requested_tool_names(harness: &AssistantHarness) -> Vec<Vec<String>> {
 }
 
 #[tokio::test]
-async fn unsupported_model_requires_setup_and_the_verdict_is_cached() {
+async fn unsupported_verdict_is_probed_again_and_support_is_cached() {
     let harness = AssistantHarness::new();
     let key = harness.open_chat();
-    harness.model.push(text_round("I cannot call tools"));
+    harness.model.push_all(vec![
+        text_round("I cannot call tools"),
+        probe_round(),
+        text_round(ANSWER),
+        text_round(ANSWER),
+    ]);
 
-    let first = harness.ask(&key, QUESTION).await;
-    let second = harness.ask(&key, QUESTION).await;
-
-    assert_eq!(first.outcome, TurnOutcome::SetupRequired);
-    assert_eq!(first.error, Some(fixture_text("textOnlySetupError")));
-    assert_eq!(second.outcome, TurnOutcome::SetupRequired);
+    let unsupported = harness.ask(&key, QUESTION).await;
+    assert_eq!(unsupported.outcome, TurnOutcome::SetupRequired);
+    assert_eq!(unsupported.error, Some(fixture_text("textOnlySetupError")));
     assert_eq!(
         json!(requested_tool_names(&harness)),
         fixture("probeOnlyRequests")
     );
     assert_eq!(transcript(&harness, &key), json!({ "exchanges": [] }));
+
+    let probed_again = harness.ask(&key, QUESTION).await;
+    let cached = harness.ask(&key, QUESTION).await;
+    assert_eq!(
+        (probed_again.outcome, cached.outcome),
+        (TurnOutcome::Answered, TurnOutcome::Answered)
+    );
+    assert_eq!(harness.model.remaining(), 0);
+}
+
+#[tokio::test]
+async fn a_cut_off_answer_is_kept_and_continue_answers_after_it() {
+    let harness = AssistantHarness::new();
+    let key = harness.open_chat();
+    harness.model.push_all(vec![
+        probe_round(),
+        cut_off_round(PARTIAL_ANSWER),
+        text_round(ANSWER),
+    ]);
+
+    let cut_off = harness.ask(&key, QUESTION).await;
+    assert_eq!(
+        (cut_off.outcome, cut_off.final_round, cut_off.error),
+        (TurnOutcome::OutputLimit, FIRST_ROUND, None)
+    );
+    let continued = harness.ask(&key, CONTINUE_QUESTION).await;
+
+    assert_eq!(continued.outcome, TurnOutcome::Answered);
+    assert_eq!(
+        last_conversation(&harness)[1..],
+        [
+            user(QUESTION),
+            assistant(PARTIAL_ANSWER),
+            user(CONTINUE_QUESTION)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_round_cut_off_while_thinking_keeps_the_question_and_a_sendable_reply() {
+    let harness = AssistantHarness::new();
+    let key = harness.open_chat();
+    harness.model.push_all(vec![
+        probe_round(),
+        ScriptedRound::CutOff {
+            thinking: "Looking for".to_string(),
+            text: String::new(),
+        },
+        text_round(ANSWER),
+    ]);
+
+    let cut_off = harness.ask(&key, QUESTION).await;
+    assert_eq!(cut_off.outcome, TurnOutcome::OutputLimit);
+    assert_eq!(
+        transcript(&harness, &key)["exchanges"][0]["turns"],
+        json!([{ "kind": "assistantText", "thinking": "Looking for", "text": "" }])
+    );
+    harness.ask(&key, CONTINUE_QUESTION).await;
+
+    assert_eq!(
+        last_conversation(&harness)[1..],
+        [
+            user(QUESTION),
+            assistant(&fixture_text("cutOffBeforeAnswer")),
+            user(CONTINUE_QUESTION)
+        ]
+    );
+}
+
+fn last_conversation(harness: &AssistantHarness) -> Vec<ConversationItem> {
+    let requests = harness.model.requests();
+    let last = requests.last().expect("a request was sent");
+    last.conversation.clone()
+}
+
+fn user(text: &str) -> ConversationItem {
+    ConversationItem::User {
+        text: text.to_string(),
+    }
+}
+
+fn assistant(text: &str) -> ConversationItem {
+    ConversationItem::Assistant {
+        text: Some(text.to_string()),
+        tool_calls: Vec::new(),
+    }
 }
 
 #[tokio::test]
@@ -172,6 +262,36 @@ async fn provider_failure_fails_the_turn_and_discards_the_question() {
         (TurnOutcome::Failed, Some(SERVER_FAILURE.to_string()))
     );
     assert_eq!(transcript(&harness, &key), json!({ "exchanges": [] }));
+}
+
+#[tokio::test]
+async fn a_repeated_question_that_fails_before_it_starts_keeps_the_earlier_exchange() {
+    let harness = AssistantHarness::new();
+    let key = harness.open_chat();
+    harness.model.push_all(vec![
+        probe_round(),
+        text_round(ANSWER),
+        text_round("I cannot call tools"),
+    ]);
+    harness.ask(&key, QUESTION).await;
+    let answered = transcript(&harness, &key);
+
+    let unprobed_model = ModelSettings {
+        model: "text-only-model".to_string(),
+        ..harness.settings()
+    };
+    let repeated = harness
+        .ask_with(StartTurnRequest {
+            key: key.clone(),
+            question: QUESTION.to_string(),
+            model: unprobed_model,
+            preparation: TurnPreparation::default(),
+            round_limit: None,
+        })
+        .await;
+
+    assert_eq!(repeated.outcome, TurnOutcome::SetupRequired);
+    assert_eq!(transcript(&harness, &key), answered);
 }
 
 #[tokio::test]
@@ -624,7 +744,7 @@ async fn memory_review_denies_non_memory_calls_and_skips_after_round() {
 }
 
 #[tokio::test]
-async fn memory_review_error_or_cancellation_keeps_answer_and_detaches_record() {
+async fn memory_review_error_cut_off_or_cancellation_keeps_answer_and_detaches_record() {
     let tools = tool_harness(vec![search_tool(SEARCH_REPLY), memory_save_tool()]);
     let key_fail = tools.harness.open_chat();
     let search_fail = native_call("call_s2", SEARCH_TOOL, json!({ "query": "orders" }));
@@ -638,6 +758,17 @@ async fn memory_review_error_or_cancellation_keeps_answer_and_detaches_record() 
     let failed_review = tools.harness.ask(&key_fail, QUESTION).await;
     assert_eq!(failed_review.outcome, TurnOutcome::Answered);
     assert!(transcript(&tools.harness, &key_fail)["exchanges"][0]["turnEnd"].is_null());
+
+    let key_cut_off = tools.harness.open_chat();
+    let search_cut_off = native_call("call_s4", SEARCH_TOOL, json!({ "query": "limit" }));
+    tools.harness.model.push_all(vec![
+        tool_round(vec![search_cut_off]),
+        text_round(ANSWER),
+        cut_off_round("Saving"),
+    ]);
+    let cut_off_review = tools.harness.ask(&key_cut_off, QUESTION).await;
+    assert_eq!(cut_off_review.outcome, TurnOutcome::Answered);
+    assert!(transcript(&tools.harness, &key_cut_off)["exchanges"][0]["turnEnd"].is_null());
 
     let key_cancel = tools.harness.open_chat();
     let search_cancel = native_call("call_s3", SEARCH_TOOL, json!({ "query": "cancel" }));

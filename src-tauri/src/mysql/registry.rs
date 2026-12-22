@@ -130,11 +130,14 @@ impl RegistryEntry {
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
+pub type DatabaseSwitchLock = Arc<tokio::sync::Mutex<()>>;
+
 struct RegistrySlot {
     entry: RegistryEntry,
     generation: ExecutionPoolGeneration,
     retired: CancellationToken,
     closed: CancellationToken,
+    database_switch: DatabaseSwitchLock,
 }
 
 impl RegistrySlot {
@@ -144,6 +147,7 @@ impl RegistrySlot {
             generation: ExecutionPoolGeneration(NEXT_GENERATION.fetch_add(1, Ordering::Relaxed)),
             retired: CancellationToken::new(),
             closed: CancellationToken::new(),
+            database_switch: DatabaseSwitchLock::default(),
         }
     }
 
@@ -254,6 +258,12 @@ impl ConnectionRegistry {
             retired: slot.retired.clone(),
             closed: slot.closed.clone(),
         })
+    }
+
+    pub fn database_switch_lock(&self, id: &str) -> Option<DatabaseSwitchLock> {
+        let entries = self.entries.read().ok()?;
+        let slot = entries.get(id)?;
+        Some(Arc::clone(&slot.database_switch))
     }
 
     pub fn dispatch<T>(&self, lease: &PoolLease, authorize: impl FnOnce() -> T) -> Option<T> {

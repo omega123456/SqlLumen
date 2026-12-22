@@ -378,6 +378,63 @@ async fn unindexed_fragments_are_assembled_by_call_identity() {
 }
 
 #[tokio::test]
+async fn calls_that_share_an_index_are_separated_by_identity() {
+    let server = MockServer::start().await;
+    mount_sse(
+        &server,
+        CHAT_COMPLETIONS_PATH,
+        &chat_sse(&fixture("sharedIndexToolChunks")),
+    )
+    .await;
+
+    let run = run_question(http_settings(&server, Thinking::OFF)).await;
+
+    let output = run.result.expect("tool round succeeds");
+    assert_eq!(
+        output_json(&output),
+        fixture("expectedSharedIndexToolOutput")
+    );
+    assert!(!output.reached_output_limit);
+}
+
+#[tokio::test]
+async fn output_limit_is_reported_and_drops_cut_off_tool_calls() {
+    for case in fixture("outputLimitStreams").as_array().expect("cases") {
+        let server = MockServer::start().await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &chat_sse(&case["chunks"])).await;
+
+        let run = run_question(http_settings(&server, Thinking::OFF)).await;
+
+        let output = run.result.expect("a cut-off round is not an error");
+        assert!(output.reached_output_limit, "{}", case["name"]);
+        assert_eq!(output_json(&output), case["output"], "{}", case["name"]);
+    }
+}
+
+#[tokio::test]
+async fn errors_inside_the_stream_are_classified_and_null_errors_are_ignored() {
+    for case in fixture("streamErrors").as_array().expect("errors") {
+        let server = MockServer::start().await;
+        mount_sse(&server, CHAT_COMPLETIONS_PATH, &chat_sse(&json!([case]))).await;
+
+        let run = run_question(http_settings(&server, Thinking::OFF)).await;
+
+        let error = run.result.expect_err("stream error fails the round");
+        assert_eq!(error_kind(&error), case["kind"]);
+        assert_eq!(json!(error.detail), case["detail"]);
+    }
+
+    let server = MockServer::start().await;
+    let healthy = json!([{
+        "error": null,
+        "choices": [{ "delta": { "content": "Hello" }, "finish_reason": "stop" }],
+    }]);
+    mount_sse(&server, CHAT_COMPLETIONS_PATH, &chat_sse(&healthy)).await;
+    let run = run_question(http_settings(&server, Thinking::OFF)).await;
+    assert_eq!(run.result.expect("null error is ignored").text, "Hello");
+}
+
+#[tokio::test]
 async fn invalid_stream_json_and_unreachable_endpoints_fail() {
     let server = MockServer::start().await;
     mount_sse(&server, CHAT_COMPLETIONS_PATH, "data: {not json}\n\n").await;

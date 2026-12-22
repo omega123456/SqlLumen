@@ -127,6 +127,7 @@ pub struct ChatAccessSnapshot {
 
 #[derive(Clone, Copy, Default)]
 struct ChatAccess {
+    defaults: AccessDefaults,
     overrides: AccessOverrides,
     revision: u64,
 }
@@ -143,8 +144,8 @@ impl AccessState {
         let access = self.chats.get(chat)?;
         Some(ChatAccessSnapshot {
             overrides: access.overrides,
-            defaults: self.defaults,
-            effective: EffectivePermissions::resolve(self.defaults, access.overrides),
+            defaults: access.defaults,
+            effective: EffectivePermissions::resolve(access.defaults, access.overrides),
             revision: PermissionRevision {
                 global: self.global_revision,
                 chat: access.revision,
@@ -189,9 +190,12 @@ impl AccessBoard {
     }
 
     pub fn register_chat(&self, chat: &ChatId) {
-        self.lock()
-            .chats
-            .insert(chat.clone(), ChatAccess::default());
+        let mut state = self.lock();
+        let access = ChatAccess {
+            defaults: state.defaults,
+            ..ChatAccess::default()
+        };
+        state.chats.insert(chat.clone(), access);
     }
 
     pub fn forget_chat(&self, chat: &ChatId) {
@@ -200,12 +204,7 @@ impl AccessBoard {
     }
 
     pub fn set_defaults(&self, defaults: AccessDefaults) {
-        {
-            let mut state = self.lock();
-            state.defaults = defaults;
-            state.global_revision += 1;
-        }
-        self.announce_change();
+        self.lock().defaults = defaults;
     }
 
     pub fn bump_global_revision(&self) {

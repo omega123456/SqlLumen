@@ -1,11 +1,15 @@
 use super::cancellation;
 use super::coordinator::{Failure, Permit};
-use super::read_policy::Verified;
+use super::read_policy::{InspectError, Verified};
 use super::read_request::ReadRequest;
+use super::server_support::ServerFlavor;
 use super::statement::{FieldShape, Statement};
+use crate::ai::harness::access::fingerprint;
 use crate::ai::harness::events::{OperationHandle, OperationState, RowCount};
 use crate::ai::tool_results::{Completeness, KIB};
-use crate::ai::tools::contracts::{ToolInvocation, ToolOutcome, ToolPayload, ToolText};
+use crate::ai::tools::contracts::{
+    ToolInvocation, ToolOutcome, ToolPayload, ToolText, ValidatedInput,
+};
 use crate::mysql::cell_values::{DecodedRow, into_cell_json};
 use crate::mysql::logged_query::{self, LoggedStatement};
 use crate::mysql::registry::PoolLease;
@@ -91,6 +95,7 @@ const SESSION: &str =
 const START: &str = "START TRANSACTION READ ONLY";
 const END: &str = "ROLLBACK";
 const READ_EVIDENCE_PREFIX: &str = "read:";
+const ROWS_EVIDENCE_PREFIX: &str = "read-rows:";
 const JSON_SEPARATOR_BYTES: usize = ",".len();
 const SHORTENED_FIELDS_MEMBER_BYTES: usize = r#","shortenedFields":[]"#.len();
 
@@ -123,6 +128,12 @@ impl Serialize for LabelledRow {
         }
         map.end()
     }
+}
+
+#[derive(Serialize)]
+struct ReturnedRows<'a> {
+    target: Option<&'a str>,
+    rows: &'a [LabelledRow],
 }
 
 #[derive(Serialize)]
@@ -216,7 +227,21 @@ impl Output {
         Completeness::Complete
     }
 
-    pub fn outcome(self, canonical_key: &str) -> Result<ToolOutcome, Failure> {
+    fn evidence(&self, input: &ValidatedInput) -> Vec<String> {
+        if self.completeness() == Completeness::Complete {
+            return vec![format!("{READ_EVIDENCE_PREFIX}{}", input.canonical_key)];
+        }
+        if self.rows.is_empty() {
+            return Vec::new();
+        }
+        let returned_rows = fingerprint(&ReturnedRows {
+            target: input.target.as_deref(),
+            rows: &self.rows,
+        });
+        vec![format!("{ROWS_EVIDENCE_PREFIX}{returned_rows}")]
+    }
+
+    pub fn outcome(self, input: &ValidatedInput) -> Result<ToolOutcome, Failure> {
         let completeness = self.completeness();
         let text = self.encode()?;
         if text.len() > MAX_BYTES {
@@ -228,11 +253,9 @@ impl Output {
         };
         let outcome = ToolOutcome::completed(ToolPayload::Text(ToolText { text, completeness }))
             .counted(self.rows.len())
-            .with_row_count(row_count);
-        if completeness != Completeness::Complete {
-            return Ok(outcome);
-        }
-        Ok(outcome.evidenced(vec![format!("{READ_EVIDENCE_PREFIX}{canonical_key}")]))
+            .with_row_count(row_count)
+            .evidenced(self.evidence(input));
+        Ok(outcome)
     }
 }
 
@@ -278,7 +301,7 @@ impl Read<'_> {
             .map_err(Failure::mysql)?;
         let current = Verified::inspect(connection, &self.request)
             .await
-            .map_err(|_| Failure::Invalidated)?;
+            .map_err(changed_since_review)?;
         if current != self.verified {
             return Err(Failure::Invalidated);
         }
@@ -322,7 +345,7 @@ impl Read<'_> {
         );
         if uncertain {
             discard(connection).await;
-            return result?.outcome(&self.invocation.input.canonical_key);
+            return result?.outcome(&self.invocation.input);
         }
         let cleanup = timeout(
             CLEANUP,
@@ -334,7 +357,7 @@ impl Read<'_> {
             discard(connection).await;
             return Err(result.err().unwrap_or(Failure::Database));
         }
-        result?.outcome(&self.invocation.input.canonical_key)
+        result?.outcome(&self.invocation.input)
     }
 
     #[cfg(not(coverage))]
@@ -363,45 +386,36 @@ impl Read<'_> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ServerFlavor {
-    MySql8,
-    MariaDb11,
+fn changed_since_review(error: InspectError) -> Failure {
+    match error {
+        InspectError::Refused(_) => Failure::Invalidated,
+        InspectError::Database(error) => Failure::mysql(error),
+    }
 }
 
-impl ServerFlavor {
-    fn from_version(version: &str) -> Result<Self, Failure> {
-        if version.starts_with("8.") {
-            return Ok(Self::MySql8);
-        }
-        let maria_db_11 = version.starts_with("11.") && version.contains("MariaDB");
-        if maria_db_11 {
-            return Ok(Self::MariaDb11);
-        }
-        Err(Failure::Invalidated)
+fn session_check_failure(error: mysql_async::Error) -> Failure {
+    const UNKNOWN_SYSTEM_VARIABLE: u16 = 1193;
+    let lacks_checked_variable = matches!(
+        &error,
+        mysql_async::Error::Server(server) if server.code == UNKNOWN_SYSTEM_VARIABLE
+    );
+    if lacks_checked_variable {
+        return Failure::UnsupportedServer;
     }
-
-    fn deadline_setting(self, deadline: Duration) -> String {
-        match self {
-            Self::MySql8 => format!("SET SESSION max_execution_time = {}", deadline.as_millis()),
-            Self::MariaDb11 => format!(
-                "SET SESSION max_statement_time = {}",
-                deadline.as_secs_f64()
-            ),
-        }
-    }
+    Failure::database(error)
 }
 
 pub fn verify_session(row: &DecodedRow, lease: &PoolLease) -> Result<ServerFlavor, Failure> {
     let isolation = row.required_text(0).map_err(Failure::database)?;
     let database = row.optional_text(1).map_err(Failure::database)?;
     let version = row.required_text(2).map_err(Failure::database)?;
+    let flavor = ServerFlavor::from_version(&version).ok_or(Failure::UnsupportedServer)?;
     let valid = matches!(isolation.as_str(), "READ-COMMITTED" | "REPEATABLE-READ")
         && database == lease.params.default_database;
     if !valid {
         return Err(Failure::Invalidated);
     }
-    ServerFlavor::from_version(&version)
+    Ok(flavor)
 }
 
 #[cfg(feature = "test-utils")]
@@ -418,7 +432,7 @@ pub async fn check_session(
 ) -> Result<ServerFlavor, Failure> {
     let session = logged_query::fetch_first_decoded(connection, LoggedStatement::text(SESSION))
         .await
-        .map_err(Failure::database)?
+        .map_err(session_check_failure)?
         .ok_or(Failure::Invalidated)?;
     let flavor = verify_session(&session, lease)?;
     let Some(zone) = expected_zone else {

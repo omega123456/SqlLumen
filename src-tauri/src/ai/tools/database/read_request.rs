@@ -1,3 +1,4 @@
+use super::read_policy::Refusal;
 use crate::mysql::schema_queries::safe_identifier;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
@@ -292,6 +293,19 @@ impl ReadRequest {
         self.projections
             .iter()
             .any(|projection| projection.aggregate.is_none() && &projection.column == key)
+    }
+
+    pub(super) fn refusal(&self, reason: String) -> Refusal {
+        let tables: Vec<String> = self
+            .sources
+            .iter()
+            .map(|source| format!("{}.{}", source.database, source.table))
+            .collect();
+        Refusal {
+            subject: tables.join(", "),
+            kind: None,
+            reason,
+        }
     }
 
     pub fn target(&self) -> Result<String, String> {

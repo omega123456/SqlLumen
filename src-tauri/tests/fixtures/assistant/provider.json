@@ -540,5 +540,202 @@
       }
     ],
     "promptTokens": null
-  }
+  },
+  "outputLimitStreams": [
+    {
+      "name": "partial text",
+      "chunks": [
+        {
+          "choices": [
+            {
+              "delta": {
+                "content": "Status lives in"
+              }
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "length"
+            }
+          ]
+        }
+      ],
+      "output": {
+        "text": "Status lives in",
+        "toolCalls": [],
+        "promptTokens": null
+      }
+    },
+    {
+      "name": "cut-off tool call",
+      "chunks": [
+        {
+          "choices": [
+            {
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_x",
+                    "function": {
+                      "name": "schema_search",
+                      "arguments": "{\"query\":"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "delta": {},
+              "finish_reason": "length"
+            }
+          ]
+        }
+      ],
+      "output": {
+        "text": "",
+        "toolCalls": [],
+        "promptTokens": null
+      }
+    }
+  ],
+  "sharedIndexToolChunks": [
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "id": "call_s1",
+                "function": {
+                  "name": "schema_search",
+                  "arguments": "{\"query\":"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "id": "call_s1",
+                "function": {
+                  "arguments": "\"orders\"}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "id": "call_s2",
+                "function": {
+                  "name": "result_metadata",
+                  "arguments": "{\"reference\":"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "function": {
+                  "arguments": "\"res_1\"}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {},
+          "finish_reason": "tool_calls"
+        }
+      ]
+    }
+  ],
+  "expectedSharedIndexToolOutput": {
+    "text": "",
+    "toolCalls": [
+      {
+        "id": "call_s1",
+        "name": "schema_search",
+        "arguments": {
+          "query": "orders"
+        }
+      },
+      {
+        "id": "call_s2",
+        "name": "result_metadata",
+        "arguments": {
+          "reference": "res_1"
+        }
+      }
+    ],
+    "promptTokens": null
+  },
+  "streamErrors": [
+    {
+      "error": {
+        "code": 400,
+        "message": "the request exceeds the available context size",
+        "type": "exceed_context_size_error",
+        "n_ctx": 4096
+      },
+      "choices": null,
+      "kind": "contextExceeded",
+      "detail": "The provider reported an error: the request exceeds the available context size"
+    },
+    {
+      "error": {
+        "message": "Please shorten the prompt",
+        "code": "context_length_exceeded"
+      },
+      "kind": "contextExceeded",
+      "detail": "The provider reported an error: Please shorten the prompt"
+    },
+    {
+      "error": "upstream overloaded",
+      "kind": "server",
+      "detail": "The provider reported an error: upstream overloaded"
+    },
+    {
+      "error": {
+        "code": 502
+      },
+      "kind": "server",
+      "detail": "The provider reported an error: {\"code\":502}"
+    }
+  ]
 }

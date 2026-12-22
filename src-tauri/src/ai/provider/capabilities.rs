@@ -4,15 +4,17 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     ConversationItem, ModelProvider, ProviderErrorKind, ProviderRound, RoundDelta, RoundOutput,
-    RoundRequest, ToolChoice, ToolDefinition,
+    RoundRequest, RoundThinking, ToolChoice, ToolDefinition,
 };
 
 pub const CAPABILITY_PROBE_TOOL: &str = "sqllumen_capability_probe";
 const PROBE_TOKEN: &str = "ready";
-const PROBE_MAX_OUTPUT_TOKENS: u32 = 256;
+const PROBE_MAX_OUTPUT_TOKENS: u32 = 4_096;
 const PROBE_SYSTEM_PROMPT: &str = include_str!("../../../prompts/capability-probe-v1.md");
 const PROBE_USER_PROMPT: &str = "Run the capability check now.";
 const TEXT_ONLY_REASON: &str = "The model answered in text instead of returning a native tool call. SqlLumen requires a model with native tool calling.";
+const OUTPUT_LIMIT_REASON: &str =
+    "The model reached its output limit before it finished the capability check.";
 const WRONG_CALL_REASON: &str =
     "The model returned a native tool call that did not match the capability check.";
 
@@ -68,6 +70,7 @@ pub fn capability_probe_request() -> RoundRequest {
         ],
         tools: vec![capability_probe_definition()],
         tool_choice: ToolChoice::Auto,
+        thinking: RoundThinking::Off,
         max_output_tokens: PROBE_MAX_OUTPUT_TOKENS,
     }
 }
@@ -90,6 +93,11 @@ pub async fn probe_native_tool_support(
 }
 
 fn support_from_output(output: &RoundOutput) -> NativeToolSupport {
+    if output.reached_output_limit {
+        return NativeToolSupport::Inconclusive {
+            reason: OUTPUT_LIMIT_REASON.to_string(),
+        };
+    }
     if output.tool_calls.is_empty() {
         return NativeToolSupport::Unsupported {
             reason: TEXT_ONLY_REASON.to_string(),

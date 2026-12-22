@@ -232,6 +232,7 @@ where
         "reembed_memories: start"
     );
     reporter.progress(PHASE_EMBEDDING, ReembedCount::empty());
+    let _slot = state.memory_vector_rebuild.lock().await;
 
     let texts = load_memory_texts(state, &target)?;
     if texts.is_empty() {

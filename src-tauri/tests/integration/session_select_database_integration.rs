@@ -260,19 +260,21 @@ async fn select_database_errors_when_password_lookup_fails() {
     assert_eq!(params.default_database.as_deref(), Some(INITIAL_DATABASE));
 }
 
+type SelectDatabaseHook = fn(&str, &str) -> Result<(), String>;
+
 fn install_test_hook() -> HookGuard {
-    let guard = SELECT_DATABASE_HOOK_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    set_test_select_database_hook(Some(|_, _| Ok(())));
-    HookGuard { _guard: guard }
+    install_hook(|_, _| Ok(()))
 }
 
 fn install_failing_test_hook() -> HookGuard {
+    install_hook(|_, _| Err("hook failed".to_string()))
+}
+
+fn install_hook(hook: SelectDatabaseHook) -> HookGuard {
     let guard = SELECT_DATABASE_HOOK_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    set_test_select_database_hook(Some(|_, _| Err("hook failed".to_string())));
+    set_test_select_database_hook(Some(hook));
     HookGuard { _guard: guard }
 }
 
@@ -295,6 +297,9 @@ mod pool_swap {
     };
     use sqllumen_lib::mysql::health::attempt_reconnect_once_for_test;
     use sqllumen_lib::mysql::logged_query::{LoggedStatement, fetch_first};
+    use sqllumen_lib::mysql::registry::ConnectionRegistry;
+
+    static COMPETING_REGISTRY: Mutex<Option<ConnectionRegistry>> = Mutex::new(None);
 
     const SWAP_CONNECTION_ID: &str = "conn-swap";
 
@@ -357,6 +362,89 @@ mod pool_swap {
             .get_connection_params(SWAP_CONNECTION_ID)
             .expect("connection params");
         assert_eq!(params.default_database.as_deref(), Some(TARGET_DATABASE));
+    }
+
+    fn select_request(database: &str) -> sqllumen_lib::commands::session::SelectDatabaseRequest {
+        sqllumen_lib::commands::session::SelectDatabaseRequest {
+            connection_id: SWAP_CONNECTION_ID.to_string(),
+            database_name: database.to_string(),
+        }
+    }
+
+    fn registry_default(state: &AppState) -> Option<String> {
+        state
+            .registry
+            .get_connection_params(SWAP_CONNECTION_ID)
+            .expect("connection params")
+            .default_database
+    }
+
+    async fn open_editor_session(state: &AppState) -> u32 {
+        let guard = sqllumen_lib::mysql::session::acquire(state, SWAP_CONNECTION_ID)
+            .await
+            .expect("editor session opens");
+        let session = guard.as_ref().expect("acquire yields a session");
+        u32::try_from(session.thread_id).expect("mock thread ids are small")
+    }
+
+    fn editor_switches(server: &MockMySqlServer, editor_thread: u32) -> Vec<String> {
+        server
+            .queries_on_connection(editor_thread)
+            .into_iter()
+            .filter(|query| query.kind == MockQueryKind::InitDb)
+            .map(|query| query.sql)
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn quick_switches_run_in_order_and_leave_the_editor_and_pool_on_the_last_database() {
+        set_test_pool_factory(None);
+        let (server, state) = open_mock_connection().await;
+        let editor_thread = open_editor_session(&state).await;
+
+        let first_request = select_request(INITIAL_DATABASE);
+        let second_request = select_request(TARGET_DATABASE);
+        let (first, second) = tokio::join!(
+            select_database_impl(&state, &first_request),
+            select_database_impl(&state, &second_request),
+        );
+
+        first.expect("the first switch succeeds");
+        second.expect("the second switch succeeds");
+        assert_eq!(registry_default(&state).as_deref(), Some(TARGET_DATABASE));
+        assert_eq!(
+            editor_switches(&server, editor_thread),
+            ["USE ecommerce_db", "USE analytics_db"]
+        );
+    }
+
+    fn change_database_elsewhere(connection_id: &str, _database: &str) -> Result<(), String> {
+        let registry = COMPETING_REGISTRY
+            .lock()
+            .expect("competing registry")
+            .take()
+            .expect("registry is set");
+        registry.set_default_database(connection_id, Some(INITIAL_DATABASE.to_string()));
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_pool_install_leaves_the_editor_session_untouched() {
+        let (server, state) = open_mock_connection().await;
+        let editor_thread = open_editor_session(&state).await;
+        *COMPETING_REGISTRY.lock().expect("competing registry") = Some(state.registry.clone());
+        let _hook = install_hook(change_database_elsewhere);
+
+        let error = select_database_impl(&state, &select_request(TARGET_DATABASE))
+            .await
+            .expect_err("a changed connection refuses the new pool");
+
+        assert!(error.contains("Connection changed"), "{error}");
+        assert_eq!(
+            editor_switches(&server, editor_thread),
+            Vec::<String>::new()
+        );
+        assert_eq!(registry_default(&state).as_deref(), Some(INITIAL_DATABASE));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

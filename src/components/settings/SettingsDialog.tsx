@@ -18,6 +18,11 @@ import { AiInstructionsSettings } from './AiInstructionsSettings'
 import { AiSkillsSettings } from './AiSkillsSettings'
 import { McpServers } from './ai-settings/McpServers'
 import { UpdatesSettings } from './UpdatesSettings'
+import {
+  discardInstructionDrafts,
+  hasUnsavedInstructions,
+  useAiInstructionsStore,
+} from '../../stores/ai-instructions-store'
 import { useSettingsStore } from '../../stores/settings-store'
 import { useShortcutStore } from '../../stores/shortcut-store'
 import { useThemeStore } from '../../stores/theme-store'
@@ -63,7 +68,7 @@ function useLoadSettingsOnOpen(isOpen: boolean): void {
   }, [isOpen, loadSettings, dialogSection, setActiveSection])
 }
 
-function useSaveSettings(onClose: () => void) {
+function useSaveSettings(onSaved: () => void) {
   const save = useSettingsStore((state) => state.save)
 
   const handleSave = useCallback(async () => {
@@ -82,39 +87,79 @@ function useSaveSettings(onClose: () => void) {
       await useUpdateStore.getState().restartPeriodicCheck()
     }
 
-    onClose()
-  }, [save, onClose])
+    onSaved()
+  }, [save, onSaved])
 
   return handleSave
 }
 
-function useCancelSettings(onClose: () => void) {
-  const isDirty = useSettingsStore((state) => state.isDirty)
-  const discard = useSettingsStore((state) => state.discard)
-  const revertPreview = useThemeStore((state) => state.revertPreview)
+const UNSAVED_SETTINGS_MESSAGE =
+  'You have unsaved settings changes. Are you sure you want to discard them?'
+const UNSAVED_INSTRUCTIONS_MESSAGE =
+  'You have unsaved instructions. Are you sure you want to discard them?'
+const UNSAVED_SETTINGS_AND_INSTRUCTIONS_MESSAGE =
+  'You have unsaved settings changes and instructions. Are you sure you want to discard them?'
+
+function useUnsavedMessage(): string | null {
+  const hasSettingsChanges = useSettingsStore((state) => state.isDirty)
+  const hasInstructionDrafts = useAiInstructionsStore(hasUnsavedInstructions)
+  const hasBoth = hasSettingsChanges && hasInstructionDrafts
+  if (hasBoth) return UNSAVED_SETTINGS_AND_INSTRUCTIONS_MESSAGE
+  if (hasInstructionDrafts) return UNSAVED_INSTRUCTIONS_MESSAGE
+  if (hasSettingsChanges) return UNSAVED_SETTINGS_MESSAGE
+  return null
+}
+
+function revertPreviews(): void {
+  useThemeStore.getState().revertPreview()
+  useZoomStore.getState().revertPreview()
+}
+
+function discardSettingsChanges(): void {
+  const { isDirty, discard } = useSettingsStore.getState()
+  if (!isDirty) return
+  discard()
+  revertPreviews()
+  const savedShortcuts = useSettingsStore.getState().getSetting('shortcuts')
+  useShortcutStore.getState().loadShortcuts(savedShortcuts)
+}
+
+function useCloseSettings(onClose: () => void) {
+  const unsavedMessage = useUnsavedMessage()
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const handleCancel = useCallback(() => {
-    if (isDirty) {
+    if (unsavedMessage) {
       setConfirmOpen(true)
       return
     }
-    revertPreview()
-    useZoomStore.getState().revertPreview()
+    revertPreviews()
     onClose()
-  }, [isDirty, onClose, revertPreview])
+  }, [unsavedMessage, onClose])
+
+  const handleSaved = useCallback(() => {
+    if (hasUnsavedInstructions(useAiInstructionsStore.getState())) {
+      setConfirmOpen(true)
+      return
+    }
+    onClose()
+  }, [onClose])
 
   const handleConfirmDiscard = useCallback(() => {
-    discard()
-    revertPreview()
-    useZoomStore.getState().revertPreview()
-    const savedShortcuts = useSettingsStore.getState().getSetting('shortcuts')
-    useShortcutStore.getState().loadShortcuts(savedShortcuts)
+    discardSettingsChanges()
+    discardInstructionDrafts()
     setConfirmOpen(false)
     onClose()
-  }, [discard, revertPreview, onClose])
+  }, [onClose])
 
-  return { confirmOpen, setConfirmOpen, handleCancel, handleConfirmDiscard }
+  return {
+    unsavedMessage,
+    confirmOpen,
+    setConfirmOpen,
+    handleCancel,
+    handleSaved,
+    handleConfirmDiscard,
+  }
 }
 
 interface SettingsFooterProps {
@@ -188,9 +233,9 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
   const activeSection = useSettingsStore((state) => state.activeSection)
   const setActiveSection = useSettingsStore((state) => state.setActiveSection)
   useLoadSettingsOnOpen(isOpen)
-  const handleSave = useSaveSettings(onClose)
-  const { confirmOpen, setConfirmOpen, handleCancel, handleConfirmDiscard } =
-    useCancelSettings(onClose)
+  const closing = useCloseSettings(onClose)
+  const { handleCancel } = closing
+  const handleSave = useSaveSettings(closing.handleSaved)
   const ActiveSectionContent = SETTINGS_SECTION_CONTENT[activeSection]
 
   return (
@@ -228,14 +273,14 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
       </DialogShell>
 
       <ConfirmDialog
-        isOpen={confirmOpen}
+        isOpen={closing.confirmOpen}
         title="Discard changes"
-        message="You have unsaved settings changes. Are you sure you want to discard them?"
+        message={closing.unsavedMessage}
         confirmLabel="Discard"
         isDestructive
         warningText={null}
-        onConfirm={handleConfirmDiscard}
-        onCancel={() => setConfirmOpen(false)}
+        onConfirm={closing.handleConfirmDiscard}
+        onCancel={() => closing.setConfirmOpen(false)}
       />
     </>
   )

@@ -69,6 +69,11 @@ function listenToMockEvent(args: PlaywrightIpcArgs): unknown {
   return subscription.callbackId
 }
 
+function emitRequestedEvent(args: PlaywrightIpcArgs): null {
+  if (typeof args?.event === 'string') emitMockEvent(args.event, args.payload)
+  return null
+}
+
 function unlistenFromMockEvent(args: PlaywrightIpcArgs): null {
   const subscription = readMockEventSubscription(args?.event, args?.eventId)
   if (!subscription) {
@@ -83,6 +88,7 @@ function unlistenFromMockEvent(args: PlaywrightIpcArgs): null {
 export const TAURI_PLUGIN_HANDLERS: Record<string, PluginIpcHandler> = {
   'plugin:event|listen': listenToMockEvent,
   'plugin:event|unlisten': unlistenFromMockEvent,
+  'plugin:event|emit': emitRequestedEvent,
   'plugin:updater|check': () => getMockUpdateMetadata(),
   'plugin:updater|download_and_install': (args) => {
     emitUpdaterDownload(args, getStaticFixture('update').installChunkLengths)

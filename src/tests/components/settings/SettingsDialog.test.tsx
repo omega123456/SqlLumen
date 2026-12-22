@@ -7,8 +7,18 @@ import { useSettingsStore, SETTINGS_DEFAULTS } from '../../../stores/settings-st
 import { useShortcutStore } from '../../../stores/shortcut-store'
 import { useThemeStore } from '../../../stores/theme-store'
 import { useUpdateStore } from '../../../stores/update-store'
+import {
+  draftInstructionsFor,
+  resetAiInstructionsStore,
+  useAiInstructionsStore,
+  type InstructionOwner,
+} from '../../../stores/ai-instructions-store'
+import { STORED_INSTRUCTIONS } from '../../helpers/ai-instructions-fixtures'
 import { resetSettingsStore } from '../../helpers/settings-test-utils'
 import { checkboxIn } from '../../helpers/dom-test-utils'
+
+const GLOBAL_OWNER: InstructionOwner = { scope: 'global', ownerId: null }
+const DRAFT_INSTRUCTIONS = `${STORED_INSTRUCTIONS[0].content} Be brief.`
 
 async function waitForSettingsHydrated() {
   await waitFor(() => {
@@ -22,6 +32,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   ipc.override('get_all_settings', () => ({ ...SETTINGS_DEFAULTS }))
   resetSettingsStore({})
+  resetAiInstructionsStore()
   useShortcutStore.getState().resetAllShortcuts()
   useThemeStore.setState({ theme: 'light', resolvedTheme: 'light', _previewSnapshot: null })
   useUpdateStore.setState({
@@ -188,6 +199,37 @@ describe('SettingsDialog', () => {
     await user.click(screen.getByTestId('confirm-confirm-button'))
     expect(onClose).toHaveBeenCalledExactlyOnceWith()
     expect(useSettingsStore.getState().isDirty).toBe(false)
+  })
+
+  it('keeps instruction drafts across pages and asks before closing with them, also after Save', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    ipc.override('list_ai_instructions', () => STORED_INSTRUCTIONS)
+    render(<SettingsDialog isOpen onClose={onClose} />)
+    await waitForSettingsHydrated()
+    await user.click(screen.getByTestId('settings-nav-ai-instructions'))
+    const globalText = () => screen.getByTestId('ai-instructions-text-global')
+    await waitFor(() => expect(globalText()).toHaveValue(STORED_INSTRUCTIONS[0].content))
+    await user.type(globalText(), ' Be brief.')
+
+    await user.click(screen.getByTestId('settings-nav-editor'))
+    await user.click(checkboxIn('settings-word-wrap'))
+    await user.click(screen.getByTestId('settings-nav-ai-instructions'))
+    expect(globalText()).toHaveValue(DRAFT_INSTRUCTIONS)
+
+    await user.click(screen.getByTestId('settings-save'))
+    const confirm = await screen.findByTestId('confirm-dialog')
+    expect(confirm).toHaveTextContent('You have unsaved instructions.')
+    await user.click(screen.getByTestId('confirm-cancel-button'))
+    expect(globalText()).toHaveValue(DRAFT_INSTRUCTIONS)
+    expect(ipc.payloads('set_setting')).toEqual([{ key: 'editor.wordWrap', value: 'true' }])
+
+    await user.click(screen.getByTestId('settings-cancel'))
+    expect(onClose).not.toHaveBeenCalled()
+    await user.click(screen.getByTestId('confirm-confirm-button'))
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
+    const instructions = useAiInstructionsStore.getState()
+    expect(draftInstructionsFor(instructions, GLOBAL_OWNER)).toBe(STORED_INSTRUCTIONS[0].content)
   })
 
   it('Reset Section resets the active section to defaults', async () => {

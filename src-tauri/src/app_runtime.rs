@@ -110,7 +110,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(build_app_state(app.handle(), parts, logging_init));
     spawn_database_maintenance(app.state::<AppState>().inner());
     spawn_assistant_storage_cleanup(app.state::<AppState>().inner());
-    spawn_memory_reembed_if_needed(app.handle().clone());
+    spawn_memory_vector_backfill(app.handle().clone());
     Ok(())
 }
 
@@ -245,31 +245,9 @@ fn spawn_assistant_storage_cleanup(state: &AppState) {
     });
 }
 
-fn spawn_memory_reembed_if_needed(app_handle: tauri::AppHandle) {
+fn spawn_memory_vector_backfill(app_handle: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let state = app_handle.state::<AppState>();
-        let needs_reembed = match state.db.lock() {
-            Ok(conn) => {
-                let missing_vecs =
-                    crate::ai_memory::storage::has_any_memories_without_vec_tables(&conn)
-                        .unwrap_or(false);
-                missing_vecs && crate::ai_memory::read_embedding_config(&conn).is_ok()
-            }
-            Err(_) => false,
-        };
-        if !needs_reembed {
-            return;
-        }
-        tracing::info!("re-embedding migrated AI memories in background");
-        let emit_handle = app_handle.clone();
-        if let Err(error) = commands::ai_memory::reembed_all_scopes(&state, move |progress| {
-            use tauri::Emitter;
-            let _ = emit_handle.emit("ai-memory-reembed-progress", &progress);
-        })
-        .await
-        {
-            tracing::warn!(%error, "background memory re-embed failed");
-        }
+        crate::ai_memory::backfill::start_backfill(&app_handle.state::<AppState>());
     });
 }
 
@@ -306,6 +284,7 @@ fn build_app_state(
         session_ref_counts: Arc::new(Mutex::new(HashMap::new())),
         http_client: build_http_client(),
         embedding_cache: crate::schema_index::embeddings_cache::EmbeddingCache::new(),
+        memory_vector_rebuild: Default::default(),
     }
 }
 

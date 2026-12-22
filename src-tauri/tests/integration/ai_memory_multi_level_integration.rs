@@ -375,22 +375,20 @@ fn repair_broken_memory_vec_tables_recovers_from_missing_chunks_and_checks_defen
 }
 
 #[test]
-fn has_any_memories_without_vec_tables_checks_each_scope() {
+fn memories_without_vectors_are_found_in_every_scope_with_or_without_a_vector_table() {
     let conn = common::test_db_with_vec();
     let cid = insert_connection(&conn, &common::new_connection_data("Main", None)).unwrap();
-    seed_memory(&conn, MemoryOwner::connection(&cid), "Connection rule");
-    seed_memory(&conn, MemoryOwner::global(), "Global rule");
+    let indexed = seed_memory(&conn, MemoryOwner::connection(&cid), "Indexed rule");
+    let skipped = seed_memory(&conn, MemoryOwner::connection(&cid), "Skipped rule");
+    let global = seed_memory(&conn, MemoryOwner::global(), "Global rule");
+    let table = storage::ensure_vec_table(&conn, &cid, 4).unwrap();
+    let vector = MemoryVector {
+        memory_id: indexed,
+        embedding: &[1.0, 0.0, 0.0, 0.0],
+    };
+    common::insert_memory_vector_or_panic(&conn, &table, vector);
 
-    // Only connection has a vec table; global is still missing.
-    storage::ensure_vec_table(&conn, &cid, 4).unwrap();
-    assert!(storage::has_any_memories_without_vec_tables(&conn).unwrap());
+    let missing = storage::list_memory_ids_without_vectors(&conn).unwrap();
 
-    // Once global also has a vec table, all scopes are covered.
-    storage::ensure_vec_table_for_scope(&conn, MemoryOwner::global(), 4).unwrap();
-    assert!(!storage::has_any_memories_without_vec_tables(&conn).unwrap());
-
-    // If global's _chunks shadow table is missing, it is detected as missing.
-    conn.execute_batch("DROP TABLE ai_memory_vectors_global_chunks")
-        .unwrap();
-    assert!(storage::has_any_memories_without_vec_tables(&conn).unwrap());
+    assert_eq!(missing, vec![skipped, global]);
 }

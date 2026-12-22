@@ -77,6 +77,7 @@ impl Remote {
             "renew" => Reply::json(&AUTH["renewed"]),
             "short" => Reply::json(&AUTH["short"]),
             "expired" => Reply::json(&AUTH["expired"]),
+            "unavailable" => Reply::status("503 Service Unavailable"),
             "revoked" => Reply {
                 status: "400 Bad Request",
                 ..Reply::json(&AUTH["denied"])
@@ -188,6 +189,7 @@ async fn browser_login_registration_refresh_and_revocation() {
         Err(McpError::Authentication)
     );
     assert!(!fixture.owner.servers()[0].connected);
+    assert!(!fixture.owner.servers()[0].has_credential);
     fixture.owner.sign_out(fixture.id).unwrap();
     assert_eq!(
         fixture.owner.refresh(fixture.id).await,
@@ -299,6 +301,74 @@ async fn short_lived_token_is_renewed_before_it_expires() {
         call_authorizations(&fixture.remote),
         json!([AUTH["oauthHeader"]])
     );
+}
+
+fn path_count(remote: &Remote, path: &str) -> usize {
+    let records = remote.records.lock().unwrap();
+    records.iter().filter(|record| record.path == path).count()
+}
+
+async fn wait_for_token_requests(remote: &Remote, count: usize) {
+    while path_count(remote, TOKEN) < count {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn a_failed_renewal_keeps_the_tools_and_the_sign_in_until_a_retry_succeeds() {
+    const SIGN_IN_AND_TWO_FAILED_RENEWALS: usize = 3;
+    let fixture = oauth().await;
+    fixture.remote.mode("short");
+    login(&fixture, "ok").await.unwrap();
+    fixture.owner.enable(fixture.id, true).unwrap();
+    fixture.owner.refresh(fixture.id).await.unwrap();
+    let initial_tools = fixture.chat.tool_definitions(&fixture.owner);
+    fixture.remote.mode("unavailable");
+
+    let failures = wait_for_token_requests(&fixture.remote, SIGN_IN_AND_TWO_FAILED_RENEWALS);
+    tokio::time::timeout(WAIT, failures).await.unwrap();
+    let server = fixture.owner.servers().remove(0);
+    assert!(server.connected);
+    assert!(server.has_credential);
+    assert_eq!(server.error, None);
+    assert_eq!(fixture.chat.tool_definitions(&fixture.owner), initial_tools);
+
+    fixture.remote.mode("renew");
+    let expected = &AUTH["renewedInitializations"];
+    let count = expected.as_array().unwrap().len();
+    let renewed = wait_for_renewal_without_tool_flicker(&fixture, count, &initial_tools);
+    tokio::time::timeout(WAIT, renewed).await.unwrap();
+    assert_eq!(initialize_authorizations(&fixture.remote), *expected);
+}
+
+async fn wait_until_failure_is_reported(owner: &Mcp) {
+    while owner.servers()[0].error.is_none() {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn starting_without_the_sign_in_server_keeps_the_grant_and_connects_later() {
+    let fixture = oauth().await;
+    fixture.remote.mode("expired");
+    login(&fixture, "ok").await.unwrap();
+    fixture.owner.enable(fixture.id, true).unwrap();
+    fixture.remote.mode("unavailable");
+    let restarted = Mcp::for_loopback_tests(fixture.database.clone()).unwrap();
+
+    restarted.reconnect_enabled();
+    tokio::time::timeout(WAIT, wait_until_failure_is_reported(&restarted))
+        .await
+        .unwrap();
+    let offline = restarted.servers().remove(0);
+    fixture.remote.mode("renew");
+    tokio::time::timeout(WAIT, wait_until_connected(&restarted))
+        .await
+        .unwrap();
+
+    assert_eq!(offline.error, Some(McpError::Unavailable));
+    assert!(offline.has_credential);
+    assert_eq!(restarted.servers()[0].error, None);
 }
 
 #[tokio::test]

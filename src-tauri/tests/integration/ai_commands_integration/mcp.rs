@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sqllumen_lib::ai::mcp::{Authentication, Destination, Mcp, ServerSnapshot};
+use sqllumen_lib::ai::mcp::{Authentication, Destination, Mcp, McpError, ServerSnapshot};
 use sqllumen_lib::commands::ai::mcp::{
     AuthenticateServerRequest, ConfigureServerRequest, EnableServerRequest, SelectToolsRequest,
     assistant_authenticate_mcp_server_impl, assistant_configure_mcp_server_impl,
@@ -78,10 +78,12 @@ async fn server_secrets_never_appear_in_snapshots() {
             secret: fixture_text("serverSecret"),
         },
     )
+    .await
     .expect("secret stored");
     let serialized = serde_json::to_string(&authenticated).expect("snapshot serializes");
     assert!(authenticated[0].has_credential);
     assert!(!serialized.contains(&fixture_text("serverSecret")));
+    assert_eq!(authenticated[0].error, None);
 
     let signed_out = assistant_sign_out_mcp_server_impl(&state, server.id).expect("signed out");
     assert!(!signed_out[0].has_credential);
@@ -105,6 +107,15 @@ async fn tool_changes_and_enablement_report_unreachable_servers() {
     )
     .await
     .expect("enablement saved");
+    let signed_in = assistant_authenticate_mcp_server_impl(
+        &state,
+        AuthenticateServerRequest {
+            server_id: server.id,
+            secret: fixture_text("serverSecret"),
+        },
+    )
+    .await
+    .expect("secret stored");
     let disabled = assistant_enable_mcp_server_impl(
         &state,
         EnableServerRequest {
@@ -118,6 +129,7 @@ async fn tool_changes_and_enablement_report_unreachable_servers() {
 
     assert_eq!(unknown_tools.err(), Some(fixture_text("invalidatedError")));
     assert!(enabled[0].enabled);
+    assert_eq!(signed_in[0].error, Some(McpError::Unavailable));
     assert!(!disabled[0].enabled);
     assert!(!enabled[0].connected);
     assert!(enabled[0].tools.is_empty());

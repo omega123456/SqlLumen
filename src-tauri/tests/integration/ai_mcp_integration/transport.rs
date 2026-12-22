@@ -78,7 +78,9 @@ async fn no_replay(mode: &'static str) {
         ToolOutcome::ended(ToolStatus::Failed, text(&TRANSPORT[key]))
     );
     fixture.remote.mode("");
-    owner.refresh(fixture.id).await.unwrap();
+    tokio::time::timeout(WAIT, wait_until_connected(owner))
+        .await
+        .unwrap();
     let repeated = fixture.chat.call(owner).await;
     assert_eq!(
         owner.execute(repeated).await,

@@ -1,8 +1,11 @@
 use std::time::{Duration, Instant};
 
+use rusqlite::Connection;
+
 use crate::schema_index::embeddings::{self, EmbeddingCall, EmbeddingInput, EmbeddingModel};
 use crate::state::AppState;
 
+use super::backfill;
 use super::storage;
 use super::types::{AiMemory, MemoryVector, embedding_text};
 use super::{EmbeddingConfig, read_embedding_config};
@@ -49,20 +52,43 @@ pub async fn embed_single_memory(
         .await
         .map_err(|error| error.to_string())?;
     let embedding = single_embedding(vecs)?;
-    let dim = embedding.len();
-    if dim == 0 {
-        return Err("Embedding vector was empty".to_string());
-    }
     let conn = state
         .db
         .lock()
         .map_err(|error| format!("DB lock: {error}"))?;
-    let table_name = storage::ensure_vec_table_for_scope(&conn, memory.owner(), dim)?;
+    store_embedding(&conn, memory, &embedding)
+}
+
+pub(super) fn store_embedding(
+    conn: &Connection,
+    embedded: &AiMemory,
+    embedding: &[f32],
+) -> Result<(), String> {
+    if embedding.is_empty() {
+        return Err("Embedding vector was empty".to_string());
+    }
+    if !is_still_current(conn, embedded)? {
+        tracing::debug!(
+            memory_id = embedded.id,
+            "memory changed while it was embedded; vector dropped"
+        );
+        return Ok(());
+    }
+    let table_name = storage::ensure_vec_table_for_scope(conn, embedded.owner(), embedding.len())?;
     let vector = MemoryVector {
-        memory_id: memory.id,
-        embedding: &embedding,
+        memory_id: embedded.id,
+        embedding,
     };
-    storage::upsert_memory_vector(&conn, &table_name, &vector).map_err(|error| error.to_string())
+    storage::upsert_memory_vector(conn, &table_name, &vector).map_err(|error| error.to_string())
+}
+
+fn is_still_current(conn: &Connection, embedded: &AiMemory) -> Result<bool, String> {
+    let stored = storage::get_memory(conn, embedded.id).map_err(|error| error.to_string())?;
+    Ok(stored.is_some_and(|memory| {
+        memory.owner() == embedded.owner()
+            && memory.summary == embedded.summary
+            && memory.content == embedded.content
+    }))
 }
 
 pub async fn try_embed_memory(state: &AppState, memory: &AiMemory) -> bool {
@@ -79,6 +105,7 @@ pub async fn try_embed_memory(state: &AppState, memory: &AiMemory) -> bool {
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 "memory vector stored"
             );
+            backfill::start_backfill(state);
             true
         }
         Err(error) => {

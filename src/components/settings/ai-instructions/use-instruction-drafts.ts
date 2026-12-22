@@ -1,32 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  listAiInstructions,
   previewAiInstructions,
-  saveAiInstructions,
   type InstructionsPreview,
-  type StoredInstructions,
 } from '../../../lib/ai-instructions-commands'
 import { logFrontend } from '../../../lib/app-log-commands'
 import { toErrorMessage } from '../../../lib/error-message'
-import { withoutKey } from '../../../lib/record-utils'
-import { refreshLoadedProfiles } from '../../../stores/ai-instructions-store'
+import {
+  draftInstructionsFor,
+  hasUnsavedInstructionsFor,
+  loadStoredInstructions,
+  refreshLoadedProfiles,
+  saveInstructions,
+  useAiInstructionsStore,
+} from '../../../stores/ai-instructions-store'
 import { showErrorToast } from '../../../stores/toast-store'
-import { ownerKey, recordOwnerKey, type ScopeTarget } from './scope-targets'
-
-function contentByOwner(rows: readonly StoredInstructions[]): Record<string, string> {
-  return Object.fromEntries(rows.map((row) => [recordOwnerKey(row), row.content]))
-}
-
-function targetKey(target: ScopeTarget): string {
-  return ownerKey(target.scope, target.ownerId)
-}
+import type { ScopeTarget } from './scope-targets'
 
 export interface InstructionDrafts {
-  storedFor: (target: ScopeTarget) => string
   draftFor: (target: ScopeTarget) => string
   isDirty: (target: ScopeTarget) => boolean
-  edit: (target: ScopeTarget, text: string) => void
-  revert: (target: ScopeTarget) => void
   save: (target: ScopeTarget) => Promise<void>
   preview: InstructionsPreview | null
 }
@@ -62,35 +54,16 @@ function usePreview(connectionId: string | null) {
 }
 
 export function useInstructionDrafts(connectionId: string | null): InstructionDrafts {
-  const [stored, setStored] = useState<Record<string, string>>({})
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const instructions = useAiInstructionsStore()
   const { preview, reload } = usePreview(connectionId)
 
   useEffect(() => {
-    listAiInstructions()
-      .then((rows) => setStored(contentByOwner(rows)))
-      .catch((error: unknown) =>
-        logFrontend('error', `[AiInstructionsSettings] load failed: ${toErrorMessage(error)}`)
-      )
+    void loadStoredInstructions()
   }, [])
-
-  const storedFor = (target: ScopeTarget) => stored[targetKey(target)] ?? ''
-  const draftFor = (target: ScopeTarget) => drafts[targetKey(target)] ?? storedFor(target)
-  const isDirty = (target: ScopeTarget) => draftFor(target) !== storedFor(target)
-  const edit = (target: ScopeTarget, text: string) =>
-    setDrafts((current) => ({ ...current, [targetKey(target)]: text }))
-  const revert = (target: ScopeTarget) =>
-    setDrafts((current) => withoutKey(current, targetKey(target)))
 
   const save = async (target: ScopeTarget) => {
     try {
-      const rows = await saveAiInstructions({
-        scope: target.scope,
-        ownerId: target.ownerId,
-        content: draftFor(target),
-      })
-      setStored(contentByOwner(rows))
-      revert(target)
+      await saveInstructions(target)
       await Promise.all([reload(), refreshLoadedProfiles()])
     } catch (error) {
       showErrorToast('Could not save the instructions', toErrorMessage(error))
@@ -98,11 +71,8 @@ export function useInstructionDrafts(connectionId: string | null): InstructionDr
   }
 
   return {
-    storedFor: storedFor,
-    draftFor: draftFor,
-    isDirty: isDirty,
-    edit: edit,
-    revert: revert,
+    draftFor: (target) => draftInstructionsFor(instructions, target),
+    isDirty: (target) => hasUnsavedInstructionsFor(instructions, target),
     save: save,
     preview: preview,
   }

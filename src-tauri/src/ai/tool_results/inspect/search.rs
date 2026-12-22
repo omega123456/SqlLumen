@@ -57,6 +57,7 @@ pub(super) fn build_matcher(query: &str, mode: SearchMode) -> Result<Regex, Stri
     };
     let matcher = RegexBuilder::new(&pattern)
         .case_insensitive(true)
+        .multi_line(true)
         .size_limit(REGEX_SIZE_LIMIT_BYTES)
         .dfa_size_limit(REGEX_DFA_SIZE_LIMIT_BYTES)
         .build()

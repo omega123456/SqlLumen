@@ -18,6 +18,8 @@ use crate::ai::tools::memory::{
 };
 
 const BLOCK_SEPARATOR: &str = "\n\n";
+const CUT_OFF_BEFORE_ANSWER: &str =
+    "[This reply reached the output limit before it contained an answer.]";
 const CONTEXT_PAIR_MESSAGES: usize = 2;
 const SKILL_NAME_ARGUMENT: &str = "name";
 
@@ -705,11 +707,18 @@ fn turn_items(turn: &TranscriptTurn) -> Vec<ConversationItem> {
             ..
         } => tool_round_items(interim_text, calls, results),
         TranscriptTurn::AssistantText { text, .. } => vec![ConversationItem::Assistant {
-            text: Some(text.clone()),
+            text: Some(sendable_answer(text).to_string()),
             tool_calls: Vec::new(),
         }],
         TranscriptTurn::UserNotice { text } => vec![ConversationItem::User { text: text.clone() }],
     }
+}
+
+fn sendable_answer(text: &str) -> &str {
+    if text.trim().is_empty() {
+        return CUT_OFF_BEFORE_ANSWER;
+    }
+    text
 }
 
 fn tool_round_items(
@@ -756,7 +765,9 @@ fn turn_blocks(turn: &TranscriptTurn) -> Vec<String> {
                 .map(|result| format!("TOOL RESULT ({}):\n{}", result.tool, result.content));
             interim.chain(call_blocks).chain(result_blocks).collect()
         }
-        TranscriptTurn::AssistantText { text, .. } => vec![format!("ASSISTANT:\n{text}")],
+        TranscriptTurn::AssistantText { text, .. } => {
+            vec![format!("ASSISTANT:\n{}", sendable_answer(text))]
+        }
         TranscriptTurn::UserNotice { text } => vec![format!("NOTICE:\n{text}")],
     }
 }

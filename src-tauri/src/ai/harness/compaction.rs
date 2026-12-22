@@ -13,7 +13,7 @@ use super::prompt::SUMMARY_HEADINGS;
 use super::transcript::{ConversationInput, Transcript};
 use crate::ai::provider::{
     ConversationItem, ModelProvider, ProviderErrorKind, ProviderRound, RoundDelta, RoundRequest,
-    ToolChoice, ToolDefinition,
+    RoundThinking, ToolChoice, ToolDefinition,
 };
 use crate::ai::tool_results::ResultReference;
 
@@ -237,26 +237,25 @@ async fn summarise_earlier_exchanges(
     else {
         return SummaryAttempt::Skipped;
     };
+    let conversation = vec![
+        ConversationItem::System {
+            text: SUMMARY_SYSTEM_PROMPT.trim().to_string(),
+        },
+        ConversationItem::User {
+            text: render_summary_request(&earlier_text, context.budgets.summary_word_limit),
+        },
+    ];
+    let input_tokens = context.estimator.request_tokens(&conversation, &[]);
+    let Some(output_cap) = context.budgets.summary_output_cap(input_tokens) else {
+        return SummaryAttempt::Skipped;
+    };
     let request = RoundRequest {
-        conversation: vec![
-            ConversationItem::System {
-                text: SUMMARY_SYSTEM_PROMPT.trim().to_string(),
-            },
-            ConversationItem::User {
-                text: render_summary_request(&earlier_text, context.budgets.summary_word_limit),
-            },
-        ],
+        conversation,
         tools: Vec::new(),
         tool_choice: ToolChoice::Auto,
-        max_output_tokens: u32::try_from(context.budgets.summary_max_tokens()).unwrap_or(u32::MAX),
+        thinking: RoundThinking::Off,
+        max_output_tokens: u32::try_from(output_cap).unwrap_or(u32::MAX),
     };
-    let input_tokens = context
-        .estimator
-        .request_tokens(&request.conversation, &request.tools);
-    let total_tokens = input_tokens.saturating_add(context.budgets.summary_max_tokens());
-    if total_tokens > context.budgets.context_window {
-        return SummaryAttempt::Skipped;
-    }
     let mut ignore_delta = |_delta: RoundDelta<'_>| {};
     let round = ProviderRound {
         request: &request,
@@ -274,7 +273,8 @@ async fn summarise_earlier_exchanges(
         }
     };
     log_summary_output(&output.text);
-    if !output.tool_calls.is_empty() {
+    let is_incomplete = output.reached_output_limit || !output.tool_calls.is_empty();
+    if is_incomplete {
         return SummaryAttempt::Skipped;
     }
     let limits = SummaryLimits {

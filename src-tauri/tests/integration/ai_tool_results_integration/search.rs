@@ -42,3 +42,17 @@ fn regex_all_terms_and_count_only_narrow_the_matches() {
 
     assert_eq!(json!(outcomes), inspection_fixture("regexOutcomes"));
 }
+
+#[test]
+fn regex_anchors_match_at_every_line() {
+    let fixture_store = store_fixture();
+    let stored = store(&fixture_store.results, &document());
+    let reference = stored.reference.as_ref().expect("stored reference");
+    let bounded = target(&fixture_store.store, reference, INSPECTION_LIMIT_BYTES);
+
+    let counts = ["^line 7[0-9]:", "Größe 7[0-9]$"]
+        .map(|pattern| search(&bounded, &regex_query(pattern, &[], true)).unwrap())
+        .map(|found| found.result_count);
+
+    assert_eq!(counts, [10, 10]);
+}

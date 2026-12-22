@@ -1,15 +1,11 @@
 import {
   listenToAssistantEvents,
   type AssistantEvent,
-  type AssistantEventPayload,
   type CompactionRecord,
 } from '../../lib/ai-commands'
 import { logFrontend } from '../../lib/app-log-commands'
 import { toErrorMessage } from '../../lib/error-message'
-import { withoutKey } from '../../lib/record-utils'
-import { withChatAccess } from './access'
 import { DeltaBatchQueue, isDeltaEvent, type DeltaEvent } from './delta-batch'
-import { withChatReasoning } from './reasoning'
 import {
   connectionForSession,
   evidenceKey,
@@ -17,46 +13,42 @@ import {
   refreshAllConnections,
   refreshConnection,
   useAssistantStore,
-  withStateSince,
   type AssistantStoreState,
   type LiveEntry,
   type LiveTurn,
 } from './sessions'
-import { withChatPatch } from './chat-patch'
 import { denyTool, finishToolEntry, withEntry } from './live-turn'
+import {
+  SNAPSHOT_EVENT_HANDLERS,
+  eventChange,
+  isHeldBySnapshot,
+  recentEventsChange,
+  type EventContext,
+  type EventHandlers,
+  type EventKind,
+  type PayloadOf,
+  type StateChange,
+} from './snapshot-events'
 
-type PayloadOf<TKind extends AssistantEventPayload['kind']> = Extract<
-  AssistantEventPayload,
-  { kind: TKind }
->
-
-interface EventContext<TPayload> {
-  state: AssistantStoreState
-  event: AssistantEvent
-  payload: TPayload
-}
-
-type StateChange = Partial<AssistantStoreState>
-
-type EventHandlers = {
-  [TKind in AssistantEventPayload['kind']]?: (
-    context: EventContext<PayloadOf<TKind>>
-  ) => StateChange
-}
-
-const REFRESHING_KINDS = new Set<AssistantEventPayload['kind']>([
+const REFRESHING_KINDS = new Set<EventKind>([
   'sessionOpened',
   'chatCreated',
   'chatDeleted',
   'turnFinished',
 ])
 
-function emptyLiveTurn(turnId: string, question: string): LiveTurn {
-  return { turnId: turnId, question: question, phase: null, entries: [] }
+function emptyLiveTurn({ turn, sequence }: AssistantEvent): LiveTurn {
+  return {
+    turnId: turn ?? '',
+    startedSequence: sequence,
+    question: '',
+    phase: null,
+    entries: [],
+  }
 }
 
-function startedLiveTurn(turnId: string, payload: PayloadOf<'turnStarted'>): LiveTurn {
-  const started = emptyLiveTurn(turnId, payload.question)
+function startedLiveTurn({ event, payload }: EventContext<PayloadOf<'turnStarted'>>): LiveTurn {
+  const started = { ...emptyLiveTurn(event), question: payload.question }
   if (!payload.skill) return started
   return { ...started, skill: payload.skill }
 }
@@ -68,7 +60,7 @@ function liveTurnChange(
   const { state, event } = context
   const chatId = event.chat
   if (!chatId) return {}
-  const current = state.liveTurns[chatId] ?? emptyLiveTurn(event.turn ?? '', '')
+  const current = state.liveTurns[chatId] ?? emptyLiveTurn(event)
   return { liveTurns: { ...state.liveTurns, [chatId]: update(current) } }
 }
 
@@ -117,15 +109,6 @@ function compactionFinishedChange(
   return liveTurnChange(context, (live) => withEntry(live, { kind: 'compaction', record: record }))
 }
 
-function contextChange(context: EventContext<PayloadOf<'contextChanged'>>): StateChange {
-  const chatId = context.event.chat
-  if (!chatId) return {}
-  return withChatPatch(context.state, {
-    chatId: chatId,
-    patch: { context: context.payload.context },
-  })
-}
-
 function closedSessionChange(context: EventContext<unknown>): StateChange {
   const connectionId = connectionForSession(context.event.session)
   if (connectionId) forgetConnection(connectionId)
@@ -133,23 +116,9 @@ function closedSessionChange(context: EventContext<unknown>): StateChange {
 }
 
 const EVENT_HANDLERS: EventHandlers = {
+  ...SNAPSHOT_EVENT_HANDLERS,
   sessionClosed: closedSessionChange,
-  accessChanged: (context) =>
-    context.event.chat
-      ? withChatAccess(context.state, {
-          chatId: context.event.chat,
-          access: context.payload.access,
-        })
-      : {},
-  reasoningChanged: (context) =>
-    context.event.chat
-      ? withChatReasoning(context.state, {
-          chatId: context.event.chat,
-          reasoning: context.payload.reasoning,
-        })
-      : {},
-  turnStarted: (context) =>
-    liveTurnChange(context, () => startedLiveTurn(context.event.turn ?? '', context.payload)),
+  turnStarted: (context) => liveTurnChange(context, () => startedLiveTurn(context)),
   memoriesRecalled: (context) =>
     liveTurnChange(context, (live) => ({
       ...live,
@@ -216,38 +185,6 @@ const EVENT_HANDLERS: EventHandlers = {
   compactionStarted: (context) =>
     liveTurnChange(context, (live) => ({ ...live, phase: 'summarising' })),
   compactionFinished: compactionFinishedChange,
-  contextChanged: contextChange,
-  approvalRequested: ({ state, payload }) => ({
-    approvals: { ...state.approvals, [payload.approval.approvalId]: payload.approval },
-  }),
-  approvalResolved: ({ state, payload }) => ({
-    approvals: withoutKey(state.approvals, payload.approvalId),
-  }),
-  operationUpdated: ({ state, payload }) => {
-    const operations = { ...state.operations, [payload.operation.operationId]: payload.operation }
-    return {
-      operations: operations,
-      operationsSince: withStateSince(state.operationsSince, operations),
-    }
-  },
-  operationFinished: ({ state, payload }) => {
-    const known = state.operations[payload.operationId]
-    const finished = known
-      ? {
-          ...state.finishedOperations,
-          [payload.operationId]: {
-            operation: known,
-            terminal: payload.terminal,
-            metrics: payload.metrics,
-          },
-        }
-      : state.finishedOperations
-    return {
-      operations: withoutKey(state.operations, payload.operationId),
-      operationsSince: withoutKey(state.operationsSince, payload.operationId),
-      finishedOperations: finished,
-    }
-  },
   turnFinished: (context) => {
     const { state, event, payload } = context
     if (!event.chat) return {}
@@ -269,22 +206,20 @@ const EVENT_HANDLERS: EventHandlers = {
           outcome: payload.outcome,
           roundLimit: payload.roundLimit,
           error: payload.error,
-          question: state.liveTurns[event.chat]?.question ?? null,
+          question: live?.question ?? null,
+          skill: live?.skill?.name ?? null,
         },
       },
     }
   },
 }
 
-function isAlreadyApplied(
-  state: AssistantStoreState,
-  event: AssistantEvent,
-  connectionId: string | null
-): boolean {
+function isAlreadyApplied(state: AssistantStoreState, event: AssistantEvent): boolean {
+  const connectionId = connectionForSession(event.session)
   if (!connectionId) return false
   const connection = state.connections[connectionId]
   if (!connection) return false
-  return event.sequence <= connection.appliedThrough
+  return isHeldBySnapshot(connection.snapshot, event)
 }
 
 function isSequenceGap(lastSequence: number, sequence: number): boolean {
@@ -293,16 +228,9 @@ function isSequenceGap(lastSequence: number, sequence: number): boolean {
 }
 
 function computeEventChange(state: AssistantStoreState, event: AssistantEvent): StateChange {
-  const connectionId = connectionForSession(event.session)
-  if (isAlreadyApplied(state, event, connectionId)) return {}
-  const handler = EVENT_HANDLERS[event.payload.kind] as
-    ((context: EventContext<AssistantEventPayload>) => StateChange) | undefined
-  if (!handler) return {}
-  return handler({
-    state: state,
-    event: event,
-    payload: event.payload,
-  })
+  const recorded = recentEventsChange(state, event)
+  if (isAlreadyApplied(state, event)) return recorded
+  return { ...recorded, ...eventChange(state, { handlers: EVENT_HANDLERS, event: event }) }
 }
 
 export function applyAssistantEvent(event: AssistantEvent): void {
@@ -350,8 +278,7 @@ function enqueueDeltaEvent(event: DeltaEvent): void {
   const effectiveSequence = deltaQueue.effectiveSequence(state.lastSequence)
   const missedEvents = isSequenceGap(effectiveSequence, event.sequence)
   deltaQueue.recordSequence(event.sequence)
-  const connectionId = connectionForSession(event.session)
-  const shouldQueue = !isAlreadyApplied(state, event, connectionId)
+  const shouldQueue = !isAlreadyApplied(state, event)
   if (shouldQueue) deltaQueue.push(event)
   deltaQueue.schedule(flushPendingDeltas)
   if (missedEvents) void refreshAllConnections()

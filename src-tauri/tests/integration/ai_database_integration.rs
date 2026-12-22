@@ -86,10 +86,27 @@ struct Harness {
     chat: ChatId,
     operations: Arc<OperationBoard>,
 }
+fn access_setting(enabled: bool) -> AccessSetting {
+    if enabled {
+        return AccessSetting::On;
+    }
+    AccessSetting::Off
+}
+
 impl Harness {
     fn new(pool: BackgroundPool) -> Self {
+        Self::with_session(pool, MockSession::new(CONNECTION))
+    }
+    fn reporting_version(server_version: &str) -> Self {
+        let session = MockSession {
+            server_version,
+            ..MockSession::new(CONNECTION)
+        };
+        Self::with_session(unreachable_pool(), session)
+    }
+    fn with_session(pool: BackgroundPool, session: MockSession<'_>) -> Self {
         let state = Arc::new(common::test_app_state());
-        register_mock_pool(&state, CONNECTION, pool);
+        register_session_pool(&state, session, pool);
         common::map_session(&state, CONNECTION, CONNECTION);
         state.registry.bind_assistant(&state.assistant);
         let provider = DatabaseProvider::shared(&state);
@@ -123,6 +140,21 @@ impl Harness {
             allow_select,
             require_approval,
         });
+        let overrides = AccessOverrides {
+            allow_select: access_setting(allow_select),
+            require_approval: access_setting(require_approval),
+        };
+        self.override_access(&self.chat, overrides);
+    }
+    fn override_access(&self, chat: &ChatId, overrides: AccessOverrides) {
+        let key = ChatKey {
+            session: self.session.clone(),
+            chat: chat.clone(),
+        };
+        self.state
+            .assistant
+            .set_chat_access(&key, overrides)
+            .unwrap();
     }
     fn call(&self, tool: &str, arguments: Value) -> ToolInvocation {
         let mut call = self.read(&self.chat, arguments.clone());

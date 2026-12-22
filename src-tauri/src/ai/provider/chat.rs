@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -7,12 +5,13 @@ use super::reasoning::ReasoningLadder;
 use super::{
     ConversationItem, DeltaCallback, HttpFailure, HttpRound, NativeToolCall, ProviderError,
     RoundDelta, RoundOutput, SseEvent, SseLineReader, ToolCallDraft, classify_http_failure,
-    finalize_tool_calls, is_context_exceeded_body, json_parse_error, next_stream_bytes,
-    read_error_body, send_json,
+    classify_stream_error, finalize_tool_calls, is_context_exceeded_body, json_parse_error,
+    next_stream_bytes, read_error_body, send_json,
 };
 use crate::ai::url::normalise_to_chat_completions_url;
 
 const DONE_MARKER: &str = "[DONE]";
+const OUTPUT_LIMIT_FINISH_REASON: &str = "length";
 const FUNCTION_CALL_TYPE: &str = "function";
 const STREAM_OPTIONS_FIELD: &str = "stream_options";
 
@@ -22,7 +21,7 @@ pub(super) async fn stream_round(
 ) -> Result<RoundOutput, ProviderError> {
     let url = normalise_to_chat_completions_url(&round.settings.endpoint);
     let response = send_with_field_fallbacks(round, &url).await?;
-    let mut stream = ChatStream::new(round.settings.thinking.is_on());
+    let mut stream = ChatStream::new(round);
     let mut byte_stream = response.bytes_stream();
     while let Some(bytes) = next_stream_bytes(&mut byte_stream, round.cancellation).await? {
         let events = stream.reader.push(&bytes)?;
@@ -66,7 +65,7 @@ fn chat_body(round: &HttpRound<'_>, fields: RequestFields) -> Map<String, Value>
         "max_tokens".to_string(),
         json!(round.request.max_output_tokens),
     );
-    if !round.request.tools.is_empty() {
+    if round.sent_tools() {
         let tools = round
             .request
             .tools
@@ -164,7 +163,7 @@ fn with_lower_reasoning_tier(
     ladder: &ReasoningLadder,
     selection: FieldSelection,
 ) -> FieldSelection {
-    let next_tier = ladder.step_down_from(round.settings.thinking, selection.reasoning_tier);
+    let next_tier = ladder.step_down_from(round.thinking(), selection.reasoning_tier);
     tracing::warn!(
         endpoint = %round.settings.endpoint,
         model = %round.settings.model,
@@ -182,7 +181,7 @@ async fn send_with_field_fallbacks(
     round: &HttpRound<'_>,
     url: &str,
 ) -> Result<reqwest::Response, ProviderError> {
-    let thinking = round.settings.thinking;
+    let thinking = round.thinking();
     let ladder = round.fallbacks.reasoning.for_thinking(thinking);
     let mut selection = FieldSelection {
         reasoning_tier: ladder.current_tier(),
@@ -221,7 +220,7 @@ fn chat_http_error(
     classify_http_failure(&HttpFailure {
         status,
         body,
-        sent_tools: !round.request.tools.is_empty(),
+        sent_tools: round.sent_tools(),
     })
 }
 
@@ -234,22 +233,26 @@ enum StreamProgress {
 struct ChatStream {
     reader: SseLineReader,
     enable_reasoning: bool,
+    sent_tools: bool,
     text: String,
     thinking: String,
     tool_calls: ToolCallSlots,
     finish_reason_seen: bool,
+    reached_output_limit: bool,
     prompt_tokens: Option<usize>,
 }
 
 impl ChatStream {
-    fn new(enable_reasoning: bool) -> Self {
+    fn new(round: &HttpRound<'_>) -> Self {
         Self {
             reader: SseLineReader::default(),
-            enable_reasoning,
+            enable_reasoning: round.thinking().is_on(),
+            sent_tools: round.sent_tools(),
             text: String::new(),
             thinking: String::new(),
             tool_calls: ToolCallSlots::default(),
             finish_reason_seen: false,
+            reached_output_limit: false,
             prompt_tokens: None,
         }
     }
@@ -278,6 +281,9 @@ impl ChatStream {
             return Ok(StreamProgress::Done);
         }
         let chunk: ChatChunk = serde_json::from_str(&event.data).map_err(json_parse_error)?;
+        if let Some(error) = &chunk.error {
+            return Err(classify_stream_error(error, self.sent_tools));
+        }
         self.absorb_chunk(chunk, on_delta);
         Ok(StreamProgress::Continue)
     }
@@ -286,15 +292,15 @@ impl ChatStream {
         if let Some(tokens) = chunk.usage.and_then(|usage| usage.prompt_tokens) {
             self.prompt_tokens = Some(tokens);
         }
-        for choice in chunk.choices {
+        for choice in chunk.choices.unwrap_or_default() {
             self.absorb_choice(choice, on_delta);
         }
     }
 
     fn absorb_choice(&mut self, choice: ChatChoice, on_delta: DeltaCallback<'_>) {
-        self.finish_reason_seen |= choice
-            .finish_reason
-            .is_some_and(|reason| !reason.is_empty());
+        let finish_reason = choice.finish_reason.unwrap_or_default();
+        self.finish_reason_seen |= !finish_reason.is_empty();
+        self.reached_output_limit |= finish_reason == OUTPUT_LIMIT_FINISH_REASON;
         let Some(delta) = choice.delta else {
             return;
         };
@@ -332,13 +338,21 @@ impl ChatStream {
         self.finish()
     }
 
-    fn finish(self) -> Result<RoundOutput, ProviderError> {
-        let tool_calls = finalize_tool_calls(self.tool_calls.into_drafts())?;
+    fn finished_tool_calls(&mut self) -> Result<Vec<NativeToolCall>, ProviderError> {
+        if self.reached_output_limit {
+            return Ok(Vec::new());
+        }
+        finalize_tool_calls(std::mem::take(&mut self.tool_calls).into_drafts())
+    }
+
+    fn finish(mut self) -> Result<RoundOutput, ProviderError> {
+        let tool_calls = self.finished_tool_calls()?;
         Ok(RoundOutput {
             text: self.text,
             thinking: visible_thinking(self.thinking),
             tool_calls,
             prompt_tokens: self.prompt_tokens,
+            reached_output_limit: self.reached_output_limit,
         })
     }
 }
@@ -350,25 +364,22 @@ fn visible_thinking(thinking: String) -> String {
     thinking
 }
 
+struct ToolCallSlot {
+    index: usize,
+    draft: ToolCallDraft,
+}
+
 #[derive(Default)]
 struct ToolCallSlots {
-    slots: BTreeMap<usize, ToolCallDraft>,
+    in_order_of_appearance: Vec<ToolCallSlot>,
 }
 
 impl ToolCallSlots {
     fn absorb(&mut self, fragment: ChatToolCallFragment) {
-        let slot_index = self.resolve_slot(&fragment);
-        let draft = self
-            .slots
-            .entry(slot_index)
-            .or_insert_with(|| ToolCallDraft {
-                id: String::new(),
-                name: String::new(),
-                arguments: String::new(),
-            });
-        let new_identity = fragment.id.filter(|id| !id.is_empty());
-        if let Some(id) = new_identity.filter(|_| draft.id.is_empty()) {
-            draft.id = id;
+        let identity = fragment.id.unwrap_or_default();
+        let draft = self.draft_for(fragment.index, &identity);
+        if draft.id.is_empty() {
+            draft.id = identity;
         }
         let Some(function) = fragment.function else {
             return;
@@ -384,28 +395,57 @@ impl ToolCallSlots {
         }
     }
 
-    fn resolve_slot(&self, fragment: &ChatToolCallFragment) -> usize {
-        if let Some(index) = fragment.index {
-            return index;
+    fn draft_for(&mut self, index: Option<usize>, identity: &str) -> &mut ToolCallDraft {
+        let position = self
+            .position_of(index, identity)
+            .unwrap_or_else(|| self.open_slot(index));
+        &mut self.in_order_of_appearance[position].draft
+    }
+
+    fn position_of(&self, index: Option<usize>, identity: &str) -> Option<usize> {
+        let shares_index = |slot: &ToolCallSlot| index.is_none_or(|wanted| slot.index == wanted);
+        if identity.is_empty() {
+            return self.in_order_of_appearance.iter().rposition(shares_index);
         }
-        let identity = fragment.id.as_deref().filter(|id| !id.is_empty());
-        let Some(id) = identity else {
-            return self.last_slot_index();
+        let same_call = self
+            .in_order_of_appearance
+            .iter()
+            .rposition(|slot| shares_index(slot) && slot.draft.id == identity);
+        same_call.or_else(|| self.unidentified_position(index?))
+    }
+
+    fn unidentified_position(&self, index: usize) -> Option<usize> {
+        self.in_order_of_appearance
+            .iter()
+            .rposition(|slot| slot.index == index && slot.draft.id.is_empty())
+    }
+
+    fn open_slot(&mut self, index: Option<usize>) -> usize {
+        let slot = ToolCallSlot {
+            index: index.unwrap_or_else(|| self.next_index()),
+            draft: ToolCallDraft {
+                id: String::new(),
+                name: String::new(),
+                arguments: String::new(),
+            },
         };
-        let existing = self.slots.iter().find(|(_, draft)| draft.id == id);
-        existing.map_or_else(|| self.next_slot_index(), |(index, _)| *index)
+        self.in_order_of_appearance.push(slot);
+        self.in_order_of_appearance.len() - 1
     }
 
-    fn last_slot_index(&self) -> usize {
-        self.slots.keys().next_back().copied().unwrap_or_default()
-    }
-
-    fn next_slot_index(&self) -> usize {
-        self.slots.keys().next_back().map_or(0, |last| last + 1)
+    fn next_index(&self) -> usize {
+        self.in_order_of_appearance
+            .iter()
+            .map(|slot| slot.index + 1)
+            .max()
+            .unwrap_or_default()
     }
 
     fn into_drafts(self) -> Vec<ToolCallDraft> {
-        self.slots.into_values().collect()
+        self.in_order_of_appearance
+            .into_iter()
+            .map(|slot| slot.draft)
+            .collect()
     }
 }
 
@@ -420,7 +460,9 @@ fn arguments_fragment_text(arguments: Value) -> String {
 #[derive(Deserialize)]
 struct ChatChunk {
     #[serde(default)]
-    choices: Vec<ChatChoice>,
+    error: Option<Value>,
+    #[serde(default)]
+    choices: Option<Vec<ChatChoice>>,
     #[serde(default)]
     usage: Option<ChatUsage>,
 }

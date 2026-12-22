@@ -136,13 +136,15 @@ impl Mcp {
             credential: None,
         });
         server.destination = destination;
-        if !unchanged {
-            server.enabled = false;
-            server.credential = None;
+        if unchanged {
+            self.save(&mut state, server)?;
+            return Ok(id);
         }
+        server.enabled = false;
+        server.credential = None;
         self.replace(&mut state, server)?;
         drop(state);
-        if !unchanged && let Some(old) = previous {
+        if let Some(old) = previous {
             credentials::remove(&old)?;
         }
         Ok(id)
@@ -157,6 +159,10 @@ impl Mcp {
         state.invalidate(id);
         drop(state);
         credentials::remove(&old)
+    }
+
+    pub fn is_enabled(&self, id: Uuid) -> bool {
+        self.state().server(id).is_ok_and(|server| server.enabled)
     }
 
     pub fn enable(&self, id: Uuid, enabled: bool) -> McpResult<()> {
@@ -184,9 +190,7 @@ impl Mcp {
         for name in &selection.names {
             server.allow_tool(name, selection.enabled);
         }
-        let mut next = state.servers.clone();
-        next.insert(id, server);
-        self.persist(&mut state, next)?;
+        self.save(&mut state, server)?;
         for name in &selection.names {
             state.forget_selection(id, name);
         }
@@ -195,11 +199,15 @@ impl Mcp {
 
     pub(super) fn replace(&self, state: &mut State, server: Server) -> McpResult<()> {
         let id = server.id;
-        let mut next = state.servers.clone();
-        next.insert(id, server);
-        self.persist(state, next)?;
+        self.save(state, server)?;
         state.invalidate(id);
         Ok(())
+    }
+
+    fn save(&self, state: &mut State, server: Server) -> McpResult<()> {
+        let mut next = state.servers.clone();
+        next.insert(server.id, server);
+        self.persist(state, next)
     }
 
     fn persist(&self, state: &mut State, next: BTreeMap<Uuid, Server>) -> McpResult<()> {

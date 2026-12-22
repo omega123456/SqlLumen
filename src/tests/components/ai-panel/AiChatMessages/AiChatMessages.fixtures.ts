@@ -13,6 +13,7 @@ import {
   TURN_1,
   assistantEvent,
 } from '../../../stores/ai-store/store.fixtures'
+import { CUT_OFF_EXCHANGES } from './AiChatMessages.cut-off.fixtures'
 
 export const EMPTY_CHAT: ChatSnapshot = makeChatSnapshot({
   chat: 'chat-empty',
@@ -125,6 +126,7 @@ export const COMMITTED_HISTORY_CHAT: ChatSnapshot = makeChatSnapshot({
         ],
         readSummary: { successful: 1, limited: 0, unsuccessful: 1 },
       },
+      ...CUT_OFF_EXCHANGES,
     ],
   },
 })
@@ -194,6 +196,7 @@ const READ_CALL = {
 }
 export const LIVE_STREAMING_TURN: LiveTurn = {
   turnId: TURN_1,
+  startedSequence: 1,
   question: 'Count failures',
   phase: null,
   entries: [
@@ -324,6 +327,7 @@ export const MARKERS_WITH_LIVE_ENTRY = [
 
 export const SUMMARISING_TURN: LiveTurn = {
   turnId: TURN_1,
+  startedSequence: 1,
   question: 'Keep going',
   phase: 'summarising',
   entries: [],
@@ -403,10 +407,3 @@ export const TURN_END_CHAT: ChatSnapshot = makeChatSnapshot({
     ],
   },
 })
-
-export const REVIEWING_MEMORIES_TURN: LiveTurn = {
-  turnId: 'turn-reviewing',
-  question: 'One more?',
-  phase: 'reviewingMemories',
-  entries: [{ kind: 'text', round: 1, text: 'Live answer.' }],
-}

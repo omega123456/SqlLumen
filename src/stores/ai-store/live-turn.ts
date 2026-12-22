@@ -34,6 +34,7 @@ export type WaitingPhase = ModelPhase | 'summarising'
 
 export interface LiveTurn {
   turnId: string
+  startedSequence: number
   question: string
   skill?: SkillInvocation
   recalledMemories?: RecalledMemory[]

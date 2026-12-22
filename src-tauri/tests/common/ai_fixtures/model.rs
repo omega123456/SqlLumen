@@ -23,6 +23,10 @@ pub enum ScriptedRound {
         text: String,
         prompt_tokens: usize,
     },
+    CutOff {
+        thinking: String,
+        text: String,
+    },
     Fail(ProviderError),
     WaitForCancel,
 }
@@ -32,6 +36,13 @@ pub fn text_round(text: &str) -> ScriptedRound {
         thinking: Vec::new(),
         text: vec![text.to_string()],
         tool_calls: Vec::new(),
+    }
+}
+
+pub fn cut_off_round(text: &str) -> ScriptedRound {
+    ScriptedRound::CutOff {
+        thinking: String::new(),
+        text: text.to_string(),
     }
 }
 
@@ -135,6 +146,7 @@ async fn play(
                 thinking: String::new(),
                 tool_calls: Vec::new(),
                 prompt_tokens: Some(prompt_tokens),
+                reached_output_limit: false,
             })
         }
         ScriptedRound::WaitForCancel => {
@@ -157,6 +169,17 @@ async fn play(
                 thinking: thinking.concat(),
                 tool_calls,
                 prompt_tokens: None,
+                reached_output_limit: false,
+            })
+        }
+        ScriptedRound::CutOff { thinking, text } => {
+            (round.on_delta)(RoundDelta::Text(&text));
+            Ok(RoundOutput {
+                text,
+                thinking,
+                tool_calls: Vec::new(),
+                prompt_tokens: None,
+                reached_output_limit: true,
             })
         }
     }

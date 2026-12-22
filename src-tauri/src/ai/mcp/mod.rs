@@ -7,13 +7,14 @@ mod transport;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use rusqlite::Connection;
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::ai::harness::session::{ChatKey, ConnectedSessionId};
-use discovery::Catalogue;
+use discovery::{Catalogue, RetryDelays};
 #[cfg(feature = "test-utils")]
 pub use execution::validate_arguments;
 pub use oauth::{Browser, BrowserLogin};
@@ -22,6 +23,9 @@ pub use settings::{
 };
 use tokio_util::sync::CancellationToken;
 use transport::Network;
+
+const FIRST_RETRY_DELAY: Duration = Duration::from_secs(5);
+const LONGEST_RETRY_DELAY: Duration = Duration::from_mins(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +78,10 @@ impl McpError {
         }
     }
 
+    fn is_retryable(self) -> bool {
+        !matches!(self, Self::Authentication | Self::Invalidated)
+    }
+
     fn report(self) -> Self {
         tracing::warn!(reason = ?self, "MCP operation failed");
         self
@@ -91,6 +99,12 @@ struct Core {
     state: Mutex<State>,
     network: Network,
     renewal: tokio::sync::Mutex<()>,
+    retries: RetryDelays,
+}
+
+struct Environment {
+    network: Network,
+    retries: RetryDelays,
 }
 
 pub(super) type ToolKey = (Uuid, String);
@@ -197,15 +211,30 @@ fn keeps_renewed_selection(
 
 impl Mcp {
     pub fn new(database: Database) -> McpResult<Self> {
-        Self::open(database, Network::new()?)
+        let environment = Environment {
+            network: Network::new()?,
+            retries: RetryDelays {
+                first: FIRST_RETRY_DELAY,
+                longest: LONGEST_RETRY_DELAY,
+            },
+        };
+        Self::open(database, environment)
     }
 
     #[cfg(feature = "test-utils")]
     pub fn for_loopback_tests(database: Database) -> McpResult<Self> {
-        Self::open(database, Network::loopback()?)
+        let environment = Environment {
+            network: Network::loopback()?,
+            retries: RetryDelays {
+                first: Duration::from_millis(10),
+                longest: Duration::from_millis(40),
+            },
+        };
+        Self::open(database, environment)
     }
 
-    fn open(database: Database, network: Network) -> McpResult<Self> {
+    fn open(database: Database, environment: Environment) -> McpResult<Self> {
+        let Environment { network, retries } = environment;
         let servers = settings::load(&database, &network)?;
         let state = State {
             servers,
@@ -216,6 +245,7 @@ impl Mcp {
             state: Mutex::new(state),
             network,
             renewal: tokio::sync::Mutex::new(()),
+            retries,
         })))
     }
 

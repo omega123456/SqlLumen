@@ -109,11 +109,18 @@ impl ToolChoice {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoundThinking {
+    AsConfigured,
+    Off,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoundRequest {
     pub conversation: Vec<ConversationItem>,
     pub tools: Vec<ToolDefinition>,
     pub tool_choice: ToolChoice,
+    pub thinking: RoundThinking,
     pub max_output_tokens: u32,
 }
 
@@ -123,6 +130,7 @@ pub struct RoundOutput {
     pub thinking: String,
     pub tool_calls: Vec<NativeToolCall>,
     pub prompt_tokens: Option<usize>,
+    pub reached_output_limit: bool,
 }
 
 pub type DeltaCallback<'a> = &'a mut (dyn FnMut(RoundDelta<'_>) + Send);
@@ -250,6 +258,19 @@ struct HttpRound<'a> {
     pub cancellation: &'a CancellationToken,
 }
 
+impl HttpRound<'_> {
+    fn thinking(&self) -> Thinking {
+        match self.request.thinking {
+            RoundThinking::AsConfigured => self.settings.thinking,
+            RoundThinking::Off => Thinking::OFF,
+        }
+    }
+
+    fn sent_tools(&self) -> bool {
+        !self.request.tools.is_empty()
+    }
+}
+
 impl ModelProvider for HttpModelProvider {
     fn stream_round<'a>(
         &'a self,
@@ -343,17 +364,34 @@ fn http_failure_kind(failure: &HttpFailure<'_>) -> ProviderErrorKind {
     if status.is_server_error() {
         return ProviderErrorKind::Server;
     }
-    if is_context_exceeded_body(failure.body) {
-        return ProviderErrorKind::ContextExceeded;
+    marked_failure_kind(failure.body, failure.sent_tools)
+        .unwrap_or(ProviderErrorKind::InvalidResponse)
+}
+
+fn marked_failure_kind(body: &str, sent_tools: bool) -> Option<ProviderErrorKind> {
+    if is_context_exceeded_body(body) {
+        return Some(ProviderErrorKind::ContextExceeded);
     }
-    let lowered = failure.body.to_ascii_lowercase();
+    let lowered = body.to_ascii_lowercase();
     let mentions_tools = TOOLS_UNSUPPORTED_MARKERS
         .iter()
         .any(|marker| lowered.contains(marker));
-    if failure.sent_tools && mentions_tools {
-        return ProviderErrorKind::ToolsUnsupported;
-    }
-    ProviderErrorKind::InvalidResponse
+    (sent_tools && mentions_tools).then_some(ProviderErrorKind::ToolsUnsupported)
+}
+
+pub(crate) fn classify_stream_error(error: &Value, sent_tools: bool) -> ProviderError {
+    let kind =
+        marked_failure_kind(&error.to_string(), sent_tools).unwrap_or(ProviderErrorKind::Server);
+    let message: String = stream_error_message(error)
+        .chars()
+        .take(ERROR_BODY_PREVIEW_CHARS)
+        .collect();
+    ProviderError::new(kind, format!("The provider reported an error: {message}"))
+}
+
+fn stream_error_message(error: &Value) -> String {
+    let message = error.as_str().or_else(|| error["message"].as_str());
+    message.map_or_else(|| error.to_string(), str::to_string)
 }
 
 pub struct ToolCallDraft {

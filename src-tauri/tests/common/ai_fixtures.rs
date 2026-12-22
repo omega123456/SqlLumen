@@ -11,8 +11,8 @@ pub use capabilities::{
     approval_request, fake_definition,
 };
 pub use model::{
-    ScriptedModel, ScriptedRound, native_call, probe_round, reported_text_round, text_round,
-    tool_round,
+    ScriptedModel, ScriptedRound, cut_off_round, native_call, probe_round, reported_text_round,
+    text_round, tool_round,
 };
 pub use runtime::{
     AssistantHarness, FakeClockSource, RecordingEventSink, TEST_CONNECTION_ID,

@@ -31,8 +31,8 @@ import {
   NEXT_THOUGHT,
   NEXT_ANSWER,
   TURN_END_CHAT,
-  REVIEWING_MEMORIES_TURN,
 } from './AiChatMessages.fixtures'
+import { REVIEWING_MEMORIES_TURN } from './AiChatMessages.steps.fixtures'
 import {
   SKILL_CHAT,
   LIVE_SKILL_TURN,
@@ -81,12 +81,12 @@ describe('AiChatMessages', () => {
     ])
   })
 
-  it('retains committed thinking blocks, query reviews and tool messages after liveTurns clears', async () => {
+  it('retains committed thinking, query reviews and tool messages, without a bubble for a cut-off empty answer', async () => {
     const user = userEvent.setup()
     render(<AiChatMessages chat={COMMITTED_HISTORY_CHAT} onSuggestionFill={vi.fn()} />)
 
     const headers = screen.getAllByTestId('thinking-block-header')
-    expect(headers.map((header) => header.textContent)).toEqual(['Reasoning'])
+    expect(headers.map((header) => header.textContent)).toEqual(['Reasoning', 'Reasoning'])
     await user.click(screen.getByTestId('ai-steps-toggle'))
     await user.click(screen.getByRole('button', { name: 'Show reasoning' }))
     expect(screen.getByText('Need to query failed deliveries.')).toBeVisible()
@@ -103,9 +103,11 @@ describe('AiChatMessages', () => {
     expect(evidenceItems[0]).toHaveTextContent('Writes are not permitted.')
     expect(evidenceItems[1]).toHaveTextContent('Used codemap_trace on forge-mcp')
     expect(screen.queryByTestId('ai-remote-call-review')).not.toBeInTheDocument()
-    expect(screen.getByTestId('ai-message-assistant')).toHaveTextContent(
-      'There are 42 failed deliveries.'
-    )
+    const answers = screen.getAllByTestId('ai-message-assistant')
+    expect(answers.map((answer) => answer.textContent)).toEqual([
+      expect.stringContaining('There are 42 failed deliveries.'),
+      'Reasoning',
+    ])
   })
 
   it('restores read summaries and summary markers when the snapshot no longer has tool rounds', async () => {
@@ -288,6 +290,7 @@ describe('AiChatMessages', () => {
       liveTurns: {
         [recalledChat.chat]: {
           turnId: 'turn-live-recall',
+          startedSequence: 1,
           question: 'Follow up?',
           recalledMemories: RECALLED_LIVE_MEMORIES,
           phase: 'investigating',

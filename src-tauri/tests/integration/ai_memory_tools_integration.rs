@@ -18,15 +18,15 @@ use sqllumen_lib::ai::harness::memory_recall::{
 use sqllumen_lib::ai::harness::session::{
     CallId, CallIdentity, ConnectedSessionId, ConnectedSessionInfo, TurnId,
 };
-use sqllumen_lib::ai::provider::NativeToolCall;
+use sqllumen_lib::ai::provider::{NativeToolCall, ProviderError, ProviderErrorKind};
 use sqllumen_lib::ai::tool_results::{ChatResults, INLINE_LIMIT_BYTES};
 use sqllumen_lib::ai::tools::memory::{
     DELETE_MEMORY_TOOL, EDIT_MEMORY_TOOL, MemoryProvider, READ_MEMORY_TOOL, SAVE_MEMORY_TOOL,
     SEARCH_MEMORIES_TOOL,
 };
 use sqllumen_lib::ai::tools::{
-    AvailabilityScope, CapabilityProvider, RemainingBudget, ToolInvocation, ToolKind, ToolPayload,
-    ToolStatus, ValidationRequest,
+    AvailabilityScope, CapabilityProvider, ProviderOrigin, RemainingBudget, ToolInvocation,
+    ToolKind, ToolOutcome, ToolPayload, ToolStatus, ValidationRequest,
 };
 use sqllumen_lib::ai_instructions::resolve_owners;
 use sqllumen_lib::ai_memory::index::compose_memory_index;
@@ -39,7 +39,10 @@ use sqllumen_lib::db::connections::insert_connection;
 use sqllumen_lib::state::AppState;
 
 use crate::common;
-use crate::common::ai_fixtures::{AssistantHarness, probe_round, text_round, tool_round};
+use crate::common::ai_fixtures::{
+    AssistantHarness, FakeBehaviour, FakeCapabilityProvider, FakeTool, ScriptedRound, native_call,
+    probe_round, text_round, tool_round,
+};
 use crate::common::insert_memory_vector_or_panic;
 
 mod boundaries;
@@ -87,6 +90,23 @@ impl ToolFixture {
             connection_id,
             other_connection_id,
             group_id,
+        }
+    }
+
+    fn with_session(state: Arc<AppState>, session: ConnectedSessionId) -> Self {
+        let connection_id = state
+            .assistant
+            .session_info(&session)
+            .expect("open session")
+            .connection_id;
+        Self {
+            provider: MemoryProvider::shared(&state),
+            chat: state.assistant.create_chat(&session, None).unwrap(),
+            connection_id,
+            other_connection_id: String::new(),
+            group_id: String::new(),
+            session,
+            state,
         }
     }
 

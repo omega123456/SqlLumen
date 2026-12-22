@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { waitFor } from '@testing-library/react'
 import { useConnectionStore } from '../../../stores/connection-store'
 import { ipc } from '../../ipc-mock'
 import { silenceConsole } from '../../helpers/console-test-utils'
@@ -152,6 +153,41 @@ describe('connection store sessions', () => {
       expect(useConnectionStore.getState().activeConnections['sess-1'].sessionDatabase).toBe(
         mockSavedConnection.defaultDatabase
       )
+    })
+
+    it('keeps a newer switch when an older one fails, and falls back to the last database that worked', async () => {
+      useConnectionStore.setState({
+        activeConnections: {
+          'sess-1': {
+            id: 'sess-1',
+            profile: mockSavedConnection,
+            status: 'connected',
+            serverVersion: '8.0.35',
+          },
+        },
+      })
+      const shownDatabase = () =>
+        useConnectionStore.getState().activeConnections['sess-1'].sessionDatabase
+      const failSwitchTo = new Map<string, (reason: Error) => void>()
+      ipc.overridePayload<{ databaseName: string }>(
+        'select_database',
+        ({ databaseName }) =>
+          new Promise((_resolve, reject) => {
+            failSwitchTo.set(databaseName, reject)
+          })
+      )
+      const { setActiveDatabase } = useConnectionStore.getState()
+
+      const olderSwitch = setActiveDatabase('sess-1', 'analytics_db')
+      const newerSwitch = setActiveDatabase('sess-1', 'web_content')
+      await waitFor(() => expect([...failSwitchTo.keys()]).toEqual(['analytics_db', 'web_content']))
+      failSwitchTo.get('analytics_db')?.(new Error('USE failed'))
+      await olderSwitch
+      expect(shownDatabase()).toBe('web_content')
+
+      failSwitchTo.get('web_content')?.(new Error('USE failed'))
+      await newerSwitch
+      expect(shownDatabase()).toBe(mockSavedConnection.defaultDatabase)
     })
   })
 })

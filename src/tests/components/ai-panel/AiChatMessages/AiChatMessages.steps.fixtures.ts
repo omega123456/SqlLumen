@@ -233,6 +233,7 @@ function liveCall(call: ToolCallRecord, state: 'completed' | 'running'): LiveEnt
 
 export const LIVE_GROUP: LiveTurn = {
   turnId: TURN_1,
+  startedSequence: 1,
   phase: null,
   modelRound: { round: 1, phase: 'investigating' },
   question: QUESTION,
@@ -396,3 +397,11 @@ export const REMOTE_CALL_FINISHED_EVENTS = [
     result: null,
   }),
 ]
+
+export const REVIEWING_MEMORIES_TURN: LiveTurn = {
+  turnId: 'turn-reviewing',
+  startedSequence: 1,
+  question: 'One more?',
+  phase: 'reviewingMemories',
+  entries: [{ kind: 'text', round: 1, text: 'Live answer.' }],
+}

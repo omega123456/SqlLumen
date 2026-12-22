@@ -37,6 +37,7 @@ import {
   SESSION_B,
   SESSION_B_SNAPSHOT,
   TURN_1,
+  UPDATED_SELECTION_FIXTURE,
 } from './store.fixtures'
 
 beforeEach(() => {
@@ -65,7 +66,7 @@ describe('ai-store/sessions', () => {
     expect(Object.keys(useAssistantStore.getState().operations).sort()).toEqual([OP_1, OP_2])
   })
 
-  it('creates an initial chat when a session has none and refreshes all connections', async () => {
+  it('creates a chat when a session has none or loses its last one, and refreshes all connections', async () => {
     const emptySnapshot = { ...SESSION_A_SNAPSHOT, chats: [] }
     ipc.override('assistant_session_snapshot', () => emptySnapshot)
     ipc.override('assistant_create_chat', () => ({
@@ -83,6 +84,14 @@ describe('ai-store/sessions', () => {
     expect(
       useAssistantStore.getState().connections[CONN_A]?.snapshot.chats.map((chat) => chat.chat)
     ).toEqual([CHAT_1, CHAT_2])
+
+    ipc.override('assistant_delete_chat', () => emptySnapshot)
+    await removeChat(CONN_A, CHAT_1)
+    expect(ipc.payloads('assistant_create_chat')).toEqual([
+      { session: SESSION_A, title: null },
+      { session: SESSION_A, title: null },
+    ])
+    expect(selectedChatOf(CONN_A)?.chat).toBe(CHAT_1)
   })
 
   it('sends turns with pending attachment, clears errors, stops turns and reports failures', async () => {
@@ -119,12 +128,26 @@ describe('ai-store/sessions', () => {
     await stopChatTurn(CONN_A, CHAT_1)
     expect(ipc.payloads('assistant_stop_turn')).toEqual([{ session: SESSION_A, chat: CHAT_1 }])
 
+    attachSelection({ connectionId: CONN_A, selection: UPDATED_SELECTION_FIXTURE })
     ipc.override('assistant_send_turn', () => {
       throw new Error('Model unavailable')
     })
     const failed = await askQuestion({ connectionId: CONN_A, chatId: CHAT_1, question: 'Retry' })
     expect(failed).toBe(false)
     expect(useAssistantStore.getState().connectionErrors[CONN_A]).toBe('Model unavailable')
+    expect(useAssistantStore.getState().pendingAttachments[CONN_A]).toEqual(
+      UPDATED_SELECTION_FIXTURE
+    )
+
+    ipc.override('assistant_send_turn', () => {
+      attachSelection({ connectionId: CONN_A, selection: ATTACHED_SELECTION_FIXTURE })
+      return { turn: TURN_1, snapshot: SESSION_A_SNAPSHOT }
+    })
+    await askQuestion({ connectionId: CONN_A, chatId: CHAT_1, question: 'Retry' })
+    expect(useAssistantStore.getState().chatAttachments[CHAT_1]).toEqual(UPDATED_SELECTION_FIXTURE)
+    expect(useAssistantStore.getState().pendingAttachments[CONN_A]).toEqual(
+      ATTACHED_SELECTION_FIXTURE
+    )
 
     dismissConnectionError(CONN_A)
     expect(useAssistantStore.getState().connectionErrors[CONN_A]).toBeUndefined()

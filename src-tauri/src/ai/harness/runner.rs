@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -43,10 +43,10 @@ use super::transcript::{
 use crate::ai::provider::capabilities::{NativeToolSupport, probe_native_tool_support};
 use crate::ai::provider::{
     ModelProvider, ModelSettings, NativeToolCall, ProviderError, ProviderErrorKind, ProviderRound,
-    RoundDelta, RoundOutput, RoundRequest, ToolChoice, ToolDefinition,
+    RoundDelta, RoundOutput, RoundRequest, RoundThinking, ToolChoice, ToolDefinition,
 };
 use crate::ai::tool_results::{
-    ChatResults, Completeness, RecordedResult, ResultSource, Retention, StoreText,
+    ChatResults, Completeness, RecordedResult, ResultReference, ResultSource, Retention, StoreText,
 };
 use crate::ai::tools::{
     AvailabilityScope, CatalogueEntry, RemainingBudget, ToolCatalogue, ToolInvocation, ToolKind,
@@ -127,6 +127,7 @@ struct TurnRunner {
     scope: EventScope,
     environment: Option<Arc<TurnEnvironment>>,
     recalled_memories: Option<RecalledMemoriesReading>,
+    surfaced_before_turn: BTreeSet<i64>,
     exchange_started: bool,
     ledger: EvidenceLedger,
     seen_evidence: HashSet<String>,
@@ -180,6 +181,7 @@ impl TurnRunner {
             connection_id: launch.seed.connection_id,
             results: launch.seed.results,
             cancellation: launch.seed.cancellation,
+            surfaced_before_turn: launch.seed.surfaced_memories.clone(),
             state: CompactionState {
                 transcript: launch.seed.transcript,
                 summary: launch.seed.summary,
@@ -328,8 +330,7 @@ impl TurnRunner {
         });
         let definitions = run.catalogue.definitions();
         if self.needs_budget_compaction(&definitions) {
-            self.state.transcript.detach_turn_end();
-            log_turn_end(&self.turn, run.hook, "skipped:budget");
+            self.discard_turn_end(run.hook, "skipped:budget");
             return;
         }
         let budgets = self.budgets(&definitions);
@@ -350,9 +351,8 @@ impl TurnRunner {
                 return;
             }
         };
-        if self.cancellation.is_cancelled() {
-            self.state.transcript.detach_turn_end();
-            log_turn_end(&self.turn, run.hook, "skipped:cancelled");
+        if let Some(decision) = self.unusable_review_decision(&output) {
+            self.discard_turn_end(run.hook, decision);
             return;
         }
         if output.tool_calls.is_empty() {
@@ -373,6 +373,20 @@ impl TurnRunner {
         };
         self.execute_turn_end_calls(&context, output.tool_calls)
             .await;
+    }
+
+    fn unusable_review_decision(&self, output: &RoundOutput) -> Option<&'static str> {
+        if self.cancellation.is_cancelled() {
+            return Some("skipped:cancelled");
+        }
+        output
+            .reached_output_limit
+            .then_some("skipped:output_limit")
+    }
+
+    fn discard_turn_end(&mut self, hook: &str, decision: &str) {
+        self.state.transcript.detach_turn_end();
+        log_turn_end(&self.turn, hook, decision);
     }
 
     fn handle_turn_end_error(&mut self, hook: &str, error: &ProviderError) {
@@ -436,7 +450,7 @@ impl TurnRunner {
     }
 
     fn needs_budget_compaction(&self, definitions: &[ToolDefinition]) -> bool {
-        let known_references = self.state.transcript.references();
+        let known_references = self.known_references();
         let context = CompactionContext {
             provider: self.provider.as_ref(),
             system_prompt: &self.system_prompt,
@@ -459,10 +473,10 @@ impl TurnRunner {
     }
 
     async fn ensure_native_tools(&self) -> Option<TurnSummary> {
-        let support = match self.runtime.cached_tool_support(&self.settings) {
-            Some(cached) => cached,
-            None => probe_native_tool_support(self.provider.as_ref(), &self.cancellation).await,
-        };
+        if self.runtime.is_known_to_support_tools(&self.settings) {
+            return None;
+        }
+        let support = probe_native_tool_support(self.provider.as_ref(), &self.cancellation).await;
         self.runtime.remember_tool_support(&self.settings, &support);
         match support {
             NativeToolSupport::Supported => None,
@@ -558,7 +572,7 @@ impl TurnRunner {
             context: self.context,
             instructions: self.instructions.committed(exchange_kept),
             pinned_skills: self.state.pinned_skills.clone(),
-            surfaced_memories: self.state.surfaced_memories.clone(),
+            surfaced_memories: self.committed_surfaced_memories(exchange_kept),
         };
         if let Err(error) = self.runtime.sessions.commit_turn(commit) {
             tracing::debug!(error = %error, "assistant turn finished after its chat changed");
@@ -574,22 +588,34 @@ impl TurnRunner {
     }
 
     fn settle_transcript(&mut self, outcome: TurnOutcome) -> bool {
-        let keeps_exchange = !matches!(outcome, TurnOutcome::Failed | TurnOutcome::SetupRequired);
+        let failed = matches!(outcome, TurnOutcome::Failed | TurnOutcome::SetupRequired);
         let exchange_is_empty = self
             .state
             .transcript
             .current_exchange()
             .is_some_and(|exchange| exchange.turns.is_empty());
-        let asked_this_turn = self
-            .state
-            .transcript
-            .current_exchange()
-            .is_some_and(|exchange| exchange.question == self.question);
-        let discard = asked_this_turn && (!keeps_exchange || exchange_is_empty);
+        let discard = self.exchange_started && (failed || exchange_is_empty);
         if discard {
             self.state.transcript.pop_exchange();
         }
         discard
+    }
+
+    fn committed_surfaced_memories(&self, exchange_kept: bool) -> BTreeSet<i64> {
+        let surfaced_now = &self.state.surfaced_memories;
+        if exchange_kept {
+            return surfaced_now.clone();
+        }
+        self.surfaced_before_turn
+            .intersection(surfaced_now)
+            .copied()
+            .collect()
+    }
+
+    fn known_references(&self) -> BTreeSet<ResultReference> {
+        let mut references = self.state.transcript.references();
+        references.extend(self.results.references());
+        references
     }
 
     fn permissions(&self) -> Option<PermissionSnapshot> {
@@ -728,6 +754,10 @@ impl TurnRunner {
 
     fn record_answer(&mut self, output: RoundOutput, ending: TurnEnding) -> TurnSummary {
         let round = ending.final_round;
+        if output.reached_output_limit {
+            self.push_answer(output);
+            return self.summary(TurnEnding::plain(TurnOutcome::OutputLimit, round));
+        }
         if output.text.trim().is_empty() {
             return self.summary(TurnEnding::with_error(
                 TurnOutcome::Failed,
@@ -735,6 +765,11 @@ impl TurnRunner {
                 Some(EMPTY_ANSWER_REASON.to_string()),
             ));
         }
+        self.push_answer(output);
+        self.summary(ending)
+    }
+
+    fn push_answer(&mut self, output: RoundOutput) {
         log_answer(&self.turn, &output.text);
         self.state
             .transcript
@@ -742,7 +777,6 @@ impl TurnRunner {
                 thinking: non_empty(output.thinking),
                 text: output.text,
             });
-        self.summary(ending)
     }
 
     async fn forced_answer(&mut self, final_round: usize, outcome: TurnOutcome) -> TurnSummary {
@@ -805,7 +839,7 @@ impl TurnRunner {
         plan: &ModelRoundPlan<'_>,
         reason: CompactionReason,
     ) -> Option<ModelAttempt> {
-        let known_references = self.state.transcript.references();
+        let known_references = self.known_references();
         let context = CompactionContext {
             provider: self.provider.as_ref(),
             system_prompt: &self.system_prompt,
@@ -869,6 +903,7 @@ impl TurnRunner {
             conversation,
             tools: definitions.to_vec(),
             tool_choice: plan.tool_choice(),
+            thinking: RoundThinking::AsConfigured,
             max_output_tokens: u32::try_from(budgets.reply_reserve).unwrap_or(u32::MAX),
         };
         let mut sink = DeltaSink::new(self, plan);

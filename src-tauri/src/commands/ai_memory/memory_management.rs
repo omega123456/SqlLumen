@@ -125,12 +125,6 @@ pub fn update_memory_impl(
     let updated = storage::update_memory(&conn, &update)?
         .ok_or_else(|| format!("Memory with id {} not found", request.memory_id))?;
 
-    let owner_changed =
-        updated.scope != existing.scope || updated.owner_id() != existing.owner_id();
-    if owner_changed {
-        storage::delete_memory_vector_scoped(&conn, existing.owner(), existing.id)?;
-    }
-
     Ok(UpdatedMemory {
         previous: existing,
         updated,

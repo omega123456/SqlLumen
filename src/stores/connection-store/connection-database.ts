@@ -10,6 +10,42 @@ import {
 } from '../connection-store/connection-reducers'
 import { useConnectionStore } from '../connection-store'
 
+interface PendingSwitches {
+  count: number
+  confirmedDatabase: string | null
+}
+
+interface FailedSwitch {
+  sessionId: string
+  failedDatabase: string
+  confirmedDatabase: string | null
+}
+
+const pendingSwitchesBySession = new Map<string, PendingSwitches>()
+
+function beginSwitch(sessionId: string, shownDatabase: string | null): PendingSwitches {
+  const pending = pendingSwitchesBySession.get(sessionId) ?? {
+    count: 0,
+    confirmedDatabase: shownDatabase,
+  }
+  pending.count += 1
+  pendingSwitchesBySession.set(sessionId, pending)
+  return pending
+}
+
+function endSwitch(sessionId: string, pending: PendingSwitches): void {
+  pending.count -= 1
+  if (pending.count === 0) pendingSwitchesBySession.delete(sessionId)
+}
+
+function rollBackSwitch({ sessionId, failedDatabase, confirmedDatabase }: FailedSwitch): void {
+  const active = useConnectionStore.getState().activeConnections[sessionId]
+  if (active?.sessionDatabase !== failedDatabase) return
+  useConnectionStore.setState((state) =>
+    setSessionDatabase(state, { sessionId: sessionId, sessionDatabase: confirmedDatabase })
+  )
+}
+
 export async function setActiveDatabase(sessionId: string, databaseName: string): Promise<void> {
   const active = useConnectionStore.getState().activeConnections[sessionId]
   const trimmedName = databaseName.trim()
@@ -19,26 +55,24 @@ export async function setActiveDatabase(sessionId: string, databaseName: string)
   if (!trimmedName) return
   if (currentSessionDatabase === trimmedName) return
 
-  const originalSessionDatabase = currentSessionDatabase
-
+  const pending = beginSwitch(sessionId, currentSessionDatabase)
   useConnectionStore.setState((state) =>
     setSessionDatabase(state, { sessionId: sessionId, sessionDatabase: trimmedName })
   )
 
   try {
     await selectDatabaseIPC(sessionId, trimmedName)
+    pending.confirmedDatabase = trimmedName
   } catch (error) {
     const message = toErrorMessage(error)
     showErrorToast('Failed to switch database', message)
-
-    if (useConnectionStore.getState().activeConnections[sessionId]) {
-      useConnectionStore.setState((state) =>
-        setSessionDatabase(state, {
-          sessionId: sessionId,
-          sessionDatabase: originalSessionDatabase,
-        })
-      )
-    }
+    rollBackSwitch({
+      sessionId: sessionId,
+      failedDatabase: trimmedName,
+      confirmedDatabase: pending.confirmedDatabase,
+    })
+  } finally {
+    endSwitch(sessionId, pending)
   }
 }
 

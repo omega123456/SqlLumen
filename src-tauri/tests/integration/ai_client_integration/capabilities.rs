@@ -1,14 +1,15 @@
 use serde_json::json;
 use sqllumen_lib::ai::provider::capabilities::{NativeToolSupport, probe_native_tool_support};
 use sqllumen_lib::ai::provider::{
-    HttpModelProviderFactory, ModelProviderFactory, ProviderError, ProviderErrorKind, Thinking,
+    HttpModelProviderFactory, ModelProviderFactory, ProviderError, ProviderErrorKind,
+    ReasoningLevel, Thinking,
 };
 use tokio_util::sync::CancellationToken;
 use wiremock::{MockServer, ResponseTemplate};
 
 use super::{chat_sse, fixture, http_settings, request_bodies};
 use crate::common::ai_fixtures::{
-    ScriptedModel, ScriptedRound, native_call, probe_round, text_round, tool_round,
+    ScriptedModel, ScriptedRound, cut_off_round, native_call, probe_round, text_round, tool_round,
 };
 use crate::common::mock_http::{CHAT_COMPLETIONS_PATH, mount_sse, post_route};
 
@@ -17,6 +18,8 @@ const TOOLS_REJECTED_BODY: &str = "tools are not supported by this model";
 const TEXT_ONLY_SETUP_ERROR: &str = "The selected model cannot be used by the assistant: The model answered in text instead of returning a native tool call. SqlLumen requires a model with native tool calling.";
 const WRONG_CALL_SETUP_ERROR: &str = "The selected model cannot be used by the assistant: The model returned a native tool call that did not match the capability check.";
 const UNREACHABLE_DETAIL: &str = "connection refused";
+const CUT_OFF_SETUP_ERROR: &str = "SqlLumen could not confirm that the selected model supports native tool calling: The model reached its output limit before it finished the capability check.";
+const PROBE_OUTPUT_TOKENS: u32 = 4_096;
 const INCONCLUSIVE_SETUP_ERROR: &str = "SqlLumen could not confirm that the selected model supports native tool calling: connection refused";
 
 async fn probe_script(round: ScriptedRound) -> NativeToolSupport {
@@ -71,12 +74,14 @@ async fn ambiguous_failures_are_inconclusive_and_cancellation_is_not_an_error() 
         inconclusive.setup_error(),
         Some(INCONCLUSIVE_SETUP_ERROR.to_string())
     );
+    let cut_off = probe_script(cut_off_round("Let me think")).await;
+    assert_eq!(cut_off.setup_error(), Some(CUT_OFF_SETUP_ERROR.to_string()));
     assert_eq!(cancelled, NativeToolSupport::Cancelled);
     assert_eq!(cancelled.setup_error(), None);
 }
 
 #[tokio::test]
-async fn http_probe_sends_only_the_inert_tool() {
+async fn http_probe_sends_only_the_inert_tool_and_turns_thinking_off() {
     let server = MockServer::start().await;
     mount_sse(
         &server,
@@ -84,9 +89,10 @@ async fn http_probe_sends_only_the_inert_tool() {
         &chat_sse(&fixture("probeChunks")),
     )
     .await;
+    let thinking = Thinking::from_level(ReasoningLevel::High, None);
     let provider = HttpModelProviderFactory::new()
         .expect("factory builds")
-        .create(&http_settings(&server, Thinking::OFF));
+        .create(&http_settings(&server, thinking));
 
     let support = probe_native_tool_support(provider.as_ref(), &CancellationToken::new()).await;
 
@@ -94,6 +100,8 @@ async fn http_probe_sends_only_the_inert_tool() {
     let body = &request_bodies(&server).await[0];
     let sent = json!({ "messages": body["messages"], "tools": body["tools"] });
     assert_eq!(sent, fixture("expectedProbeRequest"));
+    assert_eq!(body["max_tokens"], json!(PROBE_OUTPUT_TOKENS));
+    assert_eq!(body["reasoning_effort"], json!("none"));
 }
 
 #[tokio::test]

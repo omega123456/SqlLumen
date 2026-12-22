@@ -203,8 +203,11 @@ impl SelectList {
             worst_case: ENVELOPE_BYTES,
         };
         for projection in &request.projections {
-            let preview = verified.category(&projection.column)? == Category::Character
-                && projection.aggregate != Some(Aggregate::Count);
+            let category = verified
+                .category(&projection.column)
+                .map_err(|refusal| refusal.to_string())?;
+            let preview =
+                category == Category::Character && projection.aggregate != Some(Aggregate::Count);
             let alias = match list.fields.len() {
                 0 => MARKER_PLACEHOLDER.to_string(),
                 index => format!("v{index}"),
@@ -216,7 +219,7 @@ impl SelectList {
             list.add(projection.expression()?, FieldOutput { shape, alias });
         }
         if list.worst_case > MAX_BYTES {
-            return Err("Projected row exceeds the result limit".into());
+            return Err("the projected row is too large, so select fewer columns".into());
         }
         Ok(list)
     }

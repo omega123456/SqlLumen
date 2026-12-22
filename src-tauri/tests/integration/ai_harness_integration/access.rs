@@ -16,7 +16,7 @@ fn overrides(allow_select: AccessSetting, require_approval: AccessSetting) -> Ac
 }
 
 #[test]
-fn chats_inherit_live_defaults_unless_overridden() {
+fn chats_keep_the_defaults_they_were_created_with() {
     let board = AccessBoard::default();
     let opted_in = ChatId::from_text("chat-opted-in");
     let inheriting = ChatId::from_text("chat-inheriting");
@@ -35,9 +35,15 @@ fn chats_inherit_live_defaults_unless_overridden() {
     let after_defaults = [board.chat_access(&opted_in), board.chat_access(&inheriting)];
     board.set_overrides(&opted_in, overrides(AccessSetting::Off, AccessSetting::On));
     let after_off = board.chat_access(&opted_in);
+    let created_later = ChatId::from_text("chat-created-later");
+    board.register_chat(&created_later);
 
     assert_eq!(json!(before), fixture("accessBeforeDefaults"));
-    assert_eq!(json!(after_defaults), fixture("accessAfterDefaults"));
+    assert_eq!(after_defaults, before);
+    assert_eq!(
+        json!(board.chat_access(&created_later)),
+        fixture("accessAfterDefaults")
+    );
     assert_eq!(json!(after_off), fixture("accessAfterOff"));
 }
 

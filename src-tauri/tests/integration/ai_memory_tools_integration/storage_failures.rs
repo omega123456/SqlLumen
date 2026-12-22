@@ -1,5 +1,4 @@
 use super::*;
-use sqllumen_lib::ai::tools::ToolOutcome;
 use sqllumen_lib::commands::ai_memory::{
     DeleteMemoryRequest, MoveMemoryRequest, UpdateMemoryRequest, delete_memory_impl,
     list_connection_memories_impl, move_memory_full, update_memory_impl,
