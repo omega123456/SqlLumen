@@ -24,6 +24,8 @@ beforeEach(() => {
   applySnapshot({ connectionId: TEST_CONN, snapshot: TWO_CHAT_SESSION })
 })
 
+const NO_VISIBLE_TEXT = /^$/
+
 function meter() {
   return screen.getByTestId('ai-context-meter')
 }
@@ -72,7 +74,7 @@ describe('ContextMeter', () => {
     )
 
     expect(meter()).toHaveAccessibleName(ESTIMATED_EXPECTED.name)
-    expect(meter()).toHaveTextContent(ESTIMATED_EXPECTED.label)
+    expect(meter()).toHaveTextContent(NO_VISIBLE_TEXT)
     expect(meter()).toHaveAttribute('data-tone', 'quiet')
     await user.click(meter())
     expect(screen.getByRole('region', { name: 'Context window' })).toHaveTextContent(
@@ -84,7 +86,7 @@ describe('ContextMeter', () => {
 
     rerender(<ContextMeter connectionId={TEST_CONN} context={EMPTY_CHAT_CONTEXT} />)
     expect(meter()).toHaveAccessibleName(EMPTY_EXPECTED.name)
-    expect(meter()).toHaveTextContent(EMPTY_EXPECTED.label)
+    expect(meter()).toHaveTextContent(NO_VISIBLE_TEXT)
     expect(screen.queryByTestId('ai-context-meter-arc')).not.toBeInTheDocument()
     await user.hover(meter())
     expect(screen.getByRole('tooltip')).toHaveTextContent(EMPTY_EXPECTED.tooltip)

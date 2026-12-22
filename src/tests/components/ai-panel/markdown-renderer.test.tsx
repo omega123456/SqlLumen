@@ -66,7 +66,7 @@ describe('MarkdownRenderer elements', () => {
   it('renders fenced blocks with a language as an AI code block', () => {
     render(<MarkdownRenderer content={'```python\nprint(1)\n```'} />)
 
-    expect(screen.getByTestId('ai-code-block')).toHaveTextContent('python')
+    expect(screen.getByTestId('ai-code-block')).toHaveTextContent('print(1)')
   })
 
   it('splits streaming blocks outside fences and preserves AiCodeBlock state across rerenders', async () => {

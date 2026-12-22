@@ -85,7 +85,9 @@ async function openAssistantPane(page: Page): Promise<void> {
   await expect(page.getByTestId('ai-sidebar-expand')).toBeVisible({ timeout: APP_READY_MS })
   await page.getByTestId('ai-sidebar-expand').click()
   await expect(page.getByTestId('ai-panel')).toBeVisible({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('ai-chat-selector-trigger')).toContainText(AI_PANEL_NEW_CHAT)
+  await expect(page.getByTestId('ai-chat-selector-trigger')).toHaveAccessibleName(
+    new RegExp(AI_PANEL_NEW_CHAT)
+  )
 }
 
 async function askAssistant(page: Page, question: string): Promise<void> {
@@ -103,12 +105,10 @@ export async function captureAIPanelMessages(page: Page, theme: ThemeName): Prom
   await setWindowGlobal(page, '__mockAiGroupedSteps__', true)
   await askAssistant(page, AI_PANEL_READ_QUESTION)
   await page.getByTestId('ai-approve-once').click({ timeout: APP_READY_MS })
-  await expect(page.getByTestId('ai-read-summary')).toBeVisible()
   await expect(page.getByTestId('ai-chat-messages')).toHaveAttribute('aria-busy', 'false')
-  await expect(page.getByRole('button', { name: AI_ASSISTANT_E2E.groupedSteps })).toHaveAttribute(
-    'aria-expanded',
-    'false'
-  )
+  const steps = page.getByTestId('ai-steps-toggle')
+  await expect(steps).toHaveText(AI_ASSISTANT_E2E.groupedSteps)
+  await expect(steps).toHaveAttribute('aria-expanded', 'false')
 
   await dismissAllToasts(page)
   await blurActiveElement(page)

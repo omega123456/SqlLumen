@@ -31,7 +31,12 @@ impl ToolErrorRetryHook {
         let tool = &result.record.tool;
         match result.observation {
             Observation::Refused => None,
-            Observation::Failure => self.record_failure(tool),
+            Observation::InvalidRequest => self
+                .reaches_retry_limit(tool)
+                .then(|| invalid_request_message(tool)),
+            Observation::Failure => self
+                .reaches_retry_limit(tool)
+                .then(|| retry_limit_message(tool)),
             Observation::Search { .. } | Observation::Evidence { .. } => {
                 self.failures_in_a_row.remove(tool);
                 None
@@ -39,16 +44,21 @@ impl ToolErrorRetryHook {
         }
     }
 
-    fn record_failure(&mut self, tool: &str) -> Option<String> {
+    fn reaches_retry_limit(&mut self, tool: &str) -> bool {
         let failures = self.failures_in_a_row.entry(tool.to_string()).or_default();
         *failures += 1;
-        let reached_retry_limit = *failures == FAILURES_BEFORE_NOTICE;
-        reached_retry_limit.then(|| retry_limit_message(tool))
+        *failures == FAILURES_BEFORE_NOTICE
     }
 }
 
 fn retry_limit_message(tool: &str) -> String {
     format!(
         "{tool} failed twice in a row. Do not try it again the same way. Use another tool, or tell the user what went wrong."
+    )
+}
+
+fn invalid_request_message(tool: &str) -> String {
+    format!(
+        "{tool} works, but your last calls had invalid arguments, so they did not run. Read the last {tool} error, fix every argument it names and call {tool} again."
     )
 }

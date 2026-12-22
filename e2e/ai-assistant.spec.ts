@@ -28,7 +28,13 @@ async function openAssistant(page: Page) {
   await enableAiViaStore(page)
   await page.getByTestId('ai-sidebar-expand').click()
   await expect(aiPanel(page)).toBeVisible({ timeout: APP_READY_MS })
-  await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toContainText('New chat')
+  await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toHaveAccessibleName(
+    /New chat/
+  )
+}
+
+function stepsToggle(page: Page) {
+  return aiPanel(page).getByTestId('ai-steps-toggle')
 }
 
 async function ask(page: Page, question: string) {
@@ -62,29 +68,27 @@ test.describe('AI Assistant', () => {
 
   test('the connection pane answers from schema evidence on a non-query tab', async ({ page }) => {
     await openAssistant(page)
-    await expect(aiPanel(page).getByTestId('ai-panel-header')).toHaveText(
-      AI_ASSISTANT_E2E.headerTitle
-    )
+    await expect(page.getByRole('region', { name: AI_ASSISTANT_E2E.panelName })).toBeVisible()
+    await expect(page.getByTestId('ai-workspace-rail')).toBeHidden()
 
     await ask(page, AI_ASSISTANT_E2E.question)
 
     await expect(aiPanel(page).getByTestId('ai-message-user')).toHaveText(AI_ASSISTANT_E2E.question)
-    await expect(aiPanel(page).getByTestId('ai-tool-evidence')).toHaveText(
-      AI_ASSISTANT_E2E.inspectedEvidence
-    )
     await expect(aiPanel(page).getByTestId('ai-message-assistant')).toContainText(
       AI_ASSISTANT_E2E.answerFragment
     )
-    await expect(aiPanel(page).getByTestId('ai-read-summary')).toHaveText(
-      AI_ASSISTANT_E2E.schemaOnlySummary
+    await expect(stepsToggle(page)).toHaveText(AI_ASSISTANT_E2E.schemaOnlySummary)
+    await stepsToggle(page).click()
+    await expect(aiPanel(page).getByTestId('ai-tool-evidence')).toHaveText(
+      AI_ASSISTANT_E2E.inspectedEvidence
     )
     await expect(aiPanel(page).getByTestId('ai-code-copy-button')).toBeVisible()
     await expect(aiPanel(page).getByTestId('ai-code-diff-button')).toBeHidden()
-    await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toContainText(
-      AI_ASSISTANT_E2E.question
+    await expect(aiPanel(page).getByTestId('ai-chat-selector-trigger')).toHaveAccessibleName(
+      new RegExp(`Assistant, chat: ${AI_ASSISTANT_E2E.question.replace('?', '')}`)
     )
     const contextMeter = aiPanel(page).getByTestId('ai-context-meter')
-    await expect(contextMeter).toHaveText(AI_ASSISTANT_E2E.contextLabel)
+    await expect(contextMeter).toHaveAccessibleName(AI_ASSISTANT_E2E.contextName)
     await contextMeter.click()
     await expect(aiPanel(page).getByTestId('ai-context-panel')).toHaveText(
       AI_ASSISTANT_E2E.contextPanel
@@ -131,8 +135,8 @@ test.describe('AI Assistant', () => {
     await expect(log).toHaveJSProperty('scrollTop', 0)
 
     await emitAssistantEvent(page, contextChanged(snapshot.session, selectedChatId))
-    await expect(aiPanel(page).getByTestId('ai-context-meter')).toHaveText(
-      AI_ASSISTANT_E2E.changedContextLabel
+    await expect(aiPanel(page).getByTestId('ai-context-meter')).toHaveAccessibleName(
+      AI_ASSISTANT_E2E.changedContextName
     )
     await scrollHandlersSettle()
     await expect(log).toHaveJSProperty('scrollTop', 0)
@@ -144,7 +148,9 @@ test.describe('AI Assistant', () => {
     await expect(cursor).toBeInViewport({ ratio: 1 })
   })
 
-  test('a failed turn keeps an InfoBar with a fresh retry', async ({ page }) => {
+  test('a failed turn keeps the question and offers a fresh retry in the dock', async ({
+    page,
+  }) => {
     await openAssistant(page)
     await setWindowGlobal(page, '__mockAiError__', true)
 
@@ -153,6 +159,7 @@ test.describe('AI Assistant', () => {
     const outcome = aiPanel(page).getByTestId('ai-turn-outcome')
     await expect(outcome).toContainText(AI_ASSISTANT_E2E.errorFragment)
     await expect(outcome.getByTestId('ai-error-retry-button')).toBeVisible()
+    await expect(aiPanel(page).getByTestId('ai-message-user')).toHaveText(AI_ASSISTANT_E2E.question)
   })
 
   test('a reviewed read runs once after approval and not at all after rejection', async ({
@@ -163,8 +170,8 @@ test.describe('AI Assistant', () => {
     await setWindowGlobal(page, '__mockAiGroupedSteps__', true)
 
     await ask(page, AI_ASSISTANT_E2E.readQuestion)
-    const review = aiPanel(page).getByTestId('ai-query-review')
-    await expect(review).toContainText(AI_ASSISTANT_E2E.awaitingApproval)
+    const review = aiPanel(page).getByRole('region', { name: 'Decision needed' })
+    await expect(review).toContainText(AI_ASSISTANT_E2E.decisionTitle)
     await expect(review.getByRole('list', { name: 'Bound values in order' })).toContainText(
       AI_ASSISTANT_E2E.boundValue
     )
@@ -173,17 +180,15 @@ test.describe('AI Assistant', () => {
       AI_ASSISTANT_E2E.readAnswerFragment
     )
     await expect(review).toHaveCount(0)
-    const steps = aiPanel(page).getByRole('button', { name: AI_ASSISTANT_E2E.groupedSteps })
+    const steps = stepsToggle(page)
+    await expect(steps).toHaveText(AI_ASSISTANT_E2E.groupedSteps)
     await expect(steps).toHaveAttribute('aria-expanded', 'false')
     await steps.click()
     await expect(steps).toHaveAttribute('aria-expanded', 'true')
     const group = aiPanel(page).getByTestId('ai-steps-group')
     await expect(group.getByText(AI_ASSISTANT_E2E.inspectedEvidence)).toBeVisible()
-    const readRow = group.getByTestId('ai-query-step')
-    await expect(readRow).toContainText(AI_ASSISTANT_E2E.readRow)
-    await readRow.getByRole('button', { name: AI_ASSISTANT_E2E.showReadSql }).click()
-    const sql = readRow.getByTestId('ai-query-step-sql')
-    await expect(sql).toContainText(AI_ASSISTANT_E2E.completedSqlHeading)
+    await group.getByRole('button', { name: AI_ASSISTANT_E2E.readRow }).click()
+    const sql = group.getByTestId('ai-query-step-sql')
     await expect(sql.getByRole('list', { name: 'Bound values in order' })).toContainText(
       AI_ASSISTANT_E2E.boundValue
     )
@@ -192,16 +197,12 @@ test.describe('AI Assistant', () => {
 
     await ask(page, AI_ASSISTANT_E2E.readQuestion)
     await aiPanel(page).getByTestId('ai-reject').click()
-    const rejectedSteps = aiPanel(page).getByRole('button', {
-      name: AI_ASSISTANT_E2E.rejectedGroupedSteps,
-    })
+    const rejectedSteps = stepsToggle(page).last()
+    await expect(rejectedSteps).toHaveText(AI_ASSISTANT_E2E.rejectedGroupedSteps)
     await expect(rejectedSteps).toHaveAttribute('aria-expanded', 'false')
     await rejectedSteps.click()
-    await expect(aiPanel(page).getByTestId('ai-query-step').last()).toContainText(
+    await expect(aiPanel(page).getByTestId('ai-tool-evidence').last()).toContainText(
       AI_ASSISTANT_E2E.rejectedReadRow
-    )
-    await expect(aiPanel(page).getByTestId('ai-read-summary')).toHaveText(
-      AI_ASSISTANT_E2E.reviewedSummaries
     )
   })
 
@@ -218,7 +219,7 @@ test.describe('AI Assistant', () => {
     await ask(page, AI_ASSISTANT_E2E.readQuestion)
     const group = panel.getByTestId('ai-steps-group')
     const toggle = group.getByTestId('ai-steps-toggle')
-    const review = group.getByTestId('ai-query-review')
+    const review = panel.getByRole('region', { name: 'Decision needed' })
     await expect(toggle).toContainText(AI_ASSISTANT_E2E.waitingForApproval)
     await expect(review).toContainText(AI_ASSISTANT_E2E.extensionHeading)
     await expect(panel.getByTestId('ai-message-assistant')).toBeHidden()
@@ -229,15 +230,14 @@ test.describe('AI Assistant', () => {
     )
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await toggle.click()
-    await expect(group.getByTestId('ai-query-step').first()).toContainText(
-      AI_ASSISTANT_E2E.timedOutReadRow
-    )
-    await expect(group.getByTestId('ai-query-step').last()).toContainText(
-      AI_ASSISTANT_E2E.extendedReadRow
-    )
+    const readRows = group.getByTestId('ai-tool-evidence').filter({ hasText: 'Read ' })
+    await expect(readRows).toHaveText([
+      AI_ASSISTANT_E2E.timedOutReadRow,
+      AI_ASSISTANT_E2E.extendedReadRow,
+    ])
   })
 
-  test('thinking block stays collapsed and expandable in history after the turn finishes', async ({
+  test('reasoning stays collapsed and expandable in history after the turn finishes', async ({
     page,
   }) => {
     await openAssistant(page)
@@ -248,13 +248,11 @@ test.describe('AI Assistant', () => {
     await expect(aiPanel(page).getByTestId('ai-message-assistant').last()).toContainText(
       AI_ASSISTANT_E2E.answerFragment
     )
-    const header = aiPanel(page).getByTestId('thinking-block-header')
-    await expect(header).toHaveText(AI_ASSISTANT_E2E.reasoningLabel)
-    await expect(aiPanel(page).getByTestId('thinking-block-content')).toBeHidden()
-    await header.click()
-    await expect(aiPanel(page).getByTestId('thinking-block-content')).toContainText(
-      AI_ASSISTANT_E2E.thinkingFragment
-    )
+    await stepsToggle(page).click()
+    const thought = aiPanel(page).getByTestId('ai-thought').first()
+    await expect(thought.getByRole('paragraph')).toBeHidden()
+    await thought.getByRole('button').click()
+    await expect(thought.getByRole('paragraph')).toContainText(AI_ASSISTANT_E2E.thinkingFragment)
   })
 
   test('activity shows a running read, a failed stop stays visible, and stop retries', async ({
@@ -266,6 +264,9 @@ test.describe('AI Assistant', () => {
     await setWindowGlobal(page, '__mockAiStopFails__', true)
     await ask(page, AI_ASSISTANT_E2E.readQuestion)
     await aiPanel(page).getByTestId('ai-approve-once').click()
+    const dock = aiPanel(page).getByTestId('ai-dock')
+    await dock.getByRole('button', { name: AI_ASSISTANT_E2E.runningRead, exact: true }).click()
+    await expect(dock.getByTestId('ai-review-sql')).toContainText('SELECT')
 
     const entry = page.getByTestId('status-bar-assistant-activity')
     await expect(entry).toContainText(AI_ASSISTANT_E2E.runningLabel)
@@ -283,12 +284,13 @@ test.describe('AI Assistant', () => {
     )
     await page.keyboard.press('Escape')
     await expect(activity).toBeHidden()
+    await stepsToggle(page).click()
     await expect(aiPanel(page).getByTestId('ai-tool-evidence').last()).toHaveText(
       AI_ASSISTANT_E2E.stoppedEvidence
     )
   })
 
-  test('a running external call stays in its step group and stops from its own row', async ({
+  test('a running external call stays in the step list and stops from the dock', async ({
     page,
   }) => {
     await page.clock.install()
@@ -299,11 +301,14 @@ test.describe('AI Assistant', () => {
 
     const group = aiPanel(page).getByTestId('ai-steps-group')
     const remoteRow = group.getByTestId('ai-tool-evidence').last()
-    await expect(remoteRow).toHaveAttribute('data-operation-state', 'running')
+    await expect(remoteRow).toContainText('running')
     await expect(group.getByTestId('ai-steps-toggle')).toHaveAttribute('aria-expanded', 'true')
     await expect(aiPanel(page).getByTestId('ai-steps-group')).toHaveCount(1)
     await page.clock.fastForward(AI_ASSISTANT_E2E.remoteRevealAfterMs)
-    await remoteRow.getByRole('button', { name: AI_ASSISTANT_E2E.remoteStop }).click()
+    await aiPanel(page)
+      .getByTestId('ai-dock')
+      .getByRole('button', { name: AI_ASSISTANT_E2E.remoteStop })
+      .click()
 
     const toggle = group.getByTestId('ai-steps-toggle')
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -319,6 +324,8 @@ test.describe('AI Assistant', () => {
 
     await ask(page, AI_ASSISTANT_E2E.question)
 
+    await expect(aiPanel(page).getByTestId('ai-message-assistant')).toBeVisible()
+    await stepsToggle(page).click()
     await expect(aiPanel(page).getByTestId('ai-tool-evidence').last()).toHaveText(
       AI_ASSISTANT_E2E.documentEvidence
     )
@@ -341,6 +348,7 @@ test.describe('AI Assistant', () => {
     await page.setViewportSize(AI_ASSISTANT_E2E.narrowViewport)
     await openAssistant(page)
     await expect(page.getByTestId('ai-assistant-drawer')).toBeVisible()
+    await expect(aiPanel(page).getByTestId('ai-chat-textarea')).toBeFocused()
     await aiPanel(page).getByTestId('ai-chat-textarea').fill(AI_ASSISTANT_E2E.draft)
 
     await page.keyboard.press('Escape')
@@ -393,9 +401,11 @@ test.describe('AI Assistant', () => {
     await expect(aiPanel(page).getByTestId('ai-user-skill-bubble')).toHaveText(
       AI_SKILLS_E2E.userBubble
     )
+    await stepsToggle(page).click()
     const skillRun = aiPanel(page).getByTestId('ai-skill-run')
     await expect(skillRun).toContainText(AI_SKILLS_E2E.ranSkill)
-    await expect(skillRun.getByTestId('ai-skill-run-body')).toContainText(AI_SKILLS_E2E.skillBody)
+    await skillRun.getByRole('button').click()
+    await expect(skillRun).toContainText(AI_SKILLS_E2E.skillBody)
     await expect(aiPanel(page).getByTestId('ai-command-chip')).toBeHidden()
   })
 })

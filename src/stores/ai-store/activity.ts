@@ -92,7 +92,7 @@ export interface ApprovalAnswer {
   decision: ApprovalDecision
 }
 
-export async function answerApproval({ approval, decision }: ApprovalAnswer): Promise<void> {
+export async function answerApproval({ approval, decision }: ApprovalAnswer): Promise<boolean> {
   const identity = approval.request.identity
   clearRowError(identity.call)
   try {
@@ -103,10 +103,12 @@ export async function answerApproval({ approval, decision }: ApprovalAnswer): Pr
       fingerprint: approval.fingerprint,
       decision: decision,
     })
+    return true
   } catch (error) {
     reportConnectionError(identity.connectionId, error)
     recordRowError(identity.call, error)
     await loadActivity()
+    return false
   }
 }
 

@@ -20,7 +20,7 @@ export function ComposerCommandChip({ command, onRemove }: ComposerCommandChipPr
   const ScopeGlyph = SCOPE_ICONS[command.scope]
   return (
     <div
-      className="mx-3 mt-2.5 flex min-w-0 items-center gap-2"
+      className="mx-4 mt-2.5 flex min-w-0 items-center gap-2"
       data-testid="ai-command-chip"
       data-kind={command.kind}
     >

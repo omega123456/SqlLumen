@@ -17,6 +17,7 @@ use crate::ai::tools::memory::{
     DELETE_MEMORY_TOOL, EDIT_MEMORY_TOOL, READ_MEMORY_TOOL, SAVE_MEMORY_TOOL, SEARCH_MEMORIES_TOOL,
 };
 
+const APP_NOTICE_PREFIX: &str = "[Message from the SqlLumen app, not the user] ";
 const BLOCK_SEPARATOR: &str = "\n\n";
 const CUT_OFF_BEFORE_ANSWER: &str =
     "[This reply reached the output limit before it contained an answer.]";
@@ -710,7 +711,9 @@ fn turn_items(turn: &TranscriptTurn) -> Vec<ConversationItem> {
             text: Some(sendable_answer(text).to_string()),
             tool_calls: Vec::new(),
         }],
-        TranscriptTurn::UserNotice { text } => vec![ConversationItem::User { text: text.clone() }],
+        TranscriptTurn::UserNotice { text } => vec![ConversationItem::User {
+            text: format!("{APP_NOTICE_PREFIX}{text}"),
+        }],
     }
 }
 

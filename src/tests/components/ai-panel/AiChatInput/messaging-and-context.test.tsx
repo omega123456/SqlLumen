@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AiChatInput } from '../../../../components/ai-panel/AiChatInput'
 import { requestComposerFocus } from '../../../../stores/ai-store/activity'
@@ -75,7 +75,7 @@ describe('AiChatInput messaging and context', () => {
     })
   })
 
-  it('keeps the empty textarea at two-row height when the placeholder would wrap', async () => {
+  it('keeps the empty textarea at one-row height when the placeholder would wrap', async () => {
     const originalScrollHeight = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
       'scrollHeight'
@@ -98,12 +98,15 @@ describe('AiChatInput messaging and context', () => {
     }
   })
 
-  it('shows stop button and locks textarea while the selected chat is answering', async () => {
+  it('keeps a draft without sending it and offers Stop while the selected chat is answering', async () => {
     const user = userEvent.setup()
     seedAnsweringChat()
     renderInput()
 
-    expect(screen.getByTestId('ai-chat-textarea')).toBeDisabled()
+    const textarea = screen.getByPlaceholderText('Draft your next question')
+    await user.type(textarea, 'Which carrier?{Enter}')
+    expect(textarea).toHaveValue('Which carrier?')
+    expect(ipc.payloads('assistant_send_turn')).toEqual([])
     expect(screen.queryByTestId('ai-send-button')).not.toBeInTheDocument()
     await user.click(screen.getByTestId('ai-stop-button'))
 
@@ -146,6 +149,28 @@ describe('AiChatInput messaging and context', () => {
         skill: null,
       },
     ])
+  })
+
+  it('keeps newer typing when an earlier question fails to send', async () => {
+    const user = userEvent.setup()
+    let failSending = () => {}
+    const sending = new Promise<never>((_resolve, reject) => {
+      failSending = () => reject(new Error('Provider down'))
+    })
+    ipc.override('assistant_send_turn', () => sending)
+    renderInput()
+    const textarea = screen.getByTestId('ai-chat-textarea')
+    await user.type(textarea, 'First question{Enter}')
+    await waitFor(() => expect(textarea).toHaveValue(''))
+    await user.type(textarea, 'Newer draft')
+
+    act(() => failSending())
+    await waitFor(() =>
+      expect(useAssistantStore.getState().connectionErrors[TEST_CONNECTION_ID]).toBe(
+        'Provider down'
+      )
+    )
+    expect(textarea).toHaveValue('Newer draft')
   })
 
   it('shows disabled and unconfigured placeholders accurately', () => {

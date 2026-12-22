@@ -91,6 +91,11 @@ fn ledger_names_the_next_useful_step_and_summarises_without_promoting_guesses() 
     ));
     outcomes.push(record(
         &mut ledger,
+        read(ToolStatus::Failed, Completeness::Complete),
+    ));
+    corrections.push(ledger.correction(true));
+    outcomes.push(record(
+        &mut ledger,
         read(ToolStatus::Rejected, Completeness::Complete),
     ));
     corrections.push(ledger.correction(true));
@@ -106,6 +111,7 @@ fn ledger_names_the_next_useful_step_and_summarises_without_promoting_guesses() 
             None,
             Some(ReadOutcome::Successful),
             Some(ReadOutcome::Limited),
+            Some(ReadOutcome::Unsuccessful),
             Some(ReadOutcome::Unsuccessful),
         ]
     );

@@ -12,6 +12,7 @@ const BINARY_COLUMN_REASON: &str = "binary columns cannot be read";
 const OTHER_TYPE_REASON: &str = "columns of this type cannot be read";
 const NOT_ORDINARY_REASON: &str = "only ordinary InnoDB tables can be read";
 const UNKNOWN_COLUMN_REASON: &str = "the table has no such column";
+const TABLE_NAME_REASON: &str = "this is a table name, not a column. Use an inspected column name; joins need the key column on each side";
 const JOIN_MISMATCH_REASON: &str = "these columns cannot be joined because their types differ";
 const NEEDS_NUMBER_REASON: &str = "compare this column with a number";
 const NEEDS_TEXT_REASON: &str = "compare this column with text";
@@ -178,11 +179,19 @@ impl Verified {
 
     pub fn category(&self, column: &Column) -> Result<Category, Refusal> {
         let Some(field) = self.field(column) else {
-            return Err(self.refusal(column, UNKNOWN_COLUMN_REASON.into()));
+            return Err(self.refusal(column, self.missing_column_reason(column).into()));
         };
         field
             .category()
             .map_err(|reason| self.refusal(column, reason))
+    }
+
+    fn missing_column_reason(&self, column: &Column) -> &'static str {
+        let names_a_source_table = self.0.iter().any(|metadata| metadata.table == column.name);
+        if names_a_source_table {
+            return TABLE_NAME_REASON;
+        }
+        UNKNOWN_COLUMN_REASON
     }
 
     fn field(&self, column: &Column) -> Option<&Field> {

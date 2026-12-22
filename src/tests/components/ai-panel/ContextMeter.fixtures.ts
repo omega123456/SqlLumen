@@ -58,7 +58,6 @@ export const APPROACHING_EXPECTED = {
 
 export const ESTIMATED_EXPECTED = {
   name: 'Context window usage, ≈48% of summary point (estimated)',
-  label: 'Context ≈48%',
   tooltip: 'Last input: ≈13,800 of 28,672 tokens before summary (estimated)',
   panel:
     'Context window≈48%Last input≈13,800 tokensSummary starts at28,672 tokens' +
@@ -69,7 +68,6 @@ export const ESTIMATED_EXPECTED = {
 
 export const EMPTY_EXPECTED = {
   name: 'Context window usage, no data yet',
-  label: 'Context —',
   tooltip: 'Usage appears after the first reply.',
 }
 

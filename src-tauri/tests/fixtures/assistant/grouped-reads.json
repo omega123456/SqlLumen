@@ -75,7 +75,7 @@
         ],
         "limit": 2
       },
-      "message": "Status: failed.\norderBy[1].column is not grouped. Add that column to groupBy or remove the order entry."
+      "message": "Status: failed.\norderBy[1].column is not grouped. Reads cannot order by a count or other aggregate. Order by a groupBy column or remove the order entry."
     },
     {
       "id": "anonymous-inline",

@@ -19,20 +19,6 @@ describe('AiCodeBlock', () => {
     expect(screen.getByText('SELECT * FROM users')).toBeInTheDocument()
   })
 
-  it('labels SQL blocks "SQL" and other languages by their fence name', () => {
-    const { unmount } = render(<AiCodeBlock language="mysql">SELECT 1</AiCodeBlock>)
-    expect(screen.getByText('SQL')).toBeInTheDocument()
-    unmount()
-
-    render(<AiCodeBlock language="python">print(1)</AiCodeBlock>)
-    expect(screen.getByText('python')).toBeInTheDocument()
-  })
-
-  it('displays "code" when no language specified', () => {
-    render(<AiCodeBlock>some code</AiCodeBlock>)
-    expect(screen.getByText('code')).toBeInTheDocument()
-  })
-
   it('shows copy button', () => {
     render(<AiCodeBlock language="sql">SELECT 1</AiCodeBlock>)
     expect(screen.getByTestId('ai-code-copy-button')).toBeInTheDocument()

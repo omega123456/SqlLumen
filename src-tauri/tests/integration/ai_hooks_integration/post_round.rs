@@ -1,7 +1,8 @@
 use serde_json::json;
 use sqllumen_lib::ai::harness::hooks::{
-    BatchResult, HarnessHook, HookSet, Observation, ObservedCall, PostRoundDecision,
-    SearchStallHook, ToolErrorRetryHook, ZeroResultStreakHook,
+    BatchResult, FAILURES_BEFORE_NOTICE, HarnessHook, HookSet, INVALID_ROUNDS_BEFORE_ANSWER,
+    Observation, ObservedCall, PostRoundDecision, SearchStallHook, ToolErrorRetryHook,
+    ZeroResultStreakHook,
 };
 use sqllumen_lib::ai::tools::{ToolKind, ToolOutcome, ToolStatus, ValidatedInput};
 
@@ -125,6 +126,29 @@ fn second_consecutive_failure_of_a_tool_adds_a_notice() {
         (recovered, after_recovery),
         (PostRoundDecision::Continue, PostRoundDecision::Continue)
     );
+}
+
+#[test]
+fn invalid_requests_get_a_fix_notice_and_more_rounds_before_the_answer() {
+    let mut hooks = HookSet::standard();
+    let invalid_request = Observation::from_call(&ObservedCall {
+        tool: READ_TOOL,
+        kind: Some(ToolKind::DatabaseRead),
+        input: None,
+        outcome: &ToolOutcome::ended(ToolStatus::Failed, "Missing limit"),
+    });
+    assert_eq!(invalid_request, Observation::InvalidRequest);
+    let mut invalid = [observed(invalid_request)];
+    let mut decisions = Vec::new();
+    for _ in 0..INVALID_ROUNDS_BEFORE_ANSWER {
+        decisions.push(hooks.after_round(&mut invalid));
+    }
+
+    let mut expected = vec![PostRoundDecision::Continue; INVALID_ROUNDS_BEFORE_ANSWER];
+    expected[FAILURES_BEFORE_NOTICE - 1] =
+        PostRoundDecision::Notice(fixture_text("invalidRequestNotice"));
+    expected[INVALID_ROUNDS_BEFORE_ANSWER - 1] = PostRoundDecision::Answer;
+    assert_eq!(decisions, expected);
 }
 
 #[test]

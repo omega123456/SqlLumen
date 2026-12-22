@@ -259,6 +259,7 @@ export interface QuestionSubmission {
   chatId: string
   question: string
   skill?: string
+  keepsDraft?: boolean
 }
 
 function moveAttachmentToChat(
@@ -278,10 +279,12 @@ function moveAttachmentToChat(
 }
 
 export async function askQuestion(submission: QuestionSubmission): Promise<boolean> {
-  const { connectionId, chatId, question, skill } = submission
+  const { connectionId, chatId, question, skill, keepsDraft = false } = submission
   const key = chatKeyFor(connectionId, chatId)
   if (!key) return false
-  const attachment = useAssistantStore.getState().pendingAttachments[connectionId] ?? null
+  const attachment = keepsDraft
+    ? null
+    : (useAssistantStore.getState().pendingAttachments[connectionId] ?? null)
   useAssistantStore.setState((state) => ({ outcomes: withoutKey(state.outcomes, chatId) }))
   try {
     const sent = await sendTurn({
@@ -292,9 +295,6 @@ export async function askQuestion(submission: QuestionSubmission): Promise<boole
       skill: skill ?? null,
     })
     moveAttachmentToChat(submission, attachment)
-    useAssistantStore.setState((state) => ({
-      composerCommands: withoutKey(state.composerCommands, connectionId),
-    }))
     applySnapshot({ connectionId: connectionId, snapshot: sent.snapshot })
     return true
   } catch (error) {

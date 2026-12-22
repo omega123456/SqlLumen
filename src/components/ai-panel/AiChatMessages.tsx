@@ -1,135 +1,31 @@
-import { memo, useLayoutEffect, useMemo, type ReactNode } from 'react'
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  type ReactNode,
+  type RefObject,
+  type UIEvent,
+} from 'react'
 import {
   useStickToBottom,
   type ScrollToBottomOptions,
   type StickToBottomOptions,
+  type StickToBottomState,
 } from 'use-stick-to-bottom'
 import { useShallow } from 'zustand/react/shallow'
-import type {
-  ApprovalSnapshot,
-  ChatSnapshot,
-  OperationSnapshot,
-  ReadSummary,
-  RecordedResult,
-} from '../../lib/ai-commands'
+import type { ChatSnapshot, RecordedResult } from '../../lib/ai-commands'
 import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
-import { ASSISTANT_SUBTLE_TEXT } from '../../lib/class-names-assistant'
+import { useAssistantStore, type LiveTurn } from '../../stores/ai-store/sessions'
+import { committedEntries, liveEntries } from './chat-timeline'
+import { ConversationTurn } from './conversation/ConversationTurn'
 import {
-  useAssistantStore,
-  type FinishedOperation,
-  type OperationStateSince,
-  type WaitingPhase,
-} from '../../stores/ai-store/sessions'
-import { CompactionMarker } from './CompactionMarker'
-import { InstructionsUpdatedMarker } from './InstructionsUpdatedMarker'
-import { RecalledMemoriesEvidence } from './RecalledMemoriesEvidence'
-import { SkillEvidence, UserSkillBubble } from './SkillEvidence'
-import { AiMessageBubble } from './AiMessageBubble'
-import { AiWelcomeState } from './AiWelcomeState'
-import { QueryReview } from './QueryReview'
-import { HookNotice, ToolEvidence } from './ToolEvidence'
-import { StreamingCursor } from './StreamingCursor'
-import { StepsGroup } from './StepsGroup'
-import { committedEntries, liveEntries, type TimelineEntry } from './chat-timeline'
-
-const PHASE_LABELS: Record<WaitingPhase, string> = {
-  investigating: 'Investigating…',
-  finalAnswer: 'Writing the answer…',
-  reviewingMemories: 'Reviewing memories…',
-  summarising: 'Summarising earlier messages…',
-}
-
-const WAITING_LABEL = 'Thinking…'
-
-function readSummaryLabel({ successful, limited, unsuccessful }: ReadSummary): string {
-  const noReads = successful === 0 && unsuccessful === 0
-  if (noReads) return 'No database read'
-  if (successful === 0) {
-    const attempts = unsuccessful === 1 ? 'attempt' : 'attempts'
-    return `No successful database read (${unsuccessful} ${attempts})`
-  }
-  const parts = [`Database reads: ${successful} successful`]
-  if (limited > 0) parts.push(`(${limited} limited)`)
-  if (unsuccessful > 0) parts.push(`· ${unsuccessful} unsuccessful`)
-  return parts.join(' ')
-}
-
-export interface AiChatMessagesProps {
-  chat: ChatSnapshot
-  onTriggerDiff?: (sql: string) => void
-  onSuggestionFill: (text: string) => void
-  onLiveStatus?: (status: HTMLParagraphElement | null) => void
-}
-
-interface EntryContext {
-  chatId: string
-  onTriggerDiff?: (sql: string) => void
-  onLiveStatus?: (status: HTMLParagraphElement | null) => void
-}
-
-type EntryRenderer = (entry: TimelineEntry, context: EntryContext) => ReactNode
-
-const ENTRY_RENDERERS: Record<TimelineEntry['kind'], EntryRenderer> = {
-  user: (entry) => {
-    if (entry.kind !== 'user') return null
-    if (entry.skill) return <UserSkillBubble name={entry.skill} text={entry.text} />
-    return <AiMessageBubble role="user" content={entry.text} />
-  },
-  skillRun: (entry) => (entry.kind === 'skillRun' ? <SkillEvidence run={entry.run} /> : null),
-  recalledMemories: (entry) =>
-    entry.kind === 'recalledMemories' ? (
-      <RecalledMemoriesEvidence memories={entry.memories} />
-    ) : null,
-  instructionsUpdate: (entry) =>
-    entry.kind === 'instructionsUpdate' ? (
-      <InstructionsUpdatedMarker scopes={entry.scopes} />
-    ) : null,
-  assistant: (entry, { onTriggerDiff }) =>
-    entry.kind === 'assistant' ? (
-      <AiMessageBubble
-        role="assistant"
-        content={entry.text}
-        thinking={entry.thinking}
-        isStreaming={entry.streaming}
-        onTriggerDiff={entry.streaming ? undefined : onTriggerDiff}
-      />
-    ) : null,
-  evidence: (entry) => (entry.kind === 'evidence' ? <ToolEvidence item={entry.item} /> : null),
-  steps: (entry, { chatId }) =>
-    entry.kind === 'steps' ? <StepsGroup chatId={chatId} group={entry} /> : null,
-  readSummary: (entry) =>
-    entry.kind === 'readSummary' ? (
-      <p className={ASSISTANT_SUBTLE_TEXT} data-testid="ai-read-summary">
-        {readSummaryLabel(entry.summary)}
-      </p>
-    ) : null,
-  notice: (entry) => (entry.kind === 'notice' ? <HookNotice text={entry.text} /> : null),
-  compaction: (entry) =>
-    entry.kind === 'compaction' ? (
-      <CompactionMarker record={entry.record} summary={entry.summary} />
-    ) : null,
-  review: (entry) =>
-    entry.kind === 'review' ? (
-      <QueryReview
-        approval={entry.approval}
-        operation={entry.operation}
-        finished={entry.finished}
-        stateSince={entry.stateSince}
-      />
-    ) : null,
-  waiting: (entry, { onLiveStatus }) =>
-    entry.kind === 'waiting' ? (
-      <p
-        ref={onLiveStatus}
-        tabIndex={-1}
-        className={ASSISTANT_SUBTLE_TEXT}
-        data-testid="ai-turn-waiting"
-      >
-        {entry.phase ? PHASE_LABELS[entry.phase] : WAITING_LABEL}
-        <StreamingCursor />
-      </p>
-    ) : null,
-}
+  conversationTurns,
+  withUnsavedQuestion,
+  type ConversationTurn as Turn,
+} from './conversation/conversation-turns'
+import type { LiveStatusListener } from './conversation/WorkSummary'
+import { useChatOperations } from './use-chat-operations'
 
 function selectChatEvidence(
   evidence: Record<string, RecordedResult>,
@@ -143,88 +39,59 @@ function selectChatEvidence(
   return matched
 }
 
-function selectChatApprovals(
-  approvals: Record<string, ApprovalSnapshot>,
-  chatId: string
-): ApprovalSnapshot[] {
-  return Object.values(approvals).filter((approval) => approval.request.identity.chat === chatId)
+interface Conversation {
+  committed: Turn[]
+  live: Turn[]
+  isActive: boolean
 }
 
-function selectChatOperations(
-  operations: Record<string, OperationSnapshot>,
-  chatId: string
-): OperationSnapshot[] {
-  return Object.values(operations).filter((operation) => operation.identity.chat === chatId)
+function isTurnActive(chat: ChatSnapshot, liveTurn: LiveTurn | undefined): boolean {
+  if (liveTurn) return !liveTurn.finished
+  return chat.activeTurn !== null
 }
 
-function selectChatOperationsSince(
-  operations: Record<string, OperationSnapshot>,
-  operationsSince: Record<string, OperationStateSince>,
-  chatId: string
-): Record<string, OperationStateSince> {
-  const matched: Record<string, OperationStateSince> = {}
-  for (const operation of Object.values(operations)) {
-    const since = operationsSince[operation.operationId]
-    const belongsHere = operation.identity.chat === chatId && since !== undefined
-    if (belongsHere) matched[operation.operationId] = since
-  }
-  return matched
-}
-
-function selectChatFinishedOperations(
-  finishedOperations: Record<string, FinishedOperation>,
-  chatId: string
-): FinishedOperation[] {
-  return Object.values(finishedOperations).filter(
-    (finished) => finished.operation.identity.chat === chatId
-  )
-}
-
-function useTimeline(chat: ChatSnapshot): {
-  committed: TimelineEntry[]
-  live: TimelineEntry[]
-} {
+function useConversation(chat: ChatSnapshot): Conversation {
   const chatId = chat.chat
-  const chatEvidence = useAssistantStore(
+  const evidence = useAssistantStore(
     useShallow((state) => selectChatEvidence(state.evidence, chatId))
   )
   const liveTurn = useAssistantStore((state) => state.liveTurns[chatId])
-  const approvals = useAssistantStore(
-    useShallow((state) => selectChatApprovals(state.approvals, chatId))
-  )
-  const operations = useAssistantStore(
-    useShallow((state) => selectChatOperations(state.operations, chatId))
-  )
-  const operationsSince = useAssistantStore(
-    useShallow((state) =>
-      selectChatOperationsSince(state.operations, state.operationsSince, chatId)
-    )
-  )
-  const finishedOperations = useAssistantStore(
-    useShallow((state) => selectChatFinishedOperations(state.finishedOperations, chatId))
-  )
+  const outcome = useAssistantStore((state) => state.outcomes[chatId])
+  const operations = useChatOperations(chatId)
 
-  const committed = useMemo(() => committedEntries(chat, chatEvidence), [chat, chatEvidence])
+  const saved = useMemo(() => conversationTurns(committedEntries(chat, evidence)), [chat, evidence])
   const live = useMemo(
-    () =>
-      liveEntries({
-        liveTurn: liveTurn,
-        approvals: approvals,
-        operations: operations,
-        operationsSince: operationsSince,
-        finishedOperations: finishedOperations,
-      }),
-    [liveTurn, approvals, operations, operationsSince, finishedOperations]
+    () => conversationTurns(liveEntries({ ...operations, liveTurn: liveTurn })),
+    [operations, liveTurn]
   )
-  return { committed: committed, live: live }
+  const committed = useMemo(
+    () => (live.length > 0 ? saved : withUnsavedQuestion(saved, outcome)),
+    [saved, live, outcome]
+  )
+  return { committed: committed, live: live, isActive: isTurnActive(chat, liveTurn) }
 }
 
 const FOLLOW_INSTANTLY: StickToBottomOptions = { initial: 'instant', resize: 'instant' }
 
 const JUMP_TO_LATEST: ScrollToBottomOptions = { animation: 'instant', ignoreEscapes: true }
 
+function useKeepLatestAboveDock(
+  logRef: RefObject<HTMLElement | null>,
+  followState: StickToBottomState
+) {
+  useEffect(() => {
+    const log = logRef.current
+    if (!log) return
+    const observer = new ResizeObserver(() => {
+      if (followState.isAtBottom) log.scrollTop = log.scrollHeight
+    })
+    observer.observe(log)
+    return () => observer.disconnect()
+  }, [logRef, followState])
+}
+
 function useFollowLatest({ chat: chatId, activeTurn }: ChatSnapshot) {
-  const { scrollRef, contentRef, scrollToBottom } = useStickToBottom(FOLLOW_INSTANTLY)
+  const { scrollRef, contentRef, scrollToBottom, state } = useStickToBottom(FOLLOW_INSTANTLY)
 
   useLayoutEffect(() => {
     scrollToBottom(JUMP_TO_LATEST)
@@ -235,64 +102,63 @@ function useFollowLatest({ chat: chatId, activeTurn }: ChatSnapshot) {
     scrollToBottom(JUMP_TO_LATEST)
   }, [activeTurn, scrollToBottom])
 
+  useKeepLatestAboveDock(scrollRef, state)
+
   return { scrollRef, contentRef }
 }
 
-interface TimelineRowProps extends EntryContext {
-  entry: TimelineEntry
-  committed: boolean
+export interface AiChatMessagesProps {
+  chat: ChatSnapshot
+  home: ReactNode
+  onTriggerDiff?: (sql: string) => void
+  onLiveStatus?: LiveStatusListener
+  onScrollTop?: (scrollTop: number) => void
 }
-
-const TimelineRow = memo(function TimelineRow({
-  entry,
-  committed,
-  chatId,
-  onTriggerDiff,
-  onLiveStatus,
-}: TimelineRowProps) {
-  return (
-    <div className={committed ? 'flex flex-col ai-committed-item' : 'flex flex-col'}>
-      {ENTRY_RENDERERS[entry.kind](entry, { chatId, onTriggerDiff, onLiveStatus })}
-    </div>
-  )
-})
 
 export const AiChatMessages = memo(function AiChatMessages({
   chat,
+  home,
   onTriggerDiff,
-  onSuggestionFill,
   onLiveStatus,
+  onScrollTop,
 }: AiChatMessagesProps) {
-  const { committed, live } = useTimeline(chat)
+  const { committed, live, isActive } = useConversation(chat)
   const { scrollRef, contentRef } = useFollowLatest(chat)
-  const isAnswering = chat.activeTurn !== null
-  const isEmpty = committed.length === 0 && live.length === 0
-  const rows = [...committed, ...live]
+  const turns = [...committed, ...live]
+  const reportScroll = (event: UIEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return
+    onScrollTop?.(event.currentTarget.scrollTop)
+  }
   return (
     <div
       ref={scrollRef}
       className={joinClassNames([
-        'flex flex-1 flex-col overflow-y-auto p-3.5 select-text contain-layout contain-style',
+        'flex-1 overflow-y-auto pb-5 select-text contain-layout contain-style',
         SCROLLBAR,
       ])}
       role="log"
       aria-live="polite"
-      aria-busy={isAnswering}
+      aria-busy={chat.activeTurn !== null}
       aria-label={`Conversation: ${chat.title}`}
+      onScroll={reportScroll}
       data-testid="ai-chat-messages"
     >
-      {isEmpty && <AiWelcomeState onSuggestionClick={onSuggestionFill} />}
-      <div ref={contentRef} className="flex shrink-0 flex-col gap-3.5">
-        {rows.map((entry, index) => (
-          <TimelineRow
-            key={`${chat.chat}:${entry.key}`}
-            entry={entry}
-            chatId={chat.chat}
-            committed={index < committed.length}
-            onTriggerDiff={onTriggerDiff}
-            onLiveStatus={onLiveStatus}
-          />
-        ))}
+      <div ref={contentRef} className="flex flex-col">
+        {turns.length === 0 && home}
+        {turns.map((turn, index) => {
+          const isCommitted = index < committed.length
+          return (
+            <ConversationTurn
+              key={index}
+              chatId={chat.chat}
+              turn={turn}
+              isActive={isActive && !isCommitted}
+              isCommitted={isCommitted}
+              onTriggerDiff={onTriggerDiff}
+              onLiveStatus={onLiveStatus}
+            />
+          )
+        })}
       </div>
     </div>
   )

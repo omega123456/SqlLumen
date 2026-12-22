@@ -24,31 +24,43 @@ export const PROVISIONAL_TEXT = 'The column definitions provide a clue.'
 export const FINAL_ANSWER = 'The data confirms the answer.'
 export const ANSWER_THINKING = 'Explain the result to the user.'
 export const FAILURE_REASON = 'This result is not JSON.'
-export const FINISHED_NAME = '1 step, 3 calls, 1 failed'
-export const RUNNING_NAME = 'Queried a stored result…'
-export const BETWEEN_STEPS_NAME = 'Thinking…, 1 failed'
-export const LIVE_AFTER_PROLOGUE_NAME = 'Inspected shop.deliveries…, 1 failed'
-export const FINISHED_ANNOUNCEMENT = 'Finished: 1 step, 1 failed'
-export const REVIEWED_ANNOUNCEMENT = 'Finished: 1 step, 2 failed, 1 query timed out'
-export const FINISHED_HEADER = '1 step · 3 calls · 1 failed1 search · 1 memory change · 1 query'
-export const EXPECTED_FLAT_ROWS = ['Searched the schema', 'Saved a connection memoryShow']
-export const REVIEWED_GROUP_NAME = '4 steps, 8 calls, 2 failed, 3 queries: 1 timed out, 2 completed'
-export const EXPECTED_GROUP_HEADERS = [
-  '4 steps · 8 calls · 2 failed3 queries: 1 timed out, 2 completed2 reads · 1 search · 1 memory change · 1 query',
-  '1 step · 3 calls3 memory changes',
-]
-export const EXPECTED_QUERY_ROWS = [
-  'Read data · shop.deliveries · 100+ rows · 0.4 sShow SQL',
-  'Read data · shop.carrier_events · timed out after 1 min · 60 sShow SQL',
-  'Read data · shop.carrier_events · 3 rows · 74 s of 5 minShow SQL',
-]
-export const COMPLETED_SQL_HEADING = 'Completed · 100+ rows · 0.4 s'
-export const TIMED_OUT_SQL_HEADING = 'Timed out after 1 min'
 export const NOTICE_TEXT = 'The last rounds added no new evidence.'
-export const PENDING_NAME = 'Waiting for your approval, 1 failed, 1 query: 1 needs approval'
-export const PENDING_ROW_TEXT = 'Read data · shop.deliveries · needs approval'
-export const TIMED_OUT_ROW_TEXT =
-  'Read data · shop.deliveries · timed out after 1 min · 60 sShow SQL'
+
+export const SUMMARY = {
+  flat: '2 steps · no data read',
+  finished: '3 steps · no data read · 1 failed',
+  reviewed: '8 steps · 3 queries, 103+ rows · 134 s · 2 failed',
+  running: 'Working · step 3',
+  betweenSteps: 'Investigating… · 1 failed',
+  afterPrologue: 'Working · step 4 · 1 failed',
+  paused: 'Paused for your decision · 1 failed',
+  runningRemote: 'Working · step 4 · 1 failed',
+}
+
+export const FINISHED_ANNOUNCEMENT = 'Finished: 3 steps, 1 failed'
+export const REVIEWED_ANNOUNCEMENT = 'Finished: 4 steps, 2 failed, 1 query timed out'
+
+export const FLAT_ROWS = ['Searched the schema', 'Saved a connection memory']
+export const REVIEWED_ROWS = [
+  'Searched the schema',
+  'Saved a connection memory',
+  'Queried a stored result failed',
+  'Read shop.deliveries 100+ rows · 0.4 s',
+  'Checked a stored result',
+  'Read lines of a stored result',
+  'Read shop.carrier_events timed out',
+  'Read shop.carrier_events 3 rows · 74 s of 5 min',
+]
+export const TURN_END_ROWS = [
+  'Saved a connection memory',
+  'Updated a connection memory',
+  'Deleted a connection memory',
+]
+export const PENDING_ROW = 'Read shop.deliveries needs you'
+export const TIMED_OUT_ROW = 'Read shop.deliveries timed out'
+export const TIMED_OUT_REASON = 'Timed out after 1 min'
+export const RUNNING_REMOTE_ROW = 'Used codemap_trace on forge-mcp running'
+export const FINISHED_REMOTE_ROW = 'Used codemap_trace on forge-mcp'
 
 const SEARCH_CALL: ToolCallRecord = {
   callId: 'step-search',
@@ -74,7 +86,7 @@ const READ_CALL: ToolCallRecord = {
   arguments: {},
   canonicalKey: null,
 }
-const NEXT_CALL: ToolCallRecord = {
+export const NEXT_CALL: ToolCallRecord = {
   callId: 'step-inspect',
   tool: 'inspect_table',
   arguments: { database: 'shop', table: 'deliveries' },
@@ -214,7 +226,7 @@ export const REVIEWED_CHAT = makeChatSnapshot({
   },
 })
 
-function liveCall(call: ToolCallRecord, state: 'completed' | 'running'): LiveEntry {
+export function liveCall(call: ToolCallRecord, state: 'completed' | 'running'): LiveEntry {
   return {
     kind: 'tool',
     round: 1,
@@ -276,7 +288,7 @@ export const START_READ_REVIEW = [
     approval: { ...APPROVAL, request: { ...APPROVAL.request, identity: READ_IDENTITY } },
   }),
 ]
-export const READ_TIMED_OUT_EVENTS = [
+export const READ_STARTED_EVENTS = [
   assistantEvent(6, {
     kind: 'approvalResolved',
     approvalId: APPROVAL.approvalId,
@@ -286,6 +298,8 @@ export const READ_TIMED_OUT_EVENTS = [
     kind: 'operationUpdated',
     operation: { ...PENDING_READ_OPERATION, state: { state: 'running' } },
   }),
+]
+export const READ_TIMED_OUT_EVENTS = [
   assistantEvent(8, {
     kind: 'operationFinished',
     operationId: PENDING_READ_OPERATION.operationId,
@@ -346,7 +360,7 @@ export const FINISHED_EVENT = assistantEvent(5, {
   error: null,
 })
 export const OPEN_GROUP_PREFERENCES = {
-  'steps-step-search': { open: true, showReasoning: true },
+  'steps-step-search': { open: true, openRows: ['thought-0'] },
 }
 
 const REMOTE_CALL_ID = 'step-remote'
@@ -362,11 +376,6 @@ const REMOTE_OPERATION = makeOperationSnapshot({
     timeLimitSeconds: null,
   },
 })
-export const REMOTE_OPERATION_ID = REMOTE_OPERATION.operationId
-export const REMOTE_ROW_TEXT = 'Used codemap_trace on forge-mcp…Stop'
-export const REMOTE_LONG_RUNNING_ROW_TEXT = 'Used codemap_trace on forge-mcp… · 3 sStop'
-export const REMOTE_RUNNING_NAME = 'Used codemap_trace on forge-mcp…, 1 failed'
-export const REMOTE_STOP_NAME = 'Stop codemap_trace'
 export const REMOTE_OPERATION_EVENT = assistantEvent(3, {
   kind: 'operationUpdated',
   operation: REMOTE_OPERATION,

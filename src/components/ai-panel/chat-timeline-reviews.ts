@@ -10,7 +10,7 @@ import type {
   LiveTurn,
   OperationStateSince,
 } from '../../stores/ai-store/sessions'
-import type { TimelineEntry } from './chat-timeline'
+import type { ReviewEntry, TimelineEntry } from './chat-timeline'
 import { REMOTE_CALL_TOOL, type LiveCallOperation } from './tool-evidence-model'
 
 export interface ReviewSource {
@@ -19,9 +19,12 @@ export interface ReviewSource {
   operationsSince: Record<string, OperationStateSince>
 }
 
-export interface ChatLiveSource extends ReviewSource {
-  liveTurn: LiveTurn | undefined
+export interface ChatOperations extends ReviewSource {
   finishedOperations: FinishedOperation[]
+}
+
+export interface ChatLiveSource extends ChatOperations {
+  liveTurn: LiveTurn | undefined
 }
 
 export function keepsReviewAfterFinish(details: OperationDetails): boolean {
@@ -56,7 +59,11 @@ export function reviewKey(callId: string): string {
   return `review-${callId}`
 }
 
-export function takeToolReview(entry: LiveEntry, reviews: Map<string, TimelineEntry>) {
+export function reviewCallId(review: ReviewEntry): string | undefined {
+  return review.operation?.identity.call ?? review.approval?.request.identity.call
+}
+
+export function takeToolReview(entry: LiveEntry, reviews: Map<string, ReviewEntry>) {
   if (entry.kind !== 'tool') return undefined
   const key = reviewKey(entry.call.callId)
   const review = reviews.get(key)
@@ -68,10 +75,10 @@ export function reviewEntries({
   approvals,
   operations,
   operationsSince,
-}: ReviewSource): TimelineEntry[] {
+}: ReviewSource): ReviewEntry[] {
   const reviewedCalls = new Set(operations.map((operation) => operation.identity.call))
   const reviewedOperations = operations.filter((operation) => showsReviewCard(operation.details))
-  const operationReviews: TimelineEntry[] = reviewedOperations.map((operation) => ({
+  const operationReviews: ReviewEntry[] = reviewedOperations.map((operation) => ({
     kind: 'review',
     key: reviewKey(operation.identity.call),
     approval:
@@ -81,7 +88,7 @@ export function reviewEntries({
     finished: null,
     stateSince: operationsSince[operation.operationId]?.since ?? null,
   }))
-  const approvalReviews: TimelineEntry[] = approvals
+  const approvalReviews: ReviewEntry[] = approvals
     .filter((approval) => !reviewedCalls.has(approval.request.identity.call))
     .map((approval) => ({
       kind: 'review',
@@ -96,10 +103,10 @@ export function reviewEntries({
 
 export function finishedReviewEntries(
   finishedOperations: FinishedOperation[],
-  live: LiveTurn
-): TimelineEntry[] {
+  turnId: string
+): ReviewEntry[] {
   return finishedOperations
-    .filter((finished) => finished.operation.identity.turn === live.turnId)
+    .filter((finished) => finished.operation.identity.turn === turnId)
     .filter((finished) => keepsReviewAfterFinish(finished.operation.details))
     .map((finished) => ({
       kind: 'review',

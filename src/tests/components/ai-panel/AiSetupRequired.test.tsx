@@ -25,7 +25,7 @@ describe('AiSetupRequired', () => {
       )
     ).toBeInTheDocument()
 
-    const button = screen.getByRole('button', { name: 'Open AI Settings' })
+    const button = screen.getByRole('button', { name: 'Open AI settings' })
     await user.tab()
     expect(button).toHaveFocus()
 

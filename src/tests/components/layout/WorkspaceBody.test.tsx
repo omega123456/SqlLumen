@@ -50,13 +50,13 @@ beforeEach(() => {
 })
 
 describe('WorkspaceBody', () => {
-  it('renders the tab stack, connection-level AI rail and AI panel across query and non-query tabs', async () => {
+  it('renders the tab stack and the AI panel without its rail across query and non-query tabs', async () => {
     const { rerender } = renderWorkspaceBody('query-1')
     expect(screen.getByTestId('tab-stack-slot')).toBeInTheDocument()
-    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
     })
+    expect(screen.queryByTestId('ai-workspace-rail')).not.toBeInTheDocument()
 
     rerender(
       <WorkspaceBody
@@ -67,12 +67,11 @@ describe('WorkspaceBody', () => {
       />
     )
 
-    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
     expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
     expect(isPaneOpen(useAssistantStore.getState(), TEST_CONNECTION_ID)).toBe(true)
   })
 
-  it('shows the AI rail and panel once AI is enabled after mount', async () => {
+  it('shows the AI panel once AI is enabled after mount', async () => {
     act(() => {
       useSettingsStore.setState({ settings: settingsWith({ 'ai.enabled': 'false' }) })
     })
@@ -90,13 +89,12 @@ describe('WorkspaceBody', () => {
       })
     })
 
-    expect(screen.getByTestId('ai-workspace-rail')).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
     })
   })
 
-  it('toggles the pane from the rail and returns focus to the trigger when closed', async () => {
+  it('returns focus to the rail when the pane closes and moves it into the message field when it opens', async () => {
     const user = userEvent.setup()
     renderWorkspaceBody('query-1')
     await waitFor(() => {
@@ -110,7 +108,7 @@ describe('WorkspaceBody', () => {
 
     await user.click(screen.getByTestId('ai-sidebar-expand'))
     await waitFor(() => {
-      expect(screen.getByTestId('ai-panel')).toBeInTheDocument()
+      expect(screen.getByTestId('ai-chat-textarea')).toHaveFocus()
     })
   })
 

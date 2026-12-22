@@ -14,6 +14,7 @@ import {
 import type { OperationSnapshot, RecordedResult } from '../../lib/ai-commands'
 import type { MemoryType } from '../../lib/ai-memory-commands'
 import type { LiveToolState } from '../../stores/ai-store/sessions'
+import { plainTarget } from './query-status'
 
 export interface EvidenceItem {
   callId: string
@@ -34,14 +35,15 @@ export interface LiveCallOperation {
 
 export const REMOTE_CALL_TOOL = 'call_remote_tool'
 
-export type ToolCallKind = 'search' | 'read' | 'query' | 'memory' | 'external' | 'other'
+export interface CallDescription {
+  verb: string
+  object: string
+}
 
-type ToolPresentation = {
-  kind: ToolCallKind
+interface ToolPresentation {
   icon: ComponentType<IconProps>
-} & (
-  { describe: (input: InputFields) => string } | { describeItem: (item: EvidenceItem) => string }
-)
+  describe: (input: InputFields, item: EvidenceItem) => CallDescription
+}
 
 interface LineRangeInput {
   startLine: number
@@ -58,8 +60,14 @@ interface InputFields {
   id: number | null
 }
 
-function quoted(text: string | null): string {
-  return text ? ` for “${text}”` : ''
+interface SearchWording {
+  scope: string
+  fallback: string
+}
+
+function describeSearch(query: string | null, { scope, fallback }: SearchWording): CallDescription {
+  if (!query) return { verb: 'Searched', object: fallback }
+  return { verb: `Searched ${scope} for`, object: query }
 }
 
 function qualifiedTable(input: InputFields): string {
@@ -67,105 +75,103 @@ function qualifiedTable(input: InputFields): string {
   return parts.join('.')
 }
 
-function lineRange(input: InputFields): string {
+function describeLines(input: InputFields): CallDescription {
   const [first, ...others] = input.lineRanges
-  if (!first) {
-    return ''
-  }
+  if (!first) return { verb: 'Read', object: 'lines of a stored result' }
   const more = others.length > 0 ? ` +${others.length} more` : ''
-  return ` ${first.startLine}–${first.endLine}${more}`
+  return { verb: 'Read lines', object: `${first.startLine}–${first.endLine}${more}` }
+}
+
+function describeSavedMemory(input: InputFields): CallDescription {
+  if (!input.summary) return { verb: 'Saved', object: 'a connection memory' }
+  return { verb: 'Saved memory', object: input.summary }
+}
+
+function describeChangedMemory(verb: string, input: InputFields): CallDescription {
+  if (input.summary) return { verb: `${verb} memory`, object: input.summary }
+  if (input.id !== null) return { verb: `${verb} memory`, object: `#${input.id}` }
+  return { verb: verb, object: 'a connection memory' }
+}
+
+function requestedTables(input: unknown): string {
+  const sources = isRecord(input) ? input['sources'] : null
+  if (!Array.isArray(sources)) return ''
+  return sources.filter(isRecord).map(inputFields).map(qualifiedTable).join(', ')
+}
+
+function describeRead(_input: InputFields, item: EvidenceItem): CallDescription {
+  if (item.target) return { verb: 'Read', object: plainTarget(item.target) }
+  return { verb: 'Read', object: requestedTables(item.input) || 'data' }
 }
 
 const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
   search_schema: {
-    kind: 'search',
     icon: MagnifyingGlass,
-    describe: (input) => `Searched the schema${quoted(input.query)}`,
+    describe: ({ query }) => describeSearch(query, { scope: 'schema', fallback: 'the schema' }),
   },
   search_schema_semantic: {
-    kind: 'search',
     icon: MagnifyingGlass,
-    describe: (input) => `Searched the schema index${quoted(input.query)}`,
+    describe: ({ query }) =>
+      describeSearch(query, { scope: 'schema index', fallback: 'the schema index' }),
   },
   inspect_table: {
-    kind: 'read',
     icon: Table,
-    describe: (input) => `Inspected ${qualifiedTable(input)}`,
+    describe: (input) => ({ verb: 'Inspected', object: qualifiedTable(input) }),
   },
   search_memories: {
-    kind: 'search',
     icon: MagnifyingGlass,
-    describe: (input) => `Searched saved memories${quoted(input.query)}`,
+    describe: ({ query }) =>
+      describeSearch(query, { scope: 'saved memories', fallback: 'saved memories' }),
   },
   read_memory: {
-    kind: 'read',
     icon: BookmarkSimple,
-    describe: () => 'Read saved memories',
+    describe: () => ({ verb: 'Read', object: 'saved memories' }),
   },
-  save_memory: {
-    kind: 'memory',
-    icon: BookmarkSimple,
-    describe: (input) =>
-      input.summary ? `Saved memory “${input.summary}”` : 'Saved a connection memory',
-  },
+  save_memory: { icon: BookmarkSimple, describe: describeSavedMemory },
   edit_memory: {
-    kind: 'memory',
     icon: PencilSimple,
-    describe: (input) =>
-      input.id !== null ? `Updated memory #${input.id}` : 'Updated a connection memory',
+    describe: (input) => describeChangedMemory('Updated', input),
   },
   delete_memory: {
-    kind: 'memory',
     icon: Trash,
-    describe: (input) =>
-      input.id !== null ? `Deleted memory #${input.id}` : 'Deleted a connection memory',
+    describe: (input) => describeChangedMemory('Deleted', input),
   },
-  read_data: { kind: 'read', icon: Database, describe: () => 'Read data' },
-  result_metadata: { kind: 'read', icon: FileText, describe: () => 'Checked a stored result' },
+  read_data: { icon: Database, describe: describeRead },
+  result_metadata: {
+    icon: FileText,
+    describe: () => ({ verb: 'Checked', object: 'a stored result' }),
+  },
   result_search: {
-    kind: 'search',
     icon: MagnifyingGlass,
-    describe: (input) => `Searched${quoted(input.query)}`,
+    describe: ({ query }) =>
+      describeSearch(query, { scope: 'a stored result', fallback: 'a stored result' }),
   },
-  result_read_lines: {
-    kind: 'read',
-    icon: FileText,
-    describe: (input) => `Read lines${lineRange(input)}`,
-  },
+  result_read_lines: { icon: FileText, describe: describeLines },
   result_read_bytes: {
-    kind: 'read',
     icon: FileText,
-    describe: () => 'Read part of a stored result',
+    describe: () => ({ verb: 'Read', object: 'part of a stored result' }),
   },
   result_read_chunk: {
-    kind: 'read',
     icon: FileText,
-    describe: () => 'Read the next part of a stored result',
+    describe: () => ({ verb: 'Read', object: 'the next part of a stored result' }),
   },
-  result_query: { kind: 'query', icon: Table, describe: () => 'Queried a stored result' },
+  result_query: { icon: Table, describe: () => ({ verb: 'Queried', object: 'a stored result' }) },
   load_skill: {
-    kind: 'other',
     icon: BookOpenText,
-    describe: (input) => `Loaded skill /${input.name ?? ''}`,
+    describe: (input) => ({ verb: 'Loaded skill', object: `/${input.name ?? ''}` }),
   },
-  [REMOTE_CALL_TOOL]: { kind: 'external', icon: Wrench, describeItem: describeRemoteCall },
+  [REMOTE_CALL_TOOL]: { icon: Wrench, describe: describeRemoteCall },
   search_remote_tools: {
-    kind: 'search',
     icon: Wrench,
-    describe: (input) => `Searched external tools${quoted(input.query)}`,
+    describe: ({ query }) =>
+      describeSearch(query, { scope: 'external tools', fallback: 'external tools' }),
   },
 }
 
-const STATE_SUFFIXES: Record<LiveToolState, string> = {
-  running: '…',
-  completed: '',
-  failed: ' · failed',
-  denied: ' · not allowed',
-  rejected: ' · rejected',
-  cancelled: ' · stopped',
-  timedOut: ' · timed out',
-  invalidated: ' · not run',
-  unavailable: ' · unavailable',
+const MEMORY_WRITE_TOOLS = new Set(['save_memory', 'edit_memory', 'delete_memory'])
+
+export function isMemoryWriteTool(tool: string): boolean {
+  return MEMORY_WRITE_TOOLS.has(tool)
 }
 
 function textField(record: Record<string, unknown>, key: string): string | null {
@@ -218,12 +224,6 @@ export function inputFields(input: unknown): InputFields {
   }
 }
 
-export const DEFAULT_TOOL_ICON: ComponentType<IconProps> = Wrench
-
-export const TOOL_ICONS: Record<string, ComponentType<IconProps>> = Object.fromEntries(
-  Object.entries(TOOL_PRESENTATIONS).map(([tool, presentation]) => [tool, presentation.icon])
-)
-
 const FAILED_CALL_STATES = new Set<LiveToolState>(['failed', 'timedOut', 'unavailable'])
 
 export function isFailedCall(item: EvidenceItem): boolean {
@@ -239,40 +239,35 @@ function nonEmptyText(record: Record<string, unknown>, key: string): string | nu
   return value || null
 }
 
-function describeRemoteCall(item: EvidenceItem): string {
+function describeRemoteCall(_input: InputFields, item: EvidenceItem): CallDescription {
   const record = isRecord(item.input) ? item.input : {}
   const tool = item.label ?? nonEmptyText(record, 'tool') ?? item.tool
   const target = item.target ?? nonEmptyText(record, 'server')
-  return `Used ${tool}${onTarget(target)}`
+  return { verb: 'Used', object: `${tool}${onTarget(target)}` }
 }
 
-function toolPresentation(tool: string): ToolPresentation | undefined {
+function describeUnknownTool(_input: InputFields, item: EvidenceItem): CallDescription {
+  return { verb: 'Used', object: `${item.label ?? item.tool}${onTarget(item.target)}` }
+}
+
+const UNKNOWN_TOOL: ToolPresentation = { icon: Wrench, describe: describeUnknownTool }
+
+function toolPresentation(tool: string): ToolPresentation {
   const isKnownTool = Object.prototype.hasOwnProperty.call(TOOL_PRESENTATIONS, tool)
-  if (!isKnownTool) return undefined
-  return TOOL_PRESENTATIONS[tool]
+  return isKnownTool ? TOOL_PRESENTATIONS[tool] : UNKNOWN_TOOL
 }
 
-export function toolCallKind(tool: string): ToolCallKind {
-  const presentation = toolPresentation(tool)
-  if (presentation) return presentation.kind
-  if (tool.startsWith('search_schema')) return TOOL_PRESENTATIONS.search_schema.kind
-  if (tool.startsWith('result_read_')) return TOOL_PRESENTATIONS.result_read_lines.kind
-  return 'other'
+export function toolIcon(tool: string): ComponentType<IconProps> {
+  return toolPresentation(tool).icon
+}
+
+export function callDescription(item: EvidenceItem): CallDescription {
+  return toolPresentation(item.tool).describe(inputFields(item.input), item)
 }
 
 export function describeCall(item: EvidenceItem): string {
-  const presentation = toolPresentation(item.tool)
-  if (!presentation) return `Used ${item.label ?? item.tool}${onTarget(item.target)}`
-  if ('describeItem' in presentation) return presentation.describeItem(item)
-  return presentation.describe(inputFields(item.input))
-}
-
-export function describeEvidence(item: EvidenceItem): string {
-  const description = describeCall(item)
-  const suffix = STATE_SUFFIXES[item.state]
-  const explainsOutcome = item.state !== 'completed' && Boolean(item.message)
-  const reason = explainsOutcome ? `: ${item.message}` : ''
-  return `${description}${suffix}${reason}`
+  const { verb, object } = callDescription(item)
+  return `${verb} ${object}`
 }
 
 export interface MemoryWriteDetails {

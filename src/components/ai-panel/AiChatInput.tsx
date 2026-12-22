@@ -4,7 +4,6 @@ import { useConnectionStore } from '../../stores/connection-store'
 import { setDraft, stopChatTurn, useAssistantStore } from '../../stores/ai-store/sessions'
 import { Textarea } from '../common/Textarea'
 import {
-  AI_COMPOSER_CARD,
   AI_COMPOSER_FOOTER,
   AI_COMPOSER_FRAME,
   AI_COMPOSER_TEXTAREA,
@@ -33,7 +32,7 @@ import { useTextareaAutoHeight } from './ai-chat-input/use-textarea-auto-height'
 import { useComposerFocusRequest } from './ai-chat-input/use-composer-focus-request'
 
 const SKILLS_SECTION = 'ai-skills'
-const TEXTAREA_VISIBLE_ROWS = 2
+const TEXTAREA_VISIBLE_ROWS = 1
 const SCOPE_PICKER_OWNED_KEYS = new Set(['Enter', 'Escape', 'ArrowUp', 'ArrowDown'])
 
 function slashCommandComboboxProps(
@@ -103,8 +102,6 @@ export interface AiChatInputProps {
   connectionId: string
   chatId: string | null
   connectionLabel: string
-  disabled?: boolean
-  placeholder?: string
 }
 
 function useStoredDraft(connectionId: string, textareaRef: RefObject<HTMLTextAreaElement | null>) {
@@ -165,11 +162,11 @@ function useAiChatInputController(
     isChatAnswering(state.connections[connectionId]?.snapshot.chats, chatId)
   )
   const readiness = useAiChatReadiness()
-  const isInputLocked = Boolean(props.disabled) || isGenerating
   const hasDraft = draft.value.trim().length > 0
   const hasCommand = composerCommand.command !== null
   const hasInput = hasDraft || hasCommand
-  const canSend = readiness.isReady && hasInput && !isInputLocked
+  const isAcceptingQuestions = readiness.isReady && !isGenerating
+  const canSend = isAcceptingQuestions && hasInput
   const handleSend = useChatSend({
     connectionId: connectionId,
     chatId: chatId,
@@ -187,7 +184,6 @@ function useAiChatInputController(
     scopePrompt,
     isGenerating,
     readiness,
-    isInputLocked,
     canSend,
     handleSend,
   }
@@ -290,13 +286,12 @@ interface ComposerFooterProps {
 
 function ComposerFooter({ props, controller }: ComposerFooterProps) {
   const { connectionId, chatId } = props
-  const showsChatControls = !props.disabled
   return (
     <div className={AI_COMPOSER_FOOTER}>
-      {showsChatControls && <ChatSettings connectionId={connectionId} chatId={chatId} />}
+      <ChatSettings connectionId={connectionId} chatId={chatId} />
       <span className="flex-1" />
-      {showsChatControls && <ChatInstructions connectionId={connectionId} />}
-      {showsChatControls && <ChatContextMeter connectionId={connectionId} chatId={chatId} />}
+      <ChatInstructions connectionId={connectionId} />
+      <ChatContextMeter connectionId={connectionId} chatId={chatId} />
       <SendOrStopButton
         isGenerating={controller.isGenerating}
         canSend={controller.canSend}
@@ -310,7 +305,7 @@ function ComposerFooter({ props, controller }: ComposerFooterProps) {
 }
 
 export function AiChatInput(props: AiChatInputProps) {
-  const { connectionId, placeholder: externalPlaceholder } = props
+  const { connectionId } = props
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const controller = useAiChatInputController(props, textareaRef)
   const { draft, dropdown, readiness, composerCommand } = controller
@@ -329,35 +324,32 @@ export function AiChatInput(props: AiChatInputProps) {
 
   return (
     <div className={AI_COMPOSER_FRAME} data-testid="ai-chat-input">
-      <div className={AI_COMPOSER_CARD}>
-        <ChatInputPopups
-          connectionId={connectionId}
-          connectionLabel={props.connectionLabel}
-          controller={controller}
-        />
-        <AttachedContext connectionId={connectionId} />
-        <ComposerCommandRow controller={controller} />
-        <Textarea
-          ref={textareaRef}
-          variant="bare"
-          className={AI_COMPOSER_TEXTAREA}
-          value={draft.value}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          {...slashCommandComboboxProps(showsSlashMenu(controller), dropdown.highlightedItem)}
-          placeholder={resolvePlaceholder({
-            command: composerCommand.command,
-            externalPlaceholder: externalPlaceholder,
-            connectionLabel: props.connectionLabel,
-            aiEnabled: readiness.aiEnabled,
-            isConfigured: readiness.isConfigured,
-          })}
-          disabled={controller.isInputLocked}
-          rows={TEXTAREA_VISIBLE_ROWS}
-          data-testid="ai-chat-textarea"
-        />
-        <ComposerFooter props={props} controller={controller} />
-      </div>
+      <ChatInputPopups
+        connectionId={connectionId}
+        connectionLabel={props.connectionLabel}
+        controller={controller}
+      />
+      <AttachedContext connectionId={connectionId} />
+      <ComposerCommandRow controller={controller} />
+      <Textarea
+        ref={textareaRef}
+        variant="bare"
+        className={AI_COMPOSER_TEXTAREA}
+        value={draft.value}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        {...slashCommandComboboxProps(showsSlashMenu(controller), dropdown.highlightedItem)}
+        placeholder={resolvePlaceholder({
+          command: composerCommand.command,
+          isGenerating: controller.isGenerating,
+          aiEnabled: readiness.aiEnabled,
+          isConfigured: readiness.isConfigured,
+        })}
+        disabled={!readiness.isReady}
+        rows={TEXTAREA_VISIBLE_ROWS}
+        data-testid="ai-chat-textarea"
+      />
+      <ComposerFooter props={props} controller={controller} />
     </div>
   )
 }

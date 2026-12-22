@@ -105,16 +105,19 @@ export const LIVE_SKILL_TURN: LiveTurn = {
   ],
 }
 
-export const SKILL_RUNNERS = ['you', 'assistant', 'you', 'you', 'assistant']
-
 export const SKILL_BUBBLES = ['/check-naming', '/check-namingorders', '/check-namingorder_items']
 
-export const INSTRUCTIONS_MARKER_TEXT =
-  'Instructions updatedGroup: ProductionApplies from this message on.'
+export const SKILL_SUMMARIES = [
+  '/check-naming',
+  '1 step · no data read · /explain-slow-query · 1 failed',
+  '/check-naming',
+  'Thinking…',
+]
 
-export const OPEN_SKILL_BODIES = [CHECK_NAMING_BODY, CHECK_NAMING_BODY, CHECK_NAMING_BODY]
+export const INSTRUCTIONS_MARKER_TEXT = 'Instructions updated: Group: Production'
+
+export const USER_SKILL_BODY = CHECK_NAMING_BODY
 
 export const ASSISTANT_SKILL_BODY = SLOW_QUERY_BODY
 
-export const FAILED_SKILL_EVIDENCE =
-  'Loaded skill /pii-scan · failed: The skill is no longer available.'
+export const FAILED_SKILL_ROW = 'Loaded skill /pii-scan failed'

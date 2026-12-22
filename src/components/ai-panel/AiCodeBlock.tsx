@@ -6,8 +6,6 @@ import { logFrontendError } from '../../lib/app-log-commands'
 import { joinClassNames, SCROLLBAR } from '../../lib/class-names'
 
 const COPIED_FEEDBACK_DURATION_MS = 2000
-const SQL_LANGUAGE_LABEL = 'SQL'
-const FALLBACK_LANGUAGE_LABEL = 'code'
 
 interface ElementWithChildren {
   props: { children?: ReactNode }
@@ -15,11 +13,6 @@ interface ElementWithChildren {
 
 function isElementWithChildren(node: ReactNode): node is ReactNode & ElementWithChildren {
   return typeof node === 'object' && node !== null && 'props' in node
-}
-
-function codeLanguageLabel(language: string | undefined, isSql: boolean): string {
-  if (isSql) return SQL_LANGUAGE_LABEL
-  return language ?? FALLBACK_LANGUAGE_LABEL
 }
 
 function codeLanguageClassName(language: string | undefined): string | undefined {
@@ -82,22 +75,6 @@ function DiffButton({ onDiff }: { onDiff: () => void }) {
   )
 }
 
-interface CodeBlockHeaderProps {
-  label: string
-  children: ReactNode
-}
-
-function CodeBlockHeader({ label, children }: CodeBlockHeaderProps) {
-  return (
-    <div className="flex h-8.5 items-center gap-0.5 border-b border-light-stroke-divider bg-light-surface-container-high pr-1 pl-3 dark:border-dark-stroke-divider dark:bg-dark-surface-container-high">
-      <span className="flex-1 font-body text-size-caption leading-5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-        {label}
-      </span>
-      <div className="flex items-center gap-0.5">{children}</div>
-    </div>
-  )
-}
-
 interface CodeBlockBodyProps {
   language: string | undefined
   children: ReactNode
@@ -156,15 +133,14 @@ export function AiCodeBlock({
   const canShowDiff = Boolean(showDiffButton && isSql && isSingleStatement && onTriggerDiff)
 
   return (
-    <div
-      className="overflow-hidden rounded-card border border-light-stroke-card bg-light-surface-container-lowest font-body whitespace-normal dark:border-dark-stroke-card dark:bg-dark-surface-container-lowest"
-      data-testid="ai-code-block"
-    >
-      <CodeBlockHeader label={codeLanguageLabel(language, isSql)}>
-        {canShowDiff && <DiffButton onDiff={handleDiff} />}
+    <div className="font-body whitespace-normal" data-testid="ai-code-block">
+      <div className="overflow-hidden rounded-card bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest">
+        <CodeBlockBody language={language}>{children}</CodeBlockBody>
+      </div>
+      <div className="mt-1 -ml-2 flex gap-0.5">
         <CopyCodeButton copied={copied} onCopy={handleCopy} />
-      </CodeBlockHeader>
-      <CodeBlockBody language={language}>{children}</CodeBlockBody>
+        {canShowDiff && <DiffButton onDiff={handleDiff} />}
+      </div>
     </div>
   )
 }

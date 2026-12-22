@@ -1,5 +1,6 @@
 use super::*;
 use crate::common::{mock_http::*, schema_index_chunks::*};
+use sqllumen_lib::ai::tools::database::read_request::ReadRequest;
 use sqllumen_lib::schema_index::{
     storage as index,
     types::{IndexMeta, IndexStatus},
@@ -222,7 +223,7 @@ fn instructions_fit_their_token_budgets() {
     use sqllumen_lib::ai::harness::prompt::{SystemPromptInput, render_system_prompt};
     const SYSTEM_PROMPT_TOKENS: usize = 1_000;
     const TOOL_DESCRIPTION_TOKENS: usize = 80;
-    const READ_EXAMPLE_TOKENS: usize = 250;
+    const READ_DESCRIPTION_TOKENS: usize = 1_000;
     const READ_TOOL: &str = "read_data";
     let server_less = Harness::new(BackgroundPool::connect_lazily(
         mysql_opts(&mock_connection_input(0)).unwrap(),
@@ -253,14 +254,21 @@ fn instructions_fit_their_token_budgets() {
     });
 
     assert!(estimate_tokens(&prompt) <= SYSTEM_PROMPT_TOKENS);
-    assert!(
-        definitions
-            .iter()
-            .any(|definition| definition.name == READ_TOOL)
-    );
+    let read_tool = definitions
+        .iter()
+        .find(|definition| definition.name == READ_TOOL)
+        .expect("read tool is offered");
+    let example_reads: Vec<ReadRequest> = read_tool
+        .description
+        .lines()
+        .filter(|line| line.starts_with('{'))
+        .map(|line| serde_json::from_str(line).expect("example is JSON"))
+        .map(|example| ReadRequest::parse(&example).expect("example is a valid read"))
+        .collect();
+    assert!(example_reads.iter().any(|read| !read.joins.is_empty()));
     for definition in definitions {
         let allowance = match definition.name.as_str() {
-            READ_TOOL => TOOL_DESCRIPTION_TOKENS + READ_EXAMPLE_TOKENS,
+            READ_TOOL => READ_DESCRIPTION_TOKENS,
             _ => TOOL_DESCRIPTION_TOKENS,
         };
         let tokens = estimate_tokens(&definition.description);

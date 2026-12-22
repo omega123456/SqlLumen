@@ -11,7 +11,8 @@ const LISTED_TABLE_LIMIT: usize = 5;
 const NONE_LABEL: &str = "none";
 const LIST_SEPARATOR: &str = ", ";
 const STALL_PREFIX: &str = "The last rounds added no new evidence.";
-const REFUSED_READ_STEP: &str = "A read was refused or rejected. Do not request it again. Answer with the evidence so far, or ask the user one specific question.";
+const REFUSED_READ_STEP: &str = "The user stopped a read. Do not request it again. Answer with the evidence so far, or ask the user one specific question.";
+const CORRECT_READ_STEP: &str = "The last read did not run. Read its error. If it names an argument or column you can fix, send a corrected read_data call. If not, do not repeat it: answer from the evidence so far and say what failed.";
 const ANSWER_STEP: &str =
     "A read completed. Answer from it, naming the table, date range and time zone.";
 const READ_STEP_UNAVAILABLE: &str =
@@ -33,7 +34,8 @@ pub struct EvidenceLedger {
     candidates: Vec<String>,
     inspected: Vec<String>,
     reads: ReadSummary,
-    refused_read: bool,
+    read_stopped_by_user: bool,
+    last_read_needs_correction: bool,
     incomplete_results: usize,
 }
 
@@ -68,8 +70,10 @@ impl EvidenceLedger {
     fn add_read(&mut self, entry: &LedgerEntry<'_>) -> ReadOutcome {
         let outcome = read_outcome(entry);
         self.reads.record(outcome);
-        if entry.status.forbids_retry() {
-            self.refused_read = true;
+        self.last_read_needs_correction =
+            matches!(entry.status, ToolStatus::Failed | ToolStatus::Denied);
+        if matches!(entry.status, ToolStatus::Rejected | ToolStatus::Cancelled) {
+            self.read_stopped_by_user = true;
         }
         outcome
     }
@@ -79,8 +83,11 @@ impl EvidenceLedger {
     }
 
     fn next_step(&self, reads_offered: bool) -> String {
-        if self.refused_read {
+        if self.read_stopped_by_user {
             return REFUSED_READ_STEP.to_string();
+        }
+        if self.last_read_needs_correction && reads_offered {
+            return CORRECT_READ_STEP.to_string();
         }
         if self.reads.successful > 0 {
             return ANSWER_STEP.to_string();

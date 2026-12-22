@@ -1,6 +1,6 @@
 import type { LiveEntry, LiveTurn } from '../../stores/ai-store/sessions'
 import type { AssistantEntry } from './chat-timeline'
-import { toolCallKind } from './tool-evidence-model'
+import { isMemoryWriteTool } from './tool-evidence-model'
 
 type StreamEntry = Extract<LiveEntry, { kind: 'text' | 'thinking' }>
 
@@ -38,14 +38,11 @@ export function modelIndicators(live: LiveTurn, hasPendingReview: boolean) {
   return { waiting: waiting, streaming: !waiting }
 }
 
-export function modelProjection(live: LiveTurn) {
+export function liveInvestigatingRound(live: LiveTurn): number | null {
+  if (live.finished) return null
   const modelRound = live.modelRound
-  const stillInvestigating = !live.finished && modelRound?.phase === 'investigating'
-  const canGroupLive = !live.finished && modelRound?.phase !== 'finalAnswer'
-  return {
-    investigatingRound: stillInvestigating ? modelRound.round : null,
-    groupContext: canGroupLive ? { currentRound: modelRound?.round ?? null } : null,
-  }
+  if (modelRound?.phase !== 'investigating') return null
+  return modelRound.round
 }
 
 export function isHiddenTurnEndDenial(
@@ -55,7 +52,7 @@ export function isHiddenTurnEndDenial(
   if (modelRound?.phase !== 'reviewingMemories') return false
   if (entry.kind !== 'tool') return false
   if (entry.round !== modelRound.round) return false
-  return entry.call.state === 'denied' && toolCallKind(entry.call.tool) !== 'memory'
+  return entry.call.state === 'denied' && !isMemoryWriteTool(entry.call.tool)
 }
 
 export function liveToolRounds(entries: LiveEntry[]): Set<number> {

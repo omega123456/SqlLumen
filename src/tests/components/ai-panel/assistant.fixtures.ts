@@ -109,12 +109,6 @@ export const REMOTE_RUNNING_OPERATION: OperationSnapshot = {
   },
 }
 
-export const QUEUED_OPERATION: OperationSnapshot = {
-  ...RUNNING_OPERATION,
-  operationId: 'op-queued',
-  state: { state: 'queued', position: 2 },
-}
-
 export const STOP_FAILED_OPERATION: OperationSnapshot = {
   ...RUNNING_OPERATION,
   operationId: 'op-stop-failed',
@@ -174,19 +168,6 @@ export const LINE_READ_EVIDENCE: EvidenceItem = {
   result: null,
 }
 
-export const HANDBOOK_TOOL_DESCRIPTION = 'Used handbook_read_document'
-
-export const DENIED_READ_EVIDENCE: EvidenceItem = {
-  callId: 'call-denied',
-  tool: 'read_data',
-  label: null,
-  target: null,
-  input: {},
-  state: 'denied',
-  message: 'Writes are never allowed',
-  result: null,
-}
-
 export const COMPLETED_REMOTE_EVIDENCE: EvidenceItem = {
   callId: 'call-remote-ok',
   tool: 'call_remote_tool',
@@ -220,31 +201,26 @@ export const MALFORMED_REMOTE_EVIDENCE: EvidenceItem = {
   result: null,
 }
 
-export const RUNNING_REMOTE_EVIDENCE: EvidenceItem = {
-  callId: 'call-remote-running',
-  tool: 'call_remote_tool',
-  label: 'codemap_trace',
-  target: 'forge-mcp',
-  input: { server: 'forge-mcp', tool: 'codemap_trace', arguments: { path: '/bookings' } },
-  state: 'running',
-  message: null,
-  result: null,
-}
-
-export const REMOTE_STOP_FAILED_MESSAGE = 'The server did not confirm the stop'
-
-export const LIVE_CALL_TEXT = {
-  description: 'Used codemap_trace on forge-mcp…',
-  oneSecond: ' · 1 s',
-  nextUp: '· queued, next up',
-  secondInLine: '· queued, position 2',
-  stop: 'Stop codemap_trace',
-  cancel: 'Cancel codemap_trace',
-  retry: 'Try stop again codemap_trace',
-  stopping: 'Stopping…',
-  stoppingAnnouncement: 'Stopping codemap_trace',
-  stopFailedLine: `Stop failed · ${REMOTE_STOP_FAILED_MESSAGE}`,
-  stopFailedAnnouncement: `Stop failed: ${REMOTE_STOP_FAILED_MESSAGE}`,
-  failedRow: 'Used codemap_trace on forge-mcp · failed: Upstream error',
-  stoppedRow: 'Used codemap_trace on forge-mcp · stopped',
-}
+export const TOOL_DESCRIPTIONS = [
+  {
+    tool: 'result_read_lines',
+    input: LINE_READ_EVIDENCE.input,
+    text: 'Read lines 418–426 +1 more',
+  },
+  { tool: 'result_read_lines', input: {}, text: 'Read lines of a stored result' },
+  { tool: 'result_read_bytes', input: {}, text: 'Read part of a stored result' },
+  { tool: 'result_read_chunk', input: {}, text: 'Read the next part of a stored result' },
+  { tool: 'result_query', input: {}, text: 'Queried a stored result' },
+  { tool: 'result_search', input: { query: 'E12' }, text: 'Searched a stored result for E12' },
+  { tool: 'search_schema', input: { query: 'orders' }, text: 'Searched schema for orders' },
+  { tool: 'search_schema_semantic', input: {}, text: 'Searched the schema index' },
+  { tool: 'search_memories', input: { query: 'tax' }, text: 'Searched saved memories for tax' },
+  { tool: 'search_remote_tools', input: {}, text: 'Searched external tools' },
+  { tool: 'read_data', input: {}, text: 'Read data' },
+  { tool: 'read_memory', input: { ids: [1, 2] }, text: 'Read saved memories' },
+  { tool: 'save_memory', input: { summary: 'Use UTC' }, text: 'Saved memory Use UTC' },
+  { tool: 'save_memory', input: {}, text: 'Saved a connection memory' },
+  { tool: 'edit_memory', input: { summary: 'Use UTC', id: 7 }, text: 'Updated memory Use UTC' },
+  { tool: 'edit_memory', input: { id: 7 }, text: 'Updated memory #7' },
+  { tool: 'delete_memory', input: {}, text: 'Deleted a connection memory' },
+]

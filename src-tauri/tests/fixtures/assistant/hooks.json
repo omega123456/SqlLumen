@@ -501,5 +501,6 @@
   "sizeDenial": "This literal search has too many words, so it is unlikely to match. Use one to three words.",
   "lengthDenial": "This search is longer than 200 characters. Describe the concept more briefly.",
   "narrowingDenial": "The search \"late deliveries\" found nothing, and this search can only match a subset of it. Use a different or shorter name part, or tell the user nothing matched.",
+  "invalidRequestNotice": "schema_search works, but your last calls had invalid arguments, so they did not run. Read the last schema_search error, fix every argument it names and call schema_search again.",
   "retryNotice": "schema_search failed twice in a row. Do not try it again the same way. Use another tool, or tell the user what went wrong."
 }

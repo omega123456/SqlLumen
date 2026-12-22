@@ -51,12 +51,12 @@ const LIMIT_OUTCOME: ChatOutcome = {
 export const CONTINUABLE_ANSWERS = [
   {
     outcome: LIMIT_OUTCOME,
-    banner: 'The assistant used all 12 steps before it could finish.',
-    actions: ['AI settings', 'Continue'],
+    banner: 'The assistant used all 12 steps',
+    actions: ['Continue', 'AI settings'],
   },
   {
     outcome: { ...LIMIT_OUTCOME, outcome: 'outputLimit' },
-    banner: 'The answer was cut off.',
+    banner: 'The answer was cut off',
     actions: ['Continue'],
   },
 ] satisfies { outcome: ChatOutcome; banner: string; actions: string[] }[]

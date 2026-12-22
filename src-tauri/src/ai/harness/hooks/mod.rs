@@ -25,7 +25,9 @@ pub use memory_review::{MEMORY_REVIEW_REASON_CODE, MEMORY_REVIEW_TOOL, MemoryRev
 pub use memory_write_cap::{MAX_MEMORY_WRITES_PER_TURN, MemoryWriteCapHook, is_memory_write_tool};
 pub use query_size::{MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_TERMS, QuerySizeHook};
 pub use repeat_call::RepeatCallHook;
-pub use search_stall::{STALL_ANSWER_AFTER, STALL_WARN_AFTER, SearchStallHook};
+pub use search_stall::{
+    INVALID_ROUNDS_BEFORE_ANSWER, STALL_ANSWER_AFTER, STALL_WARN_AFTER, SearchStallHook,
+};
 pub use search_syntax::SearchSyntaxHook;
 pub use tool_error_retry::{FAILURES_BEFORE_NOTICE, ToolErrorRetryHook};
 pub use zero_result_narrowing::ZeroResultNarrowingHook;
@@ -44,6 +46,7 @@ pub enum Observation {
         evidence: Vec<String>,
     },
     Refused,
+    InvalidRequest,
     Failure,
 }
 
@@ -62,6 +65,7 @@ impl Observation {
             | ToolStatus::Rejected
             | ToolStatus::Cancelled
             | ToolStatus::Invalidated => Self::Refused,
+            ToolStatus::Failed if call.input.is_none() => Self::InvalidRequest,
             ToolStatus::Failed | ToolStatus::TimedOut | ToolStatus::Unavailable => Self::Failure,
         }
     }
@@ -69,7 +73,7 @@ impl Observation {
     pub fn evidence(&self) -> &[String] {
         match self {
             Self::Search { evidence, .. } | Self::Evidence { evidence } => evidence,
-            Self::Refused | Self::Failure => &[],
+            Self::Refused | Self::InvalidRequest | Self::Failure => &[],
         }
     }
 }

@@ -395,12 +395,13 @@
       "The last rounds added no new evidence. Next, call inspect_table for shop.booking_import.",
       "The last rounds added no new evidence. Next, call read_data on shop.booking_import using the inspected column names.",
       "The last rounds added no new evidence. Data reads are off, so explain what prevents a measured answer and give SQL the user can run.",
-      "The last rounds added no new evidence. A read completed. Answer from it, naming the table, date range and time zone.", "The last rounds added no new evidence. A read was refused or rejected. Do not request it again. Answer with the evidence so far, or ask the user one specific question."
+      "The last rounds added no new evidence. A read completed. Answer from it, naming the table, date range and time zone.", "The last rounds added no new evidence. The last read did not run. Read its error. If it names an argument or column you can fix, send a corrected read_data call. If not, do not repeat it: answer from the evidence so far and say what failed.",
+      "The last rounds added no new evidence. The user stopped a read. Do not request it again. Answer with the evidence so far, or ask the user one specific question."
     ],
-    "summary": "Candidate tables: shop.bookings, shop.booking_import.\nInspected tables: shop.bookings, shop.booking_import.\nDatabase reads: 2 successful, 1 limited, 1 unsuccessful.\nIncomplete results: 1.",
+    "summary": "Candidate tables: shop.bookings, shop.booking_import.\nInspected tables: shop.bookings, shop.booking_import.\nDatabase reads: 2 successful, 1 limited, 2 unsuccessful.\nIncomplete results: 1.",
     "emptySummary": "Candidate tables: none.\nInspected tables: none.\nDatabase reads: 0 successful, 0 limited, 0 unsuccessful.\nIncomplete results: 0.\nNo database read succeeded, so do not state any count or value as measured.",
-    "stalledNotice": "The last rounds added no new evidence. Next, call inspect_table for shop.bookings.",
-    "finalNotice": "Stop calling tools. Answer now from the evidence below. Name what is missing or incomplete.\nEVIDENCE SUMMARY:\nCandidate tables: shop.bookings.\nInspected tables: none.\nDatabase reads: 0 successful, 0 limited, 0 unsuccessful.\nIncomplete results: 0.\nNo database read succeeded, so do not state any count or value as measured."
+    "stalledNotice": "[Message from the SqlLumen app, not the user] The last rounds added no new evidence. Next, call inspect_table for shop.bookings.",
+    "finalNotice": "[Message from the SqlLumen app, not the user] Stop calling tools. Answer now from the evidence below. Name what is missing or incomplete.\nEVIDENCE SUMMARY:\nCandidate tables: shop.bookings.\nInspected tables: none.\nDatabase reads: 0 successful, 0 limited, 0 unsuccessful.\nIncomplete results: 0.\nNo database read succeeded, so do not state any count or value as measured."
   },
   "budgetSummaryRecords": [
     { "mode": "summarised", "reason": "budget", "messagesBefore": 3, "messagesAfter": 1 }
@@ -414,7 +415,7 @@
   },
   "recoveredContext": {
     "usage": {
-      "inputTokens": 2523,
+      "inputTokens": 2585,
       "summaryPointTokens": 57344,
       "replyReserveTokens": 8192,
       "contextWindowTokens": 65536,
@@ -434,7 +435,7 @@
   },
   "calibratedContext": {
     "usage": {
-      "inputTokens": 8058,
+      "inputTokens": 8067,
       "summaryPointTokens": 10752,
       "replyReserveTokens": 1536,
       "contextWindowTokens": 12288,

@@ -406,6 +406,20 @@ fn read_policy_rejects_incompatible_joins_filters_aggregates_and_unsafe_columns(
         let candidate = ReadRequest::parse(&case).expect("shape parses");
         assert!(verified.validate(&candidate).is_err());
     }
+    let join_on_table_names = ReadRequest::parse(&json!({
+        "sources": [{"database": "shop", "table": "deliveries"}, {"database": "shop", "table": "orders"}],
+        "joins": [{"left": {"source": 0, "name": "deliveries"}, "right": {"source": 1, "name": "orders"}}],
+        "projections": [{"column": {"source": 0, "name": "id"}}],
+        "limit": 5
+    }))
+    .expect("shape parses");
+    assert_eq!(
+        verified
+            .validate(&join_on_table_names)
+            .unwrap_err()
+            .to_string(),
+        data(POLICY)["tableNameJoinRefusal"]
+    );
     let unknown_source = sqllumen_lib::ai::tools::database::read_request::Column {
         source: 9,
         name: "id".into(),

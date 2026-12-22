@@ -1,5 +1,9 @@
 import { useCallback, useState, type RefObject } from 'react'
-import { askQuestion, type ComposerCommand } from '../../../stores/ai-store/sessions'
+import {
+  askQuestion,
+  useAssistantStore,
+  type ComposerCommand,
+} from '../../../stores/ai-store/sessions'
 import { setComposerCommand } from '../../../stores/ai-store/composer-commands'
 import {
   executeRemember,
@@ -114,8 +118,10 @@ export interface ChatSendOptions extends SlashInvocationRunnerOptions {
   items: readonly SlashMenuItem[]
 }
 
-function restoreComposer(connectionId: string, command: ComposerCommand | null): void {
-  if (command) setComposerCommand(connectionId, command)
+function hasNewDraft(connectionId: string): boolean {
+  const { drafts, composerCommands } = useAssistantStore.getState()
+  const hasText = (drafts[connectionId] ?? '') !== ''
+  return hasText || composerCommands[connectionId] !== undefined
 }
 
 function useQuestionSender({ chatId, connectionId, draft, command }: ChatSendOptions) {
@@ -132,8 +138,9 @@ function useQuestionSender({ chatId, connectionId, draft, command }: ChatSendOpt
         skill: submission.skill,
       }).then((sent) => {
         if (sent) return
+        if (hasNewDraft(connectionId)) return
         setValue(value)
-        restoreComposer(connectionId, command)
+        if (command) setComposerCommand(connectionId, command)
       })
     },
     [chatId, connectionId, clearInput, setValue, value, command]

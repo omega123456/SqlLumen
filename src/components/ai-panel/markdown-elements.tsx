@@ -18,7 +18,7 @@ function markdownElement<Tag extends MarkdownTag>(tag: Tag, classNames: string) 
 
 const HEADING_BASE = 'font-bold wrap-break-word'
 const TABLE_CELL =
-  'border border-light-stroke-divider px-2 py-1 text-left dark:border-dark-stroke-divider'
+  'border-b border-light-stroke-divider py-1.5 pr-3 text-left tabular-nums last:pr-0 dark:border-dark-stroke-divider'
 
 export const INLINE_CODE_CLASSES =
   'font-mono outside-pre:rounded-control outside-pre:bg-light-surface-container-lowest outside-pre:px-1.5 outside-pre:py-0.5 outside-pre:text-size-inline-code dark:outside-pre:bg-dark-surface-container-lowest'
@@ -46,7 +46,7 @@ export const MARKDOWN_ELEMENTS: Components = {
     'th',
     joinClassNames([
       TABLE_CELL,
-      'bg-light-surface-container-lowest font-semibold dark:bg-dark-surface-container-lowest',
+      'text-row font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant',
     ])
   ),
   td: markdownElement('td', TABLE_CELL),

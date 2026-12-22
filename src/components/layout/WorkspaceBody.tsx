@@ -1,11 +1,25 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useRef, type ReactNode } from 'react'
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from 'react'
 import { Group, Panel, Separator, type PanelSize } from 'react-resizable-panels'
 import { joinClassNames } from '../../lib/class-names'
 import { FOCUS_RING } from '../../lib/focus-ring'
 import { dispatchWorkspaceLayoutResize } from '../../lib/workspace-layout-events'
 import { useElementSize } from '../../hooks/use-element-size'
 import { useSettingsStore } from '../../stores/settings-store'
-import { isPaneOpen, rememberPaneWidth, setPaneOpen } from '../../stores/ai-store/activity'
+import {
+  isPaneOpen,
+  rememberPaneWidth,
+  requestComposerFocus,
+  setPaneOpen,
+} from '../../stores/ai-store/activity'
 import { useAssistantStore } from '../../stores/ai-store/sessions'
 import type { WorkspaceTab } from '../../types/schema'
 import AiPanelSkeleton from '../skeletons/AiPanelSkeleton'
@@ -87,16 +101,27 @@ function AssistantDrawer({ connectionId, onClose }: AssistantPaneProps) {
   )
 }
 
-function useRailToggle(connectionId: string) {
+function useRailToggle(connectionId: string, isOpen: boolean) {
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const returnsFocusToRail = useRef(false)
   const close = useCallback(() => {
+    returnsFocusToRail.current = true
     setPaneOpen(connectionId, false)
-    triggerRef.current?.focus()
   }, [connectionId])
   const toggle = useCallback(() => {
-    const open = isPaneOpen(useAssistantStore.getState(), connectionId)
-    setPaneOpen(connectionId, !open)
-  }, [connectionId])
+    if (isPaneOpen(useAssistantStore.getState(), connectionId)) {
+      close()
+      return
+    }
+    setPaneOpen(connectionId, true)
+    requestComposerFocus(connectionId)
+  }, [connectionId, close])
+  useLayoutEffect(() => {
+    if (isOpen) return
+    if (!returnsFocusToRail.current) return
+    returnsFocusToRail.current = false
+    triggerRef.current?.focus()
+  }, [isOpen])
   return { triggerRef, close, toggle }
 }
 
@@ -139,9 +164,10 @@ export function WorkspaceBody({
   const { width } = useElementSize(containerRef)
   const aiEnabled = useAiEnabledSetting()
   const pane = usePaneMode(connectionId, width)
-  const { triggerRef, close, toggle } = useRailToggle(connectionId)
+  const { triggerRef, close, toggle } = useRailToggle(connectionId, pane.isOpen)
   const showsSplitPane = aiEnabled && pane.isOpen && !pane.isDrawer
   const showsDrawer = aiEnabled && pane.isOpen && pane.isDrawer
+  const showsRail = aiEnabled && !showsSplitPane
 
   useEffect(() => {
     dispatchWorkspaceLayoutResize()
@@ -163,8 +189,13 @@ export function WorkspaceBody({
         >
           {renderTabStack({ tabs, activeTabId, connectionId, sessionId })}
         </Panel>
-        {aiEnabled && (
-          <QueryWorkspaceAiRail isOpen={pane.isOpen} onToggle={toggle} triggerRef={triggerRef} />
+        {showsRail && (
+          <QueryWorkspaceAiRail
+            connectionId={connectionId}
+            isOpen={pane.isOpen}
+            onToggle={toggle}
+            triggerRef={triggerRef}
+          />
         )}
         {showsSplitPane && (
           <AssistantSplitPane connectionId={connectionId} widthPx={pane.widthPx} onClose={close} />

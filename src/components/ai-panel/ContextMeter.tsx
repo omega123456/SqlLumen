@@ -25,6 +25,12 @@ const LABEL_PREFIX = 'Context'
 
 type Overlay = 'none' | 'tooltip' | 'panel'
 
+const WRAPPER_CLASSES: Record<Overlay, string> = {
+  none: 'relative inline-flex',
+  tooltip: 'relative inline-flex',
+  panel: 'inline-flex',
+}
+
 function overlayOnPointerEnter(overlay: Overlay): Overlay {
   return overlay === 'panel' ? 'panel' : 'tooltip'
 }
@@ -90,7 +96,7 @@ export function ContextMeter({ connectionId, context }: ContextMeterProps) {
   return (
     <span
       ref={wrapperRef}
-      className="relative inline-flex"
+      className={WRAPPER_CLASSES[overlay]}
       onKeyDown={closeOnEscape}
       onMouseEnter={() => show(overlayOnPointerEnter)}
       onMouseLeave={() => show(overlayOnPointerLeave)}
@@ -114,9 +120,11 @@ export function ContextMeter({ connectionId, context }: ContextMeterProps) {
         data-tone={reading.tone}
       >
         <MeterGlyph reading={reading} />
-        <span className="@max-composer-compact:hidden">
-          {LABEL_PREFIX} {percentLabel(reading)}
-        </span>
+        {reading.tone !== 'quiet' && (
+          <span>
+            {LABEL_PREFIX} {percentLabel(reading)}
+          </span>
+        )}
       </Button>
       {overlay === 'tooltip' && (
         <span id={tooltipId} role="tooltip" className={AI_CONTEXT_METER_TOOLTIP}>

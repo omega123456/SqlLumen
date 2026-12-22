@@ -4,8 +4,7 @@ import type { LiveTurn } from './live-turn'
 
 export interface StepGroupPreference {
   open?: boolean
-  showReasoning?: boolean
-  openSql?: string[]
+  openRows?: string[]
 }
 
 type ChatStepPreferences = Record<string, StepGroupPreference>
@@ -16,19 +15,9 @@ export function stepGroupKey(callId: string): string {
   return `steps-${callId}`
 }
 
-export function showsAllSql(openSql: string[], callIds: string[]): boolean {
-  if (callIds.length === 0) return false
-  return callIds.every((callId) => openSql.includes(callId))
-}
-
-export function withToggledSql(openSql: string[], callId: string): string[] {
-  if (openSql.includes(callId)) return openSql.filter((openCallId) => openCallId !== callId)
-  return [...openSql, callId]
-}
-
-export function withAllSqlToggled(openSql: string[], callIds: string[]): string[] {
-  if (showsAllSql(openSql, callIds)) return []
-  return callIds
+export function withToggledRow(openRows: string[], rowKey: string): string[] {
+  if (openRows.includes(rowKey)) return openRows.filter((openRow) => openRow !== rowKey)
+  return [...openRows, rowKey]
 }
 
 interface PreferenceUpdate {
