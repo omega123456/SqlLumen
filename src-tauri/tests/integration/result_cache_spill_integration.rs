@@ -7,6 +7,8 @@ use std::time::Duration;
 use crate::common::RESULT_CACHE_TTL_SECS;
 use crate::common::result_cache_expiry::wait_for_ttl_expiry;
 
+mod failures;
+
 const BYTES_PER_MEBIBYTE: u64 = 1024 * 1024;
 const TOTAL_MEMORY_BYTES: u64 = 8 * 1024 * BYTES_PER_MEBIBYTE;
 const AVAILABLE_BYTES_UNDER_PRESSURE: u64 = 100 * BYTES_PER_MEBIBYTE;

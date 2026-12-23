@@ -13,6 +13,8 @@ use crate::common::schema_index_chunks::{
     insert_default_table_chunk, insert_table_chunk, setup_vec_db, unit_vec,
 };
 
+mod pipeline;
+
 const ONE_HOP_SCORE_DECAY: f64 = 0.5;
 struct FkChunkFixture<'a> {
     connection_id: &'a str,
@@ -1033,46 +1035,6 @@ fn test_query_text_boosts_exact_table_name_matches() {
     assert!(
         itinerary_index < history_index,
         "exact table match should outrank partial itinerary match"
-    );
-}
-
-#[test]
-fn test_query_text_boost_prefers_schema_qualified_exact_match() {
-    let conn = setup_vec_db(TEST_VECTOR_DIMENSION);
-
-    insert_conn1_table_chunk(&conn, "sales.orders", blend_vec(0, 1, 0.5));
-    insert_conn1_table_chunk(&conn, "support.orders", blend_vec(0, 1, 0.5));
-
-    let query_vectors = vec![unit_vec(0)];
-    let query_texts = vec!["SELECT * FROM sales.orders".to_string()];
-
-    let results = multi_query_search(
-        &conn,
-        &sqllumen_lib::schema_index::search::SearchQueries {
-            connection_id: DEFAULT_CONNECTION_ID,
-            query_texts: &query_texts,
-            query_vectors: &query_vectors,
-        },
-        sqllumen_lib::schema_index::search::SearchLimits {
-            top_k_per_query: 5,
-            top_n_results: 10,
-            max_foreign_key_chunks: 20,
-        },
-    )
-    .expect("search should succeed");
-
-    let sales_index = results
-        .iter()
-        .position(|result| result.db_name == "sales" && result.table_name == "orders")
-        .expect("sales.orders should be present");
-    let support_index = results
-        .iter()
-        .position(|result| result.db_name == "support" && result.table_name == "orders")
-        .expect("support.orders should be present");
-
-    assert!(
-        sales_index < support_index,
-        "schema-qualified match should outrank same-named tables in other databases"
     );
 }
 

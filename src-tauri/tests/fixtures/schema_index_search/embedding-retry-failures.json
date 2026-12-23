@@ -1,0 +1,19 @@
+{
+  "single_input": {
+    "batch_sizes": [1],
+    "error": "Embedding retries exhausted: Embedding HTTP 413: Test endpoint cannot accept this batch"
+  },
+  "reduced_to_one": {
+    "batch_sizes": [2, 1],
+    "error": "Embedding retries exhausted: Embedding HTTP 413: Test endpoint cannot accept this batch"
+  },
+  "retry_limit": {
+    "batch_sizes": [16, 8, 4, 2],
+    "error": "Embedding retries exhausted: Embedding HTTP 413: Test endpoint cannot accept this batch",
+    "diagnostic": "retry batch still retryable"
+  },
+  "non_retryable": {
+    "batch_sizes": [4, 2],
+    "error": "Embedding HTTP 503: Test endpoint unavailable"
+  }
+}

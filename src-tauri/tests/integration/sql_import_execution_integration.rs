@@ -9,11 +9,13 @@ use sqllumen_lib::state::{ImportJobProgress, ImportJobStatus};
 
 use crate::common;
 use crate::common::job_polling::wait_for_import;
+use crate::common::log_capture::LogCaptureGuard;
 use crate::common::mock_mysql_server::{MockMySqlServer, MockQueryStep};
 use crate::common::mock_session::{mock_connection, mock_pool};
 
 const TIMEOUT_DEADLINE: Duration = Duration::from_millis(1500);
 const HELD_JOB_ID: &str = "job-held";
+const IMPORT_DIAGNOSTICS: &str = include_str!("../fixtures/sql_import/execution-diagnostics.json");
 const FAILING_FIRST_SCRIPT: &str = "INSERT INTO broken VALUES (2);\nINSERT INTO t VALUES (3);\n";
 const FAILING_ONLY_SCRIPT: &str = "INSERT INTO broken VALUES (2);\n";
 const IMPORT_SCRIPT: &str =
@@ -86,6 +88,13 @@ fn cancelled_progress(job_id: &str) -> ImportJobProgress {
     }
 }
 
+fn assert_import_diagnostic(logs: &LogCaptureGuard, outcome: &str) {
+    let expected: serde_json::Value = serde_json::from_str(IMPORT_DIAGNOSTICS).unwrap();
+    let message = expected[outcome].as_str().expect("expected diagnostic");
+    let captured = logs.contents();
+    assert!(captured.contains(message), "{captured}");
+}
+
 struct HeldImport {
     script: &'static str,
     stop_on_error: bool,
@@ -134,6 +143,7 @@ async fn run_held_import(import: HeldImport) -> ImportJobProgress {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_connection_import_cancelled_before_the_first_statement_runs_nothing() {
+    let diagnostics = LogCaptureGuard::start();
     let progress = run_held_import(HeldImport {
         script: IMPORT_SCRIPT,
         stop_on_error: false,
@@ -144,10 +154,12 @@ async fn a_held_connection_import_cancelled_before_the_first_statement_runs_noth
     assert_eq!(progress.status, ImportJobStatus::Cancelled);
     assert_eq!(progress.statements_total, 3);
     assert_eq!(progress.statements_done, 0);
+    assert_import_diagnostic(&diagnostics, "cancelled");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_connection_import_stops_at_the_first_failing_statement() {
+    let diagnostics = LogCaptureGuard::start();
     let progress = run_held_import(HeldImport {
         script: FAILING_FIRST_SCRIPT,
         stop_on_error: true,
@@ -161,10 +173,12 @@ async fn a_held_connection_import_stops_at_the_first_failing_statement() {
         failed_statements(&progress),
         vec![(0, "INSERT INTO broken VALUES (2)")]
     );
+    assert_import_diagnostic(&diagnostics, "stopped");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_connection_import_that_continues_past_errors_completes() {
+    let diagnostics = LogCaptureGuard::start();
     let progress = run_held_import(HeldImport {
         script: FAILING_ONLY_SCRIPT,
         stop_on_error: false,
@@ -178,6 +192,7 @@ async fn a_held_connection_import_that_continues_past_errors_completes() {
         failed_statements(&progress),
         vec![(0, "INSERT INTO broken VALUES (2)")]
     );
+    assert_import_diagnostic(&diagnostics, "completed");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -203,7 +218,6 @@ async fn a_silent_server_fails_the_import_with_the_checkout_timeout() {
     assert!(failure.error_message.contains("timed out"), "{failure:?}");
 }
 
-#[cfg(not(coverage))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancel_requested_before_the_first_statement_cancels_the_import() {
     let server = MockMySqlServer::start_script(import_steps()).await;
@@ -239,7 +253,6 @@ async fn a_cancel_requested_before_the_first_statement_cancels_the_import() {
     assert_eq!(progress.statements_done, 0);
 }
 
-#[cfg(not(coverage))]
 mod against_the_mock_server {
     use super::*;
 
@@ -294,6 +307,35 @@ mod against_the_mock_server {
     }
 
     const TRANSFER_TIME_ZONE_SQL: &str = "SET time_zone='+00:00'";
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_import_executes_no_script_statements_when_the_utc_setting_fails() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../fixtures/sql_import/time-zone-refusal.json"
+        ))
+        .expect("load transfer refusal fixture");
+        let server = MockMySqlServer::start_script(import_steps()).await;
+        let refusal = fixture["serverError"].as_str().unwrap().to_owned().leak();
+        server.reply_once_to_text(MockQueryStep::error(
+            TRANSFER_TIME_ZONE_SQL,
+            ErrorKind::ER_UNKNOWN_ERROR,
+            refusal.as_bytes(),
+        ));
+        let state = common::test_app_state();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let input = import_input(write_script(&dir, IMPORT_SCRIPT), false);
+
+        let job_id = start_sql_import_impl(&state, input, mock_pool(server.port))
+            .await
+            .expect("import starts");
+        let progress = wait_for_import(&state, &job_id).await;
+
+        assert_eq!(progress.status, ImportJobStatus::Failed);
+        assert_eq!(serde_json::json!(progress.errors), fixture["errors"]);
+        assert_eq!(serde_json::json!(server.text_queries()), fixture["queries"]);
+        assert!(server.prepared_executions().is_empty());
+    }
+
     const ROUTINE_SCRIPT: &str = "USE shop;\n\
     SET FOREIGN_KEY_CHECKS=0;\n\
     CREATE TABLE t (id int);\n\

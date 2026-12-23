@@ -344,7 +344,7 @@ pub async fn export_table_data_impl(
         return export_xlsx(context, &query, options).await;
     }
 
-    let temp_path = format!("{}.tmp", &options.file_path);
+    let temp_path = format!("{}.tmp", options.file_path);
     let mut guard = TempFileGuard::new(temp_path.clone());
     let export = StreamedExport {
         format,

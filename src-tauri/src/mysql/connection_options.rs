@@ -178,7 +178,6 @@ fn client_identity(ssl: &SslSettings) -> Result<Option<ClientIdentity>, String> 
     }
 }
 
-#[cfg(not(coverage))]
 async fn within_connect_timeout<F>(
     connecting: F,
     timeout: Duration,
@@ -191,7 +190,6 @@ where
         .unwrap_or_else(|_| Err(connect_timed_out_error(timeout)))
 }
 
-#[cfg(not(coverage))]
 pub async fn connect_within_timeout(
     opts: Opts,
     timeout: Duration,
@@ -199,28 +197,9 @@ pub async fn connect_within_timeout(
     within_connect_timeout(mysql_async::Conn::new(opts), timeout).await
 }
 
-#[cfg(coverage)]
-pub async fn connect_within_timeout(
-    opts: Opts,
-    timeout: Duration,
-) -> Result<mysql_async::Conn, mysql_async::Error> {
-    let _ = opts;
-    Err(connect_timed_out_error(timeout))
-}
-
-#[cfg(not(coverage))]
 pub async fn checkout_within_timeout(
     pool: &mysql_async::Pool,
     timeout: Duration,
 ) -> Result<mysql_async::Conn, mysql_async::Error> {
     within_connect_timeout(pool.get_conn(), timeout).await
-}
-
-#[cfg(coverage)]
-pub async fn checkout_within_timeout(
-    pool: &mysql_async::Pool,
-    timeout: Duration,
-) -> Result<mysql_async::Conn, mysql_async::Error> {
-    let _ = pool;
-    Err(connect_timed_out_error(timeout))
 }

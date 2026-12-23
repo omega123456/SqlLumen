@@ -1,0 +1,3 @@
+[
+  {"id":1,"level":"ERROR","levelNum":50,"target":"test.sqlite_log_writer","message":"saved after the rejected insert"}
+]

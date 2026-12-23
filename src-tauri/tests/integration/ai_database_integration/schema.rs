@@ -1,11 +1,14 @@
 use super::*;
+#[cfg(not(coverage))]
 use crate::common::{mock_http::*, schema_index_chunks::*};
 use sqllumen_lib::ai::tools::database::read_request::ReadRequest;
+#[cfg(not(coverage))]
 use sqllumen_lib::schema_index::{
     storage as index,
     types::{IndexMeta, IndexStatus},
 };
 
+#[cfg(not(coverage))]
 fn seed_index(harness: &Harness, endpoint: &str) {
     let fixture = data(SCHEMA);
     let mut database = harness.state.db.lock().unwrap();
@@ -42,6 +45,7 @@ fn seed_index(harness: &Harness, endpoint: &str) {
     index::upsert_index_meta(&database, &meta).unwrap();
 }
 
+#[cfg(not(coverage))]
 #[tokio::test]
 async fn revoked_index_hits_and_graph_neighbors_never_reach_results() {
     let fixture = data(SCHEMA);
@@ -76,6 +80,7 @@ async fn revoked_index_hits_and_graph_neighbors_never_reach_results() {
         .collect::<Vec<_>>();
     assert_eq!(lookups, expected);
 }
+#[cfg(not(coverage))]
 fn identifier(value: &Value) -> RecordedBind {
     RecordedBind::Bytes(value.as_str().unwrap().as_bytes().to_vec())
 }

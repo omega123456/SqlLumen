@@ -1049,10 +1049,6 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
         self.record_text(&normalized);
         self.record(MockQueryKind::Text, &normalized);
 
-        if is_version_query(&normalized) {
-            return write_version_row(results, MOCK_SERVER_VERSION).await;
-        }
-
         if is_kill_query(&normalized) {
             if let Some(step) = self.find_step(query) {
                 return Self::write_step(&step, results).await;
@@ -1069,6 +1065,10 @@ impl<W: AsyncWrite + Send + Unpin> AsyncMysqlShim<W> for MockMySqlBackend {
 
         if let Some(step) = self.take_one_shot_reply(MockQueryKind::Text, &normalized) {
             return Self::write_step(&step, results).await;
+        }
+
+        if is_version_query(&normalized) {
+            return write_version_row(results, MOCK_SERVER_VERSION).await;
         }
 
         if let Some((step, columns)) = self.find_multi_result_step(query) {

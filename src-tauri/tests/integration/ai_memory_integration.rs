@@ -255,6 +255,79 @@ fn lexical_search_ranks_summary_and_content_matches_across_scopes() {
 }
 
 #[test]
+fn batched_reads_skip_deleted_ids_without_reordering_the_other_notes() {
+    const FIRST_NOTE: &str = "Use the invoice date";
+    const DELETED_NOTE: &str = "Former billing rule";
+    const LAST_NOTE: &str = "Use the settlement date for refunds";
+    let conn = common::test_db_with_vec();
+    let connection_id = seed_connection(&conn);
+    let save = |content| {
+        let write = connection_write(&connection_id, content);
+        let id = storage::insert_memory(&conn, &write).unwrap();
+        storage::get_memory(&conn, id).unwrap().unwrap()
+    };
+    let first = save(FIRST_NOTE);
+    let removed = save(DELETED_NOTE);
+    let last = save(LAST_NOTE);
+    assert_eq!(
+        storage::delete_memory(&conn, removed.id).unwrap(),
+        Some(removed.clone())
+    );
+
+    let loaded = storage::get_memories_by_ids(&conn, &[last.id, removed.id, first.id]).unwrap();
+
+    assert_eq!(loaded, [last, first]);
+    assert_eq!(storage::delete_memory(&conn, removed.id).unwrap(), None);
+}
+
+#[test]
+fn an_incompatible_vector_table_blocks_index_lookup_and_text_edits_without_losing_the_note() {
+    const ORIGINAL: &str = "Invoices use the posting date";
+    const EDITED: &str = "Invoices use the due date";
+    const SEARCH_LIMIT: usize = 1;
+    const INCOMPATIBLE_INDEX: &str = "CREATE TABLE ai_memory_vectors_global (embedding BLOB)";
+    let conn = common::test_db_with_vec();
+    let connection_id = seed_connection(&conn);
+    let owner = MemoryOwner::global();
+    let write = MemoryWrite {
+        owner,
+        ..connection_write(&connection_id, ORIGINAL)
+    };
+    let id = storage::insert_memory(&conn, &write).unwrap();
+    let original = storage::get_memory(&conn, id).unwrap();
+    conn.execute_batch(INCOMPATIBLE_INDEX).unwrap();
+
+    let search = LexicalSearch {
+        connection_id: &connection_id,
+        group_id: None,
+        query: ORIGINAL,
+        limit: SEARCH_LIMIT,
+    };
+    let update = MemoryUpdate {
+        id,
+        owner: None,
+        memory_type: None,
+        summary: None,
+        content: Some(EDITED),
+    };
+    let expected: String = serde_json::from_str(include_str!(
+        "../fixtures/assistant/memory-index-error.json"
+    ))
+    .unwrap();
+
+    let lookup_error = storage::search_memories_without_vectors(&conn, &search).unwrap_err();
+    let edit_error = storage::update_memory(&conn, &update).unwrap_err();
+
+    assert_eq!(lookup_error.split(" in ").next(), Some(expected.as_str()));
+    assert_eq!(edit_error.split(" in ").next(), Some(expected.as_str()));
+    assert_eq!(storage::get_memory(&conn, id).unwrap(), original);
+    assert_eq!(
+        storage::search_memories_lexical(&conn, &search).unwrap(),
+        original.into_iter().collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn summary_and_validation_helpers_enforce_bounds() {
     assert_eq!(
         derive_summary("\n  First   line  \nSecond line"),

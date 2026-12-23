@@ -1,19 +1,13 @@
 use crate::common;
 use sqllumen_lib::commands::processlist::{get_processlist_impl, kill_queries_impl};
 
-#[cfg(not(coverage))]
 use crate::common::history_polling::wait_for_logged_history;
-#[cfg(not(coverage))]
 use crate::common::mock_mysql_server::{MockCell, MockColumnDef, MockMySqlServer, MockQueryStep};
-#[cfg(not(coverage))]
 use crate::common::mock_session::{MockSession, mock_pool, register_session_pool};
-#[cfg(not(coverage))]
 use opensrv_mysql::{ColumnFlags, ColumnType, ErrorKind};
 #[cfg(not(coverage))]
 use sqllumen_lib::commands::connections::SaveConnectionInput;
-#[cfg(not(coverage))]
 use sqllumen_lib::commands::history::list_history_impl;
-#[cfg(not(coverage))]
 use sqllumen_lib::state::AppState;
 
 #[cfg(not(coverage))]
@@ -23,20 +17,14 @@ const PROCESSLIST_KEEPALIVE_INTERVAL_SECS: i64 = 60;
 #[cfg(not(coverage))]
 use crate::common::tauri_ipc::{open_profile_session, save_input};
 
-#[cfg(not(coverage))]
 const PROCESSLIST_PROFILE_ID: &str = "profile-processlist-test";
-#[cfg(not(coverage))]
 const PRIMARY_PROCESS_ID: u64 = 42;
-#[cfg(not(coverage))]
 const SECONDARY_PROCESS_ID: u64 = 99;
-#[cfg(not(coverage))]
 const SIGNED_PROCESS_ID: u64 = 7;
 #[cfg(not(coverage))]
 const PROCESS_ELAPSED_SECS: i64 = 5;
-#[cfg(not(coverage))]
 const HISTORY_PAGE_SIZE: i64 = 50;
 
-#[cfg(not(coverage))]
 fn register_mock_session(state: &AppState, session: MockSession<'_>) {
     register_session_pool(state, session, mock_pool(session.port));
 }
@@ -51,7 +39,6 @@ fn processlist_profile_input(port: u16, read_only: bool) -> SaveConnectionInput 
     }
 }
 
-#[cfg(not(coverage))]
 fn processlist_steps() -> Vec<MockQueryStep> {
     vec![MockQueryStep::with_rows(
         "SHOW FULL PROCESSLIST",
@@ -115,7 +102,6 @@ async fn open_session(state: &AppState, port: u16, read_only: bool) -> String {
     open_profile_session(state, processlist_profile_input(port, read_only)).await
 }
 
-#[cfg(not(coverage))]
 fn processlist_steps_with_kill_error() -> Vec<MockQueryStep> {
     let mut steps = processlist_steps();
     steps.push(MockQueryStep::error(
@@ -126,7 +112,6 @@ fn processlist_steps_with_kill_error() -> Vec<MockQueryStep> {
     steps
 }
 
-#[cfg(not(coverage))]
 fn processlist_steps_with_rds_kill_error() -> Vec<MockQueryStep> {
     let mut steps = processlist_steps();
     steps.extend([
@@ -136,7 +121,6 @@ fn processlist_steps_with_rds_kill_error() -> Vec<MockQueryStep> {
     steps
 }
 
-#[cfg(not(coverage))]
 fn processlist_steps_with_signed_id_and_null_fields() -> Vec<MockQueryStep> {
     vec![MockQueryStep::with_rows(
         "SHOW FULL PROCESSLIST",
@@ -242,7 +226,6 @@ async fn test_get_processlist_invalid_session() {
     assert!(result.unwrap_err().contains("not found"));
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn test_get_processlist_returns_rows_with_registered_mock_session() {
     common::ensure_fake_backend_once();
@@ -269,7 +252,6 @@ async fn test_get_processlist_returns_rows_with_registered_mock_session() {
     assert_eq!(projected, vec![(PRIMARY_PROCESS_ID, Some("executing"))]);
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn test_get_processlist_handles_signed_ids_and_null_fields() {
     common::ensure_fake_backend_once();
@@ -352,7 +334,6 @@ async fn test_kill_queries_invalid_session() {
     assert!(result.unwrap_err().contains("not found"));
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn test_kill_queries_allows_read_only_registered_mock_session() {
     common::ensure_fake_backend_once();
@@ -385,7 +366,6 @@ async fn test_kill_queries_allows_read_only_registered_mock_session() {
     assert_eq!(projected, vec![(PRIMARY_PROCESS_ID, true, None)]);
 }
 
-#[cfg(not(coverage))]
 fn history_entries_summary(
     state: &sqllumen_lib::state::AppState,
     profile_id: &str,
@@ -409,7 +389,6 @@ fn history_entries_summary(
     (page.total, entries)
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn test_kill_queries_uses_rds_stored_procedure() {
     common::ensure_fake_backend_once();
@@ -470,7 +449,6 @@ async fn test_kill_queries_uses_rds_stored_procedure() {
     );
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn test_kill_queries_returns_results_with_registered_mock_session() {
     common::ensure_fake_backend_once();
@@ -509,7 +487,6 @@ async fn test_kill_queries_returns_results_with_registered_mock_session() {
     );
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn test_kill_queries_returns_per_id_failures() {
     common::ensure_fake_backend_once();

@@ -8,6 +8,7 @@ mod embedded_main {
     embed_migrations!("migrations/main");
 }
 
+mod cutover_failure;
 mod read_timeout;
 
 const LATEST_MAIN_MIGRATION: i32 = 20;

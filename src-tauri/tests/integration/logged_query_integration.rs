@@ -22,75 +22,6 @@ fn statements_are_text_unless_values_are_bound() {
     assert_eq!(outcome.affected_rows, 1);
 }
 
-#[cfg(coverage)]
-mod coverage_stubs {
-    use super::*;
-    use crate::common::mock_mysql_server::MockMySqlServer;
-    use crate::common::mock_session::mock_connection;
-    use sqllumen_lib::mysql::logged_query::{
-        UNAVAILABLE_IN_COVERAGE_MESSAGE, execute, execute_pooled, fetch_all, fetch_all_pooled,
-        fetch_decoded, fetch_first, fetch_first_decoded, fetch_first_pooled, stream, stream_bound,
-        stream_text,
-    };
-
-    fn is_unavailable(error: &mysql_async::Error) -> bool {
-        error.to_string().contains(UNAVAILABLE_IN_COVERAGE_MESSAGE)
-    }
-
-    fn bound_statement() -> BoundStatement<'static> {
-        BoundStatement {
-            sql: "SELECT ?",
-            values: vec![Value::Int(1)],
-        }
-    }
-
-    #[tokio::test]
-    async fn pooled_helpers_are_stubbed_out() {
-        let pool = unreachable_pool();
-        let all = fetch_all_pooled(&pool, LoggedStatement::text("SELECT 1")).await;
-        assert!(all.is_err_and(|error| is_unavailable(&error)));
-        let first = fetch_first_pooled(&pool, LoggedStatement::text("SELECT 1")).await;
-        assert!(first.is_err_and(|error| is_unavailable(&error)));
-        let executed = execute_pooled(&pool, LoggedStatement::text("DO 0")).await;
-        assert!(executed.is_err_and(|error| is_unavailable(&error)));
-        assert!(pool.checkout().await.is_err());
-    }
-
-    #[tokio::test]
-    async fn held_connection_helpers_are_stubbed_out() {
-        let server = MockMySqlServer::start_script(Vec::new()).await;
-        let mut conn = mock_connection(server.port).await;
-
-        let all = fetch_all(&mut conn, LoggedStatement::text("SELECT 1")).await;
-        assert!(all.is_err_and(|error| is_unavailable(&error)));
-        let first = fetch_first(&mut conn, LoggedStatement::text("SELECT 1")).await;
-        assert!(first.is_err_and(|error| is_unavailable(&error)));
-        let executed = execute(&mut conn, LoggedStatement::text("DO 0")).await;
-        assert!(executed.is_err_and(|error| is_unavailable(&error)));
-        let decoded = fetch_decoded(&mut conn, LoggedStatement::text("SELECT 1")).await;
-        assert!(decoded.is_err_and(|error| is_unavailable(&error)));
-        let first_decoded = fetch_first_decoded(&mut conn, LoggedStatement::text("SELECT 1")).await;
-        assert!(first_decoded.is_err_and(|error| is_unavailable(&error)));
-    }
-
-    #[tokio::test]
-    async fn held_connection_streams_are_stubbed_out() {
-        let server = MockMySqlServer::start_script(Vec::new()).await;
-        let mut conn = mock_connection(server.port).await;
-
-        let text_rows = stream_text(&mut conn, "SELECT 1").await;
-        assert!(text_rows.is_err_and(|error| is_unavailable(&error)));
-        let bound_rows = stream_bound(&mut conn, bound_statement()).await;
-        assert!(bound_rows.is_err_and(|error| is_unavailable(&error)));
-        let text_statement_rows = stream(&mut conn, LoggedStatement::text("SELECT 1")).await;
-        assert!(text_statement_rows.is_err_and(|error| is_unavailable(&error)));
-        let bound_statement_rows =
-            stream(&mut conn, LoggedStatement::Bound(bound_statement())).await;
-        assert!(bound_statement_rows.is_err_and(|error| is_unavailable(&error)));
-    }
-}
-
-#[cfg(not(coverage))]
 mod against_the_fake_server {
     use super::*;
     use crate::common::log_capture::LogCaptureGuard;
@@ -98,13 +29,14 @@ mod against_the_fake_server {
         MockCell, MockMySqlServer, MockQueryStep, MockScript, MockStreamRows, MockStreamStep,
     };
     use crate::common::mock_session::{integer_column, mock_connection_input, mock_pool};
+    use futures::TryStreamExt;
     use mysql_async::prelude::Protocol;
     use opensrv_mysql::ErrorKind;
     use sqllumen_lib::mysql::cell_values::DecodedRow;
     use sqllumen_lib::mysql::connection_options::{connect_within_timeout, mysql_opts};
     use sqllumen_lib::mysql::logged_query::{
-        LoggedRowStream, execute, execute_pooled, fetch_all, fetch_all_pooled, fetch_first,
-        fetch_first_pooled, query_multi_result, stream_bound, stream_text,
+        LoggedRowStream, decoded_row_stream, execute, execute_pooled, fetch_all, fetch_all_pooled,
+        fetch_first, fetch_first_pooled, query_multi_result, stream, stream_bound, stream_text,
     };
     use std::time::Duration;
 
@@ -342,6 +274,47 @@ mod against_the_fake_server {
         let captured = plain_logs(&logs);
         assert!(captured.contains("binds=[\"0\"]"), "{captured}");
         assert!(captured.contains("row_count=2"), "{captured}");
+    }
+
+    #[tokio::test]
+    async fn decoded_stream_preserves_columns_and_rows_in_both_protocols() {
+        const BOUND_MINIMUM: i64 = 0;
+        const EXPECTED: &str = include_str!("../fixtures/logged_query/decoded-stream.json");
+        let expected: Vec<DecodedStream> = serde_json::from_str(EXPECTED).unwrap();
+        let server = MockMySqlServer::start_with(script()).await;
+        let mut conn = connect(&server).await;
+        let bound = LoggedStatement::bound(SELECT_BOUND, vec![Value::Int(BOUND_MINIMUM)]);
+        let text = LoggedStatement::text(STREAMED);
+
+        let bound_result = read_decoded_stream(&mut conn, bound).await;
+        let text_result = read_decoded_stream(&mut conn, text).await;
+
+        let results = [bound_result, text_result];
+        assert_eq!(results.as_slice(), expected.as_slice());
+    }
+
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    struct DecodedStream {
+        columns: Vec<String>,
+        numbers: Vec<i64>,
+    }
+
+    async fn read_decoded_stream(
+        conn: &mut mysql_async::Conn,
+        statement: LoggedStatement<'_>,
+    ) -> DecodedStream {
+        let rows = stream(conn, statement).await.expect("stream starts");
+        let columns = rows
+            .columns()
+            .iter()
+            .map(|column| column.name_str().into_owned())
+            .collect();
+        let numbers = decoded_row_stream(rows)
+            .map_ok(|row| row.signed(0).expect("number column"))
+            .try_collect()
+            .await
+            .expect("all rows decode");
+        DecodedStream { columns, numbers }
     }
 
     #[tokio::test]

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BlobViewerDialog } from '../../../../components/dialogs/BlobViewerDialog'
 import { bytesToBase64, formatBytes } from '../../../../lib/blob-utils'
@@ -9,6 +9,7 @@ import {
 } from '../../../../components/dialogs/blob-viewer-dialog/blob-working-value'
 import type { BlobValueResponse } from '../../../../types/schema'
 import {
+  LAST_LARGE_HEX_PREVIEW_ROW,
   PNG_B64,
   PNG_BYTES,
   PNG_WITH_DIMS_B64,
@@ -17,11 +18,10 @@ import {
 import {
   TEXT_BYTES,
   LOWERCASE_A_BYTE,
-  HEX_ROW_BYTES,
-  PROGRESSIVE_REVEAL_TIMEOUT_MS,
   TEXT_B64,
   bytesResponse,
   cleanUpBlobViewerDialogTest,
+  controlPreviewFrames,
   baseProps,
   setUpBlobViewerDialogTest,
 } from './test-helpers'
@@ -62,12 +62,7 @@ describe('BlobViewerDialog', () => {
   })
 
   it('switches to Text and Hex at once and reveals the first bytes of a large value while loading', async () => {
-    vi.mocked(window.requestAnimationFrame).mockImplementation((callback) =>
-      window.setTimeout(() => callback(0), 0)
-    )
-    vi.mocked(window.cancelAnimationFrame).mockImplementation((frameId) =>
-      window.clearTimeout(frameId)
-    )
+    const frames = controlPreviewFrames()
     const user = userEvent.setup()
     const largeBytes = new Uint8Array(TEXT_PREVIEW_BYTE_LIMIT + 1).fill(LOWERCASE_A_BYTE)
     render(
@@ -78,20 +73,25 @@ describe('BlobViewerDialog', () => {
     await user.click(screen.getByTestId('blob-tab-text'))
     expect(screen.getByTestId('blob-tab-text')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByTestId('blob-preview-loading')).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByTestId('blob-preview-loading')).toBeNull(), {
-      timeout: PROGRESSIVE_REVEAL_TIMEOUT_MS,
-    })
+    act(frames.advance)
+    expect(screen.getByTestId('blob-text')).toHaveTextContent('a')
+    expect(screen.getByTestId('blob-preview-loading')).toBeInTheDocument()
+
+    act(frames.finish)
+    expect(screen.queryByTestId('blob-preview-loading')).not.toBeInTheDocument()
     expect(screen.getByTestId('blob-text')).toHaveTextContent('a'.repeat(TEXT_PREVIEW_BYTE_LIMIT))
     expect(screen.getByTestId('blob-preview-truncated')).toHaveTextContent(
       `Showing the first ${formatBytes(TEXT_PREVIEW_BYTE_LIMIT)} of ${formatBytes(largeBytes.length)}`
     )
 
     await user.click(screen.getByTestId('blob-tab-hex'))
-    await waitFor(() => expect(screen.queryByTestId('blob-preview-loading')).toBeNull(), {
-      timeout: PROGRESSIVE_REVEAL_TIMEOUT_MS,
-    })
-    expect(screen.getByTestId('blob-hex').childElementCount).toBe(
-      HEX_PREVIEW_BYTE_LIMIT / HEX_ROW_BYTES
+    expect(screen.getByTestId('blob-tab-hex')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('blob-preview-loading')).toBeInTheDocument()
+
+    act(frames.finish)
+    expect(screen.queryByTestId('blob-preview-loading')).not.toBeInTheDocument()
+    expect(screen.getByTestId('blob-hex').lastElementChild).toHaveTextContent(
+      LAST_LARGE_HEX_PREVIEW_ROW
     )
     expect(screen.getByTestId('blob-preview-truncated')).toHaveTextContent(
       `Showing the first ${formatBytes(HEX_PREVIEW_BYTE_LIMIT)}`

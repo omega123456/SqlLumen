@@ -10,6 +10,8 @@ use sqllumen_lib::schema_index::embeddings::{
 use wiremock::matchers::body_partial_json;
 use wiremock::{MockServer, ResponseTemplate};
 
+mod retry_failures;
+
 fn test_client() -> reqwest::Client {
     sqllumen_lib::http_client()
 }
@@ -478,39 +480,6 @@ async fn detect_dimension_returns_error_on_empty_response() {
 
     let error = format!("{}", result.unwrap_err());
     assert_eq!(error, "Embedding response contained no data");
-}
-
-#[tokio::test]
-async fn embed_texts_returns_error_when_retries_exhausted() {
-    let server = MockServer::start().await;
-
-    post_route(EMBEDDINGS_PATH)
-        .respond_with(ResponseTemplate::new(400).set_body_string("Always fails"))
-        .mount(&server)
-        .await;
-
-    let client = test_client();
-    let base_url = server_endpoint(&server, API_BASE_PATH);
-
-    let result = embed_texts(
-        &client,
-        sqllumen_lib::schema_index::embeddings::EmbeddingModel {
-            base_url: &base_url,
-            model: "m",
-        },
-        sqllumen_lib::schema_index::embeddings::EmbeddingInput {
-            texts: vec!["a".to_string(), "b".to_string()],
-            dimensions: None,
-        },
-    )
-    .await;
-
-    assert!(result.is_err());
-    let error = format!("{}", result.unwrap_err());
-    assert!(
-        error.starts_with("Embedding retries exhausted:"),
-        "error should mention retries exhausted: {error}"
-    );
 }
 
 #[test]

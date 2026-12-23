@@ -12,6 +12,8 @@ use sqllumen_lib::mysql::registry::{
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+mod pool_validation;
+
 const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 10;
 const DEFAULT_KEEPALIVE_INTERVAL_SECS: u64 = 60;
 const MYSQL_URL_SCHEME: &str = "mysql://";

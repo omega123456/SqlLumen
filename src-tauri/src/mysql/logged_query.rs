@@ -2,7 +2,6 @@ use mysql_async::{Conn, Row, Value};
 
 use crate::mysql::cell_values::DecodedRow;
 use crate::mysql::pool::BackgroundPool;
-#[cfg(not(coverage))]
 use crate::mysql::query_log;
 
 #[cfg(coverage)]
@@ -37,7 +36,6 @@ pub struct ExecuteOutcome {
     pub last_insert_id: Option<u64>,
 }
 
-#[cfg(not(coverage))]
 fn log_statement(statement: &LoggedStatement<'_>) {
     match statement {
         LoggedStatement::Text(sql) => query_log::log_outgoing_sql(sql),
@@ -47,12 +45,10 @@ fn log_statement(statement: &LoggedStatement<'_>) {
     }
 }
 
-#[cfg(not(coverage))]
 fn log_failure<T>(outcome: Result<T, mysql_async::Error>) -> Result<T, mysql_async::Error> {
     outcome.inspect_err(query_log::log_mysql_async_error)
 }
 
-#[cfg(not(coverage))]
 pub async fn fetch_all(
     conn: &mut Conn,
     statement: LoggedStatement<'_>,
@@ -69,7 +65,6 @@ pub async fn fetch_all(
     Ok(rows)
 }
 
-#[cfg(not(coverage))]
 pub async fn fetch_first(
     conn: &mut Conn,
     statement: LoggedStatement<'_>,
@@ -88,7 +83,6 @@ pub async fn fetch_first(
     Ok(first_row)
 }
 
-#[cfg(not(coverage))]
 pub async fn execute(
     conn: &mut Conn,
     statement: LoggedStatement<'_>,
@@ -109,18 +103,11 @@ pub async fn execute(
     Ok(outcome)
 }
 
-#[cfg(not(coverage))]
 pub struct LoggedRowStream<'a, P: mysql_async::prelude::Protocol> {
     result: mysql_async::QueryResult<'a, 'static, P>,
     rows_read: usize,
 }
 
-#[cfg(coverage)]
-pub struct LoggedRowStream<'a, P: mysql_async::prelude::Protocol> {
-    _never_started: std::marker::PhantomData<(&'a mut Conn, P)>,
-}
-
-#[cfg(not(coverage))]
 impl<P: mysql_async::prelude::Protocol> LoggedRowStream<'_, P> {
     pub fn columns(&self) -> &[mysql_async::Column] {
         self.result.columns_ref()
@@ -145,7 +132,6 @@ impl<P: mysql_async::prelude::Protocol> LoggedRowStream<'_, P> {
     }
 }
 
-#[cfg(not(coverage))]
 pub async fn stream_text<'a>(
     conn: &'a mut Conn,
     sql: &str,
@@ -160,7 +146,6 @@ pub async fn stream_text<'a>(
     })
 }
 
-#[cfg(not(coverage))]
 pub async fn query_multi_result<'a>(
     conn: &'a mut Conn,
     sql: &str,
@@ -171,7 +156,6 @@ pub async fn query_multi_result<'a>(
     log_failure(conn.query_iter(sql.to_owned()).await)
 }
 
-#[cfg(not(coverage))]
 pub async fn stream_bound<'a>(
     conn: &'a mut Conn,
     statement: BoundStatement<'_>,
@@ -191,7 +175,6 @@ pub enum LoggedRows<'a> {
     Bound(LoggedRowStream<'a, mysql_async::BinaryProtocol>),
 }
 
-#[cfg(not(coverage))]
 impl LoggedRows<'_> {
     pub fn columns(&self) -> &[mysql_async::Column] {
         match self {
@@ -220,7 +203,6 @@ impl LoggedRows<'_> {
     }
 }
 
-#[cfg(not(coverage))]
 async fn next_streamed_row(
     mut rows: LoggedRows<'_>,
 ) -> Result<Option<(DecodedRow, LoggedRows<'_>)>, mysql_async::Error> {
@@ -231,7 +213,6 @@ async fn next_streamed_row(
     Ok(Some((row, rows)))
 }
 
-#[cfg(not(coverage))]
 pub fn decoded_row_stream(
     rows: LoggedRows<'_>,
 ) -> impl futures::Stream<Item = Result<DecodedRow, mysql_async::Error>> + '_ {
@@ -248,12 +229,10 @@ pub async fn stream<'a>(
     }
 }
 
-#[cfg(not(coverage))]
 async fn checkout_logged(pool: &BackgroundPool) -> Result<Conn, mysql_async::Error> {
     log_failure(pool.checkout().await)
 }
 
-#[cfg(not(coverage))]
 pub async fn fetch_all_pooled(
     pool: &BackgroundPool,
     statement: LoggedStatement<'_>,
@@ -262,7 +241,6 @@ pub async fn fetch_all_pooled(
     fetch_all(&mut conn, statement).await
 }
 
-#[cfg(not(coverage))]
 pub async fn fetch_first_pooled(
     pool: &BackgroundPool,
     statement: LoggedStatement<'_>,
@@ -271,7 +249,6 @@ pub async fn fetch_first_pooled(
     fetch_first(&mut conn, statement).await
 }
 
-#[cfg(not(coverage))]
 pub async fn execute_pooled(
     pool: &BackgroundPool,
     statement: LoggedStatement<'_>,
@@ -310,92 +287,6 @@ pub async fn fetch_decoded(
 ) -> Result<Vec<DecodedRow>, mysql_async::Error> {
     let rows = fetch_all(conn, statement).await?;
     Ok(rows.into_iter().map(DecodedRow::from_row).collect())
-}
-
-#[cfg(coverage)]
-fn unavailable_in_coverage() -> mysql_async::Error {
-    mysql_async::Error::Other(UNAVAILABLE_IN_COVERAGE_MESSAGE.into())
-}
-
-#[cfg(coverage)]
-pub async fn fetch_all(
-    conn: &mut Conn,
-    statement: LoggedStatement<'_>,
-) -> Result<Vec<Row>, mysql_async::Error> {
-    let _ = (conn, statement);
-    Err(unavailable_in_coverage())
-}
-
-#[cfg(coverage)]
-pub async fn fetch_first(
-    conn: &mut Conn,
-    statement: LoggedStatement<'_>,
-) -> Result<Option<Row>, mysql_async::Error> {
-    let _ = (conn, statement);
-    Err(unavailable_in_coverage())
-}
-
-#[cfg(coverage)]
-pub async fn execute(
-    conn: &mut Conn,
-    statement: LoggedStatement<'_>,
-) -> Result<ExecuteOutcome, mysql_async::Error> {
-    let _ = (conn, statement);
-    Err(unavailable_in_coverage())
-}
-
-#[cfg(coverage)]
-pub async fn stream_text<'a>(
-    conn: &'a mut Conn,
-    sql: &str,
-) -> Result<LoggedRowStream<'a, mysql_async::TextProtocol>, mysql_async::Error> {
-    let _ = (conn, sql);
-    Err(unavailable_in_coverage())
-}
-
-#[cfg(coverage)]
-pub async fn query_multi_result<'a>(
-    conn: &'a mut Conn,
-    sql: &str,
-) -> Result<mysql_async::QueryResult<'a, 'static, mysql_async::TextProtocol>, mysql_async::Error> {
-    let _ = (conn, sql);
-    Err(unavailable_in_coverage())
-}
-
-#[cfg(coverage)]
-pub async fn stream_bound<'a>(
-    conn: &'a mut Conn,
-    statement: BoundStatement<'_>,
-) -> Result<LoggedRowStream<'a, mysql_async::BinaryProtocol>, mysql_async::Error> {
-    let _ = (conn, statement);
-    Err(unavailable_in_coverage())
-}
-
-#[cfg(coverage)]
-pub async fn fetch_all_pooled(
-    pool: &BackgroundPool,
-    statement: LoggedStatement<'_>,
-) -> Result<Vec<Row>, mysql_async::Error> {
-    let _ = (pool, statement);
-    Err(unavailable_in_coverage())
-}
-
-#[cfg(coverage)]
-pub async fn fetch_first_pooled(
-    pool: &BackgroundPool,
-    statement: LoggedStatement<'_>,
-) -> Result<Option<Row>, mysql_async::Error> {
-    let _ = (pool, statement);
-    Err(unavailable_in_coverage())
-}
-
-#[cfg(coverage)]
-pub async fn execute_pooled(
-    pool: &BackgroundPool,
-    statement: LoggedStatement<'_>,
-) -> Result<ExecuteOutcome, mysql_async::Error> {
-    let _ = (pool, statement);
-    Err(unavailable_in_coverage())
 }
 
 const PLACEHOLDER: &str = "?";

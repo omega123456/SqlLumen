@@ -360,7 +360,6 @@ impl Read<'_> {
         result?.outcome(&self.invocation.input)
     }
 
-    #[cfg(not(coverage))]
     pub async fn stream(&self, connection: &mut Conn) -> Result<Output, Failure> {
         let mut rows = logged_query::stream(connection, self.statement.logged())
             .await
@@ -375,14 +374,6 @@ impl Read<'_> {
         }
         rows.finish();
         Ok(output)
-    }
-
-    #[cfg(coverage)]
-    pub async fn stream(&self, connection: &mut Conn) -> Result<Output, Failure> {
-        let _ = logged_query::stream(connection, self.statement.logged())
-            .await
-            .map_err(Failure::mysql)?;
-        Err(Failure::Database)
     }
 }
 

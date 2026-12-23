@@ -1,0 +1,11 @@
+{
+  "serverError": "time zone rejected by mock server",
+  "errors": [
+    {
+      "statementIndex": 0,
+      "sqlPreview": "",
+      "errorMessage": "Failed to set the transfer time zone: Server error: `ERROR 1105 (HY000): time zone rejected by mock server'"
+    }
+  ],
+  "queries": ["SELECT @@max_allowed_packet,@@wait_timeout", "SET time_zone='+00:00'"]
+}

@@ -2,6 +2,8 @@
 "session":{"sql":"SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone","rows":[["REPEATABLE-READ",null,"8.4.1","SYSTEM"]]},
 "data":{"sql":"SELECT s0.`id` AS {read} FROM `shop`.`items` AS s0 WHERE s0.`id` >= ? LIMIT 101","rows":[[1],[2]]},
 "expected":{"rows":[{"id":1},{"id":2}],"moreRows":false,"omittedRows":false},
+"rollbackFailure":{"query":"ROLLBACK","error":"rollback rejected by mock server","outcome":"Database read failed. It was not replayed.","log":"assistant rollback failed; discarding checkout"},
+"metadataChange":{"declarationColumn":6,"widenedDeclaration":"int unsigned","outcome":"Connection, permission or metadata changed. Send the question again."},
 "alias":"read_0123456789abcdef0123456789abcdef","escapedRows":38,"boundary":{"repeat":"界","width":216,"tail":"x","tailWidth":37},"isolationRefusal":["SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone"],"driver":"SELECT @@max_allowed_packet,@@wait_timeout","controls":["SELECT @@SESSION.transaction_isolation, DATABASE(), VERSION(), @@SESSION.time_zone","SET SESSION max_execution_time = 65000","START TRANSACTION READ ONLY","ROLLBACK"],
 "textSql":"SELECT LEFT(s0.`label`, 512) AS {read}, COALESCE(CHAR_LENGTH(s0.`label`) > 512, 0) AS shortened0 FROM `shop`.`items` AS s0 WHERE s0.`id` >= ? LIMIT 101",
 "verify":"SELECT ID FROM information_schema.PROCESSLIST WHERE ID = ? AND COMMAND IN ('Query', 'Execute') AND LOCATE(?, INFO) > 0","unsupported":"SERIALIZABLE","escaped":"🚀\n\"\\\u0001","countSql":"SELECT COUNT(s0.`id`) AS {read} FROM `shop`.`items` AS s0 WHERE s0.`id` >= ? LIMIT 2","countExpected":{"rows":[{"count_id":0}],"moreRows":false,"omittedRows":false},"start":"START TRANSACTION READ ONLY","error":"fixture refusal"

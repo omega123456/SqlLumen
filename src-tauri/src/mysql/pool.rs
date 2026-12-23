@@ -120,7 +120,6 @@ impl BackgroundPool {
         tracing::warn!(purpose, ?error, "background pool disconnect failed");
     }
 
-    #[cfg(not(coverage))]
     pub async fn checkout_for_transfer(&self) -> Result<Conn, String> {
         use crate::mysql::logged_query::{LoggedStatement, execute};
 
@@ -129,12 +128,6 @@ impl BackgroundPool {
             .await
             .map_err(|error| format!("Failed to set the transfer time zone: {error}"))?;
         Ok(conn)
-    }
-
-    #[cfg(coverage)]
-    pub async fn checkout_for_transfer(&self) -> Result<Conn, String> {
-        let _ = TRANSFER_TIME_ZONE_SQL;
-        self.checkout().await.map_err(|error| error.to_string())
     }
 
     #[cfg(not(coverage))]

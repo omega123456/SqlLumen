@@ -2,7 +2,7 @@
 use crate::mysql::logged_query::{LoggedStatement, execute_pooled};
 #[cfg(any(not(coverage), test, feature = "test-utils"))]
 use crate::mysql::pool;
-#[cfg(any(not(coverage), test, feature = "test-utils"))]
+#[cfg(not(coverage))]
 use crate::mysql::registry::ConnectionStatus;
 #[cfg(any(not(coverage), test, feature = "test-utils"))]
 use crate::state::AppState;

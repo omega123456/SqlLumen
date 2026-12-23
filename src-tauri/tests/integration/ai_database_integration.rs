@@ -13,24 +13,18 @@ use sqllumen_lib::state::AppState;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-#[cfg(not(coverage))]
 mod approval;
-#[cfg(not(coverage))]
 mod cancellation;
-#[cfg(not(coverage))]
 mod clock;
 mod coordination;
-#[cfg(not(coverage))]
 mod execution;
-#[cfg(not(coverage))]
 mod extension;
 #[cfg(not(coverage))]
 mod live_reads;
 mod policy;
-#[cfg(not(coverage))]
 mod read_limits;
-#[cfg(not(coverage))]
 mod schema;
+mod transaction_cleanup;
 mod verification;
 
 const CONNECTION: &str = common::DEFAULT_CONNECTION_ID;
@@ -45,7 +39,6 @@ fn data(source: &str) -> Value {
 fn request() -> Value {
     data(POLICY)["read"].clone()
 }
-#[cfg(not(coverage))]
 fn application_text(server: &MockMySqlServer) -> Vec<String> {
     let driver = data(EXECUTION)["driver"].clone();
     server
@@ -262,7 +255,6 @@ impl Harness {
     }
 }
 
-#[cfg(not(coverage))]
 fn mock_rows(source: &str, key: &str) -> MockQueryStep {
     let fixture = data(source);
     let rows = fixture[key]["rows"].as_array().unwrap();
@@ -285,7 +277,6 @@ fn mock_rows(source: &str, key: &str) -> MockQueryStep {
         cells,
     )
 }
-#[cfg(not(coverage))]
 fn mock_cell(value: &Value) -> MockCell {
     match value {
         Value::Null => MockCell::Null,
@@ -293,7 +284,6 @@ fn mock_cell(value: &Value) -> MockCell {
         _ => MockCell::Bytes(value.as_str().unwrap().to_owned().leak().as_bytes()),
     }
 }
-#[cfg(not(coverage))]
 pub(super) fn script() -> MockScript {
     MockScript {
         steps: vec![
@@ -303,7 +293,6 @@ pub(super) fn script() -> MockScript {
         ..Default::default()
     }
 }
-#[cfg(not(coverage))]
 fn output(result: ToolOutcome) -> Value {
     assert_eq!(result.status, ToolStatus::Completed, "{result:?}");
     let ToolPayload::Text(text) = result.payload else {

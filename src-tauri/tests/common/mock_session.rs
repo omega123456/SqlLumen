@@ -1,4 +1,3 @@
-#[cfg(not(coverage))]
 use opensrv_mysql::{ColumnFlags, ColumnType};
 use sqllumen_lib::mysql::connection_options::mysql_opts;
 use sqllumen_lib::mysql::pool::{BackgroundPool, ConnectionParams, PoolSettings, SslSettings};
@@ -6,7 +5,6 @@ use sqllumen_lib::mysql::registry::{ConnectionStatus, RegistryEntry, StoredConne
 use sqllumen_lib::state::AppState;
 use std::time::Duration;
 
-#[cfg(not(coverage))]
 use crate::common::mock_mysql_server::MockColumnDef;
 
 pub const MOCK_CONNECT_TIMEOUT_SECS: u64 = 1;
@@ -64,7 +62,6 @@ pub fn mock_pool(port: u16) -> BackgroundPool {
     mock_pool_with_params(&mock_connection_input(port))
 }
 
-/// A held connection opened straight through mysql_async, so it also works in coverage builds.
 pub async fn mock_connection(port: u16) -> mysql_async::Conn {
     let opts = mysql_opts(&mock_connection_input(port)).expect("mock connection options are valid");
     mysql_async::Conn::new(opts)
@@ -130,7 +127,6 @@ fn connected_entry(
     }
 }
 
-#[cfg(not(coverage))]
 pub fn text_column(name: &'static str) -> MockColumnDef {
     MockColumnDef::new(
         name,
@@ -148,7 +144,6 @@ pub fn required_text_column(name: &'static str) -> MockColumnDef {
     )
 }
 
-#[cfg(not(coverage))]
 pub fn integer_column(name: &'static str) -> MockColumnDef {
     MockColumnDef::new(name, ColumnType::MYSQL_TYPE_LONGLONG, ColumnFlags::empty())
 }

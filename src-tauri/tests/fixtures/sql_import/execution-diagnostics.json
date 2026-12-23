@@ -1,0 +1,5 @@
+{
+  "cancelled": "SQL import cancelled",
+  "stopped": "SQL import stopped on error",
+  "completed": "SQL import completed"
+}

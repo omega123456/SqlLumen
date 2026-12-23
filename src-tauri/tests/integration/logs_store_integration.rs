@@ -160,6 +160,34 @@ fn list_logs_pages_newest_first_with_threshold_and_universe_cap() {
 }
 
 #[test]
+fn a_rejected_row_rolls_back_the_whole_batch_without_removing_saved_logs() {
+    const FIRST_IN_BATCH: &str = "earlier in the rejected batch";
+    const REJECTED_SAMPLE: &str = "rejected sample";
+    let mut conn = migrated_log_test_conn();
+    let expected: Vec<LogEntry> =
+        serde_json::from_str(include_str!("../fixtures/logging/rollback-rows.json")).unwrap();
+    let saved = &expected[0];
+    let timestamp = saved.timestamp.parse().unwrap();
+    let seed = log_entry(timestamp, INFO_LEVEL, &saved.message);
+    insert_log_entries(&mut conn, &[seed]).unwrap();
+    conn.execute_batch(include_str!("../fixtures/logging/reject-log-insert.sql"))
+        .unwrap();
+
+    let batch = [
+        log_entry(timestamp, INFO_LEVEL, FIRST_IN_BATCH),
+        log_entry(timestamp, ERROR_LEVEL, REJECTED_SAMPLE),
+    ];
+    let error = insert_log_entries(&mut conn, &batch).unwrap_err();
+
+    assert_eq!(
+        error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::ConstraintViolation)
+    );
+    let remaining = export_logs_in_range(&conn, &saved.timestamp, &saved.timestamp).unwrap();
+    assert_eq!(remaining, expected);
+}
+
+#[test]
 fn export_logs_returns_oldest_first_in_requested_range() {
     let mut conn = migrated_log_test_conn();
     let now = utc_timestamp(civil::date(2026, 6, 6).at(12, 0, 0, 0));

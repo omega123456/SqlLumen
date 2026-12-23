@@ -1,0 +1,7 @@
+[
+  {"id":1,"level":"TRACE","levelNum":10,"target":"test.sqlite_log_writer","message":""},
+  {"id":2,"level":"DEBUG","levelNum":20,"target":"test.sqlite_log_writer","message":"status=Level(Warn) cached=true attempt=-2 rows=12 phase=read"},
+  {"id":3,"level":"INFO","levelNum":30,"target":"test.sqlite_log_writer","message":"Read finished"},
+  {"id":4,"level":"WARN","levelNum":40,"target":"test.sqlite_log_writer","message":"Batch needs attention phase=write"},
+  {"id":5,"level":"ERROR","levelNum":50,"target":"test.sqlite_log_writer","message":"Batch stopped"}
+]

@@ -1,0 +1,4 @@
+{
+  "legacy_names": ["001_initial"],
+  "error_context": "main migration error during seeding refinery history (fake run)"
+}

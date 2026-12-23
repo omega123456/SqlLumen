@@ -356,31 +356,6 @@ fn timeout_error_names_the_timeout() {
     );
 }
 
-#[cfg(coverage)]
-mod coverage_stubs {
-    use super::*;
-    use crate::common::mock_session::mock_pool_with_params;
-    use sqllumen_lib::mysql::connection_options::connect_within_timeout;
-
-    #[tokio::test]
-    async fn connecting_is_stubbed_out_as_a_timeout() {
-        let opts = mysql_opts(&plain_params()).expect("plain options should build");
-
-        let error = connect_within_timeout(opts, ONE_SECOND)
-            .await
-            .expect_err("coverage builds never connect");
-        assert!(error.to_string().contains("timed out after 1 s"));
-
-        let pool = mock_pool_with_params(&plain_params());
-        let error = pool
-            .checkout()
-            .await
-            .expect_err("coverage builds never check out");
-        assert!(error.to_string().contains("timed out after 1 s"));
-    }
-}
-
-#[cfg(not(coverage))]
 mod sockets {
     use super::*;
     use crate::common::mock_session::mock_pool_with_params;

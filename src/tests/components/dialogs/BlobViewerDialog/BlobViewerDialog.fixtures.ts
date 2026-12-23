@@ -17,3 +17,5 @@ export const HI_B64 = bytesToBase64(HI_BYTES)
 export const BLOB_UPLOAD_CAP_BYTES = 10 * 1024 * 1024
 export const OVER_UPLOAD_CAP_BYTES = BLOB_UPLOAD_CAP_BYTES + 1
 export const TOO_LARGE_PREVIEW_BYTES = 12 * 1024 * 1024
+export const LAST_LARGE_HEX_PREVIEW_ROW =
+  '00003ff061 61 61 61 61 61 61 6161 61 61 61 61 61 61 61aaaaaaaaaaaaaaaa'

@@ -78,6 +78,12 @@ pub fn inject_limit_into_select(sql: &str, limit: usize) -> String {
 pub(super) const SERVER_WIDE_VARIABLE_PREFIXES: [&str; 3] =
     ["@@GLOBAL.", "@@PERSIST.", "@@PERSIST_ONLY."];
 
+fn is_session_variable_reference(variable: &str) -> bool {
+    SERVER_WIDE_VARIABLE_PREFIXES
+        .iter()
+        .all(|prefix| !variable.starts_with(prefix))
+}
+
 pub const READ_ONLY_VIOLATION_MESSAGE: &str = "This connection is read-only. Only SELECT, SHOW, DESCRIBE, EXPLAIN, WITH, USE, and SET (non-GLOBAL) statements are allowed.";
 
 pub(super) fn is_blocked_by_read_only(state: &AppState, connection_id: &str, sql: &str) -> bool {
@@ -116,15 +122,7 @@ pub fn is_read_only_allowed(sql: &str) -> bool {
                 return false;
             }
 
-            let second_upper = second.as_str();
-            let sets_server_wide_variable = SERVER_WIDE_VARIABLE_PREFIXES
-                .iter()
-                .any(|prefix| second_upper.starts_with(prefix));
-            if sets_server_wide_variable {
-                return false;
-            }
-
-            true
+            is_session_variable_reference(&second)
         }
         _ => false,
     }

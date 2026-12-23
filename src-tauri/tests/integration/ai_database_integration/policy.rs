@@ -63,7 +63,6 @@ async fn hook_and_executor_independently_refuse_controls_without_traffic() {
     assert!(server.prepared_executions().is_empty());
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn unverifiable_objects_and_columns_never_reach_review_or_data_sql() {
     let fixture = data(POLICY);
@@ -93,7 +92,6 @@ async fn unverifiable_objects_and_columns_never_reach_review_or_data_sql() {
     }
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn binary_projection_denied_before_approval() {
     let server = MockMySqlServer::start_with(script()).await;
@@ -117,7 +115,6 @@ async fn binary_projection_denied_before_approval() {
     );
 }
 
-#[cfg(not(coverage))]
 fn failing_metadata_lookup() -> MockQueryStep {
     MockQueryStep::error(
         mock_rows(SCHEMA, "metadata").query,
@@ -126,7 +123,6 @@ fn failing_metadata_lookup() -> MockQueryStep {
     )
 }
 
-#[cfg(not(coverage))]
 #[tokio::test]
 async fn a_failed_metadata_lookup_is_a_database_failure_before_review_and_inside_the_read() {
     let failed = ToolOutcome::ended(

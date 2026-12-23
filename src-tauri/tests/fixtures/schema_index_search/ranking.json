@@ -1,0 +1,11 @@
+{
+  "near_score_duplicates": ["table:sales.orders", "table:sales.shipments"],
+  "distinct_score_matches": ["table:support.orders", "table:sales.orders", "table:sales.shipments"],
+  "before_chunk_removal": ["table:testdb.retired_orders", "table:testdb.orders", "table:testdb.shipments"],
+  "after_chunk_removal": ["table:testdb.orders", "table:testdb.shipments"],
+  "ranked_search_diagnostics": [
+    "blended lexical boosts applied",
+    "top-N selected",
+    "support.orders"
+  ]
+}
